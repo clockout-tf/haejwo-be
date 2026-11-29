@@ -1,0 +1,142 @@
+from io import BytesIO
+from xml.sax.saxutils import escape
+
+from reportlab.lib import colors
+from reportlab.lib.enums import TA_RIGHT
+from reportlab.lib.pagesizes import A4
+from reportlab.lib.styles import ParagraphStyle
+from reportlab.lib.units import mm
+from reportlab.pdfbase import pdfmetrics
+from reportlab.pdfbase.ttfonts import TTFont
+from reportlab.platypus import (
+    LongTable,
+    Paragraph,
+    SimpleDocTemplate,
+    Spacer,
+    TableStyle,
+)
+
+from app.core.exceptions import require
+
+
+def validate_tables(tables: list[dict]) -> None:
+    for table in tables:
+        width = len(table["headers"])
+        require(
+            1 <= width <= 12 and all(len(row) == width for row in table["rows"]),
+            "INVALID_CONTENT",
+            422,
+            "표 머리글과 각 행의 열 수가 일치해야 합니다.",
+        )
+
+
+class PdfRenderer:
+    def __init__(self, regular: str, bold: str):
+        pdfmetrics.registerFont(TTFont("HaejwoRegular", regular))
+        pdfmetrics.registerFont(TTFont("HaejwoBold", bold))
+
+    @staticmethod
+    def paragraph(text: str, style: ParagraphStyle) -> Paragraph:
+        glyphs = pdfmetrics.getFont(style.fontName).face.charWidths
+        require(
+            all(c in "\t\r\n" or ord(c) in glyphs for c in text),
+            "INVALID_CONTENT",
+            422,
+            "출력 글꼴에서 지원하지 않는 문자가 있습니다.",
+        )
+        return Paragraph(escape(text).replace("\n", "<br/>"), style)
+
+    def render(self, title: str, body: dict, author: str) -> bytes:
+        require(bool(author.strip()), "REQUIRED_FIELDS_UNCONFIRMED", 422)
+        out = BytesIO()
+        normal = ParagraphStyle(
+            "body", fontName="HaejwoRegular", fontSize=11, leading=15, wordWrap="CJK"
+        )
+        heading = ParagraphStyle(
+            "heading",
+            parent=normal,
+            fontName="HaejwoBold",
+            fontSize=13,
+            leading=18,
+            spaceAfter=6,
+        )
+        footer_style = ParagraphStyle(
+            "footer", parent=normal, fontSize=9, leading=12, alignment=TA_RIGHT
+        )
+        footer_text = self.paragraph(author, footer_style)
+        width = A4[0] - 36 * mm
+        _, footer_height = footer_text.wrap(width, A4[1])
+        bottom_margin = max(22 * mm, 12 * mm + footer_height + 4 * mm)
+        require(
+            bottom_margin <= A4[1] / 3,
+            "INVALID_CONTENT",
+            422,
+            "작성자 표기를 출력할 공간이 부족합니다.",
+        )
+        doc = SimpleDocTemplate(
+            out,
+            pagesize=A4,
+            leftMargin=18 * mm,
+            rightMargin=18 * mm,
+            topMargin=18 * mm,
+            bottomMargin=bottom_margin,
+            title="Report",
+            author="",
+        )
+        story = [self.paragraph(title, heading), Spacer(1, 6)]
+        for sec in sorted(body["sections"], key=lambda s: s["order"]):
+            story.extend(
+                [
+                    self.paragraph(sec["title"], heading),
+                    self.paragraph(sec["text"], normal),
+                    Spacer(1, 10),
+                ]
+            )
+            tables = sec.get("tables", [])
+            validate_tables(tables)
+            for table in tables:
+                cells = [[self.paragraph(cell, heading) for cell in table["headers"]]]
+                cells.extend(
+                    [self.paragraph(cell, normal) for cell in row]
+                    for row in table["rows"]
+                )
+                block = LongTable(
+                    cells,
+                    colWidths=[(width - 12) / len(table["headers"])]
+                    * len(table["headers"]),
+                    repeatRows=1,
+                    splitByRow=1,
+                    splitInRow=1,
+                )
+                block.setStyle(
+                    TableStyle(
+                        [
+                            ("GRID", (0, 0), (-1, -1), 0.4, colors.grey),
+                            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#eeeeee")),
+                            ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                        ]
+                    )
+                )
+                story.extend([block, Spacer(1, 10)])
+            if sec.get("locations"):
+                story.append(
+                    self.paragraph("근거: " + "; ".join(sec["locations"]), normal)
+                )
+        for action in body.get("followups", []):
+            story.append(self.paragraph(action["description"], normal))
+            if "assignee_name" in action:
+                story.append(
+                    self.paragraph("담당자: " + action["assignee_name"], normal)
+                )
+            if "deadline_at" in action:
+                story.append(self.paragraph("기한: " + action["deadline_at"], normal))
+            if action.get("locations"):
+                story.append(
+                    self.paragraph("근거: " + "; ".join(action["locations"]), normal)
+                )
+
+        def footer(canvas, _doc):
+            footer_text.drawOn(canvas, 18 * mm, 12 * mm)
+
+        doc.build(story, onFirstPage=footer, onLaterPages=footer)
+        return out.getvalue()

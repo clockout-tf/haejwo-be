@@ -1,0 +1,120 @@
+# 가상 계정과 외부 테스트 대역 전용. 실제 자격증명 입력 금지.
+x-app: &app
+  build:
+    context: .
+    dockerfile: Dockerfile
+    args:
+      INSTALL_DEV: 1
+      INSTALL_MODELS: ${INSTALL_MODELS:-0}
+      INSTALL_OBSERVABILITY: ${INSTALL_OBSERVABILITY:-0}
+  environment: &env
+    APP_ENV: test
+    DATABASE_URL: postgresql+psycopg://haejwo:local-test-only@postgres:5432/haejwo
+    REDIS_URL: redis://redis:6379/0
+    ELASTICSEARCH_URL: http://elasticsearch:9200
+    USE_TEST_ADAPTERS: "true"
+    DOCUMENT_INDEX_BACKEND: elasticsearch
+    STORAGE_DIR: /data/storage
+    SESSION_SECRET: local-test-only-secret-do-not-use-production
+    TEST_LOGIN_KEY: local-test-only
+    TEST_RUN_ID: ${HAEJWO_E2E_RUN_ID:-}
+    COOKIE_SECURE: "false"
+    ORIGIN: ${ORIGIN:-http://localhost:8000}
+    OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+  volumes:
+    - files:/data
+  depends_on:
+    postgres:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+    elasticsearch:
+      condition: service_healthy
+services:
+  postgres:
+    image: postgres:18.7
+    environment:
+      POSTGRES_DB: haejwo
+      POSTGRES_USER: haejwo
+      POSTGRES_PASSWORD: local-test-only
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U haejwo -d haejwo"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    volumes:
+      - pg:/var/lib/postgresql
+  redis:
+    image: redis:8.2.11
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+  elasticsearch:
+    build:
+      context: .
+      dockerfile: docker/elasticsearch.Dockerfile
+    environment:
+      discovery.type: single-node
+      xpack.security.enabled: "false"
+      ES_JAVA_OPTS: -Xms512m -Xmx512m
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS 'http://localhost:9200/_cluster/health?wait_for_status=yellow&timeout=5s' >/dev/null && curl -fsS http://localhost:9200/_cat/plugins | grep analysis-nori"]
+      interval: 10s
+      timeout: 8s
+      retries: 30
+    volumes:
+      - es:/usr/share/elasticsearch/data
+  migrate:
+    <<: *app
+    command: ["sh", "-ec", "alembic upgrade head && python -m scripts.seed"]
+  api:
+    <<: *app
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    ports:
+      - "127.0.0.1:${PORT:-8000}:8000"
+    networks:
+      default:
+      integration:
+        aliases: [haejwo-api]
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8000/api/v1/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+  worker:
+    <<: *app
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    command: ["celery", "-A", "app.workers.celery_app:celery_app", "worker", "--loglevel=INFO", "--queues", "control,short", "--concurrency=2", "--hostname=short@%h"]
+  worker-long:
+    <<: *app
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    command: ["celery", "-A", "app.workers.celery_app:celery_app", "worker", "--loglevel=INFO", "--queues", "long", "--concurrency=1", "--hostname=long@%h"]
+  worker-control:
+    <<: *app
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    command: ["celery", "-A", "app.workers.celery_app:celery_app", "worker", "--loglevel=INFO", "--queues", "control", "--concurrency=1", "--hostname=control@%h"]
+  beat:
+    <<: *app
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    command: ["celery", "-A", "app.workers.celery_app:celery_app", "beat", "--loglevel=INFO", "--schedule=/tmp/celerybeat-schedule"]
+volumes:
+  files:
+  pg:
+  es:
+
+networks:
+  integration:
+    external: true
+    name: ${HAEJWO_NETWORK:-haejwo-local-integration}

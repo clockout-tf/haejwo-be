@@ -1,0 +1,584 @@
+from datetime import timedelta
+from email.message import EmailMessage
+from typing import TYPE_CHECKING
+
+from app.core.contracts import dto, page
+from app.core.exceptions import AppError, require
+from app.modules.auth.service import integration
+from app.modules.workflow.service import access
+from app.platform.database.store import UnitOfWork, utc
+from app.platform.storage.files import (
+    ObjectStorage,
+    file_access,
+    file_dto,
+    grant,
+    read_snapshot,
+    ref_snapshot,
+    sha,
+)
+from app.platform.storage.files import read_ref as read_ref
+
+if TYPE_CHECKING:
+    from app.bootstrap import Runtime
+
+Row = dict[str, object]
+FileSnapshot = tuple[str, str, str, str, str, int]
+
+
+def register_approved_delivery(
+    u: UnitOfWork,
+    approval_id: str,
+    revision: Row,
+    recipient: Row,
+    audience_key: str,
+    integration_id: str | None,
+) -> None:
+    from app.modules.workflow.service import register_job
+
+    message = u.add(
+        "delivery_messages",
+        approval_id=approval_id,
+        audience_key=audience_key,
+        message_key=audience_key,
+        sender_integration_id=integration_id,
+        status="pending",
+    )
+    u.add(
+        "delivery_recipients",
+        message_id=message["id"],
+        email=recipient["email"],
+        address_kind=recipient["address_kind"],
+        audience_key=audience_key,
+        delivery_roles={
+            "recipient_role": recipient["recipient_role"],
+            "required_recipient": recipient.get("required_recipient", False),
+        },
+    )
+    register_job(
+        u,
+        "send_message",
+        message["id"],
+        revision["owner_id"],
+        workflow_id=revision["workflow_id"],
+    )
+
+
+def register_approved_storage(
+    u: UnitOfWork, approval_id: str, revision: Row, source_id: str
+) -> None:
+    from app.modules.workflow.service import register_job
+
+    source = u.owner("sources", source_id, revision["owner_id"], "user_id")
+    require(source["purpose"] == "output" and source["status"] == "active")
+    task = u.add(
+        "storage_tasks",
+        approval_id=approval_id,
+        source_id=source_id,
+        status="pending",
+        destination_key=source_id,
+    )
+    register_job(
+        u,
+        "store_backup",
+        task["id"],
+        revision["owner_id"],
+        workflow_id=revision["workflow_id"],
+    )
+
+
+def withdraw_recipient(u: UnitOfWork, actor: str) -> None:
+    for recipient in u.rows(
+        "delivery_recipients", user_id_at_delivery=actor, live=False
+    ):
+        for receipt in u.rows("receipts", recipient_id=recipient["id"], live=False):
+            u.remove("receipts", id=receipt["id"])
+        u.change(
+            "delivery_recipients",
+            {"id": recipient["id"]},
+            email=None,
+            user_id_at_delivery=None,
+            access_state="inaccessible",
+        )
+
+
+def approval_access(u: UnitOfWork, id: str, a: str) -> tuple[Row, Row]:
+    ap = u.get("approvals", id)
+    v = u.get("report_revisions", ap["revision_id"])
+    access(u, v["workflow_id"], a)
+    return ap, v
+
+
+def recipient_dto(u: UnitOfWork, r: Row) -> Row:
+    receipt = u.one("receipts", recipient_id=r["id"])
+    msg = u.get("delivery_messages", r["message_id"])
+    return dto(
+        "RecipientResult",
+        r,
+        delivery_roles=[r["delivery_roles"]["recipient_role"]],
+        registered_at_delivery=bool(r["user_id_at_delivery"]),
+        receipt_id=receipt["id"] if receipt else None,
+        accepted_at=msg["accepted_at"],
+    )
+
+
+def message_dto(u: UnitOfWork, m: Row) -> Row:
+    return dto(
+        "Message",
+        m,
+        recipients=[
+            recipient_dto(u, r)
+            for r in u.rows("delivery_recipients", message_id=m["id"])
+        ],
+    )
+
+
+def owned_effect_job(u: UnitOfWork, actor: str, kind: str, target: str) -> str | None:
+    job = u.one("jobs", owner_id=actor, kind=kind, target_id=target)
+    return job["id"] if job else None
+
+
+def delivery(
+    u: UnitOfWork,
+    a: str,
+    b: dict[str, object] | bytes,
+    p: dict[str, str],
+    q: dict[str, str | int],
+    app: Runtime,
+) -> Row:
+    ap, v = approval_access(u, p["approval_id"], a)
+    messages = u.rows("delivery_messages", approval_id=ap["id"])
+    statuses = {m["status"] for m in messages}
+    status = (
+        "accepted"
+        if statuses == {"accepted"}
+        else "partial"
+        if "accepted" in statuses
+        else "unknown"
+        if "unknown" in statuses
+        else "failed"
+        if statuses == {"failed"}
+        else "blocked"
+        if statuses == {"blocked"}
+        else "pending"
+    )
+    return {
+        "approval_id": ap["id"],
+        "aggregate_status": status,
+        "messages": [
+            {
+                **message_dto(u, m),
+                **(
+                    {"job_id": job_id}
+                    if (job_id := owned_effect_job(u, a, "send_message", m["id"]))
+                    else {}
+                ),
+            }
+            for m in messages
+        ],
+        "storage": [
+            dto(
+                "StorageTask",
+                s,
+                destination_id=s["source_id"],
+                job_id=owned_effect_job(u, a, "store_backup", s["id"]),
+                items=[
+                    dto("StorageItem", x, sha256=x["verified_sha256"])
+                    for x in u.rows("storage_items", storage_task_id=s["id"])
+                ],
+            )
+            for s in u.rows("storage_tasks", approval_id=ap["id"])
+        ],
+    }
+
+
+def frozen_file_refs(
+    u: UnitOfWork, approval_id: str, key: str, *, strict: bool = True
+) -> list[tuple[Row, Row, FileSnapshot]]:
+    """Return current metadata for the approved immutable references, not bytes."""
+    files: list[tuple[Row, Row, FileSnapshot]] = []
+    rows = u.rows(
+        "approval_files", approval_id=approval_id, audience_key=key, live=not strict
+    )
+    for row in rows:
+        try:
+            require(
+                row["access_state"] == "active" and row["expires_at"] > u.timestamp,
+                "ATTACHMENT_UNAVAILABLE",
+            )
+            ref = u.get("file_refs", row["file_ref_id"])
+            snapshot = ref_snapshot(u, ref)
+            require(
+                snapshot[4] == row["frozen_sha256"]
+                and snapshot[5] == row["frozen_size"],
+                "ATTACHMENT_UNAVAILABLE",
+            )
+            if row["role"] == "attachment":
+                source = u.get("document_versions", row["source_version_id"])
+                require(
+                    source["file_ref_id"] == ref["id"]
+                    and source["owner_id"] == ref["owner_id"],
+                    "ATTACHMENT_UNAVAILABLE",
+                )
+        except AppError:
+            if strict:
+                raise AppError("ATTACHMENT_UNAVAILABLE", 409) from None
+            continue
+        files.append((row, ref, snapshot))
+    if strict:
+        require(
+            sum(row["role"] == "pdf" for row, _, _ in files) == 1,
+            "ATTACHMENT_UNAVAILABLE",
+        )
+    return files
+
+
+def send_snapshot(u: UnitOfWork, job: Row) -> Row:
+    message = u.get("delivery_messages", job["target_id"])
+    require(message["status"] in {"pending", "retry_wait", "sending"})
+    approval = u.get("approvals", message["approval_id"])
+    revision = u.get("report_revisions", approval["revision_id"])
+    owner = revision["owner_id"]
+    require(owner == job["owner_id"], "ACCESS_DENIED", 403)
+    sender = u.get("users", owner)
+    require(sender["status"] == "active", "ACCESS_DENIED", 403)
+    it = integration(u, owner, "gmail_send")
+    require(
+        not message["sender_integration_id"]
+        or message["sender_integration_id"] == it["id"],
+        "OAUTH_SCOPE_REQUIRED",
+        403,
+    )
+    recipients = u.rows("delivery_recipients", message_id=message["id"])
+    require(recipients and all(r["email"] for r in recipients), "INVALID_STATE")
+    files = frozen_file_refs(u, approval["id"], message["audience_key"])
+    # A deleted approval_file row is not permission to omit an attachment.
+    from app.modules.report.service import audience
+
+    expected = {
+        ref_id
+        for rec in approval["snapshot"]["delivery_config"]["recipients"]
+        if audience(rec) == message["audience_key"]
+        for ref_id in rec["attachment_ref_ids"]
+    }
+    require(
+        expected == {ref["id"] for row, ref, _ in files if row["role"] == "attachment"},
+        "ATTACHMENT_UNAVAILABLE",
+    )
+    require(
+        sum(f["frozen_size"] for f, _, _ in files if f["role"] == "attachment")
+        <= 20_000_000,
+        "ATTACHMENT_UNAVAILABLE",
+    )
+    return {
+        "message_id": message["id"],
+        "approval_id": approval["id"],
+        "snapshot_sha256": approval["snapshot_sha256"],
+        "integration": it,
+        "sender_email": sender["email"],
+        "recipients": recipients,
+        "files": files,
+    }
+
+
+def render_send(storage: ObjectStorage, snapshot: Row) -> bytes:
+    email = EmailMessage()
+    email["From"] = snapshot["sender_email"]
+    email["Subject"] = "승인 보고서"
+    email["Message-ID"] = f"<{snapshot['message_id']}@haejwo.local>"
+    for kind in ("to", "cc"):
+        addresses = [
+            r["email"] for r in snapshot["recipients"] if r["address_kind"] == kind
+        ]
+        if addresses:
+            email[kind] = ", ".join(addresses)
+    email.set_content("승인된 보고서를 첨부합니다.")
+    for _, ref, facts in snapshot["files"]:
+        data = read_snapshot(storage, facts)
+        typ, sub = ref["media_type"].split("/", 1)
+        email.add_attachment(data, maintype=typ, subtype=sub, filename=ref["filename"])
+    mime = email.as_bytes()
+    require(len(mime) <= 25_000_000, "ATTACHMENT_UNAVAILABLE")
+    return mime
+
+
+def reserve_send_capacity(u: UnitOfWork, integration_row: Row, message_id: str) -> Row:
+    """Serialize the 24-hour allowance for the sending Google account.
+
+    Unknown/sending effects reserve capacity until their attempt is outside the
+    window. Missing attempt evidence never creates a free send reservation.
+    The caller persists sending + effect_started_at in the same transaction.
+    """
+    account_rows = u.rows(
+        "integrations", provider="google", account_ref=integration_row["account_ref"]
+    )
+    locked = [
+        u.one("integrations", id=row["id"], lock=True)
+        for row in sorted(account_rows, key=lambda r: r["id"])
+    ]
+    current = next((r for r in locked if r and r["id"] == integration_row["id"]), None)
+    require(
+        current
+        and current["status"] == "active"
+        and current["granted_scopes"] == integration_row["granted_scopes"],
+        "OAUTH_SCOPE_REQUIRED",
+        403,
+    )
+    cutoff = u.timestamp - timedelta(hours=24)
+    used = 0
+    for row in locked:
+        if not row:
+            continue
+        for msg in u.rows(
+            "delivery_messages", sender_integration_id=row["id"], live=False
+        ):
+            if msg["id"] == message_id:
+                continue
+            if msg["accepted_at"] and utc(msg["accepted_at"]) > cutoff:
+                used += 1
+                continue
+            if msg["status"] not in {"sending", "unknown"}:
+                continue
+            attempts = [
+                attempt
+                for job in u.rows(
+                    "jobs", kind="send_message", target_id=msg["id"], live=False
+                )
+                for attempt in u.rows("job_attempts", job_id=job["id"], live=False)
+                if attempt["effect_started_at"]
+            ]
+            if not attempts or any(
+                utc(attempt["effect_started_at"]) > cutoff for attempt in attempts
+            ):
+                used += 1
+    require(used < 100, "PROVIDER_RATE_LIMIT", 429)
+    return current
+
+
+def prepare_send(
+    u: UnitOfWork,
+    job: Row,
+    app: Runtime,
+    *,
+    snapshot: Row | None = None,
+    mime: bytes | None = None,
+) -> tuple[Row, bytes, dict[str, str | None]]:
+    # The Worker passes pre-rendered, verified bytes. Legacy direct tests use
+    # this same function without preflight; no product entrypoint does so.
+    current = send_snapshot(u, job)
+    if snapshot is not None:
+        require(current == snapshot, "ATTACHMENT_UNAVAILABLE")
+    it = reserve_send_capacity(u, current["integration"], current["message_id"])
+    if mime is None:
+        mime = render_send(app.storage, current)
+    members = {}
+    for recipient in current["recipients"]:
+        user = u.one("users", email=recipient["email"], status="active")
+        members[recipient["id"]] = user["id"] if user else None
+    u.change(
+        "delivery_messages",
+        {"id": current["message_id"]},
+        status="sending",
+        mime_digest=sha(mime),
+        sender_integration_id=it["id"],
+    )
+    return it, mime, members
+
+
+def finalize_send(
+    u: UnitOfWork,
+    job: Row,
+    app: Runtime,
+    provider_id: str,
+    members: dict[str, str | None],
+) -> tuple[str, Row, Row, bool, list[tuple[str, str]]]:
+    m = u.get("delivery_messages", job["target_id"], lock=True)
+    ap = u.get("approvals", m["approval_id"])
+    v = u.get("report_revisions", ap["revision_id"])
+    u.change(
+        "delivery_messages",
+        {"id": m["id"]},
+        status="accepted",
+        accepted_at=u.timestamp,
+        provider_message_id=provider_id,
+    )
+    core_ids = {
+        ap["reviewer_id"],
+        *(f["assignee_id"] for f in ap["snapshot"]["body"]["followups"]),
+    }
+    core_emails = set(ap["snapshot"].get("core_recipient_emails", []))
+    # 구형 승인 기록에는 고정 이메일이 없으므로 저장된 전체 대상 구성과 배정을 대조한다.
+    if "core_recipient_emails" not in ap["snapshot"]:
+        emails = {
+            user["email"].casefold()
+            for user in u.rows("users")
+            if user["id"] in core_ids
+        }
+        core_emails = {
+            rec["email"].casefold()
+            for rec in ap["snapshot"]["delivery_config"]["recipients"]
+            if rec["recipient_role"] == "recipient"
+            and rec["email"].casefold() in emails
+        }
+    core = False
+    receipts = []
+    files = frozen_file_refs(u, ap["id"], m["audience_key"], strict=False)
+    readable_pdf = any(row["role"] == "pdf" for row, _, _ in files)
+    for r in u.rows("delivery_recipients", message_id=m["id"]):
+        user = members.get(r["id"])
+        # The send-time membership snapshot may be stale after a provider
+        # call. Do not grant access to a withdrawn account or a later signup.
+        if user and not u.one("users", id=user, status="active"):
+            user = None
+        u.change(
+            "delivery_recipients",
+            {"id": r["id"]},
+            user_id_at_delivery=user,
+            membership_fixed_at=u.timestamp,
+        )
+        role = r["delivery_roles"]
+        if role["recipient_role"] == "recipient":
+            if core_emails:
+                core = core or r["email"].casefold() in core_emails
+            else:
+                core = core or role["required_recipient"]
+        if user and readable_pdf:
+            for _, ref, _ in files:
+                grant(u, ref, user, f"recipient:{r['id']}")
+            if not u.one("receipts", recipient_id=r["id"]):
+                u.add("receipts", recipient_id=r["id"])
+                receipts.append((user, r["id"]))
+    return m["id"], ap, v, core, receipts
+
+
+def received_access(u: UnitOfWork, a: str, id: str) -> tuple[Row, Row, Row, Row]:
+    r = u.owner("delivery_recipients", id, a, "user_id_at_delivery")
+    m = u.get("delivery_messages", r["message_id"])
+    require(m["status"] == "accepted", "RESOURCE_NOT_FOUND", 404)
+    ap = u.get("approvals", m["approval_id"])
+    v = u.get("report_revisions", ap["revision_id"])
+    require(
+        u.one("users", id=v["owner_id"], status="active") is not None,
+        "RESOURCE_NOT_FOUND",
+        404,
+    )
+    return r, m, ap, v
+
+
+def received(u: UnitOfWork, a: str, id: str) -> Row:
+    r, m, ap, v = received_access(u, a, id)
+    rec = u.one("receipts", recipient_id=id)
+    files = u.rows(
+        "approval_files", approval_id=ap["id"], audience_key=m["audience_key"]
+    )
+    pdf = None
+    attachments = []
+    for f in files:
+        if not f["file_ref_id"]:
+            continue
+        try:
+            ref = file_access(u, a, f["file_ref_id"], required_role=f"recipient:{id}")
+        except AppError as exc:
+            if exc.status != 404:
+                raise
+            continue
+        if f["role"] == "pdf":
+            pdf = file_dto(u, ref)
+        else:
+            attachments.append(file_dto(u, ref))
+    require(pdf is not None, "RESOURCE_NOT_FOUND", 404)
+    return dto(
+        "ReceivedReport",
+        {
+            "recipient_id": id,
+            "approval_id": ap["id"],
+            "revision_id": v["id"],
+            "title": v["title"],
+            "pdf": pdf,
+            "permitted_attachments": attachments,
+            "expires_at": v["expires_at"],
+            "viewed_at": rec["viewed_at"],
+            "confirmed_at": rec["confirmed_at"],
+        },
+    )
+
+
+def get_received(
+    u: UnitOfWork,
+    a: str,
+    b: dict[str, object] | bytes,
+    p: dict[str, str],
+    q: dict[str, str | int],
+    app: Runtime,
+) -> Row:
+    return received(u, a, p["recipient_id"])
+
+
+def list_received(
+    u: UnitOfWork,
+    a: str,
+    b: dict[str, object] | bytes,
+    p: dict[str, str],
+    q: dict[str, str | int],
+    app: Runtime,
+) -> Row:
+    result = []
+    for r in u.rows("delivery_recipients", user_id_at_delivery=a):
+        try:
+            result.append(received(u, a, r["id"]))
+        except AppError as e:
+            if e.status != 404:
+                raise
+    return page(
+        sorted(result, key=lambda row: row["recipient_id"]), q, key="recipient_id"
+    )
+
+
+def record_view(
+    u: UnitOfWork,
+    a: str,
+    b: dict[str, object] | bytes,
+    p: dict[str, str],
+    q: dict[str, str | int],
+    app: Runtime,
+) -> Row:
+    received(u, a, p["recipient_id"])
+    rec = u.one("receipts", recipient_id=p["recipient_id"], lock=True)
+    if not rec["viewed_at"]:
+        u.change("receipts", {"id": rec["id"]}, viewed_at=u.timestamp)
+    return dto("Receipt", u.get("receipts", rec["id"]))
+
+
+def confirm(
+    u: UnitOfWork,
+    a: str,
+    b: dict[str, object] | bytes,
+    p: dict[str, str],
+    q: dict[str, str | int],
+    app: Runtime,
+) -> tuple[Row, str, bool]:
+    received(u, a, p["recipient_id"])
+    rec = u.one("receipts", recipient_id=p["recipient_id"], lock=True)
+    first = rec["confirmed_at"] is None
+    if first:
+        u.change("receipts", {"id": rec["id"]}, confirmed_at=u.timestamp)
+    _, _, ap, _ = received_access(u, a, p["recipient_id"])
+    return dto("Receipt", u.get("receipts", rec["id"])), ap["id"], first
+
+
+OPERATIONS = {
+    "getDelivery": delivery,
+    "getReceivedReport": get_received,
+    "listReceivedReports": list_received,
+    "recordReceiptView": record_view,
+}
+
+
+def record_send_failure(u: UnitOfWork, message_id: str, status: str, code: str) -> None:
+    u.change("delivery_messages", {"id": message_id}, status=status, error_code=code)
+
+
+def approval_effect_ids(u: UnitOfWork, approval_id: str) -> tuple[list[str], list[str]]:
+    return (
+        [m["id"] for m in u.rows("delivery_messages", approval_id=approval_id)],
+        [s["id"] for s in u.rows("storage_tasks", approval_id=approval_id)],
+    )

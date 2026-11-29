@@ -1,0 +1,351 @@
+"""등록된 PC 기기의 실제 파일 조회/읽기 명령과 실행권."""
+
+from __future__ import annotations
+
+import hmac
+import secrets
+from datetime import timedelta
+from typing import TYPE_CHECKING
+
+from app.core.contracts import dto, page
+from app.core.exceptions import AppError as AppError
+from app.core.exceptions import require
+from app.modules.auth.service import token_digest
+from app.modules.workflow.service import register_job
+from app.platform.database.store import utc
+
+if TYPE_CHECKING:
+    from app.bootstrap import Runtime
+    from app.platform.database.store import UnitOfWork
+
+
+def queue(
+    u: UnitOfWork,
+    run: dict,
+    source: dict,
+    action: str,
+    target: dict,
+    *,
+    recovery_key: str | None = None,
+) -> dict:
+    key = f"pc:{run['id']}:{source['id']}:{action}:{target.get('relative_locator', '')}"
+    if recovery_key is not None:
+        key += f":retry:{recovery_key}"
+    old = u.one("pc_commands", command_key=key)
+    if old:
+        return old
+    job = register_job(
+        u,
+        "pc_command",
+        run["id"],
+        run["owner_id"],
+        workflow_id=run["workflow_id"],
+        run_id=run["id"],
+        effect_key=key,
+    )
+    u.change("jobs", {"id": job["id"]}, status="blocked")
+    return u.add(
+        "pc_commands",
+        owner_id=run["owner_id"],
+        job_id=job["id"],
+        device_id=source["device_id"],
+        source_id=source["id"],
+        action=action,
+        status="pending",
+        command_key=key,
+        target=target,
+    )
+
+
+def queue_external_command(
+    u: UnitOfWork, job: dict, source: dict, action: str, key: str, target: dict
+) -> dict:
+    require(action in {"read", "write", "check"})
+    require(
+        source["user_id"] == job["owner_id"]
+        and source["status"] == "active"
+        and source["device_id"] is not None,
+        "SOURCE_ACCESS_FAILED",
+        422,
+    )
+    return u.add(
+        "pc_commands",
+        owner_id=job["owner_id"],
+        job_id=job["id"],
+        device_id=source["device_id"],
+        source_id=source["id"],
+        action=action,
+        status="pending",
+        command_key=key,
+        target=target,
+    )
+
+
+def finish_claim(u: UnitOfWork, command_id: str, body: dict) -> None:
+    u.change(
+        "pc_commands",
+        {"id": command_id},
+        status=body["outcome"],
+        result={key: value for key, value in body.items() if key != "claim_token"},
+        claim_token_digest=None,
+    )
+
+
+def cancel_failed_reads(
+    u: UnitOfWork, actor: str, source_id: str, input_id: str
+) -> None:
+    for command in u.rows("pc_commands", owner_id=actor, source_id=source_id):
+        if (
+            command["action"] == "read"
+            and command["target"].get("input_id") == input_id
+            and command["status"] in {"failed", "expired", "unknown"}
+        ):
+            u.change(
+                "pc_commands",
+                {"id": command["id"]},
+                status="cancelled",
+                claim_token_digest=None,
+                claim_until=None,
+            )
+
+
+def disconnect_source_commands(u: UnitOfWork, source_id: str) -> None:
+    for command in u.rows("pc_commands", source_id=source_id):
+        if command["status"] in {"pending", "claimed"}:
+            status = (
+                "unknown"
+                if command["action"] == "write" and command["status"] == "claimed"
+                else "cancelled"
+            )
+            u.change(
+                "pc_commands",
+                {"id": command["id"]},
+                status=status,
+                claim_token_digest=None,
+            )
+
+
+def expire_claims(
+    u: UnitOfWork,
+) -> list[tuple[str, dict, str | None, str | None]]:
+    """End expired leases without replaying an uncertain write."""
+    effects = []
+    for row in u.rows("pc_commands", status="pending", action="check", lock=True):
+        if (
+            not row["target"].get("original_command_id")
+            or utc(row["created_at"]) + timedelta(minutes=2) > u.timestamp
+        ):
+            continue
+        job = u.one("jobs", id=row["job_id"], lock=True)
+        u.change("pc_commands", {"id": row["id"]}, status="expired")
+        if job and job["status"] == "unknown":
+            effects.append(("check", job, None, None))
+        u.bump(row["owner_id"])
+    for row in u.rows("pc_commands", status="claimed", lock=True):
+        if not row["claim_until"] or row["claim_until"] > u.timestamp:
+            continue
+        # 저장 결과 대조는 새 읽기 명령으로만 복구하고 기존 명령은 종료한다.
+        job = (
+            u.one("jobs", id=row["job_id"], lock=True)
+            if row["action"] == "check"
+            else None
+        )
+        if job and job["kind"] == "store_backup" and job["status"] == "unknown":
+            u.change(
+                "pc_commands",
+                {"id": row["id"]},
+                status="failed",
+                claim_token_digest=None,
+                claim_until=None,
+            )
+            effects.append(("check", job, None, None))
+            continue
+        # 일반 읽기는 새 실행권으로 복구 가능하지만 실제 쓰기 결과는 불명확.
+        status = "unknown" if row["action"] == "write" else "pending"
+        u.change(
+            "pc_commands",
+            {"id": row["id"]},
+            status=status,
+            claim_token_digest=None,
+            claim_until=None,
+        )
+        if status == "unknown":
+            from app.core.exceptions import AppError
+
+            info = AppError(
+                "RESULT_UNKNOWN", 409, external_result="unknown", stage="storage"
+            ).info
+            job = u.one("jobs", id=row["job_id"], lock=True)
+            if job and job["status"] in {"blocked", "unknown", "failed"}:
+                unknown_since = job["unknown_since"] or u.timestamp
+                u.change(
+                    "jobs",
+                    {"id": job["id"]},
+                    status="unknown",
+                    error_code=info["code"],
+                    error_info=info,
+                    unknown_since=unknown_since,
+                    next_reconcile_at=job["next_reconcile_at"]
+                    or (
+                        unknown_since + timedelta(seconds=30)
+                        if not job["reconcile_count"]
+                        else None
+                    ),
+                )
+                if job["kind"] == "store_backup" and row["target"].get(
+                    "storage_item_id"
+                ):
+                    effects.append(
+                        ("write", job, row["target"]["storage_item_id"], info["code"])
+                    )
+        u.bump(row["owner_id"])
+    return effects
+
+
+def begin_collection(u: UnitOfWork, run: dict) -> None:
+    for sid in run["settings_snapshot"]["source_ids"]:
+        s = u.owner("sources", sid, run["owner_id"], "user_id")
+        if s["kind"] == "pc":
+            queue(u, run, s, "list", {})
+        elif s["kind"] == "drive":
+            register_job(
+                u,
+                "collect_document",
+                s["id"],
+                run["owner_id"],
+                workflow_id=run["workflow_id"],
+                run_id=run["id"],
+                input_ref={"discover": True},
+                effect_key=f"discover:{run['id']}:{s['id']}",
+            )
+
+
+def active_device(u: UnitOfWork, a: str, device: str) -> dict:
+    d = u.owner("devices", device, a, "user_id")
+    require(
+        d["revoked_at"] is None
+        and utc(d["last_seen_at"]) + timedelta(seconds=90) > u.timestamp,
+        "PC_OFFLINE",
+    )
+    return d
+
+
+def claimable(u: UnitOfWork, command: dict) -> bool:
+    if command["status"] != "pending" or not command["source_id"]:
+        return False
+    source = u.one("sources", id=command["source_id"], user_id=command["owner_id"])
+    job = u.one("jobs", id=command["job_id"], owner_id=command["owner_id"])
+    if (
+        not source
+        or not job
+        or source["status"] != "active"
+        or source["device_id"] != command["device_id"]
+    ):
+        return False
+    if job["status"] == "blocked":
+        return True
+    return (
+        job["status"] == "unknown"
+        and job["kind"] == "store_backup"
+        and command["action"] == "check"
+        and bool(command["target"].get("original_command_id"))
+        and utc(command["created_at"]) + timedelta(minutes=2) > u.timestamp
+    )
+
+
+def pending_commands(u: UnitOfWork, actor: str, **filters: str) -> list[dict]:
+    return [
+        dto("PcCommand", row)
+        for row in u.rows("pc_commands", owner_id=actor, status="pending", **filters)
+        if claimable(u, row)
+    ]
+
+
+def listing(u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime) -> dict:
+    active_device(u, a, p["device_id"])
+    return page(pending_commands(u, a, device_id=p["device_id"]), q)
+
+
+def claim(u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime) -> dict:
+    active_device(u, a, b["device_id"])
+    c = u.owner("pc_commands", p["command_id"], a, lock=True)
+    s = u.owner("sources", c["source_id"], a, "user_id")
+    require(
+        s["status"] == "active"
+        and c["device_id"] == b["device_id"]
+        and c["status"] == "pending",
+        "PC_COMMAND_CONFLICT",
+    )
+    j = u.owner("jobs", c["job_id"], a)
+    require(claimable(u, c), "PC_COMMAND_CONFLICT")
+    r = u.owner("workflow_runs", j["run_id"], a) if j["run_id"] else None
+    require(not r or r["status"] not in {"ended", "approved"}, "INVALID_STATE")
+    token = secrets.token_urlsafe(32)
+    u.change(
+        "pc_commands",
+        {"id": c["id"]},
+        status="claimed",
+        claim_token_digest=token_digest(token),
+        claim_until=u.timestamp + timedelta(minutes=2),
+    )
+    return {
+        "command": dto("PcCommand", u.get("pc_commands", c["id"])),
+        "claim_token": token,
+    }
+
+
+def safe_path(path: str) -> bool:
+    parts = path.split("/")
+    return 0 < len(parts) <= 6 and all(
+        x
+        and not x.startswith(".")
+        and "\\" not in x
+        and ":" not in x
+        and "\x00" not in x
+        for x in parts
+    )
+
+
+def authorize_result(
+    u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime
+) -> tuple[dict, dict, dict]:
+    active_device(u, a, b["device_id"])
+    c = u.owner("pc_commands", p["command_id"], a, lock=True)
+    require(
+        c["status"] == "claimed"
+        and c["device_id"] == b["device_id"]
+        and utc(c["claim_until"]) > u.timestamp
+        and hmac.compare_digest(
+            c["claim_token_digest"], token_digest(b["claim_token"])
+        ),
+        "PC_COMMAND_CONFLICT",
+    )
+    s = u.owner("sources", c["source_id"], a, "user_id")
+    require(s["status"] == "active", "PC_PERMISSION_REVOKED")
+    j = u.owner("jobs", c["job_id"], a)
+    return c, s, j
+
+
+def finish_collection_command(
+    u: UnitOfWork, command: dict, job: dict, body: dict, code: str | None
+) -> None:
+    finish_claim(u, command["id"], body)
+    outcome = body["outcome"]
+    u.change(
+        "jobs",
+        {"id": job["id"]},
+        status=outcome,
+        error_code=None if outcome == "succeeded" else code,
+    )
+
+
+def fail_collection_command(u: UnitOfWork, run_id: str) -> None:
+    u.change(
+        "workflow_runs",
+        {"id": run_id},
+        status="blocked",
+        blocked_stage="input_collection",
+    )
+
+
+OPERATIONS = {"listPcCommands": listing, "claimPcCommand": claim}

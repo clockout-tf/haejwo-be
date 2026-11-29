@@ -1,0 +1,16 @@
+"""Owned tables eligible for lifecycle maintenance."""
+
+from app.platform.database.retention import RetentionOwner
+
+RETENTION = RetentionOwner(
+    "review",
+    frozenset(
+        {
+            "approval_files",
+            "approvals",
+            "review_assignments",
+            "review_request_outputs",
+            "review_requests",
+        }
+    ),
+)

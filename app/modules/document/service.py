@@ -1,0 +1,976 @@
+from __future__ import annotations
+
+from difflib import SequenceMatcher
+from typing import TYPE_CHECKING
+
+from fastapi.responses import Response
+
+from app.core.contracts import dto, page
+from app.core.exceptions import AppError, require
+from app.modules.workflow.service import (
+    block_collection,
+    close_input_selection,
+    finalize_selection,
+    register_job,
+    reopen_collection,
+    reopen_selection,
+    run_access,
+)
+from app.modules.workflow.service import run_dto as run_dto
+from app.platform.database.store import uid
+from app.platform.storage.files import (
+    clear_staged_object,
+    create_ref,
+    file_access,
+    file_dto,
+    read_ref,
+    ref_snapshot,
+    reserve,
+    settle_reservation,
+    sha,
+    stage,
+    upload_dto,
+)
+
+if TYPE_CHECKING:
+    from app.bootstrap import Runtime
+    from app.modules.document.extraction import ExtractedDocument
+    from app.platform.database.store import UnitOfWork
+    from app.platform.storage.files import PreparedObject
+
+
+def reserve_upload(
+    u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime
+) -> dict:
+    return upload_dto(reserve(u, a, b, app.command_key))
+
+
+def upload_content(
+    u: UnitOfWork,
+    a: str,
+    b: bytes,
+    p: dict,
+    q: dict,
+    app: Runtime,
+    *,
+    prepared: PreparedObject | None = None,
+) -> dict:
+    return stage(u, a, p["upload_id"], b, app.storage, prepared=prepared)
+
+
+def release_upload(
+    u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime
+) -> dict:
+    row = u.owner("upload_reservations", p["upload_id"], a, lock=True)
+    require(row["status"] in {"reserved", "staged", "released"})
+    settle_reservation(u, row, "released")
+    clear_staged_object(u, app.storage, row)
+    return {}
+
+
+def add_recording_input(u: UnitOfWork, run_id: str, recording_id: str) -> None:
+    u.add(
+        "input_items",
+        run_id=run_id,
+        input_key=f"recording:{recording_id}",
+        source_kind="recording",
+        recording_id=recording_id,
+        status="acquiring",
+    )
+    reopen_selection(u, run_id)
+
+
+def add_pc_input(
+    u: UnitOfWork, run_id: str, source_id: str, locator: str, filename: str
+) -> dict | None:
+    key = f"{source_id}:{locator}"
+    if u.one("input_items", run_id=run_id, input_key=key):
+        return None
+    return u.add(
+        "input_items",
+        run_id=run_id,
+        input_key=key,
+        source_kind="pc",
+        source_id=source_id,
+        external_id=locator,
+        client_filename=filename,
+        status="acquiring",
+    )
+
+
+def complete_document_input(u: UnitOfWork, input_id: str, version_id: str) -> None:
+    u.change(
+        "input_items",
+        {"id": input_id},
+        status="valid",
+        document_version_id=version_id,
+        error_code=None,
+        error_info=None,
+    )
+
+
+def complete_recording_input(
+    u: UnitOfWork, recording_id: str, transcript_id: str
+) -> None:
+    item = u.one("input_items", recording_id=recording_id)
+    require(item and item["status"] == "acquiring")
+    u.change(
+        "input_items", {"id": item["id"]}, status="valid", transcript_id=transcript_id
+    )
+
+
+def fail_input(u: UnitOfWork, input_id: str, code: str) -> None:
+    error = AppError(code, 422, stage="input_collection").info
+    u.change(
+        "input_items",
+        {"id": input_id},
+        status="failed",
+        error_code=code,
+        error_info=error,
+    )
+
+
+def retry_failed_input(u: UnitOfWork, input_id: str) -> None:
+    item = u.get("input_items", input_id)
+    require(item["status"] == "failed", "JOB_NOT_RETRYABLE")
+    u.change(
+        "input_items",
+        {"id": input_id},
+        status="acquiring",
+        error_info=None,
+        error_code=None,
+    )
+
+
+def invalidate_source_version(u: UnitOfWork, kind: str, version_id: str) -> None:
+    col = "document_version_id" if kind == "document_versions" else "transcript_id"
+    for item in u.rows("input_items", live=False, **{col: version_id}):
+        if item["status"] == "valid":
+            u.change(
+                "input_items",
+                {"id": item["id"]},
+                status="failed",
+                error_code="SOURCE_ACCESS_FAILED",
+            )
+    if kind == "document_versions":
+        u.change("documents", {"latest_version_id": version_id}, latest_version_id=None)
+
+
+def input_dto(r: dict) -> dict:
+    return dto("InputItem", r, error=r["error_info"])
+
+
+def input_access(u: UnitOfWork, id: str, a: str) -> tuple[dict, dict]:
+    r = u.get("input_items", id, lock=True)
+    run = run_access(u, r["run_id"], a, True)
+    require(
+        run["generation_input_snapshot"] is None
+        and run["status"] in {"collecting", "blocked"}
+    )
+    return r, run
+
+
+def select_input(
+    u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime
+) -> dict:
+    r = run_access(u, p["run_id"], a, True)
+    require(
+        r["generation_input_snapshot"] is None
+        and r["status"] in {"collecting", "blocked"}
+    )
+    require(
+        len(
+            [
+                i
+                for i in u.rows("input_items", run_id=r["id"])
+                if i["status"] != "excluded"
+            ]
+        )
+        < 20,
+        "FILE_COUNT_LIMIT",
+        413,
+    )
+    kind = b["source_kind"]
+    if kind == "direct":
+        require(bool(b.get("client_filename")), "VALIDATION_ERROR", 422)
+    elif kind in {"drive", "pc"}:
+        require(
+            b.get("source_id") in r["settings_snapshot"]["source_ids"]
+            and bool(b.get("external_id")),
+            "VALIDATION_ERROR",
+            422,
+        )
+        source = u.owner("sources", b["source_id"], a, "user_id")
+        require(
+            source["kind"] == kind
+            and source["status"] == "active"
+            and source["purpose"] == "input"
+        )
+    else:
+        rec = u.owner("recordings", b.get("recording_id"), a)
+        require(rec["run_id"] == r["id"])
+        existing = u.one("input_items", run_id=r["id"], recording_id=rec["id"])
+        if existing:
+            return input_dto(existing)
+    item = u.add(
+        "input_items", run_id=r["id"], input_key=app.command_key, status="selected", **b
+    )
+    reopen_selection(u, r["id"])
+    if kind == "drive":
+        u.change("input_items", {"id": item["id"]}, status="acquiring")
+        register_job(
+            u,
+            "collect_document",
+            item["id"],
+            a,
+            workflow_id=r["workflow_id"],
+            run_id=r["id"],
+        )
+    return input_dto(u.get("input_items", item["id"]))
+
+
+def attach_input(
+    u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime
+) -> dict:
+    item, run = input_access(u, p["input_id"], a)
+    upload = u.owner("upload_reservations", b["upload_id"], a, lock=True)
+    require(
+        upload["status"] == "staged"
+        and upload["input_id"] == item["id"]
+        and upload["run_id"] == run["id"]
+        and upload["purpose"] == "input"
+    )
+    u.change(
+        "input_items", {"id": item["id"]}, upload_id=upload["id"], status="acquiring"
+    )
+    register_job(
+        u,
+        "extract_document",
+        item["id"],
+        a,
+        workflow_id=run["workflow_id"],
+        run_id=run["id"],
+        input_ref={"upload_id": upload["id"]},
+        effect_key=f"extract_document:{item['id']}:{upload['id']}",
+    )
+    return input_dto(u.get("input_items", item["id"]))
+
+
+def list_inputs(u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime) -> dict:
+    run_access(u, p["run_id"], a)
+    return page([input_dto(i) for i in u.rows("input_items", run_id=p["run_id"])], q)
+
+
+def collection_pending(u: UnitOfWork, run: dict, ignore_job: str | None = None) -> bool:
+    """실제 탐색과 PC 읽기 완료 판정. 명시 제외된 입력은 대기하지 않는다."""
+    jobs = u.rows("jobs", run_id=run["id"])
+    if any(
+        job["id"] != ignore_job
+        and job["kind"] == "collect_document"
+        and job["input_ref"].get("discover")
+        and job["status"] != "succeeded"
+        for job in jobs
+    ):
+        return True
+    job_ids = {job["id"] for job in jobs}
+    excluded = {
+        item["id"]
+        for item in u.rows("input_items", run_id=run["id"], status="excluded")
+    }
+    for command in u.rows("pc_commands", owner_id=run["owner_id"]):
+        if command["job_id"] not in job_ids:
+            continue
+        if (
+            command["action"] == "read"
+            and command["target"].get("input_id") in excluded
+        ):
+            continue
+        if command["status"] in {"pending", "claimed", "failed", "unknown", "expired"}:
+            return True
+    return False
+
+
+def finalize_collection(
+    u: UnitOfWork,
+    run: dict,
+    app: Runtime,
+    ignore_job: str | None = None,
+) -> bool:
+    if run["input_selection_closed_at"] and not collection_pending(u, run, ignore_job):
+        if not run["selection_finalized_at"]:
+            finalize_selection(u, run["id"])
+        current = u.get("workflow_runs", run["id"])
+        if "automatic" in current["settings_snapshot"]["input_modes"] and not any(
+            i["source_kind"] in {"drive", "pc"} and i["status"] != "excluded"
+            for i in u.rows("input_items", run_id=run["id"])
+        ):
+            block_collection(u, run)
+        return True
+    return False
+
+
+def close_selection(
+    u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime
+) -> str:
+    r = run_access(u, p["run_id"], a, True)
+    require(
+        r["status"] in {"collecting", "blocked"}
+        and r["generation_input_snapshot"] is None
+    )
+    inputs = [
+        i for i in u.rows("input_items", run_id=r["id"]) if i["status"] != "excluded"
+    ]
+    pending = collection_pending(u, r)
+    require(inputs or pending, "ALL_INPUTS_INVALID", 422)
+    require(
+        set(b["input_modes"]) <= set(r["settings_snapshot"]["input_modes"]),
+        "VALIDATION_ERROR",
+        422,
+    )
+    close_input_selection(u, r, b["input_modes"], pending)
+    return r["id"]
+
+
+def resolve_input(
+    u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime
+) -> tuple[dict, str | None]:
+    item, run = input_access(u, p["input_id"], a)
+    ready_run = None
+    if b["action"] == "exclude":
+        u.change(
+            "input_items",
+            {"id": item["id"]},
+            status="excluded",
+            excluded_at=u.timestamp,
+            excluded_by=a,
+        )
+        if finalize_collection(u, run, app):
+            ready_run = run["id"]
+    else:
+        require(item["status"] == "failed")
+        u.change(
+            "input_items",
+            {"id": item["id"]},
+            status="selected",
+            error_code=None,
+            error_info=None,
+        )
+        if item["source_kind"] == "drive":
+            source = u.owner("sources", item["source_id"], a, "user_id")
+            require(source["status"] == "active", "SOURCE_ACCESS_FAILED", 422)
+            u.change("input_items", {"id": item["id"]}, status="acquiring")
+            register_job(
+                u,
+                "collect_document",
+                item["id"],
+                a,
+                workflow_id=run["workflow_id"],
+                run_id=run["id"],
+                effect_key=f"collect_document:{item['id']}:{app.command_key}",
+            )
+        elif item["source_kind"] == "pc":
+            from app.modules.workflow.pc import (
+                active_device,
+                cancel_failed_reads,
+                queue,
+            )
+
+            source = u.owner("sources", item["source_id"], a, "user_id")
+            require(
+                source["status"] == "active" and source["purpose"] == "input",
+                "SOURCE_ACCESS_FAILED",
+                422,
+            )
+            active_device(u, a, source["device_id"])
+            cancel_failed_reads(u, a, source["id"], item["id"])
+            u.change("input_items", {"id": item["id"]}, status="acquiring")
+            reopen_collection(u, run["id"])
+            queue(
+                u,
+                run,
+                source,
+                "read",
+                {"relative_locator": item["external_id"], "input_id": item["id"]},
+                recovery_key=app.command_key,
+            )
+    return input_dto(u.get("input_items", item["id"])), ready_run
+
+
+def report_failure(
+    u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime
+) -> dict:
+    item, run = input_access(u, p["input_id"], a)
+    error = AppError(
+        b["error_code"], 422, stage="input_collection", origin="client"
+    ).info
+    u.change(
+        "input_items",
+        {"id": item["id"]},
+        status="failed",
+        error_code=b["error_code"],
+        error_info=error,
+    )
+    return input_dto(u.get("input_items", item["id"]))
+
+
+def persist_document(
+    u: UnitOfWork,
+    app: Runtime,
+    item: dict,
+    run: dict,
+    data: bytes,
+    name: str,
+    media: str,
+    upload: dict | None = None,
+    prepared_text: ExtractedDocument | None = None,
+    prepared_object: PreparedObject | None = None,
+) -> dict:
+    extracted = (
+        prepared_text
+        if prepared_text is not None
+        else app.adapters.extract(data, name, media)
+    )
+    require(bool(extracted.text.strip()), "EXTRACTION_FAILED", 422)
+    owner = run["owner_id"]
+    doc = None
+    if item["source_id"] and item["external_id"]:
+        doc = u.one(
+            "documents",
+            owner_id=owner,
+            source_id=item["source_id"],
+            external_id=item["external_id"],
+            lock=True,
+        )
+    if not doc:
+        doc = u.add(
+            "documents",
+            owner_id=owner,
+            source_id=item["source_id"],
+            external_id=item["external_id"],
+            title=name,
+            tracked=False,
+        )
+    latest = (
+        u.one("document_versions", id=doc["latest_version_id"])
+        if doc["latest_version_id"]
+        else None
+    )
+    if latest and latest["file_ref_id"]:
+        old = file_dto(u, u.get("file_refs", latest["file_ref_id"]))
+        if old["sha256"] == sha(data):
+            # 같은 원본 버전 재사용 시 새 논리 참조를 만들지 않는다.
+            if upload:
+                settle_reservation(u, upload, "committed", ref_id=latest["file_ref_id"])
+            return latest
+    vid = uid()
+    ref = create_ref(
+        u,
+        app.storage,
+        owner,
+        "source",
+        vid,
+        name,
+        media,
+        data,
+        reservation=upload,
+        prepared=prepared_object,
+    )
+    v = u.add(
+        "document_versions",
+        id=vid,
+        owner_id=owner,
+        document_id=doc["id"],
+        version_no=max(
+            [
+                x["version_no"]
+                for x in u.rows("document_versions", document_id=doc["id"], live=False)
+            ]
+            or [0]
+        )
+        + 1,
+        parent_version_id=doc["latest_version_id"],
+        file_ref_id=ref["id"],
+        extraction_version=extracted.extraction_version,
+        extracted_text=extracted.text,
+        extraction_metadata=extracted.metadata(media),
+    )
+    u.change("documents", {"id": doc["id"]}, latest_version_id=vid)
+    return v
+
+
+def doc_version_dto(u: UnitOfWork, r: dict) -> dict:
+    return dto(
+        "DocumentVersion",
+        r,
+        file=file_dto(u, u.one("file_refs", id=r["file_ref_id"]))
+        if r["file_ref_id"]
+        else None,
+    )
+
+
+def visible_document_versions(u: UnitOfWork, actor: str) -> dict[str, dict]:
+    """Owned versions plus individual live review evidence, never folder access."""
+    versions = {v["id"]: v for v in u.rows("document_versions", owner_id=actor)}
+    for assignment in u.rows("review_assignments", reviewer_id=actor):
+        workflow_id = assignment["workflow_id"]
+        role = f"review:{workflow_id}"
+        for grant in u.rows(
+            "resource_grants", user_id=actor, role=role, resource_kind="file_ref"
+        ):
+            try:
+                ref = file_access(u, actor, grant["resource_id"], required_role=role)
+            except AppError as error:
+                if error.status == 404:
+                    continue
+                raise
+            if ref["kind"] != "source":
+                continue
+            version = u.one(
+                "document_versions", id=ref["resource_id"], file_ref_id=ref["id"]
+            )
+            if version:
+                versions[version["id"]] = version
+    return versions
+
+
+def change_impacts(
+    u: UnitOfWork, doc: dict, actor: str, versions: dict[str, dict]
+) -> list[dict]:
+    """Latest document version against actual frozen references, not title matching."""
+    latest = doc["latest_version_id"]
+    # A reviewer does not automatically gain access to later source versions.
+    if not latest or latest not in versions or doc["owner_id"] != actor:
+        return []
+    previous = {
+        v["id"]
+        for v in versions.values()
+        if v["document_id"] == doc["id"] and v["id"] != latest
+    }
+    if not previous:
+        return []
+    impacts = []
+    for revision in u.rows("report_revisions", owner_id=actor):
+
+        def referenced(item):
+            return {
+                r["version_id"]
+                for r in item.get("source_refs", [])
+                if r["kind"] == "document" and r["version_id"] in previous
+            }
+
+        section_ids = [
+            item["id"] for item in revision["body"]["sections"] if referenced(item)
+        ]
+        followup_keys = [
+            item["action_key"]
+            for item in revision["body"]["followups"]
+            if referenced(item)
+        ]
+        used = referenced(revision) | set().union(
+            *(
+                referenced(item)
+                for item in revision["body"]["sections"] + revision["body"]["followups"]
+            )
+        )
+        if used:
+            impacts.append(
+                {
+                    "report_id": revision["report_id"],
+                    "revision_id": revision["id"],
+                    "section_ids": section_ids,
+                    "followup_keys": followup_keys,
+                    "used_version_ids": sorted(used),
+                    "latest_version_id": latest,
+                }
+            )
+    return sorted(impacts, key=lambda x: x["revision_id"])
+
+
+def list_documents(
+    u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime
+) -> dict:
+    versions = visible_document_versions(u, a)
+    ids = {v["document_id"] for v in versions.values()}
+    rows = []
+    term = q.get("q", "")
+    # An index hit is a candidate only. The live DB projection is re-authorized
+    # and new records remain searchable while the asynchronous index catches up.
+    hits = set()
+    if term:
+        try:
+            hits = app.search.search(a, term)
+        except Exception:
+            import logging
+
+            logging.getLogger("haejwo").warning(
+                "document search projection unavailable; DB fallback"
+            )
+    indexed_documents = {versions[id]["document_id"] for id in hits if id in versions}
+    for d in u.rows("documents"):
+        if d["owner_id"] != a and d["id"] not in ids:
+            continue
+        if term and d["id"] not in ids:
+            continue
+        if (
+            term
+            and d["id"] not in indexed_documents
+            and term.casefold() not in d["title"].casefold()
+        ):
+            continue
+        if d["owner_id"] != a:
+            d = {
+                **d,
+                "source_id": None,
+                "tracked": False,
+                "latest_version_id": d["latest_version_id"]
+                if d["latest_version_id"] in versions
+                else None,
+            }
+        rows.append(
+            dto("Document", d, change_impacts=change_impacts(u, d, a, versions))
+        )
+    # Stable ID cursor; ranking must not change as indexing catches up.
+    return page(sorted(rows, key=lambda d: d["id"]), q)
+
+
+def track(u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime) -> dict:
+    r = u.owner("documents", p["document_id"], a)
+    u.change("documents", {"id": r["id"]}, tracked=b["tracked"])
+    return dto("Document", u.get("documents", r["id"]))
+
+
+def list_versions(
+    u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime
+) -> dict:
+    document_id = p["document_id"]
+    doc = u.one("documents", id=document_id)
+    versions = [
+        v
+        for v in visible_document_versions(u, a).values()
+        if v["document_id"] == document_id
+    ]
+    # The independent version is the permission authority after the parent
+    # has become a minimum relation row. Never expose the cleared parent.
+    require(bool(versions) or (doc and doc["owner_id"] == a), "RESOURCE_NOT_FOUND", 404)
+    return page(
+        [
+            doc_version_dto(u, r)
+            for r in sorted(versions, key=lambda r: (r["version_no"], r["id"]))
+        ],
+        q,
+    )
+
+
+def diff_text(left: str, right: str) -> list[dict[str, str]]:
+    a, b = left.splitlines(), right.splitlines()
+    changes = []
+    for op, i, j, k, right_end in SequenceMatcher(a=a, b=b).get_opcodes():
+        if op != "equal":
+            changes.append(
+                {
+                    "kind": {
+                        "replace": "modified",
+                        "insert": "added",
+                        "delete": "removed",
+                    }[op],
+                    "item_id": str(i),
+                    "before": "\n".join(a[i:j]),
+                    "after": "\n".join(b[k:right_end]),
+                }
+            )
+    return changes
+
+
+def diff_blocks(left: list[dict], right: list[dict]) -> list[dict[str, str]]:
+    from collections import Counter
+
+    before = {block["locator"]: block for block in left}
+    after = {block["locator"]: block for block in right}
+    changes = []
+    old_paragraphs = [b for b in left if b["kind"] == "paragraph"]
+    new_paragraphs = [b for b in right if b["kind"] == "paragraph"]
+    old_counts = Counter(b["text"] for b in old_paragraphs)
+    new_counts = Counter(b["text"] for b in new_paragraphs)
+    # Match unique unchanged paragraphs by content before comparing positions.
+    # Compare relative order so an inserted line alone does not make every
+    # subsequent paragraph look moved. Repeated text remains positional.
+    shared = {
+        text for text, count in old_counts.items() if count == new_counts[text] == 1
+    }
+    old_order = [b["text"] for b in old_paragraphs if b["text"] in shared]
+    new_order = [b["text"] for b in new_paragraphs if b["text"] in shared]
+    old_rank = {text: index for index, text in enumerate(old_order)}
+    new_rank = {text: index for index, text in enumerate(new_order)}
+    positions = {b["text"]: b["locator"] for b in new_paragraphs if b["text"] in shared}
+    for block in old_paragraphs:
+        text = block["text"]
+        if text not in shared:
+            continue
+        locator, target = block["locator"], positions[text]
+        if old_rank[text] != new_rank[text]:
+            changes.append(
+                {
+                    "kind": "moved",
+                    "item_id": locator,
+                    "before": locator,
+                    "after": target,
+                }
+            )
+        before.pop(locator)
+        after.pop(target)
+    for locator in dict.fromkeys([*before, *after]):
+        old, new = before.get(locator), after.get(locator)
+        if old == new:
+            continue
+        kind = "removed" if new is None else "added" if old is None else "modified"
+        old_text = old["text"] if old else ""
+        new_text = new["text"] if new else ""
+        if old and new and old_text == new_text:
+            # A merge can change without changing the visible cell text.
+            def span(b):
+                return f"{b.get('row_span', 1)}x{b.get('column_span', 1)}"
+
+            if span(old) == span(new):
+                continue
+            old_text = f"{old_text} [{span(old)}]"
+            new_text = f"{new_text} [{span(new)}]"
+        changes.append(
+            {"kind": kind, "item_id": locator, "before": old_text, "after": new_text}
+        )
+    return changes
+
+
+def diff_document(
+    u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime
+) -> dict:
+    versions = visible_document_versions(u, a)
+    left_version, r = versions.get(q["left_id"]), versions.get(q["right_id"])
+    require(
+        left_version
+        and r
+        and left_version["document_id"] == r["document_id"] == p["document_id"],
+        "RESOURCE_NOT_FOUND",
+        404,
+    )
+    base = {"left_id": left_version["id"], "right_id": r["id"]}
+    if not left_version["extracted_text"] or not r["extracted_text"]:
+
+        def facts(v):
+            ref = file_access(u, a, v["file_ref_id"]) if v["file_ref_id"] else None
+            blob = u.get("file_blobs", ref["blob_id"]) if ref else None
+            return (
+                f"SHA-256 {blob['sha256']} / {blob['size_bytes']} bytes"
+                if blob
+                else "파일 정보 없음"
+            )
+
+        before, after = facts(left_version), facts(r)
+        return {
+            **base,
+            "mode": "metadata",
+            "changes": [
+                {
+                    "kind": "modified",
+                    "item_id": "file",
+                    "before": before,
+                    "after": after,
+                }
+            ]
+            if before != after
+            else [],
+            "limitation": "본문 추출 불가: 의미·표 구조 비교 없이 파일 정보만 비교합니다.",
+        }
+    left_meta, right_meta = (
+        left_version["extraction_metadata"] or {},
+        r["extraction_metadata"] or {},
+    )
+    if (
+        left_version["extraction_version"] == r["extraction_version"] == "v2"
+        and "blocks" in left_meta
+        and "blocks" in right_meta
+    ):
+        limits = list(
+            dict.fromkeys(
+                [*left_meta.get("limitations", []), *right_meta.get("limitations", [])]
+            )
+        )
+        return {
+            **base,
+            "mode": "paragraph",
+            "changes": diff_blocks(left_meta["blocks"], right_meta["blocks"]),
+            "limitation": "; ".join(limits)
+            or "추출 위치 기준 비교; 원본 레이아웃 전체를 보증하지 않습니다.",
+        }
+    return {
+        **base,
+        "mode": "line",
+        "changes": diff_text(left_version["extracted_text"], r["extracted_text"]),
+        "limitation": "구형 추출 또는 구조 부재: 실제 표 셀·문단 위치는 확인할 수 없습니다.",
+    }
+
+
+def restore_context(
+    u: UnitOfWork, a: str, b: dict, p: dict, *, lock: bool = False
+) -> tuple[dict, dict, dict, dict]:
+    d = u.owner("documents", p["document_id"], a, lock=lock)
+    require(d["latest_version_id"] == b["expected_latest_id"], "REVISION_CONFLICT")
+    v = u.owner("document_versions", b["source_version_id"], a)
+    require(v["document_id"] == d["id"], "RESOURCE_NOT_FOUND", 404)
+    ref = u.owner("file_refs", v["file_ref_id"], a)
+    return d, v, ref, ref_snapshot(u, ref)
+
+
+def restore_document(
+    u: UnitOfWork,
+    a: str,
+    b: dict,
+    p: dict,
+    q: dict,
+    app: Runtime,
+    *,
+    verified: tuple[tuple[str, str, str, str, str, int], bytes, PreparedObject]
+    | None = None,
+) -> dict:
+    d, v, ref, snapshot = restore_context(u, a, b, p, lock=True)
+    require(verified is not None and verified[0] == snapshot, "INVALID_STATE")
+    data, prepared = verified[1:]
+    vid = uid()
+    newref = create_ref(
+        u,
+        app.storage,
+        a,
+        "source",
+        vid,
+        ref["filename"],
+        ref["media_type"],
+        data,
+        prepared=prepared,
+    )
+    new = u.add(
+        "document_versions",
+        id=vid,
+        owner_id=a,
+        document_id=d["id"],
+        version_no=max(
+            x["version_no"]
+            for x in u.rows("document_versions", document_id=d["id"], live=False)
+        )
+        + 1,
+        parent_version_id=d["latest_version_id"],
+        file_ref_id=newref["id"],
+        extraction_version=v["extraction_version"],
+        extracted_text=v["extracted_text"],
+        extraction_metadata=v["extraction_metadata"],
+    )
+    u.change("documents", {"id": d["id"]}, latest_version_id=vid)
+    return doc_version_dto(u, new)
+
+
+def download(
+    u: UnitOfWork,
+    a: str,
+    b: dict,
+    p: dict,
+    q: dict,
+    app: Runtime,
+    *,
+    verified: dict[str, tuple[tuple[str, str, str, str, str, int], bytes]]
+    | None = None,
+) -> Response:
+    ref = file_access(u, a, p["file_ref_id"])
+    from urllib.parse import quote
+
+    require(verified is not None, "RESOURCE_NOT_FOUND", 404)
+    return Response(
+        read_ref(u, app.storage, ref, verified=verified),
+        media_type="application/octet-stream",
+        headers={
+            "Content-Disposition": (
+                f"attachment; filename*=UTF-8''{quote(ref['filename'])}"
+            ),
+            "Cache-Control": "no-store",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
+
+
+OPERATIONS = {
+    "reserveUpload": reserve_upload,
+    "uploadContent": upload_content,
+    "releaseUpload": release_upload,
+    "selectInput": select_input,
+    "attachInputUpload": attach_input,
+    "listInputs": list_inputs,
+    "reportInputFailure": report_failure,
+    "listDocuments": list_documents,
+    "setTracking": track,
+    "listDocumentVersions": list_versions,
+    "diffDocument": diff_document,
+    "restoreDocument": restore_document,
+    "downloadFile": download,
+}
+
+
+def record_input_failure(u: UnitOfWork, input_id: str, info: dict) -> None:
+    u.change(
+        "input_items",
+        {"id": input_id},
+        status="failed",
+        error_code=info["code"],
+        error_info=info,
+    )
+
+
+def register_discovered_inputs(
+    u: UnitOfWork, run: dict, source_id: str, files: list[dict]
+) -> None:
+    """Register new Drive inputs and their acquisition jobs in the same transaction."""
+    existing = u.rows("input_items", run_id=run["id"])
+    new = [
+        file
+        for file in files
+        if not any(
+            item["source_id"] == source_id and item["external_id"] == file["id"]
+            for item in existing
+        )
+    ]
+    require(
+        len([item for item in existing if item["status"] != "excluded"]) + len(new)
+        <= 20,
+        "FILE_COUNT_LIMIT",
+        413,
+    )
+    for file in new:
+        item = u.add(
+            "input_items",
+            run_id=run["id"],
+            input_key=f"{source_id}:{file['id']}",
+            source_kind="drive",
+            source_id=source_id,
+            external_id=file["id"],
+            client_filename=file["name"],
+            status="acquiring",
+        )
+        register_job(
+            u,
+            "collect_document",
+            item["id"],
+            run["owner_id"],
+            workflow_id=run["workflow_id"],
+            run_id=run["id"],
+        )
+
+
+def freeze_input_version(u: UnitOfWork, item: dict) -> dict:
+    from app.core.contracts import digest
+    from app.modules.document.extraction import catalog
+
+    version = u.get("document_versions", item["document_version_id"])
+    return {
+        "input_id": item["id"],
+        "kind": "document",
+        "version_id": version["id"],
+        "extraction_version": version["extraction_version"],
+        "locator": "본문",
+        "catalog_digest": digest(catalog(version)),
+    }

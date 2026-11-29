@@ -1,0 +1,117 @@
+"""Run termination, retry and scheduling compose owner transitions."""
+
+from app.bootstrap import Runtime
+from app.core.exceptions import AppError, require
+from app.modules.document import service as document
+from app.modules.reminder import service as reminder
+from app.modules.report import service as report
+from app.modules.review import service as review
+from app.modules.workflow import service as workflow
+from app.platform.database.store import UnitOfWork
+from app.use_cases.input_flow import try_generation
+
+
+def end_run(u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime) -> dict:
+    result = workflow.end_run(u, a, b, p, q, app)
+    run_id = p["run_id"]
+    for revision_id in report.run_revision_ids(u, run_id):
+        for review_id in review.close_pending_reviews(
+            u, status="cancelled", revision_id=revision_id
+        ):
+            reminder.close_request(u, "review", review_id)
+    report.cancel_run_edits(u, run_id)
+    reminder.close_request(u, "input_recovery", run_id)
+    return result
+
+
+def retry_job(u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime) -> dict:
+    result, input_id = workflow.retry_job(u, a, b, p, q, app)
+    if input_id:
+        document.retry_failed_input(u, input_id)
+    return result
+
+
+def activate_waiting_edit(u: UnitOfWork, run: dict) -> bool:
+    edit_id = workflow.activate_waiting_edit(u, run)
+    if edit_id:
+        report.activate_waiting_session(u, edit_id)
+        return True
+    return False
+
+
+def input_recovery(u: UnitOfWork, owner: str, workflow_id: str, run_id: str) -> None:
+    reminder.create_request(u, owner, workflow_id, "input_recovery", run_id)
+
+
+def schedule_tick(u: UnitOfWork, app: Runtime) -> None:
+    workflow.register_occurrences(u)
+    workflow.activate_occurrences(
+        u, app, activate_waiting_edit, try_generation, input_recovery
+    )
+
+
+def reconcile_unknown(
+    u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime
+) -> dict:
+    j = u.owner("jobs", p["job_id"], a, lock=True)
+    require(j["status"] == "unknown", "INVALID_STATE")
+    if j["kind"] == "store_backup" and b["resolution"] == "request_reconciliation":
+        task = u.get("storage_tasks", j["target_id"])
+        source = u.owner("sources", task["source_id"], a, "user_id")
+        if source["kind"] == "pc":
+            from app.modules.delivery.storage_jobs import queue_pc_reconciliation
+
+            queue_pc_reconciliation(u, j)
+            return workflow.job_dto(u.get("jobs", j["id"]))
+    # 사용자 선언으로 접수/미접수를 확정할 수 없다. 테스트 제공자는 로컬 파일의 존재로만 접수를 확인한다.
+    if (
+        app.config.use_test_adapters
+        and j["kind"] == "send_message"
+        and b["resolution"] == "request_reconciliation"
+    ):
+        from app.use_cases.delivery_flow import finalize_send
+
+        path = app.adapters.root / f"{j['target_id']}.eml"
+        attempt = u.one("job_attempts", job_id=j["id"], lease_epoch=j["lease_epoch"])
+        if (
+            path.is_file()
+            and attempt
+            and attempt["recipient_membership_snapshot"] is not None
+        ):
+            finalize_send(
+                u,
+                j,
+                app,
+                "test-accepted-" + j["target_id"],
+                attempt["recipient_membership_snapshot"],
+            )
+            workflow.complete_local_reconciliation(u, j)
+            return workflow.job_dto(u.get("jobs", j["id"]))
+    # 사용자 진술은 성공 증거가 아니다. Worker가 기존 접수 ID/해시만 대조한다.
+    if b["resolution"] == "request_reconciliation":
+        from app.modules.workflow.jobs import RECONCILE_DELAYS as DELAYS
+        from app.workers.reconciliation import prepare
+
+        require(
+            j["reconcile_count"] < len(DELAYS),
+            "RESULT_UNKNOWN",
+            409,
+            "대조 횟수 상한에 도달했습니다.",
+        )
+        if prepare(u, j, app) is not None:
+            from app.modules.workflow.jobs import schedule_reconciliation
+
+            schedule_reconciliation(u, j["id"], u.timestamp)
+            return workflow.job_dto(u.get("jobs", j["id"]))
+    raise AppError(
+        "RESULT_UNKNOWN",
+        409,
+        "검증 가능한 제공자 근거가 없어 결과 불명확 상태를 유지합니다.",
+    )
+
+
+OPERATIONS = {
+    "endRun": end_run,
+    "retryJob": retry_job,
+    "reconcileUnknown": reconcile_unknown,
+}

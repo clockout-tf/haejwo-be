@@ -1,0 +1,18 @@
+"""Owned tables eligible for lifecycle maintenance."""
+
+from app.platform.database.retention import RetentionOwner
+
+RETENTION = RetentionOwner(
+    "settings",
+    frozenset(
+        {
+            "absence_periods",
+            "channel_destinations",
+            "devices",
+            "report_templates",
+            "settings_change_records",
+            "sources",
+            "user_settings",
+        }
+    ),
+)

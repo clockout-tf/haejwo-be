@@ -1,0 +1,74 @@
+# Standalone production app profile. External databases and ingress are provisioned separately.
+x-app: &app
+  image: ${HAEJWO_BACKEND_IMAGE:?Set HAEJWO_BACKEND_IMAGE}
+  build:
+    context: .
+    args:
+      INSTALL_DEV: 0
+      INSTALL_MODELS: 1
+  environment: &app-env
+    APP_ENV: production
+    USE_TEST_ADAPTERS: "false"
+    COOKIE_SECURE: "true"
+    HF_HOME: /var/cache/haejwo/huggingface
+    XDG_CACHE_HOME: /var/cache/haejwo
+    TORCH_HOME: /var/cache/haejwo/torch
+    ORIGIN: ${HAEJWO_ORIGIN:?Set the public HTTPS origin}
+    S3_BUCKET: ${HAEJWO_S3_BUCKET:?Set the storage bucket}
+    KMS_KEY_ID: ${HAEJWO_KMS_KEY_ID:?Set the encryption key ID}
+    BACKUP_SIGNING_KEY_ID: ${HAEJWO_BACKUP_SIGNING_KEY_ID:?Set the signing key ID}
+    BACKUP_VERIFY_KEY_IDS: ${HAEJWO_BACKUP_VERIFY_KEY_IDS:?Set allowed verification key IDs}
+    AI_CONTEXT_LIMIT: ${HAEJWO_AI_CONTEXT_LIMIT:?Set model context limit}
+    AI_INPUT_PRICE_MICROUSD_PER_MILLION: ${HAEJWO_AI_INPUT_PRICE:?Set input price}
+    AI_OUTPUT_PRICE_MICROUSD_PER_MILLION: ${HAEJWO_AI_OUTPUT_PRICE:?Set output price}
+    REVIEW_AI_CONTEXT_LIMIT: ${HAEJWO_REVIEW_AI_CONTEXT_LIMIT:?Set review model context limit}
+    REVIEW_AI_INPUT_PRICE_MICROUSD_PER_MILLION: ${HAEJWO_REVIEW_AI_INPUT_PRICE:?Set review input price}
+    REVIEW_AI_OUTPUT_PRICE_MICROUSD_PER_MILLION: ${HAEJWO_REVIEW_AI_OUTPUT_PRICE:?Set review output price}
+  secrets:
+    - database_url
+    - redis_url
+    - elasticsearch_url
+    - session_secret
+    - google_client_id
+    - google_client_secret
+    - openai_api_key
+  volumes: [model-cache:/var/cache/haejwo]
+  restart: unless-stopped
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  networks: [application]
+services:
+  api:
+    <<: *app
+    networks:
+      application:
+        aliases: [haejwo-api]
+    ports: ["127.0.0.1:${HAEJWO_BACKEND_PORT:-8000}:8000"]
+  worker:
+    <<: *app
+    command: [celery, -A, "app.workers.celery_app:celery_app", worker, --loglevel=INFO, --queues, "control,short", --concurrency=2, --hostname=short@%h]
+  worker-long:
+    <<: *app
+    command: [celery, -A, "app.workers.celery_app:celery_app", worker, --loglevel=INFO, --queues, long, --concurrency=1, --hostname=long@%h]
+  worker-control:
+    <<: *app
+    command: [celery, -A, "app.workers.celery_app:celery_app", worker, --loglevel=INFO, --queues, control, --concurrency=1, --hostname=control@%h]
+  beat:
+    <<: *app
+    command: [celery, -A, "app.workers.celery_app:celery_app", beat, --loglevel=INFO, --schedule=/tmp/celerybeat-schedule]
+secrets:
+  database_url: {file: "${HAEJWO_DATABASE_URL_FILE:?Set database URL secret file}"}
+  redis_url: {file: "${HAEJWO_REDIS_URL_FILE:?Set Redis URL secret file}"}
+  elasticsearch_url: {file: "${HAEJWO_ELASTICSEARCH_URL_FILE:?Set Elasticsearch URL secret file}"}
+  session_secret: {file: "${HAEJWO_SESSION_SECRET_FILE:?Set session secret file}"}
+  google_client_id: {file: "${HAEJWO_GOOGLE_CLIENT_ID_FILE:?Set Google client ID secret file}"}
+  google_client_secret: {file: "${HAEJWO_GOOGLE_CLIENT_SECRET_FILE:?Set Google client secret file}"}
+  openai_api_key: {file: "${HAEJWO_OPENAI_API_KEY_FILE:?Set OpenAI key secret file}"}
+networks:
+  application:
+    external: true
+    name: ${HAEJWO_NETWORK:?Set shared application network}
+volumes:
+  model-cache: {}

@@ -1,0 +1,477 @@
+"""Job lease, dispatch and result state transitions owned by workflow."""
+
+from __future__ import annotations
+
+from contextlib import contextmanager
+from datetime import datetime, timedelta
+from random import uniform
+from threading import Event, Thread
+from typing import TYPE_CHECKING, Generator
+
+from app.core.exceptions import AppError, require
+from app.platform.database.store import UnitOfWork, utc
+
+if TYPE_CHECKING:
+    from app.bootstrap import Runtime
+
+EXTERNAL = {"send_message", "generate_report", "check_report", "store_backup", "notify"}
+# (시도 최대 시간, 실행권, 갱신 간격) — 상태 전이 6.3
+JOB_LIMITS = {
+    **{k: (60, 60, 15) for k in ("notify", "validate_evidence", "index_document")},
+    "send_message": (90, 120, 30),
+    **{
+        k: (300, 180, 45)
+        for k in (
+            "collect_document",
+            "track_document",
+            "store_backup",
+            "check_backup",
+            "pc_command",
+            "discover_drive",
+        )
+    },
+    **{
+        k: (600, 180, 45) for k in ("extract_document", "prepare_pdf", "prepare_backup")
+    },
+    **{k: (210, 180, 45) for k in ("generate_report", "check_report")},
+    "transcribe": (9000, 180, 45),
+    "purge_data": (150, 120, 30),
+}
+
+
+def limits(job: dict) -> tuple[int, int, int]:
+    return JOB_LIMITS.get(job["kind"], (300, 180, 45))
+
+
+RECONCILE_DELAYS = (30, 120, 600)
+
+
+def first_check(kind: str, now: datetime) -> datetime | None:
+    return (
+        now + timedelta(seconds=RECONCILE_DELAYS[0])
+        if kind in {"send_message", "store_backup", "notify"}
+        else None
+    )
+
+
+def renew_lease(u: UnitOfWork, j: dict) -> bool:
+    row = u.one("jobs", id=j["id"], lock=True)
+    if (
+        not row
+        or row["status"] != "running"
+        or row["lease_epoch"] != j["lease_epoch"]
+        or row["lease_owner"] != j["lease_owner"]
+        or row["lease_until"] <= u.timestamp
+    ):
+        return False
+    att = u.one("job_attempts", id=j["attempt_id"])
+    if not att or att["started_at"] + timedelta(seconds=limits(row)[0]) <= u.timestamp:
+        return False
+    if not u.one("users", id=row["owner_id"], status="active"):
+        return False
+    u.change(
+        "jobs",
+        {"id": row["id"]},
+        lease_until=u.timestamp + timedelta(seconds=limits(row)[1]),
+    )
+    return True
+
+
+def reserve_dispatch_jobs(u: UnitOfWork) -> list[str]:
+    """Bound each queue batch; first take one oldest job per owner."""
+    import sqlalchemy as sa
+
+    table = u.table("jobs")
+    due = sa.and_(
+        table.c.status.in_(["pending", "retry_wait"]),
+        table.c.access_state == "active",
+        table.c.expires_at > u.timestamp,
+        *(
+            sa.or_(table.c[key].is_(None), table.c[key] <= u.timestamp)
+            for key in ("next_attempt_at", "next_dispatch_at", "dispatch_until")
+        ),
+    )
+    ids = []
+    for long in (False, True):
+        queue = table.c.kind.in_(["transcribe", "extract_document"])
+        ranked = (
+            sa.select(
+                table.c.id,
+                table.c.created_at,
+                sa.func.row_number()
+                .over(
+                    partition_by=table.c.owner_id,
+                    order_by=(table.c.created_at, table.c.id),
+                )
+                .label("turn"),
+            )
+            .where(due, queue if long else ~queue)
+            .subquery()
+        )
+        candidates = (
+            sa.select(ranked.c.id)
+            .order_by(ranked.c.turn, ranked.c.created_at, ranked.c.id)
+            .limit(32)
+        )
+        rows = (
+            u.connection.execute(
+                sa.select(table.c.id)
+                .where(table.c.id.in_(candidates), due)
+                .order_by(table.c.id)
+                .with_for_update(skip_locked=True)
+            )
+            .scalars()
+            .all()
+        )
+        for job_id in rows:
+            u.change(
+                "jobs",
+                {"id": job_id},
+                dispatch_until=u.timestamp + timedelta(seconds=15),
+            )
+        ids.extend(rows)
+    return ids
+
+
+def mark_job_published(u: UnitOfWork, job_id: str) -> None:
+    row = u.one("jobs", id=job_id, lock=True)
+    if row:
+        u.change(
+            "jobs",
+            {"id": job_id},
+            last_published_at=u.timestamp,
+            next_dispatch_at=u.timestamp + timedelta(seconds=30),
+            dispatch_until=None,
+        )
+
+
+def claim_job(u: UnitOfWork, job_id: str, worker: str) -> dict | None:
+    j = u.one("jobs", id=job_id)
+    if not j:
+        return None
+    owner = u.one("users", id=j["owner_id"], lock=True)
+    j = u.one("jobs", id=job_id, lock=True)
+    if (
+        not j
+        or j["status"] not in {"pending", "retry_wait"}
+        or (j["next_attempt_at"] and utc(j["next_attempt_at"]) > u.timestamp)
+    ):
+        return None
+    if not owner or owner["status"] != "active":
+        return None
+    if j["kind"] in {"generate_report", "check_report"} and any(
+        x["id"] != job_id
+        and x["kind"] in {"generate_report", "check_report"}
+        and x["status"] in {"running", "unknown"}
+        for x in u.rows("jobs", owner_id=j["owner_id"])
+    ):
+        return None
+    epoch = j["lease_epoch"] + 1
+    attempt = j["attempt_count"] + 1
+    if attempt > 3:
+        return None
+    u.change(
+        "jobs",
+        {"id": job_id},
+        status="running",
+        lease_owner=worker,
+        lease_epoch=epoch,
+        lease_until=u.timestamp + timedelta(seconds=limits(j)[1]),
+        attempt_count=attempt,
+        dispatch_until=None,
+    )
+    att = u.add(
+        "job_attempts",
+        job_id=job_id,
+        recovery_round=j["recovery_round"],
+        attempt_no=attempt,
+        lease_epoch=epoch,
+        started_at=u.timestamp,
+    )
+    return {**u.get("jobs", job_id), "attempt_id": att["id"]}
+
+
+def live_job(u: UnitOfWork, j: dict) -> dict:
+    owner = u.get("users", j["owner_id"], lock=True)
+    row = u.get("jobs", j["id"], lock=True)
+    require(row["owner_id"] == owner["id"] and owner["status"] == "active")
+    require(
+        row["status"] == "running"
+        and row["lease_epoch"] == j["lease_epoch"]
+        and row["lease_owner"] == j["lease_owner"]
+        and utc(row["lease_until"]) > u.clock()
+    )
+    attempt = u.get("job_attempts", j["attempt_id"])
+    require(
+        attempt["started_at"] + timedelta(seconds=limits(row)[0]) > u.clock(),
+        "JOB_TIMEOUT",
+        504,
+    )
+    return row
+
+
+def success(u: UnitOfWork, j: dict, result: dict | list | str | None) -> None:
+    live_job(u, j)
+    u.change(
+        "jobs",
+        {"id": j["id"]},
+        status="succeeded",
+        result_ref=result,
+        lease_owner=None,
+        lease_until=None,
+        error_code=None,
+        error_info=None,
+    )
+    u.change(
+        "job_attempts",
+        {"id": j["attempt_id"]},
+        finished_at=u.timestamp,
+        outcome="succeeded",
+    )
+    u.bump(j["owner_id"])
+
+
+def fail_job(
+    u: UnitOfWork, j: dict, error: AppError, *, use_test_adapters: bool
+) -> tuple[dict, str, dict] | None:
+    u.lock_users(j["owner_id"])
+    row = u.one("jobs", id=j["id"], lock=True)
+    if not row or row["status"] != "running" or row["lease_epoch"] != j["lease_epoch"]:
+        return
+    info = error.info
+    unknown = info["external_result"] == "unknown"
+    retry = info["retryable"] and not unknown and row["attempt_count"] < 3
+    status = (
+        "unknown"
+        if unknown
+        else "retry_wait"
+        if retry
+        else "blocked"
+        if info["code"]
+        in {
+            "OAUTH_SCOPE_REQUIRED",
+            "AI_PROVIDER_CONFIG_UNAVAILABLE",
+            "AI_COST_LIMIT",
+            "AI_INPUT_LIMIT",
+        }
+        else "failed"
+    )
+    delay = max(
+        uniform(5, 6) if row["attempt_count"] == 1 else uniform(15, 18),
+        getattr(error, "retry_after_seconds", 0),
+    )
+    u.change(
+        "jobs",
+        {"id": row["id"]},
+        status=status,
+        lease_owner=None,
+        lease_until=None,
+        error_code=info["code"],
+        error_info=info,
+        next_attempt_at=u.timestamp + timedelta(seconds=delay) if retry else None,
+        next_dispatch_at=u.timestamp + timedelta(seconds=delay) if retry else None,
+        unknown_since=u.timestamp if unknown else None,
+        next_reconcile_at=first_check(row["kind"], u.timestamp) if unknown else None,
+        reconcile_count=0,
+    )
+    u.change(
+        "job_attempts",
+        {"id": j["attempt_id"]},
+        finished_at=u.timestamp,
+        outcome="unknown" if unknown else "failed",
+        error_code=info["code"],
+        error_info=info,
+    )
+    if row["kind"] in {"generate_report", "check_report"} and not use_test_adapters:
+        from app.modules.workflow.ai_usage import failed_usage
+
+        failed_usage(u, j["attempt_id"])
+    return row, status, info
+
+
+def recover_expired_jobs(
+    u: UnitOfWork, *, use_test_adapters: bool
+) -> list[tuple[dict, str, dict]]:
+    failures = []
+    # Lock the captured owners before locking their jobs. New claims are
+    # processed on the next sweep instead of acquiring an unexpected owner.
+    candidates = u.rows("jobs", status="running")
+    u.lock_users(*(j["owner_id"] for j in candidates))
+    for candidate in sorted(candidates, key=lambda row: row["id"]):
+        j = u.one("jobs", id=candidate["id"], status="running", lock=True)
+        if not j or j["owner_id"] != candidate["owner_id"]:
+            continue
+        attempt = u.one("job_attempts", job_id=j["id"], lease_epoch=j["lease_epoch"])
+        lease_live = j["lease_until"] and utc(j["lease_until"]) > u.timestamp
+        within_deadline = (
+            attempt
+            and attempt["started_at"] + timedelta(seconds=limits(j)[0]) > u.timestamp
+        )
+        if lease_live and within_deadline:
+            continue
+        unknown = bool(attempt and attempt["effect_started_at"])
+        status = (
+            "unknown" if unknown else "pending" if j["attempt_count"] < 3 else "failed"
+        )
+        err = AppError(
+            "RESULT_UNKNOWN" if unknown else "JOB_TIMEOUT",
+            409 if unknown else 504,
+            external_result="unknown" if unknown else "not_started",
+            retryable=not unknown,
+            owner="backend",
+        ).info
+        u.change(
+            "jobs",
+            {"id": j["id"]},
+            status=status,
+            lease_owner=None,
+            lease_until=None,
+            next_attempt_at=u.timestamp if status == "pending" else None,
+            next_dispatch_at=u.timestamp if status == "pending" else None,
+            unknown_since=u.timestamp if unknown else None,
+            next_reconcile_at=first_check(j["kind"], u.timestamp) if unknown else None,
+            reconcile_count=0,
+            error_code=err["code"],
+            error_info=err,
+        )
+        if attempt:
+            u.change(
+                "job_attempts",
+                {"id": attempt["id"]},
+                finished_at=u.timestamp,
+                outcome="unknown" if unknown else "failed",
+                error_code=err["code"],
+                error_info=err,
+            )
+            if (
+                j["kind"] in {"generate_report", "check_report"}
+                and not use_test_adapters
+            ):
+                from app.modules.workflow.ai_usage import failed_usage
+
+                failed_usage(u, attempt["id"])
+        failures.append((j, status, err))
+    return failures
+
+
+def record_send_start(u: UnitOfWork, attempt_id: str, members: dict) -> None:
+    u.change(
+        "job_attempts",
+        {"id": attempt_id},
+        effect_started_at=u.timestamp,
+        recipient_membership_snapshot=members,
+    )
+
+
+def block_job_run(u: UnitOfWork, run_id: str, stage: str) -> None:
+    require(stage in {"input_collection", "generation", "check"})
+    u.change("workflow_runs", {"id": run_id}, status="blocked", blocked_stage=stage)
+
+
+def schedule_reconciliation(
+    u: UnitOfWork, job_id: str, next_at: datetime | None, *, count: int | None = None
+) -> None:
+    values = {"next_reconcile_at": next_at}
+    if count is not None:
+        require(0 <= count <= len(RECONCILE_DELAYS))
+        values["reconcile_count"] = count
+    u.change("jobs", {"id": job_id}, **values)
+
+
+def _finish_reconciled_attempt(u: UnitOfWork, job: dict) -> None:
+    attempt = u.one("job_attempts", job_id=job["id"], lease_epoch=job["lease_epoch"])
+    require(attempt is not None)
+    u.change(
+        "job_attempts",
+        {"id": attempt["id"]},
+        outcome="succeeded",
+        error_code=None,
+        error_info=None,
+        finished_at=u.timestamp,
+    )
+    u.bump(job["owner_id"])
+
+
+def resume_reconciled_job(u: UnitOfWork, job: dict, status: str) -> None:
+    require(status in {"pending", "failed"})
+    can_continue = status == "pending"
+    error = (
+        None
+        if can_continue
+        else AppError(
+            "JOB_TIMEOUT",
+            504,
+            stage="storage",
+            retryable=True,
+            external_result="confirmed_failure",
+        ).info
+    )
+    u.change(
+        "jobs",
+        {"id": job["id"]},
+        status=status,
+        next_reconcile_at=None,
+        next_attempt_at=u.timestamp if can_continue else None,
+        next_dispatch_at=u.timestamp if can_continue else None,
+        error_code=error["code"] if error else None,
+        error_info=error,
+        unknown_since=None,
+        lease_owner=None,
+        lease_until=None,
+    )
+    _finish_reconciled_attempt(u, job)
+
+
+def record_reconciled_job(u: UnitOfWork, job: dict) -> None:
+    u.change(
+        "jobs",
+        {"id": job["id"]},
+        status="succeeded",
+        result_ref=job["target_id"],
+        next_reconcile_at=None,
+        error_code=None,
+        error_info=None,
+    )
+    _finish_reconciled_attempt(u, job)
+
+
+def renew(runtime: Runtime, j: dict) -> bool:
+    with runtime.engine.begin() as conn:
+        return renew_lease(UnitOfWork(conn), j)
+
+
+@contextmanager
+def renewal(runtime: Runtime, j: dict) -> Generator[None, None, None]:
+    stop = Event()
+
+    def heartbeat():
+        while not stop.wait(limits(j)[2]):
+            try:
+                if not renew(runtime, j):
+                    return
+            except Exception:
+                # Failed lease renewal is checked again before storing results.
+                return
+
+    thread = Thread(target=heartbeat, daemon=True)
+    thread.start()
+    try:
+        yield
+    finally:
+        stop.set()
+        thread.join(timeout=1)
+
+
+def remove_membership_identity(u: UnitOfWork, actor: str) -> None:
+    """Retain the delivery-time record without a withdrawn account ID."""
+    for attempt in u.rows("job_attempts", live=False):
+        members = attempt["recipient_membership_snapshot"]
+        if isinstance(members, dict) and actor in members.values():
+            u.change(
+                "job_attempts",
+                {"id": attempt["id"]},
+                recipient_membership_snapshot={
+                    key: None if value == actor else value
+                    for key, value in members.items()
+                },
+            )

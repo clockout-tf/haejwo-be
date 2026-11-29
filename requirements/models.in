@@ -1,0 +1,3 @@
+# Generated from pyproject.toml; not a lock file.
+faster-whisper==1.2.1
+docling==2.154.0

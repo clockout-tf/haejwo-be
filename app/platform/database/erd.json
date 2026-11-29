@@ -1,0 +1,5474 @@
+{
+  "users": {
+    "columns": {
+      "id": {
+        "type": "uuid",
+        "pk": true,
+        "unique": false,
+        "nullable": false
+      },
+      "google_sub": {
+        "type": "text",
+        "pk": false,
+        "unique": true,
+        "nullable": false
+      },
+      "email": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "display_name": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "status": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "state_version": {
+        "type": "bigint",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "created_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      }
+    },
+    "unique": []
+  },
+  "sessions": {
+    "columns": {
+      "id": {
+        "type": "uuid",
+        "pk": true,
+        "unique": false,
+        "nullable": false
+      },
+      "user_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": false,
+        "fk": [
+          "users",
+          "id",
+          "RESTRICT"
+        ]
+      },
+      "token_digest": {
+        "type": "text",
+        "pk": false,
+        "unique": true,
+        "nullable": false
+      },
+      "expires_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "revoked_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "created_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "last_activity_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      }
+    },
+    "unique": []
+  },
+  "organizations": {
+    "columns": {
+      "id": {
+        "type": "uuid",
+        "pk": true,
+        "unique": false,
+        "nullable": false
+      },
+      "name": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      }
+    },
+    "unique": []
+  },
+  "org_memberships": {
+    "columns": {
+      "id": {
+        "type": "uuid",
+        "pk": true,
+        "unique": false,
+        "nullable": false
+      },
+      "org_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": false,
+        "fk": [
+          "organizations",
+          "id",
+          "RESTRICT"
+        ]
+      },
+      "user_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": false,
+        "fk": [
+          "users",
+          "id",
+          "RESTRICT"
+        ]
+      },
+      "is_admin": {
+        "type": "boolean",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "active": {
+        "type": "boolean",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "created_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "updated_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      }
+    },
+    "unique": [
+      [
+        "org_id",
+        "user_id"
+      ]
+    ]
+  },
+  "integrations": {
+    "columns": {
+      "id": {
+        "type": "uuid",
+        "pk": true,
+        "unique": false,
+        "nullable": false
+      },
+      "user_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": false,
+        "fk": [
+          "users",
+          "id",
+          "RESTRICT"
+        ]
+      },
+      "provider": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "account_ref": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "granted_scopes": {
+        "type": "jsonb",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "encrypted_credentials": {
+        "type": "jsonb",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "status": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "expires_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "created_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "updated_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      }
+    },
+    "unique": []
+  },
+  "settings_change_records": {
+    "columns": {
+      "id": {
+        "type": "uuid",
+        "pk": true,
+        "unique": false,
+        "nullable": false
+      },
+      "user_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": false,
+        "fk": [
+          "users",
+          "id",
+          "RESTRICT"
+        ]
+      },
+      "changed_by": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": true,
+        "fk": [
+          "users",
+          "id",
+          "SET NULL"
+        ]
+      },
+      "kind": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "affected_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "change_summary": {
+        "type": "jsonb",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "reason": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "created_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "expires_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "access_state": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      }
+    },
+    "unique": []
+  },
+  "user_settings": {
+    "columns": {
+      "user_id": {
+        "type": "uuid",
+        "pk": true,
+        "unique": false,
+        "nullable": false,
+        "fk": [
+          "users",
+          "id",
+          "RESTRICT"
+        ]
+      },
+      "settings_version": {
+        "type": "bigint",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "timezone": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "defaults": {
+        "type": "jsonb",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "alarm_interval_min": {
+        "type": "integer",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "sound_enabled": {
+        "type": "boolean",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "all_alerts_excluded": {
+        "type": "boolean",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "deletion_default": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "version_display": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "guide_progress": {
+        "type": "jsonb",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "created_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "updated_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      }
+    },
+    "unique": []
+  },
+  "absence_periods": {
+    "columns": {
+      "id": {
+        "type": "uuid",
+        "pk": true,
+        "unique": false,
+        "nullable": false
+      },
+      "user_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": false,
+        "fk": [
+          "users",
+          "id",
+          "RESTRICT"
+        ]
+      },
+      "start_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "end_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "absence_type": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "timezone": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "changed_by": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": true,
+        "fk": [
+          "users",
+          "id",
+          "SET NULL"
+        ]
+      },
+      "change_reason": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "created_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "updated_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      }
+    },
+    "unique": []
+  },
+  "report_templates": {
+    "columns": {
+      "id": {
+        "type": "uuid",
+        "pk": true,
+        "unique": false,
+        "nullable": false
+      },
+      "template_key": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "version": {
+        "type": "integer",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "schema": {
+        "type": "jsonb",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "enabled": {
+        "type": "boolean",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "created_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      }
+    },
+    "unique": [
+      [
+        "template_key",
+        "version"
+      ]
+    ]
+  },
+  "devices": {
+    "columns": {
+      "id": {
+        "type": "uuid",
+        "pk": true,
+        "unique": false,
+        "nullable": false
+      },
+      "user_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": false,
+        "fk": [
+          "users",
+          "id",
+          "RESTRICT"
+        ]
+      },
+      "last_seen_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "revoked_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      }
+    },
+    "unique": []
+  },
+  "sources": {
+    "columns": {
+      "id": {
+        "type": "uuid",
+        "pk": true,
+        "unique": false,
+        "nullable": false
+      },
+      "user_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": false,
+        "fk": [
+          "users",
+          "id",
+          "RESTRICT"
+        ]
+      },
+      "kind": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "purpose": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "integration_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": true,
+        "fk": [
+          "integrations",
+          "id",
+          "SET NULL"
+        ]
+      },
+      "device_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": true,
+        "fk": [
+          "devices",
+          "id",
+          "SET NULL"
+        ]
+      },
+      "locator": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "status": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "created_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "updated_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      }
+    },
+    "unique": []
+  },
+  "channel_destinations": {
+    "columns": {
+      "id": {
+        "type": "uuid",
+        "pk": true,
+        "unique": false,
+        "nullable": false
+      },
+      "user_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": false,
+        "fk": [
+          "users",
+          "id",
+          "RESTRICT"
+        ]
+      },
+      "integration_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": false,
+        "fk": [
+          "integrations",
+          "id",
+          "RESTRICT"
+        ]
+      },
+      "provider": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "target_ref": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "enabled": {
+        "type": "boolean",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "created_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "updated_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      }
+    },
+    "unique": []
+  },
+  "workflows": {
+    "columns": {
+      "id": {
+        "type": "uuid",
+        "pk": true,
+        "unique": false,
+        "nullable": false
+      },
+      "owner_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": true,
+        "fk": [
+          "users",
+          "id",
+          "RESTRICT"
+        ]
+      },
+      "start_key": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "occurrence_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": true,
+        "fk": [
+          "schedule_occurrences",
+          "id",
+          "SET NULL"
+        ]
+      },
+      "created_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "expires_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "access_state": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      }
+    },
+    "unique": [
+      [
+        "owner_id",
+        "start_key"
+      ],
+      [
+        "occurrence_id"
+      ]
+    ]
+  },
+  "workflow_runs": {
+    "columns": {
+      "id": {
+        "type": "uuid",
+        "pk": true,
+        "unique": false,
+        "nullable": false
+      },
+      "workflow_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": true,
+        "fk": [
+          "workflows",
+          "id",
+          "RESTRICT"
+        ]
+      },
+      "owner_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": true,
+        "fk": [
+          "users",
+          "id",
+          "RESTRICT"
+        ]
+      },
+      "kind": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "status": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "template_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": true,
+        "fk": [
+          "report_templates",
+          "id",
+          "SET NULL"
+        ]
+      },
+      "settings_snapshot": {
+        "type": "jsonb",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "period_start": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "period_end": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "deadline_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "queue_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "queue_order": {
+        "type": "bigint",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "blocked_stage": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "input_selection_closed_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "state_version": {
+        "type": "bigint",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "selection_finalized_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "generation_input_snapshot": {
+        "type": "jsonb",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "created_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "expires_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "access_state": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      }
+    },
+    "unique": []
+  },
+  "active_slots": {
+    "columns": {
+      "owner_id": {
+        "type": "uuid",
+        "pk": true,
+        "unique": false,
+        "nullable": false,
+        "fk": [
+          "users",
+          "id",
+          "RESTRICT"
+        ]
+      },
+      "run_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": false,
+        "fk": [
+          "workflow_runs",
+          "id",
+          "RESTRICT"
+        ]
+      },
+      "acquired_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      }
+    },
+    "unique": [
+      [
+        "run_id"
+      ]
+    ]
+  },
+  "schedules": {
+    "columns": {
+      "id": {
+        "type": "uuid",
+        "pk": true,
+        "unique": false,
+        "nullable": false
+      },
+      "owner_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": false,
+        "fk": [
+          "users",
+          "id",
+          "RESTRICT"
+        ]
+      },
+      "enabled": {
+        "type": "boolean",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "schedule_version": {
+        "type": "bigint",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "frequency": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "local_rule": {
+        "type": "jsonb",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "timezone": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "period_rule": {
+        "type": "jsonb",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "settings_ref": {
+        "type": "jsonb",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "created_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "updated_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      }
+    },
+    "unique": []
+  },
+  "schedule_occurrences": {
+    "columns": {
+      "id": {
+        "type": "uuid",
+        "pk": true,
+        "unique": false,
+        "nullable": false
+      },
+      "schedule_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": true,
+        "fk": [
+          "schedules",
+          "id",
+          "SET NULL"
+        ]
+      },
+      "scheduled_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "timezone": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "period_start": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "period_end": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "registration_order": {
+        "type": "bigint",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "status": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "schedule_version": {
+        "type": "bigint",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "started_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "created_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "expires_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "access_state": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      }
+    },
+    "unique": [
+      [
+        "schedule_id",
+        "scheduled_at"
+      ],
+      [
+        "registration_order"
+      ]
+    ]
+  },
+  "jobs": {
+    "columns": {
+      "id": {
+        "type": "uuid",
+        "pk": true,
+        "unique": false,
+        "nullable": false
+      },
+      "owner_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": true,
+        "fk": [
+          "users",
+          "id",
+          "RESTRICT"
+        ]
+      },
+      "workflow_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": true,
+        "fk": [
+          "workflows",
+          "id",
+          "SET NULL"
+        ]
+      },
+      "run_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": true,
+        "fk": [
+          "workflow_runs",
+          "id",
+          "SET NULL"
+        ]
+      },
+      "kind": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "request_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "traceparent": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "target_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "effect_key": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "status": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "attempt_count": {
+        "type": "integer",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "recovery_round": {
+        "type": "integer",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "next_attempt_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "next_dispatch_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "dispatch_until": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "last_published_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "lease_owner": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "lease_until": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "lease_epoch": {
+        "type": "bigint",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "error_code": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "input_ref": {
+        "type": "jsonb",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "result_ref": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "error_info": {
+        "type": "jsonb",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "created_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "expires_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "access_state": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "unknown_since": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "reconcile_count": {
+        "type": "integer",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "next_reconcile_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      }
+    },
+    "unique": [
+      [
+        "effect_key"
+      ]
+    ]
+  },
+  "job_attempts": {
+    "columns": {
+      "id": {
+        "type": "uuid",
+        "pk": true,
+        "unique": false,
+        "nullable": false
+      },
+      "job_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": false,
+        "fk": [
+          "jobs",
+          "id",
+          "RESTRICT"
+        ]
+      },
+      "recovery_round": {
+        "type": "integer",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "attempt_no": {
+        "type": "integer",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "lease_epoch": {
+        "type": "bigint",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "started_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "effect_started_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "finished_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "outcome": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "provider_result_ref": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "error_code": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "recipient_membership_snapshot": {
+        "type": "jsonb",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "error_info": {
+        "type": "jsonb",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "created_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "expires_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "access_state": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "input_token_estimate": {
+        "type": "integer",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "output_token_limit": {
+        "type": "integer",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "actual_input_tokens": {
+        "type": "integer",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "actual_output_tokens": {
+        "type": "integer",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "reserved_cost_microusd": {
+        "type": "bigint",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "actual_cost_microusd": {
+        "type": "bigint",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "usage_state": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "pricing_snapshot": {
+        "type": "jsonb",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      }
+    },
+    "unique": [
+      [
+        "job_id",
+        "recovery_round",
+        "attempt_no"
+      ]
+    ]
+  },
+  "pc_commands": {
+    "columns": {
+      "id": {
+        "type": "uuid",
+        "pk": true,
+        "unique": false,
+        "nullable": false
+      },
+      "owner_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": false,
+        "fk": [
+          "users",
+          "id",
+          "RESTRICT"
+        ]
+      },
+      "job_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": false,
+        "fk": [
+          "jobs",
+          "id",
+          "RESTRICT"
+        ]
+      },
+      "device_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": true,
+        "fk": [
+          "devices",
+          "id",
+          "SET NULL"
+        ]
+      },
+      "source_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": true,
+        "fk": [
+          "sources",
+          "id",
+          "SET NULL"
+        ]
+      },
+      "action": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "status": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "command_key": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "target": {
+        "type": "jsonb",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "claim_token_digest": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "claim_until": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "result": {
+        "type": "jsonb",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "created_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "expires_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "access_state": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      }
+    },
+    "unique": [
+      [
+        "command_key"
+      ]
+    ]
+  },
+  "command_keys": {
+    "columns": {
+      "user_id": {
+        "type": "uuid",
+        "pk": true,
+        "unique": false,
+        "nullable": false,
+        "fk": [
+          "users",
+          "id",
+          "RESTRICT"
+        ]
+      },
+      "scope": {
+        "type": "text",
+        "pk": true,
+        "unique": false,
+        "nullable": false
+      },
+      "key": {
+        "type": "text",
+        "pk": true,
+        "unique": false,
+        "nullable": false
+      },
+      "request_digest": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "result_ref": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "result_status": {
+        "type": "integer",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "result_context": {
+        "type": "jsonb",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "expires_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      }
+    },
+    "unique": []
+  },
+  "file_blobs": {
+    "columns": {
+      "id": {
+        "type": "uuid",
+        "pk": true,
+        "unique": false,
+        "nullable": false
+      },
+      "sha256": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "size_bytes": {
+        "type": "bigint",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "object_key": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "state": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "created_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      }
+    },
+    "unique": [
+      [
+        "sha256",
+        "size_bytes"
+      ],
+      [
+        "object_key"
+      ]
+    ]
+  },
+  "file_refs": {
+    "columns": {
+      "id": {
+        "type": "uuid",
+        "pk": true,
+        "unique": false,
+        "nullable": false
+      },
+      "blob_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": false,
+        "fk": [
+          "file_blobs",
+          "id",
+          "RESTRICT"
+        ]
+      },
+      "owner_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": false,
+        "fk": [
+          "users",
+          "id",
+          "RESTRICT"
+        ]
+      },
+      "kind": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "resource_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "filename": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "media_type": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "access_state": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "expires_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "created_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      }
+    },
+    "unique": []
+  },
+  "resource_grants": {
+    "columns": {
+      "id": {
+        "type": "uuid",
+        "pk": true,
+        "unique": false,
+        "nullable": false
+      },
+      "resource_kind": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "resource_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "user_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": false,
+        "fk": [
+          "users",
+          "id",
+          "RESTRICT"
+        ]
+      },
+      "role": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "scope": {
+        "type": "jsonb",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "valid_until": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "revoked_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "created_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "expires_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "access_state": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      }
+    },
+    "unique": [
+      [
+        "resource_kind",
+        "resource_id",
+        "user_id",
+        "role"
+      ]
+    ]
+  },
+  "storage_usage": {
+    "columns": {
+      "owner_id": {
+        "type": "uuid",
+        "pk": true,
+        "unique": false,
+        "nullable": false,
+        "fk": [
+          "users",
+          "id",
+          "RESTRICT"
+        ]
+      },
+      "used_bytes": {
+        "type": "bigint",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "reserved_bytes": {
+        "type": "bigint",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      }
+    },
+    "unique": []
+  },
+  "upload_reservations": {
+    "columns": {
+      "id": {
+        "type": "uuid",
+        "pk": true,
+        "unique": false,
+        "nullable": false
+      },
+      "owner_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": false,
+        "fk": [
+          "users",
+          "id",
+          "RESTRICT"
+        ]
+      },
+      "upload_key": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "declared_bytes": {
+        "type": "bigint",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "actual_bytes": {
+        "type": "bigint",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "expires_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "status": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "purpose": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "run_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": true,
+        "fk": [
+          "workflow_runs",
+          "id",
+          "SET NULL"
+        ]
+      },
+      "input_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": true,
+        "fk": [
+          "input_items",
+          "id",
+          "SET NULL"
+        ]
+      },
+      "target_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "filename": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "media_type": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "staged_object_key": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "sha256": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "committed_file_ref_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": true,
+        "fk": [
+          "file_refs",
+          "id",
+          "SET NULL"
+        ]
+      },
+      "created_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      }
+    },
+    "unique": [
+      [
+        "owner_id",
+        "upload_key"
+      ]
+    ]
+  },
+  "documents": {
+    "columns": {
+      "id": {
+        "type": "uuid",
+        "pk": true,
+        "unique": false,
+        "nullable": false
+      },
+      "owner_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": true,
+        "fk": [
+          "users",
+          "id",
+          "RESTRICT"
+        ]
+      },
+      "source_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": true,
+        "fk": [
+          "sources",
+          "id",
+          "SET NULL"
+        ]
+      },
+      "external_id": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "title": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "latest_version_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": true,
+        "fk": [
+          "document_versions",
+          "id",
+          "SET NULL"
+        ]
+      },
+      "tracked": {
+        "type": "boolean",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "created_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "expires_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "access_state": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      }
+    },
+    "unique": [
+      [
+        "owner_id",
+        "source_id",
+        "external_id"
+      ]
+    ]
+  },
+  "document_versions": {
+    "columns": {
+      "id": {
+        "type": "uuid",
+        "pk": true,
+        "unique": false,
+        "nullable": false
+      },
+      "owner_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": false,
+        "fk": [
+          "users",
+          "id",
+          "RESTRICT"
+        ]
+      },
+      "document_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": false,
+        "fk": [
+          "documents",
+          "id",
+          "RESTRICT"
+        ]
+      },
+      "version_no": {
+        "type": "integer",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "parent_version_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": true,
+        "fk": [
+          "document_versions",
+          "id",
+          "SET NULL"
+        ]
+      },
+      "source_version_ref": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "file_ref_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": true,
+        "fk": [
+          "file_refs",
+          "id",
+          "SET NULL"
+        ]
+      },
+      "extraction_version": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "extracted_text": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "extraction_metadata": {
+        "type": "jsonb",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "source_modified_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "created_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "expires_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "access_state": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      }
+    },
+    "unique": []
+  },
+  "input_items": {
+    "columns": {
+      "id": {
+        "type": "uuid",
+        "pk": true,
+        "unique": false,
+        "nullable": false
+      },
+      "run_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": false,
+        "fk": [
+          "workflow_runs",
+          "id",
+          "RESTRICT"
+        ]
+      },
+      "input_key": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "source_kind": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "document_version_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": true,
+        "fk": [
+          "document_versions",
+          "id",
+          "SET NULL"
+        ]
+      },
+      "transcript_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": true,
+        "fk": [
+          "transcripts",
+          "id",
+          "SET NULL"
+        ]
+      },
+      "status": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "error_code": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "source_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": true,
+        "fk": [
+          "sources",
+          "id",
+          "SET NULL"
+        ]
+      },
+      "external_id": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "upload_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": true,
+        "fk": [
+          "upload_reservations",
+          "id",
+          "SET NULL"
+        ]
+      },
+      "recording_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": true,
+        "fk": [
+          "recordings",
+          "id",
+          "SET NULL"
+        ]
+      },
+      "client_filename": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "error_info": {
+        "type": "jsonb",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "excluded_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "excluded_by": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": true,
+        "fk": [
+          "users",
+          "id",
+          "SET NULL"
+        ]
+      },
+      "created_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "expires_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "access_state": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      }
+    },
+    "unique": [
+      [
+        "run_id",
+        "input_key"
+      ]
+    ]
+  },
+  "recordings": {
+    "columns": {
+      "id": {
+        "type": "uuid",
+        "pk": true,
+        "unique": false,
+        "nullable": false
+      },
+      "run_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": true,
+        "fk": [
+          "workflow_runs",
+          "id",
+          "RESTRICT"
+        ]
+      },
+      "owner_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": true,
+        "fk": [
+          "users",
+          "id",
+          "RESTRICT"
+        ]
+      },
+      "device_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": true,
+        "fk": [
+          "devices",
+          "id",
+          "SET NULL"
+        ]
+      },
+      "mode": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "codec": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "container": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "status": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "expected_chunk_count": {
+        "type": "integer",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "duration_ms": {
+        "type": "bigint",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "missing_ranges": {
+        "type": "jsonb",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "file_ref_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": true,
+        "fk": [
+          "file_refs",
+          "id",
+          "SET NULL"
+        ]
+      },
+      "created_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "expires_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "access_state": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      }
+    },
+    "unique": []
+  },
+  "audio_chunks": {
+    "columns": {
+      "id": {
+        "type": "uuid",
+        "pk": true,
+        "unique": false,
+        "nullable": false
+      },
+      "recording_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": false,
+        "fk": [
+          "recordings",
+          "id",
+          "RESTRICT"
+        ]
+      },
+      "chunk_key": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "seq": {
+        "type": "integer",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "offset_ms": {
+        "type": "bigint",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "duration_ms": {
+        "type": "bigint",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "file_ref_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": true,
+        "fk": [
+          "file_refs",
+          "id",
+          "SET NULL"
+        ]
+      },
+      "sha256": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "created_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "expires_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "access_state": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      }
+    },
+    "unique": [
+      [
+        "recording_id",
+        "seq"
+      ],
+      [
+        "recording_id",
+        "chunk_key"
+      ]
+    ]
+  },
+  "dictionaries": {
+    "columns": {
+      "id": {
+        "type": "uuid",
+        "pk": true,
+        "unique": false,
+        "nullable": false
+      },
+      "org_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": false,
+        "fk": [
+          "organizations",
+          "id",
+          "RESTRICT"
+        ]
+      },
+      "scope": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "active_version_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": true,
+        "fk": [
+          "dictionary_versions",
+          "id",
+          "SET NULL"
+        ]
+      }
+    },
+    "unique": []
+  },
+  "dictionary_versions": {
+    "columns": {
+      "id": {
+        "type": "uuid",
+        "pk": true,
+        "unique": false,
+        "nullable": false
+      },
+      "dictionary_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": false,
+        "fk": [
+          "dictionaries",
+          "id",
+          "RESTRICT"
+        ]
+      },
+      "version_no": {
+        "type": "integer",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "entries": {
+        "type": "jsonb",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "created_by": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": true,
+        "fk": [
+          "users",
+          "id",
+          "SET NULL"
+        ]
+      },
+      "active": {
+        "type": "boolean",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "created_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      }
+    },
+    "unique": [
+      [
+        "dictionary_id",
+        "version_no"
+      ]
+    ]
+  },
+  "transcripts": {
+    "columns": {
+      "id": {
+        "type": "uuid",
+        "pk": true,
+        "unique": false,
+        "nullable": false
+      },
+      "recording_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": false,
+        "fk": [
+          "recordings",
+          "id",
+          "RESTRICT"
+        ]
+      },
+      "dictionary_version_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": true,
+        "fk": [
+          "dictionary_versions",
+          "id",
+          "SET NULL"
+        ]
+      },
+      "status": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "model_id": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "raw_text": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "corrected_text": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "segments": {
+        "type": "jsonb",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "codec_info": {
+        "type": "jsonb",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "created_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "expires_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "access_state": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      }
+    },
+    "unique": []
+  },
+  "reports": {
+    "columns": {
+      "id": {
+        "type": "uuid",
+        "pk": true,
+        "unique": false,
+        "nullable": false
+      },
+      "workflow_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": true,
+        "fk": [
+          "workflows",
+          "id",
+          "RESTRICT"
+        ]
+      },
+      "owner_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": true,
+        "fk": [
+          "users",
+          "id",
+          "RESTRICT"
+        ]
+      },
+      "latest_revision_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": true,
+        "fk": [
+          "report_revisions",
+          "id",
+          "SET NULL"
+        ]
+      },
+      "known_max_version": {
+        "type": "integer",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "state_version": {
+        "type": "bigint",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "created_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "expires_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "access_state": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      }
+    },
+    "unique": [
+      [
+        "workflow_id"
+      ]
+    ]
+  },
+  "report_revisions": {
+    "columns": {
+      "id": {
+        "type": "uuid",
+        "pk": true,
+        "unique": false,
+        "nullable": false
+      },
+      "owner_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": true,
+        "fk": [
+          "users",
+          "id",
+          "RESTRICT"
+        ]
+      },
+      "workflow_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": true,
+        "fk": [
+          "workflows",
+          "id",
+          "RESTRICT"
+        ]
+      },
+      "report_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": true,
+        "fk": [
+          "reports",
+          "id",
+          "RESTRICT"
+        ]
+      },
+      "run_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": true,
+        "fk": [
+          "workflow_runs",
+          "id",
+          "SET NULL"
+        ]
+      },
+      "version_no": {
+        "type": "integer",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "parent_revision_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": true,
+        "fk": [
+          "report_revisions",
+          "id",
+          "SET NULL"
+        ]
+      },
+      "restored_from_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": true,
+        "fk": [
+          "report_revisions",
+          "id",
+          "SET NULL"
+        ]
+      },
+      "title": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "body": {
+        "type": "jsonb",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "template_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": true,
+        "fk": [
+          "report_templates",
+          "id",
+          "SET NULL"
+        ]
+      },
+      "source_refs": {
+        "type": "jsonb",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "delivery_config": {
+        "type": "jsonb",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "model_meta": {
+        "type": "jsonb",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "created_by": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": true,
+        "fk": [
+          "users",
+          "id",
+          "SET NULL"
+        ]
+      },
+      "created_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "expires_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "access_state": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      }
+    },
+    "unique": []
+  },
+  "report_checks": {
+    "columns": {
+      "id": {
+        "type": "uuid",
+        "pk": true,
+        "unique": false,
+        "nullable": false
+      },
+      "revision_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": false,
+        "fk": [
+          "report_revisions",
+          "id",
+          "RESTRICT"
+        ]
+      },
+      "edit_session_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": true,
+        "fk": [
+          "edit_sessions",
+          "id",
+          "SET NULL"
+        ]
+      },
+      "draft_version": {
+        "type": "bigint",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "kind": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "status": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "findings": {
+        "type": "jsonb",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "model_meta": {
+        "type": "jsonb",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "job_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": false,
+        "fk": [
+          "jobs",
+          "id",
+          "RESTRICT"
+        ]
+      },
+      "created_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "expires_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "access_state": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      }
+    },
+    "unique": []
+  },
+  "edit_sessions": {
+    "columns": {
+      "id": {
+        "type": "uuid",
+        "pk": true,
+        "unique": false,
+        "nullable": false
+      },
+      "report_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": false,
+        "fk": [
+          "reports",
+          "id",
+          "RESTRICT"
+        ]
+      },
+      "run_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": true,
+        "fk": [
+          "workflow_runs",
+          "id",
+          "SET NULL"
+        ]
+      },
+      "base_revision_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": false,
+        "fk": [
+          "report_revisions",
+          "id",
+          "RESTRICT"
+        ]
+      },
+      "observed_review_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": true,
+        "fk": [
+          "review_requests",
+          "id",
+          "SET NULL"
+        ]
+      },
+      "user_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": false,
+        "fk": [
+          "users",
+          "id",
+          "RESTRICT"
+        ]
+      },
+      "status": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "draft_body": {
+        "type": "jsonb",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "draft_version": {
+        "type": "bigint",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "dirty": {
+        "type": "boolean",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "last_heartbeat_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "first_saved_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "last_saved_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "expires_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "approval_conflict_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": true,
+        "fk": [
+          "approvals",
+          "id",
+          "SET NULL"
+        ]
+      },
+      "created_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      }
+    },
+    "unique": []
+  },
+  "report_outputs": {
+    "columns": {
+      "id": {
+        "type": "uuid",
+        "pk": true,
+        "unique": false,
+        "nullable": false
+      },
+      "revision_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": true,
+        "fk": [
+          "report_revisions",
+          "id",
+          "RESTRICT"
+        ]
+      },
+      "audience_key": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "file_ref_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": true,
+        "fk": [
+          "file_refs",
+          "id",
+          "SET NULL"
+        ]
+      },
+      "config_digest": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "output_format": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "author_name": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "created_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "expires_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "access_state": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      }
+    },
+    "unique": [
+      [
+        "revision_id",
+        "audience_key",
+        "config_digest",
+        "output_format"
+      ]
+    ]
+  },
+  "review_assignments": {
+    "columns": {
+      "workflow_id": {
+        "type": "uuid",
+        "pk": true,
+        "unique": false,
+        "nullable": false,
+        "fk": [
+          "workflows",
+          "id",
+          "RESTRICT"
+        ]
+      },
+      "reviewer_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": true,
+        "fk": [
+          "users",
+          "id",
+          "SET NULL"
+        ]
+      },
+      "assigned_by": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": true,
+        "fk": [
+          "users",
+          "id",
+          "SET NULL"
+        ]
+      },
+      "assigned_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "created_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "expires_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "access_state": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      }
+    },
+    "unique": []
+  },
+  "review_requests": {
+    "columns": {
+      "id": {
+        "type": "uuid",
+        "pk": true,
+        "unique": false,
+        "nullable": false
+      },
+      "revision_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": true,
+        "fk": [
+          "report_revisions",
+          "id",
+          "RESTRICT"
+        ]
+      },
+      "workflow_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": true,
+        "fk": [
+          "workflows",
+          "id",
+          "RESTRICT"
+        ]
+      },
+      "reviewer_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": true,
+        "fk": [
+          "users",
+          "id",
+          "SET NULL"
+        ]
+      },
+      "status": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "assigned_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "requested_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "decided_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "decision_reason": {
+        "type": "jsonb",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "superseded_by_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": true,
+        "fk": [
+          "review_requests",
+          "id",
+          "SET NULL"
+        ]
+      },
+      "config_digest": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "created_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "expires_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "access_state": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      }
+    },
+    "unique": []
+  },
+  "review_request_outputs": {
+    "columns": {
+      "id": {
+        "type": "uuid",
+        "pk": true,
+        "unique": false,
+        "nullable": false
+      },
+      "review_request_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": false,
+        "fk": [
+          "review_requests",
+          "id",
+          "RESTRICT"
+        ]
+      },
+      "output_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": false,
+        "fk": [
+          "report_outputs",
+          "id",
+          "RESTRICT"
+        ]
+      },
+      "created_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "expires_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "access_state": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      }
+    },
+    "unique": [
+      [
+        "review_request_id",
+        "output_id"
+      ]
+    ]
+  },
+  "approvals": {
+    "columns": {
+      "id": {
+        "type": "uuid",
+        "pk": true,
+        "unique": false,
+        "nullable": false
+      },
+      "review_request_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": true,
+        "fk": [
+          "review_requests",
+          "id",
+          "RESTRICT"
+        ]
+      },
+      "revision_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": true,
+        "fk": [
+          "report_revisions",
+          "id",
+          "RESTRICT"
+        ]
+      },
+      "reviewer_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": true,
+        "fk": [
+          "users",
+          "id",
+          "SET NULL"
+        ]
+      },
+      "approved_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "snapshot": {
+        "type": "jsonb",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "snapshot_sha256": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "expires_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "access_state": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "created_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      }
+    },
+    "unique": [
+      [
+        "review_request_id"
+      ],
+      [
+        "revision_id"
+      ]
+    ]
+  },
+  "approval_files": {
+    "columns": {
+      "id": {
+        "type": "uuid",
+        "pk": true,
+        "unique": false,
+        "nullable": false
+      },
+      "approval_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": false,
+        "fk": [
+          "approvals",
+          "id",
+          "RESTRICT"
+        ]
+      },
+      "file_ref_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": true,
+        "fk": [
+          "file_refs",
+          "id",
+          "SET NULL"
+        ]
+      },
+      "source_version_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": true,
+        "fk": [
+          "document_versions",
+          "id",
+          "SET NULL"
+        ]
+      },
+      "output_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": true,
+        "fk": [
+          "report_outputs",
+          "id",
+          "SET NULL"
+        ]
+      },
+      "audience_key": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "role": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "frozen_sha256": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "frozen_size": {
+        "type": "bigint",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "created_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "expires_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "access_state": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      }
+    },
+    "unique": [
+      [
+        "approval_id",
+        "audience_key",
+        "file_ref_id",
+        "role"
+      ]
+    ]
+  },
+  "delivery_messages": {
+    "columns": {
+      "id": {
+        "type": "uuid",
+        "pk": true,
+        "unique": false,
+        "nullable": false
+      },
+      "approval_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": true,
+        "fk": [
+          "approvals",
+          "id",
+          "RESTRICT"
+        ]
+      },
+      "audience_key": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "message_key": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "sender_integration_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": true,
+        "fk": [
+          "integrations",
+          "id",
+          "SET NULL"
+        ]
+      },
+      "status": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "mime_digest": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "provider_message_id": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "accepted_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "error_code": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "created_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "expires_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "access_state": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      }
+    },
+    "unique": [
+      [
+        "approval_id",
+        "message_key"
+      ]
+    ]
+  },
+  "delivery_recipients": {
+    "columns": {
+      "id": {
+        "type": "uuid",
+        "pk": true,
+        "unique": false,
+        "nullable": false
+      },
+      "message_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": true,
+        "fk": [
+          "delivery_messages",
+          "id",
+          "RESTRICT"
+        ]
+      },
+      "email": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "address_kind": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "audience_key": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "user_id_at_delivery": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": true,
+        "fk": [
+          "users",
+          "id",
+          "SET NULL"
+        ]
+      },
+      "membership_fixed_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "access_state": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "expires_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "delivery_roles": {
+        "type": "jsonb",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "created_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      }
+    },
+    "unique": [
+      [
+        "message_id",
+        "email"
+      ]
+    ]
+  },
+  "receipts": {
+    "columns": {
+      "id": {
+        "type": "uuid",
+        "pk": true,
+        "unique": false,
+        "nullable": false
+      },
+      "recipient_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": false,
+        "fk": [
+          "delivery_recipients",
+          "id",
+          "RESTRICT"
+        ]
+      },
+      "viewed_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "confirmed_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "created_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "expires_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "access_state": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      }
+    },
+    "unique": [
+      [
+        "recipient_id"
+      ]
+    ]
+  },
+  "storage_tasks": {
+    "columns": {
+      "id": {
+        "type": "uuid",
+        "pk": true,
+        "unique": false,
+        "nullable": false
+      },
+      "approval_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": true,
+        "fk": [
+          "approvals",
+          "id",
+          "RESTRICT"
+        ]
+      },
+      "source_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": true,
+        "fk": [
+          "sources",
+          "id",
+          "SET NULL"
+        ]
+      },
+      "status": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "destination_key": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "error_code": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "created_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "expires_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "access_state": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      }
+    },
+    "unique": [
+      [
+        "approval_id",
+        "destination_key"
+      ]
+    ]
+  },
+  "storage_items": {
+    "columns": {
+      "id": {
+        "type": "uuid",
+        "pk": true,
+        "unique": false,
+        "nullable": false
+      },
+      "storage_task_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": false,
+        "fk": [
+          "storage_tasks",
+          "id",
+          "RESTRICT"
+        ]
+      },
+      "file_ref_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": true,
+        "fk": [
+          "file_refs",
+          "id",
+          "SET NULL"
+        ]
+      },
+      "role": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "status": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "external_ref": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "verified_sha256": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "written_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "created_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "expires_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "access_state": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      }
+    },
+    "unique": [
+      [
+        "storage_task_id",
+        "role",
+        "file_ref_id"
+      ]
+    ]
+  },
+  "evidence_tasks": {
+    "columns": {
+      "id": {
+        "type": "uuid",
+        "pk": true,
+        "unique": false,
+        "nullable": false
+      },
+      "approval_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": true,
+        "fk": [
+          "approvals",
+          "id",
+          "RESTRICT"
+        ]
+      },
+      "action_key": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "assignee_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": true,
+        "fk": [
+          "users",
+          "id",
+          "SET NULL"
+        ]
+      },
+      "judge_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": true,
+        "fk": [
+          "users",
+          "id",
+          "SET NULL"
+        ]
+      },
+      "conditions": {
+        "type": "jsonb",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "deadline_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "status": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "revision_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": true,
+        "fk": [
+          "report_revisions",
+          "id",
+          "RESTRICT"
+        ]
+      },
+      "activated_by_message_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": true,
+        "fk": [
+          "delivery_messages",
+          "id",
+          "RESTRICT"
+        ]
+      },
+      "activated_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "created_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "expires_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "access_state": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      }
+    },
+    "unique": [
+      [
+        "approval_id",
+        "action_key",
+        "assignee_id"
+      ]
+    ]
+  },
+  "evidence_submissions": {
+    "columns": {
+      "id": {
+        "type": "uuid",
+        "pk": true,
+        "unique": false,
+        "nullable": false
+      },
+      "task_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": false,
+        "fk": [
+          "evidence_tasks",
+          "id",
+          "RESTRICT"
+        ]
+      },
+      "submitted_by": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": true,
+        "fk": [
+          "users",
+          "id",
+          "SET NULL"
+        ]
+      },
+      "description": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "links": {
+        "type": "jsonb",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "submitted_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "values": {
+        "type": "jsonb",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "created_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "expires_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "access_state": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      }
+    },
+    "unique": []
+  },
+  "evidence_decisions": {
+    "columns": {
+      "id": {
+        "type": "uuid",
+        "pk": true,
+        "unique": false,
+        "nullable": false
+      },
+      "submission_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": true,
+        "fk": [
+          "evidence_submissions",
+          "id",
+          "SET NULL"
+        ]
+      },
+      "mode": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "outcome": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "rule_version": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "reason": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "decided_by": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": true,
+        "fk": [
+          "users",
+          "id",
+          "SET NULL"
+        ]
+      },
+      "decided_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "task_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": false,
+        "fk": [
+          "evidence_tasks",
+          "id",
+          "RESTRICT"
+        ]
+      },
+      "message_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": true,
+        "fk": [
+          "delivery_messages",
+          "id",
+          "SET NULL"
+        ]
+      },
+      "receipt_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": true,
+        "fk": [
+          "receipts",
+          "id",
+          "SET NULL"
+        ]
+      },
+      "evidence_key": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "basis": {
+        "type": "jsonb",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "created_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "expires_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "access_state": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      }
+    },
+    "unique": [
+      [
+        "task_id",
+        "evidence_key"
+      ]
+    ]
+  },
+  "requests": {
+    "columns": {
+      "id": {
+        "type": "uuid",
+        "pk": true,
+        "unique": false,
+        "nullable": false
+      },
+      "target_user_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": true,
+        "fk": [
+          "users",
+          "id",
+          "RESTRICT"
+        ]
+      },
+      "workflow_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": true,
+        "fk": [
+          "workflows",
+          "id",
+          "SET NULL"
+        ]
+      },
+      "kind": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "subject_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "request_key": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "status": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "deadline_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "next_notify_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "completed_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "close_reason": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "warning_kind": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "created_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "expires_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "access_state": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      }
+    },
+    "unique": [
+      [
+        "request_key",
+        "target_user_id"
+      ]
+    ]
+  },
+  "notification_deliveries": {
+    "columns": {
+      "id": {
+        "type": "uuid",
+        "pk": true,
+        "unique": false,
+        "nullable": false
+      },
+      "request_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": false,
+        "fk": [
+          "requests",
+          "id",
+          "RESTRICT"
+        ]
+      },
+      "destination_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": true,
+        "fk": [
+          "channel_destinations",
+          "id",
+          "SET NULL"
+        ]
+      },
+      "channel": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "notification_key": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "status": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "planned_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "sent_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "provider_ref": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "error_code": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "created_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "expires_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "access_state": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      }
+    },
+    "unique": [
+      [
+        "notification_key"
+      ]
+    ]
+  },
+  "confirmation_corrections": {
+    "columns": {
+      "id": {
+        "type": "uuid",
+        "pk": true,
+        "unique": false,
+        "nullable": false
+      },
+      "confirmation_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": false,
+        "fk": [
+          "confirmation_records",
+          "id",
+          "RESTRICT"
+        ]
+      },
+      "requested_by": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": true,
+        "fk": [
+          "users",
+          "id",
+          "SET NULL"
+        ]
+      },
+      "reason": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "status": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "decided_by": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": true,
+        "fk": [
+          "users",
+          "id",
+          "SET NULL"
+        ]
+      },
+      "decided_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "decision_reason": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "new_classification": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "created_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "expires_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "access_state": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      }
+    },
+    "unique": []
+  },
+  "confirmation_records": {
+    "columns": {
+      "id": {
+        "type": "uuid",
+        "pk": true,
+        "unique": false,
+        "nullable": false
+      },
+      "request_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": true,
+        "fk": [
+          "requests",
+          "id",
+          "RESTRICT"
+        ]
+      },
+      "user_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": true,
+        "fk": [
+          "users",
+          "id",
+          "RESTRICT"
+        ]
+      },
+      "opportunity_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "confirmed_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "classification": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "exclusion_reason": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "correction_reason": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "corrected_by": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": true,
+        "fk": [
+          "users",
+          "id",
+          "SET NULL"
+        ]
+      },
+      "corrected_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "confirmation_kind": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "created_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "expires_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "access_state": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      }
+    },
+    "unique": [
+      [
+        "request_id",
+        "user_id"
+      ]
+    ]
+  },
+  "workflow_notification_preferences": {
+    "columns": {
+      "user_id": {
+        "type": "uuid",
+        "pk": true,
+        "unique": false,
+        "nullable": false,
+        "fk": [
+          "users",
+          "id",
+          "RESTRICT"
+        ]
+      },
+      "workflow_id": {
+        "type": "uuid",
+        "pk": true,
+        "unique": false,
+        "nullable": false,
+        "fk": [
+          "workflows",
+          "id",
+          "RESTRICT"
+        ]
+      },
+      "interval_min": {
+        "type": "integer",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "updated_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "expires_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "created_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "access_state": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      }
+    },
+    "unique": []
+  },
+  "backup_packages": {
+    "columns": {
+      "id": {
+        "type": "uuid",
+        "pk": true,
+        "unique": false,
+        "nullable": false
+      },
+      "revision_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": true,
+        "fk": [
+          "report_revisions",
+          "id",
+          "SET NULL"
+        ]
+      },
+      "owner_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": false,
+        "fk": [
+          "users",
+          "id",
+          "RESTRICT"
+        ]
+      },
+      "pdf_ref_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": true,
+        "fk": [
+          "file_refs",
+          "id",
+          "SET NULL"
+        ]
+      },
+      "json_ref_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": true,
+        "fk": [
+          "file_refs",
+          "id",
+          "SET NULL"
+        ]
+      },
+      "manifest_ref_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": true,
+        "fk": [
+          "file_refs",
+          "id",
+          "SET NULL"
+        ]
+      },
+      "schema_version": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "signature_ref": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "package_digest": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "created_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "expires_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "access_state": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      }
+    },
+    "unique": []
+  },
+  "backup_checks": {
+    "columns": {
+      "id": {
+        "type": "uuid",
+        "pk": true,
+        "unique": false,
+        "nullable": false
+      },
+      "package_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": true,
+        "fk": [
+          "backup_packages",
+          "id",
+          "SET NULL"
+        ]
+      },
+      "owner_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": false,
+        "fk": [
+          "users",
+          "id",
+          "RESTRICT"
+        ]
+      },
+      "source_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": true,
+        "fk": [
+          "sources",
+          "id",
+          "SET NULL"
+        ]
+      },
+      "document_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "revision_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "pdf_presence": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "byte_match": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "json_presence": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "manifest_presence": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "integrity": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "restorability": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "checked_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "created_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "expires_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "access_state": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      }
+    },
+    "unique": []
+  },
+  "backup_preservation_choices": {
+    "columns": {
+      "id": {
+        "type": "uuid",
+        "pk": true,
+        "unique": false,
+        "nullable": false
+      },
+      "owner_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": false,
+        "fk": [
+          "users",
+          "id",
+          "RESTRICT"
+        ]
+      },
+      "revision_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": false,
+        "fk": [
+          "report_revisions",
+          "id",
+          "RESTRICT"
+        ]
+      },
+      "choice": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "chosen_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "expires_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "created_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "access_state": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      }
+    },
+    "unique": [
+      [
+        "owner_id",
+        "revision_id"
+      ]
+    ]
+  },
+  "deletion_tasks": {
+    "columns": {
+      "id": {
+        "type": "uuid",
+        "pk": true,
+        "unique": false,
+        "nullable": false
+      },
+      "requested_by": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": true,
+        "fk": [
+          "users",
+          "id",
+          "SET NULL"
+        ]
+      },
+      "owner_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": true,
+        "fk": [
+          "users",
+          "id",
+          "RESTRICT"
+        ]
+      },
+      "reason": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "scope": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "status": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "impact_digest": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "confirmed_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "created_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "expires_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "access_state": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      }
+    },
+    "unique": []
+  },
+  "deletion_items": {
+    "columns": {
+      "id": {
+        "type": "uuid",
+        "pk": true,
+        "unique": false,
+        "nullable": false
+      },
+      "deletion_task_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": false,
+        "fk": [
+          "deletion_tasks",
+          "id",
+          "RESTRICT"
+        ]
+      },
+      "target_kind": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "target_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "status": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "error_code": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "created_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "expires_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "access_state": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      }
+    },
+    "unique": [
+      [
+        "deletion_task_id",
+        "target_kind",
+        "target_id"
+      ]
+    ]
+  },
+  "minimum_audit_events": {
+    "columns": {
+      "id": {
+        "type": "uuid",
+        "pk": true,
+        "unique": false,
+        "nullable": false
+      },
+      "event_type": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "outcome": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "occurred_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "expires_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      }
+    },
+    "unique": []
+  },
+  "pending_object_deletions": {
+    "columns": {
+      "object_key": {
+        "type": "text",
+        "pk": true,
+        "unique": false,
+        "nullable": false
+      },
+      "created_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      }
+    },
+    "unique": []
+  },
+  "credential_revocations": {
+    "columns": {
+      "id": {
+        "type": "uuid",
+        "pk": true,
+        "unique": false,
+        "nullable": false
+      },
+      "deletion_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "provider": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "principal_digest": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "encrypted_credentials": {
+        "type": "jsonb",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "status": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "attempt_count": {
+        "type": "integer",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "next_attempt_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "lease_until": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "created_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "expires_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      }
+    },
+    "unique": []
+  }
+}

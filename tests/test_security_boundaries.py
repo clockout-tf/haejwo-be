@@ -1,0 +1,262 @@
+"""Security boundary regression tests using isolated SQLite and provider stubs."""
+
+from urllib.parse import parse_qs, urlsplit
+from uuid import uuid4
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.bootstrap import Runtime
+from app.core.config import Config
+from app.main import create_app
+from app.modules.auth import oauth
+from app.modules.auth.service import csrf, issue_session
+from app.platform.database.schema import metadata
+from app.platform.database.store import UnitOfWork
+from scripts.seed import seed
+
+
+@pytest.fixture
+def clients(tmp_path):
+    config = Config(
+        app_env="test",
+        use_test_adapters=True,
+        cookie_secure=False,
+        database_url=f"sqlite:///{tmp_path}/test.db",
+        document_index_backend="memory",
+        storage_dir=tmp_path / "storage",
+        session_secret="local-test-only",
+        google_client_id="fixture-client",
+        origin="http://testserver",
+    )
+    runtime = Runtime(config)
+    metadata.create_all(runtime.engine)
+    ids = seed(runtime.engine)
+    app = create_app(config)
+    app.state.runtime = runtime
+    yield app, runtime, ids
+    runtime.engine.dispose()
+
+
+def test_unauthenticated_large_body_is_rejected_before_validation(clients):
+    app, _, _ = clients
+    client = TestClient(app)
+    response = client.post(
+        "/api/v1/settings/absences", json={"unexpected": "x" * 3_000_000}
+    )
+    assert response.status_code == 401
+
+
+def test_public_json_is_stream_limited(clients, monkeypatch):
+    import app.main as main
+
+    app, _, _ = clients
+    monkeypatch.setattr(main, "MAX_JSON_BYTES", 1024)
+    response = TestClient(app).post(
+        "/api/v1/auth/google/start",
+        json={"requested_scopes": [], "return_to": "/" + "x" * 2048},
+    )
+    assert response.status_code == 413
+
+
+def test_authenticated_multipart_is_stream_limited(clients, monkeypatch):
+    import app.main as main
+
+    app, runtime, ids = clients
+    monkeypatch.setattr(main, "MAX_MULTIPART_BYTES", 1024)
+    with runtime.engine.begin() as connection:
+        token = issue_session(UnitOfWork(connection), ids["author"])
+    client = TestClient(app)
+    client.cookies.set("haejwo_session", token)
+    response = client.put(
+        f"/api/v1/recordings/{uuid4()}/chunks/0",
+        data={"seq": "0", "offset_ms": "0", "duration_ms": "5000"},
+        files={"file": ("chunk.wav", b"x" * 2048, "audio/wav")},
+        headers={
+            "Origin": "http://testserver",
+            "X-CSRF-Token": csrf(runtime.config.session_secret, token),
+        },
+    )
+    assert response.status_code == 413
+
+
+def test_google_state_is_bound_to_initiating_browser(clients, monkeypatch):
+    import httpx2
+    from authlib.jose import jwt
+
+    app, runtime, _ = clients
+
+    class Cache:
+        def __init__(self):
+            self.data = {}
+
+        def set(self, key, value, **kwargs):
+            self.data[key] = value
+            return True
+
+        def get(self, key):
+            return self.data.get(key)
+
+        def getdel(self, key):
+            return self.data.pop(key, None)
+
+    class Provider:
+        def protect_credentials(self, values):
+            return {"fixture": True}
+
+    class Claims(dict):
+        def validate(self):
+            pass
+
+    class Response:
+        status_code = 200
+
+        def __init__(self, body):
+            self.body = body
+
+        def json(self):
+            return self.body
+
+    cache = Cache()
+    runtime.adapters.google = Provider()
+    monkeypatch.setattr(oauth, "redis_client", lambda _: cache)
+    calls = []
+
+    def post(*args, **kwargs):
+        calls.append("exchange")
+        return Response(
+            {
+                "id_token": "fixture",
+                "access_token": "fixture",
+                "scope": "openid email profile",
+            }
+        )
+
+    monkeypatch.setattr(httpx2, "post", post)
+    monkeypatch.setattr(httpx2, "get", lambda *a, **k: Response({"keys": []}))
+    monkeypatch.setattr(
+        jwt,
+        "decode",
+        lambda *a, **k: Claims(
+            sub="fixture-sub", email="fixture@example.test", email_verified=True
+        ),
+    )
+    first = TestClient(app)
+    other = TestClient(app)
+    result = first.post("/api/v1/auth/google/start", json={"requested_scopes": []})
+    assert result.status_code == 200
+    state = parse_qs(urlsplit(result.json()["data"]["authorization_url"]).query)[
+        "state"
+    ][0]
+    assert first.cookies.get("haejwo_test_oauth")
+    bad = other.get(
+        "/api/v1/auth/google/callback",
+        params={"state": state, "code": "fixture"},
+        follow_redirects=False,
+    )
+    assert bad.status_code == 400
+    assert calls == [] and cache.get("oauth:" + state)
+    valid = first.get(
+        "/api/v1/auth/google/callback",
+        params={"state": state, "code": "fixture"},
+        follow_redirects=False,
+    )
+    assert valid.status_code == 303
+    assert first.cookies.get("haejwo_session")
+    assert calls == ["exchange"] and cache.get("oauth:" + state) is None
+    replay = first.get(
+        "/api/v1/auth/google/callback",
+        params={"state": state, "code": "fixture"},
+        follow_redirects=False,
+    )
+    assert replay.status_code == 400
+
+
+def production_config(**overrides):
+    values = {
+        "app_env": "production",
+        "use_test_adapters": False,
+        "cookie_secure": True,
+        "database_url": "postgresql+psycopg://user:password@db.example.test/app?sslmode=verify-full",
+        "redis_url": "rediss://cache.example.test:6379/0?ssl_cert_reqs=required",
+        "elasticsearch_url": "https://search.example.test:9200",
+        "origin": "https://app.example.test",
+        "session_secret": "a" * 32,
+        "google_client_id": "fixture-client",
+        "google_client_secret": "fixture-secret",
+    }
+    values.update(overrides)
+    return Config(_env_file=None, _secrets_dir=None, **values)
+
+
+def test_production_configuration_requires_tls_and_blocks_test_login():
+    production_config().validate_runtime()
+    for invalid in (
+        {"origin": "http://app.example.test"},
+        {"database_url": "postgresql+psycopg://db.example.test/app"},
+        {"redis_url": "redis://cache.example.test:6379/0"},
+        {"redis_url": "rediss://cache.example.test:6379/0?ssl_cert_reqs=none"},
+        {
+            "redis_url": "rediss://cache.example.test:6379/0?ssl_cert_reqs=required&ssl_check_hostname=false"
+        },
+        {"elasticsearch_url": "http://search.example.test:9200"},
+        {"test_login_key": "test"},
+        {"session_secret": "local-test-only-secret-do-not-use-production"},
+    ):
+        with pytest.raises(RuntimeError):
+            production_config(**invalid).validate_runtime()
+    with pytest.raises(RuntimeError):
+        production_config(
+            app_env="staging", origin="http://app.example.test"
+        ).validate_runtime()
+    with pytest.raises(ValueError):
+        production_config(app_env="prodution")
+
+
+def test_seed_guard_survives_optimized_python():
+    import subprocess
+    import sys
+
+    snippet = """
+import runpy
+from unittest.mock import patch
+class C:
+    app_env='production'
+    use_test_adapters=False
+    def validate_runtime(self): pass
+with patch('app.core.config.Config',return_value=C()):
+    try:
+        runpy.run_module('scripts.seed',run_name='__main__')
+    except RuntimeError as e:
+        if str(e) != 'test 환경 전용': raise
+    else:
+        raise SystemExit('guard failed')
+"""
+    result = subprocess.run(
+        [sys.executable, "-O", "-c", snippet], capture_output=True, text=True
+    )
+    assert result.returncode == 0, result.stderr
+
+
+def test_runtime_secrets_are_read_from_files(tmp_path):
+    values = {
+        "database_url": "postgresql+psycopg://user:pass@db.example.test/app?sslmode=verify-full",
+        "redis_url": "rediss://cache.example.test:6379/0?ssl_cert_reqs=required",
+        "elasticsearch_url": "https://search.example.test:9200",
+        "session_secret": "s" * 32,
+        "google_client_id": "fixture-client",
+        "google_client_secret": "fixture-secret",
+    }
+    for name, value in values.items():
+        (tmp_path / name).write_text(value)
+    config = Config(
+        _env_file=None,
+        _secrets_dir=tmp_path,
+        app_env="production",
+        origin="https://app.example.test",
+        cookie_secure=True,
+        use_test_adapters=False,
+    )
+    config.validate_runtime()
+    assert config.database_url == values["database_url"]
+    assert config.google_client_secret == values["google_client_secret"]

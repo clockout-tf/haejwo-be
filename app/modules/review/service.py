@@ -1,0 +1,593 @@
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+from app.core.contracts import SCHEMAS, digest, dto, page, validate
+from app.core.exceptions import require
+from app.modules.report.service import (
+    assignment,
+    audience,
+    output_dto,
+    report_access,
+    revision_dto,
+    validate_followup_keys,
+)
+from app.modules.workflow.service import (
+    await_review,
+    mark_approved,
+    release,
+    resume_editing,
+)
+from app.modules.workflow.service import register_job as register_job
+from app.platform.database.store import UnitOfWork, utc
+from app.platform.storage.files import (
+    file_dto,
+    grant,
+    read_ref,
+    ref_snapshot,
+    revoke_review_grants,
+)
+
+if TYPE_CHECKING:
+    from app.bootstrap import Runtime
+
+FileSnapshot = tuple[str, str, str, str, str, int]
+VerifiedFiles = dict[str, tuple[FileSnapshot, bytes]]
+
+
+def close_pending_reviews(
+    u: UnitOfWork,
+    *,
+    status: str,
+    revision_id: str | None = None,
+    workflow_id: str | None = None,
+) -> list[str]:
+    require(status in {"cancelled", "superseded"})
+    require((revision_id is None) != (workflow_id is None))
+    scope = (
+        {"revision_id": revision_id}
+        if revision_id is not None
+        else {"workflow_id": workflow_id}
+    )
+    closed = []
+    for review in u.rows("review_requests", status="pending", **scope):
+        u.change("review_requests", {"id": review["id"]}, status=status)
+        closed.append(review["id"])
+    return closed
+
+
+def cancel_expiring_revision_reviews(u: UnitOfWork, revision_id: str) -> list[str]:
+    cancelled = []
+    for review in u.rows("review_requests", revision_id=revision_id, status="pending"):
+        u.change("review_requests", {"id": review["id"]}, status="cancelled")
+        cancelled.append(review["id"])
+        u.bump(review["reviewer_id"])
+    return cancelled
+
+
+def withdraw_reviewer(u: UnitOfWork, actor: str) -> None:
+    for review in u.rows("review_requests", reviewer_id=actor, status="pending"):
+        u.change("review_requests", {"id": review["id"]}, status="cancelled")
+
+
+def set_reviewer(
+    u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime
+) -> tuple[dict, list[str]]:
+    rep = report_access(u, p["report_id"], a, True)
+    require(rep["latest_revision_id"] == b["expected_revision_id"], "REVISION_CONFLICT")
+    reviewer = b["reviewer_id"]
+    require(a != reviewer, "SELF_APPROVAL", 403)
+    require(u.get("users", reviewer)["status"] == "active")
+    row = u.one("review_assignments", workflow_id=rep["workflow_id"], live=False)
+    cancelled = []
+    if row:
+        cancelled = close_pending_reviews(
+            u, status="cancelled", workflow_id=rep["workflow_id"]
+        )
+        revoke_review_grants(u, row["reviewer_id"], rep["workflow_id"])
+        u.change(
+            "review_assignments",
+            {"workflow_id": rep["workflow_id"]},
+            reviewer_id=reviewer,
+            assigned_by=a,
+            assigned_at=u.timestamp,
+        )
+        u.bump(row["reviewer_id"])
+    else:
+        u.add(
+            "review_assignments",
+            workflow_id=rep["workflow_id"],
+            reviewer_id=reviewer,
+            assigned_by=a,
+            assigned_at=u.timestamp,
+        )
+    u.bump(reviewer)
+    return assignment(u, rep), cancelled
+
+
+def review_access(
+    u: UnitOfWork, id: str, a: str, decide: bool = False, *, lock: bool | None = None
+) -> tuple[dict, dict, dict]:
+    lock = decide if lock is None else lock
+    r = u.get("review_requests", id)
+    v = u.get("report_revisions", r["revision_id"])
+    rep = u.get("reports", v["report_id"])
+    if lock:
+        u.get("users", v["owner_id"], lock=True)
+        rep = u.get("reports", v["report_id"], lock=True)
+        r = u.get("review_requests", id, lock=True)
+        require(r["revision_id"] == v["id"], "REVISION_CONFLICT")
+    require(
+        u.one("users", id=v["owner_id"], status="active") is not None,
+        "RESOURCE_NOT_FOUND",
+        404,
+    )
+    if decide:
+        require(a != v["owner_id"], "SELF_APPROVAL", 403)
+        require(
+            r["reviewer_id"] == a
+            and u.one(
+                "review_assignments", workflow_id=v["workflow_id"], reviewer_id=a
+            ),
+            "RESOURCE_NOT_FOUND",
+            404,
+        )
+    else:
+        require(
+            a == v["owner_id"]
+            or (
+                r["reviewer_id"] == a
+                and u.one(
+                    "review_assignments", workflow_id=v["workflow_id"], reviewer_id=a
+                )
+            ),
+            "RESOURCE_NOT_FOUND",
+            404,
+        )
+    return r, v, rep
+
+
+def output_rows(u: UnitOfWork, r: dict) -> list[dict]:
+    return [
+        u.get("report_outputs", link["output_id"])
+        for link in u.rows("review_request_outputs", review_request_id=r["id"])
+    ]
+
+
+def dirty(u: UnitOfWork, rep: dict) -> bool:
+    return any(
+        e["dirty"] and e["status"] == "editing"
+        for e in u.rows("edit_sessions", report_id=rep["id"])
+    )
+
+
+def summary(u: UnitOfWork, r: dict) -> dict:
+    v = u.get("report_revisions", r["revision_id"])
+    editing = any(
+        e["status"] == "editing"
+        and (
+            e["dirty"]
+            or (
+                e["last_heartbeat_at"]
+                and (u.timestamp - utc(e["last_heartbeat_at"])).total_seconds() < 30
+            )
+        )
+        for e in u.rows("edit_sessions", report_id=v["report_id"])
+    )
+    reason = r["decision_reason"] or {}
+    return dto(
+        "ReviewSummary",
+        r,
+        report_id=v["report_id"],
+        title=v["title"],
+        editing=editing,
+        output_ids=[o["id"] for o in output_rows(u, r)],
+        decision_reason=reason.get("reason"),
+        rejected_section_ids=reason.get("section_ids", []),
+        decided_by=r["reviewer_id"] if r["decided_at"] else None,
+    )
+
+
+def check_config(
+    u: UnitOfWork,
+    v: dict,
+    app: Runtime,
+    *,
+    verified: VerifiedFiles | None = None,
+    metadata_only: bool = False,
+) -> None:
+    config = v["delivery_config"]
+    recipients = config["recipients"]
+    require(bool(recipients), "REQUIRED_FIELDS_UNCONFIRMED", 422)
+    require(
+        len({r["email"].lower() for r in recipients}) == len(recipients),
+        "VALIDATION_ERROR",
+        422,
+    )
+    ids = {s["id"] for s in v["body"]["sections"]}
+    attachments = set(config["attachment_ref_ids"])
+    require(
+        all(
+            set(r["visible_section_ids"]) <= ids
+            and set(r["attachment_ref_ids"]) <= attachments
+            for r in recipients
+        ),
+        "APPROVAL_OUTPUT_MISMATCH",
+    )
+    total = 0
+    for ref_id in attachments:
+        ref = u.owner("file_refs", ref_id, v["owner_id"])
+        require(ref["kind"] == "source", "ATTACHMENT_UNAVAILABLE")
+        # 다른 업무 자료를 첨부할 수 없도록 실제 근거 원본에 한정한다.
+        require(
+            any(
+                s["kind"] == "document"
+                and u.get("document_versions", s["version_id"])["file_ref_id"] == ref_id
+                for s in v["source_refs"]
+            ),
+            "ATTACHMENT_UNAVAILABLE",
+        )
+        total += (
+            ref_snapshot(u, ref)[-1]
+            if metadata_only
+            else len(read_ref(u, app.storage, ref, verified=verified))
+        )
+    require(total <= 20_000_000, "ATTACHMENT_UNAVAILABLE")
+    for ref in v["source_refs"]:
+        u.get(
+            "document_versions" if ref["kind"] == "document" else "transcripts",
+            ref["version_id"],
+        )
+    validate(SCHEMAS["ConfirmedReportBody"], v["body"])
+    validate_followup_keys(v["body"])
+    for f in v["body"]["followups"]:
+        require(
+            u.one("users", id=f["assignee_id"], status="active"),
+            "REQUIRED_FIELDS_UNCONFIRMED",
+            422,
+        )
+        if f["judge_id"]:
+            require(f["judge_id"] != f["assignee_id"], "SELF_EVIDENCE_JUDGMENT", 403)
+            require(
+                u.one("users", id=f["judge_id"], status="active"),
+                "REQUIRED_FIELDS_UNCONFIRMED",
+                422,
+            )
+        if f["conditions"]["rule_key"] == "manual":
+            require(bool(f["judge_id"]), "REQUIRED_FIELDS_UNCONFIRMED", 422)
+    require(
+        any(
+            r.get("required_recipient") and r["recipient_role"] == "recipient"
+            for r in recipients
+        )
+        or bool(v["body"]["followups"])
+        or any(u.one("users", email=r["email"]) for r in recipients),
+        "REQUIRED_FIELDS_UNCONFIRMED",
+        422,
+    )
+
+
+def request_context(
+    u: UnitOfWork,
+    a: str,
+    b: dict,
+    p: dict,
+    app: Runtime,
+    *,
+    lock: bool,
+    verified: VerifiedFiles | None = None,
+    metadata_only: bool = False,
+) -> tuple[dict, dict, str, list[dict]]:
+    rep = report_access(u, p["report_id"], a, True, lock=lock)
+    require(rep["latest_revision_id"] == b["expected_revision_id"], "REVISION_CONFLICT")
+    require(not dirty(u, rep), "UNCOMMITTED_CHANGES")
+    v = u.get("report_revisions", rep["latest_revision_id"])
+    check_config(u, v, app, verified=verified, metadata_only=metadata_only)
+    ass = u.one("review_assignments", workflow_id=v["workflow_id"])
+    require(ass is not None and ass["reviewer_id"] != a, "SELF_APPROVAL", 403)
+    require(
+        not u.one("approvals", revision_id=v["id"])
+        and not u.one("review_requests", revision_id=v["id"], status="pending")
+    )
+    dg = digest(v["delivery_config"])
+    outputs = u.rows("report_outputs", revision_id=v["id"], config_digest=dg)
+    require(
+        {o["id"] for o in outputs} == set(b["output_ids"])
+        and {o["audience_key"] for o in outputs}
+        == {"full", *[audience(r) for r in v["delivery_config"]["recipients"]]},
+        "APPROVAL_OUTPUT_MISMATCH",
+    )
+    require(bool(u.one("active_slots", owner_id=a, run_id=v["run_id"])))
+    return v, ass, dg, outputs
+
+
+def linked_files(u: UnitOfWork, v: dict) -> set[str]:
+    linked = set(v["delivery_config"]["attachment_ref_ids"])
+    for item in v["body"]["sections"] + v["body"]["followups"]:
+        for source in item.get("source_refs", []):
+            if source["kind"] == "document":
+                version = u.owner(
+                    "document_versions", source["version_id"], v["owner_id"]
+                )
+                if version["file_ref_id"]:
+                    linked.add(version["file_ref_id"])
+    return linked
+
+
+def request_review(
+    u: UnitOfWork,
+    a: str,
+    b: dict,
+    p: dict,
+    q: dict,
+    app: Runtime,
+    *,
+    verified: VerifiedFiles | None = None,
+) -> tuple[dict, str, str, list[str]]:
+    v, ass, dg, outputs = request_context(u, a, b, p, app, lock=True, verified=verified)
+    r = u.add(
+        "review_requests",
+        revision_id=v["id"],
+        workflow_id=v["workflow_id"],
+        reviewer_id=ass["reviewer_id"],
+        status="pending",
+        assigned_at=ass["assigned_at"],
+        requested_at=u.timestamp,
+        config_digest=dg,
+    )
+    for o in outputs:
+        ref = u.get("file_refs", o["file_ref_id"])
+        read_ref(u, app.storage, ref, verified=verified)
+        grant(u, ref, ass["reviewer_id"], f"review:{v['workflow_id']}")
+        u.add("review_request_outputs", review_request_id=r["id"], output_id=o["id"])
+    # A review grants only its actual evidence versions, never a folder.
+    for ref_id in linked_files(u, v):
+        ref = u.owner("file_refs", ref_id, v["owner_id"])
+        read_ref(u, app.storage, ref, verified=verified)
+        grant(u, ref, ass["reviewer_id"], f"review:{v['workflow_id']}")
+    await_review(u, v["run_id"])
+    superseded = [
+        old["id"]
+        for old in u.rows(
+            "review_requests", workflow_id=v["workflow_id"], status="rejected"
+        )
+        if old["revision_id"] != v["id"]
+    ]
+    return summary(u, r), ass["reviewer_id"], v["workflow_id"], superseded
+
+
+def list_reviews(
+    u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime
+) -> dict:
+    from app.core.exceptions import AppError
+
+    result = []
+    for r in u.rows("review_requests", reviewer_id=a, status="pending"):
+        if not u.one("review_assignments", workflow_id=r["workflow_id"], reviewer_id=a):
+            continue
+        try:
+            result.append(summary(u, r))
+        except AppError as exc:
+            if exc.status != 404:
+                raise
+    return page(result, q)
+
+
+def get_review(u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime) -> dict:
+    r, v, rep = review_access(u, p["review_id"], a)
+    blockers = []
+    if dirty(u, rep):
+        blockers.append("UNCOMMITTED_CHANGES")
+    if rep["latest_revision_id"] != v["id"]:
+        blockers.append("REVISION_CONFLICT")
+    allowed = r["status"] == "pending" and a == r["reviewer_id"] and not blockers
+    findings = [
+        f
+        for c in u.rows("report_checks", revision_id=v["id"])
+        if c["edit_session_id"] is None
+        for f in (c["findings"] or [])
+    ]
+    return {
+        "review": summary(u, r),
+        "revision": revision_dto(u, v, a),
+        "findings": findings,
+        "permitted_attachments": [
+            file_dto(u, u.get("file_refs", id))
+            for id in v["delivery_config"]["attachment_ref_ids"]
+        ],
+        "outputs": [output_dto(u, o) for o in output_rows(u, r)],
+        "can_approve": allowed,
+        "can_reject": allowed,
+        "blocking_codes": blockers,
+    }
+
+
+def approval_dto(r: dict, delivery_ids: list[str], storage_ids: list[str]) -> dict:
+    return dto(
+        "Approval",
+        r,
+        output_ids=r["snapshot"]["output_ids"],
+        delivery_message_ids=delivery_ids,
+        storage_task_ids=storage_ids,
+    )
+
+
+def approval_context(
+    u: UnitOfWork,
+    a: str,
+    b: dict,
+    p: dict,
+    app: Runtime,
+    *,
+    lock: bool,
+    verified: VerifiedFiles | None = None,
+    metadata_only: bool = False,
+) -> tuple[dict, dict, dict, list[dict]]:
+    r, v, rep = review_access(u, p["review_id"], a, True, lock=lock)
+    require(r["status"] == "pending", "APPROVAL_ALREADY_DECIDED")
+    require(
+        rep["latest_revision_id"] == v["id"] == b["expected_revision_id"],
+        "REVISION_CONFLICT",
+    )
+    require(not dirty(u, rep), "UNCOMMITTED_CHANGES")
+    require(
+        r["config_digest"]
+        == b["expected_config_digest"]
+        == digest(v["delivery_config"]),
+        "APPROVAL_OUTPUT_MISMATCH",
+    )
+    require(
+        u.one("active_slots", owner_id=v["owner_id"], run_id=v["run_id"]),
+        "INVALID_STATE",
+    )
+    require(
+        u.get("workflow_runs", v["run_id"])["status"] == "review_pending",
+        "INVALID_STATE",
+    )
+    check_config(u, v, app, verified=verified, metadata_only=metadata_only)
+    return r, v, rep, output_rows(u, r)
+
+
+def file_verification_context(
+    u: UnitOfWork, a: str, b: dict, p: dict, app: Runtime, operation: str
+) -> list[FileSnapshot]:
+    if operation == "approveReport":
+        _, v, _, outputs = approval_context(
+            u, a, b, p, app, lock=False, metadata_only=True
+        )
+        ref_ids = set(v["delivery_config"]["attachment_ref_ids"])
+    else:
+        v, _, _, outputs = request_context(
+            u, a, b, p, app, lock=False, metadata_only=True
+        )
+        ref_ids = linked_files(u, v)
+    ref_ids.update(output["file_ref_id"] for output in outputs)
+    return [
+        ref_snapshot(u, u.owner("file_refs", ref_id, v["owner_id"]))
+        for ref_id in sorted(ref_ids)
+    ]
+
+
+def freeze_approval(
+    u: UnitOfWork,
+    a: str,
+    b: dict,
+    p: dict,
+    q: dict,
+    app: Runtime,
+    *,
+    verified: VerifiedFiles | None = None,
+) -> tuple[dict, dict, dict, dict]:
+    r, v, rep, outputs = approval_context(u, a, b, p, app, lock=True, verified=verified)
+    output_map = {o["audience_key"]: o for o in outputs}
+    snap = {
+        "output_ids": [o["id"] for o in outputs],
+        "delivery_config": v["delivery_config"],
+        "author_name": output_map["full"]["author_name"],
+        "title": v["title"],
+        "body": v["body"],
+        "revision_id": v["id"],
+    }
+    core_ids = {a, *(f["assignee_id"] for f in v["body"]["followups"])}
+    core_emails = {u.get("users", user_id)["email"].casefold() for user_id in core_ids}
+    snap["core_recipient_emails"] = sorted(
+        rec["email"].casefold()
+        for rec in v["delivery_config"]["recipients"]
+        if rec["email"].casefold() in core_emails
+        and rec["recipient_role"] == "recipient"
+    )
+    approval = u.add(
+        "approvals",
+        review_request_id=r["id"],
+        revision_id=v["id"],
+        reviewer_id=a,
+        approved_at=u.timestamp,
+        snapshot=snap,
+        snapshot_sha256=digest(snap),
+    )
+    for o in outputs:
+        ref = u.get("file_refs", o["file_ref_id"])
+        f = file_dto(u, ref)
+        read_ref(u, app.storage, ref, verified=verified)
+        u.add(
+            "approval_files",
+            approval_id=approval["id"],
+            file_ref_id=ref["id"],
+            output_id=o["id"],
+            audience_key=o["audience_key"],
+            role="pdf",
+            frozen_sha256=f["sha256"],
+            frozen_size=f["size_bytes"],
+        )
+    for rec in v["delivery_config"]["recipients"]:
+        key = audience(rec)
+        o = output_map[key]
+        for ref_id in rec["attachment_ref_ids"]:
+            ref = u.get("file_refs", ref_id)
+            f = file_dto(u, ref)
+            u.add(
+                "approval_files",
+                approval_id=approval["id"],
+                file_ref_id=ref_id,
+                audience_key=key,
+                role="attachment",
+                frozen_sha256=f["sha256"],
+                frozen_size=f["size_bytes"],
+                source_version_id=ref["resource_id"],
+            )
+    return approval, v, rep, r
+
+
+def finish_approval(u: UnitOfWork, approval: dict, v: dict, rep: dict, r: dict) -> None:
+    u.change(
+        "review_requests", {"id": r["id"]}, status="approved", decided_at=u.timestamp
+    )
+    mark_approved(u, v["run_id"])
+    from app.modules.report.service import mark_approval_conflict
+
+    mark_approval_conflict(u, rep["id"], approval["id"])
+    release(u, v["owner_id"], v["run_id"])
+    u.bump(v["owner_id"])
+
+
+def reject(
+    u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime
+) -> tuple[dict, str, str]:
+    r, v, rep = review_access(u, p["review_id"], a, True)
+    require(r["status"] == "pending", "APPROVAL_ALREADY_DECIDED")
+    require(
+        rep["latest_revision_id"] == v["id"] == b["expected_revision_id"],
+        "REVISION_CONFLICT",
+    )
+    require(
+        bool(b["reason"].strip())
+        and bool(b["section_ids"])
+        and set(b["section_ids"]) <= {s["id"] for s in v["body"]["sections"]},
+        "VALIDATION_ERROR",
+        422,
+    )
+    u.change(
+        "review_requests",
+        {"id": r["id"]},
+        status="rejected",
+        decided_at=u.timestamp,
+        decision_reason={"reason": b["reason"], "section_ids": b["section_ids"]},
+    )
+    resume_editing(u, v["run_id"])
+    return (
+        summary(u, u.get("review_requests", r["id"])),
+        v["owner_id"],
+        v["workflow_id"],
+    )
+
+
+def approval_records(u: UnitOfWork, a: str, report_id: str) -> list[dict]:
+    rep = report_access(u, report_id, a)
+    return [
+        ap
+        for v in u.rows("report_revisions", report_id=rep["id"])
+        for ap in u.rows("approvals", revision_id=v["id"])
+    ]
+
+
+OPERATIONS = {"listReviewRequests": list_reviews, "getReview": get_review}

@@ -1,0 +1,140 @@
+import json
+from pathlib import Path
+from typing import Literal, Self
+
+from pydantic import Field, model_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Config(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        secrets_dir="/run/secrets" if Path("/run/secrets").is_dir() else None,
+        extra="ignore",
+        hide_input_in_errors=True,
+    )
+    app_env: Literal["test", "development", "staging", "production"] = "production"
+    database_url: str = Field(
+        default="postgresql+psycopg://haejwo:haejwo@postgres:5432/haejwo",
+        repr=False,
+    )
+    redis_url: str = Field(default="redis://redis:6379/0", repr=False)
+    elasticsearch_url: str = Field(default="http://elasticsearch:9200", repr=False)
+    document_index_backend: Literal["auto", "memory", "elasticsearch"] = "auto"
+    storage_dir: Path = Path(".local/storage")
+    s3_bucket: str = ""
+    kms_key_id: str = ""
+    backup_signing_key_id: str = ""
+    backup_verify_key_ids: str = ""
+    legacy_backup_verify_key: str = Field(default="", repr=False)
+    aws_region: str = "ap-northeast-2"
+    public_mascot_url: str = ""
+    otel_exporter_otlp_endpoint: str = ""
+    origin: str = "http://localhost:8000"
+    session_secret: str = Field(default="", repr=False)
+    google_client_id: str = Field(default="", repr=False)
+    google_client_secret: str = Field(default="", repr=False)
+    google_oauth_client_file: str = Field(default="", repr=False)
+    slack_client_id: str = ""
+    slack_client_secret: str = Field(default="", repr=False)
+    openai_api_key: str = Field(default="", repr=False)
+    generation_model: str = "gpt-5.4-mini"
+    review_model: str = "gpt-5.4-mini"
+    ai_input_price_microusd_per_million: int = 0
+    ai_output_price_microusd_per_million: int = 0
+    ai_context_limit: int = 0
+    review_ai_context_limit: int = 0
+    review_ai_input_price_microusd_per_million: int = 0
+    review_ai_output_price_microusd_per_million: int = 0
+    stt_model: str = "large-v3-turbo"
+    use_test_adapters: bool = False
+    test_login_key: str = Field(default="", repr=False)
+    test_run_id: str = ""
+    cookie_secure: bool = True
+    pdf_font_regular: str = "/usr/share/fonts/truetype/nanum/NanumGothic.ttf"
+    pdf_font_bold: str = "/usr/share/fonts/truetype/nanum/NanumGothicBold.ttf"
+
+    @model_validator(mode="after")
+    def load_google_oauth_file(self) -> Self:
+        """명시한 Google 웹 OAuth 파일을 프로세스 시작 시에만 읽는다."""
+        if not self.google_oauth_client_file:
+            return self
+        if self.app_env == "test" or self.use_test_adapters:
+            raise ValueError("테스트 환경에 실제 OAuth 파일을 연결할 수 없습니다.")
+        if self.google_client_id or self.google_client_secret:
+            raise ValueError("Google OAuth 환경변수와 파일 중 한 방식만 설정하세요.")
+        try:
+            data = json.loads(
+                Path(self.google_oauth_client_file).read_text(encoding="utf-8")
+            )
+            web = data["web"]
+            client_id = web["client_id"]
+            client_secret = web["client_secret"]
+            if not all(
+                isinstance(value, str) and value.strip()
+                for value in (client_id, client_secret)
+            ):
+                raise ValueError("missing credential")
+        except OSError, ValueError, TypeError, KeyError:
+            # 경로, 파일 내용 및 JSON 파서 오류를 로그/응답에 전달하지 않는다.
+            raise ValueError("Google 웹 OAuth 자격증명 파일을 확인하세요.") from None
+        self.google_client_id = client_id
+        self.google_client_secret = client_secret
+        return self
+
+    def validate_runtime(self) -> None:
+        if self.document_index_backend == "memory" and self.app_env != "test":
+            raise RuntimeError("메모리 검색 대역은 test 환경에서만 허용")
+        if self.use_test_adapters and self.app_env != "test":
+            raise RuntimeError("테스트 대역은 test 환경에서만 허용")
+        if self.app_env != "test" and (
+            self.database_url.startswith("sqlite") or not self.cookie_secure
+        ):
+            raise RuntimeError("SQLite와 비보안 쿠키는 test 환경에서만 허용")
+        if self.app_env != "test" and len(self.session_secret) < 32:
+            raise RuntimeError("SESSION_SECRET 설정 필요")
+        if self.app_env in {"staging", "production"}:
+            from urllib.parse import parse_qs, urlsplit
+
+            from sqlalchemy.engine import make_url
+
+            if self.session_secret == "local-test-only-secret-do-not-use-production":
+                raise RuntimeError("운영 환경에 테스트 세션 키를 사용할 수 없습니다")
+
+            origin = urlsplit(self.origin)
+            if (
+                origin.scheme != "https"
+                or not origin.hostname
+                or origin.username
+                or origin.password
+                or origin.path not in {"", "/"}
+                or origin.query
+                or origin.fragment
+                or self.origin.endswith("/")
+            ):
+                raise RuntimeError("운영 ORIGIN은 경로 없는 HTTPS 주소여야 합니다")
+            db = make_url(self.database_url)
+            if (
+                db.get_backend_name() != "postgresql"
+                or not db.host
+                or db.query.get("sslmode") != "verify-full"
+            ):
+                raise RuntimeError("운영 PostgreSQL은 sslmode=verify-full이 필요합니다")
+            redis = urlsplit(self.redis_url)
+            redis_options = parse_qs(redis.query)
+            if (
+                redis.scheme != "rediss"
+                or not redis.hostname
+                or redis_options.get("ssl_cert_reqs") != ["required"]
+                or redis_options.get("ssl_check_hostname", ["true"]) != ["true"]
+            ):
+                raise RuntimeError("운영 Redis는 TLS가 필요합니다")
+            search = urlsplit(self.elasticsearch_url)
+            if search.scheme != "https" or not search.hostname:
+                raise RuntimeError("운영 Elasticsearch는 HTTPS가 필요합니다")
+            if not self.google_client_id or not self.google_client_secret:
+                raise RuntimeError("운영 Google OAuth 설정이 필요합니다")
+            if self.test_login_key or self.test_run_id:
+                raise RuntimeError(
+                    "운영 환경에 테스트 로그인 설정을 사용할 수 없습니다"
+                )

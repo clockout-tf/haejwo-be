@@ -1,0 +1,343 @@
+"""Google OAuth/OIDC 실제 연결. Redis 일회용 state와 KMS 자격증명 보호."""
+
+from __future__ import annotations
+
+import base64
+import hashlib
+import hmac
+import json
+import secrets
+from collections.abc import Callable
+from datetime import timedelta
+from typing import TYPE_CHECKING
+from urllib.parse import urlencode
+
+from fastapi.responses import RedirectResponse
+
+from app.core.exceptions import AppError, require
+from app.modules.auth.credentials import credential_guard, principal, same_credential
+from app.modules.auth.service import SCOPES, issue_session, revoke_session
+from app.platform.database.store import UnitOfWork, now
+
+if TYPE_CHECKING:
+    from redis import Redis
+
+    from app.bootstrap import Runtime
+
+
+def redis_client(runtime: Runtime) -> Redis:
+    from redis import Redis
+
+    return Redis.from_url(runtime.config.redis_url, decode_responses=True)
+
+
+def start(
+    u: UnitOfWork,
+    a: str,
+    b: dict,
+    p: dict,
+    q: dict,
+    app: Runtime,
+    *,
+    browser_binding: str,
+) -> dict[str, str]:
+    c = app.config
+    require(c.google_client_id, "INTEGRATION_UNAVAILABLE", 503)
+    target = b.get("return_to", "/")
+    require(
+        target.startswith("/") and not target.startswith("//") and "\\" not in target,
+        "VALIDATION_ERROR",
+        422,
+    )
+    state = secrets.token_urlsafe(32)
+    nonce = secrets.token_urlsafe(32)
+    verifier = secrets.token_urlsafe(48)
+    scopes = " ".join(
+        dict.fromkeys(
+            (
+                SCOPES["identity"]
+                + " "
+                + " ".join(SCOPES[s] for s in b["requested_scopes"])
+            ).split()
+        )
+    )
+    app.telemetry.call(
+        "redis",
+        "oauth_state_store",
+        redis_client(app).set,
+        "oauth:" + state,
+        json.dumps(
+            {
+                "nonce": nonce,
+                "verifier": verifier,
+                "target": target,
+                "browser_digest": hashlib.sha256(browser_binding.encode()).hexdigest(),
+            }
+        ),
+        ex=600,
+        nx=True,
+    )
+    challenge = (
+        base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest())
+        .decode()
+        .rstrip("=")
+    )
+    query = urlencode(
+        {
+            "client_id": c.google_client_id,
+            "redirect_uri": c.origin + "/api/v1/auth/google/callback",
+            "response_type": "code",
+            "scope": scopes,
+            "state": state,
+            "nonce": nonce,
+            "code_challenge": challenge,
+            "code_challenge_method": "S256",
+            "access_type": "offline",
+            "include_granted_scopes": "true",
+            "prompt": "consent",
+        }
+    )
+    return {
+        "authorization_url": "https://accounts.google.com/o/oauth2/v2/auth?" + query
+    }
+
+
+def exchange_callback(
+    app: Runtime, q: dict, browser_binding: str | None
+) -> tuple[dict, dict, dict]:
+    import httpx2
+    from authlib.jose import jwt
+
+    c = app.config
+    key = "oauth:" + q.get("state", "")
+    raw = app.telemetry.call(
+        "redis",
+        "oauth_state_lookup",
+        redis_client(app).get,
+        key,
+    )
+    require(
+        raw and browser_binding and q.get("code") and not q.get("error"),
+        "OAUTH_STATE_INVALID",
+        400,
+    )
+    state = json.loads(raw)
+    expected = state.get("browser_digest", "")
+    require(
+        isinstance(expected, str)
+        and hmac.compare_digest(
+            expected, hashlib.sha256(browser_binding.encode()).hexdigest()
+        ),
+        "OAUTH_STATE_INVALID",
+        400,
+    )
+    consumed = app.telemetry.call(
+        "redis",
+        "oauth_state_consume",
+        redis_client(app).getdel,
+        key,
+    )
+    require(consumed == raw, "OAUTH_STATE_INVALID", 400)
+    response = app.telemetry.call(
+        "provider",
+        "google_oauth_exchange",
+        httpx2.post,
+        "https://oauth2.googleapis.com/token",
+        data={
+            "code": q["code"],
+            "grant_type": "authorization_code",
+            "client_id": c.google_client_id,
+            "client_secret": c.google_client_secret,
+            "redirect_uri": c.origin + "/api/v1/auth/google/callback",
+            "code_verifier": state["verifier"],
+        },
+        timeout=15,
+    )
+    require(response.status_code == 200, "OAUTH_STATE_INVALID", 400)
+    tokens = response.json()
+    keys = app.telemetry.call(
+        "provider",
+        "google_oidc_keys",
+        httpx2.get,
+        "https://www.googleapis.com/oauth2/v3/certs",
+        timeout=10,
+    ).json()
+    try:
+        claims = jwt.decode(
+            tokens["id_token"],
+            keys,
+            claims_options={
+                "iss": {
+                    "essential": True,
+                    "values": ["https://accounts.google.com", "accounts.google.com"],
+                },
+                "aud": {"essential": True, "value": c.google_client_id},
+                "exp": {"essential": True},
+                "nonce": {"essential": True, "value": state["nonce"]},
+            },
+        )
+        claims.validate()
+    except Exception:
+        raise AppError("OAUTH_STATE_INVALID", 400) from None
+    require(
+        claims.get("email_verified") is True and claims.get("sub"),
+        "OAUTH_STATE_INVALID",
+        400,
+    )
+    require(
+        isinstance(tokens.get("access_token"), str) and tokens["access_token"],
+        "OAUTH_STATE_INVALID",
+        400,
+    )
+    return state, claims, tokens
+
+
+def _snapshot(
+    u: UnitOfWork, sub: str, *, lock: bool = False
+) -> tuple[dict | None, dict | None]:
+    user = u.one("users", google_sub=sub, lock=lock)
+    integration = (
+        u.one("integrations", user_id=user["id"], provider="google", lock=lock)
+        if user
+        else None
+    )
+    return user, integration
+
+
+def _matches(
+    previous: dict | None,
+    current: dict | None,
+    old_integration: dict | None,
+    new_integration: dict | None,
+) -> bool:
+    if previous is None:
+        return current is None
+    return (
+        current is not None
+        and current["id"] == previous["id"]
+        and current["status"] == "active"
+        and (
+            same_credential(new_integration, old_integration)
+            if old_integration
+            else new_integration is None
+        )
+    )
+
+
+def callback(
+    app: Runtime,
+    q: dict,
+    old_cookie: str | None,
+    initialize_settings: Callable[[UnitOfWork, str], None],
+    browser_binding: str | None,
+) -> RedirectResponse:
+    """Exchange and encrypt outside the database transaction, then reauthorize."""
+    from app.core.adapters import GoogleAdapter
+    from app.modules.auth.revocation import queue_rejected_authorization
+    from app.platform.storage.files import lock_object
+
+    c = app.config
+    state, claims, tokens = exchange_callback(app, q, browser_binding)
+    sub = claims["sub"]
+    key = principal("google", sub)
+    adapter = getattr(app.adapters, "google", None) or GoogleAdapter(c, app.engine)
+    with credential_guard(app.engine, key) as connection:
+        with connection.begin():
+            u = UnitOfWork(connection)
+            user, old = _snapshot(u, sub)
+            pending = u.one(
+                "credential_revocations",
+                principal_digest=key,
+                status="pending",
+                live=False,
+            )
+        values = {
+            k: tokens[k] for k in ("access_token", "refresh_token") if tokens.get(k)
+        }
+        # Reuse a previous refresh token only if the captured grant can still
+        # be activated. A disconnected grant must not be read as a live one.
+        if (
+            old
+            and old["status"] != "disconnected"
+            and old["encrypted_credentials"]
+            and not pending
+            and user["status"] == "active"
+            and "refresh_token" not in values
+        ):
+            previous = adapter.credentials(old)
+            if previous.get("refresh_token"):
+                values["refresh_token"] = previous["refresh_token"]
+        protected = adapter.protect_credentials(values)
+        seconds = tokens.get("expires_in")
+        expiry = (
+            now() + timedelta(seconds=seconds)
+            if type(seconds) is int and seconds > 0
+            else None
+        )
+        token = None
+        with connection.begin():
+            u = UnitOfWork(connection)
+            current_user, current = _snapshot(u, sub, lock=True)
+            lock_object(u, "credential:" + key)
+            # For first login, recheck after the principal lock as well.
+            if current_user is None and u.one("users", google_sub=sub):
+                allowed = False
+            else:
+                allowed = _matches(user, current_user, old, current)
+            pending = u.one(
+                "credential_revocations",
+                principal_digest=key,
+                status="pending",
+                live=False,
+            )
+            if not allowed or pending:
+                queue_rejected_authorization(u, sub, protected)
+            else:
+                if current_user is None:
+                    current_user = u.add(
+                        "users",
+                        google_sub=sub,
+                        email=claims["email"],
+                        display_name=claims.get("name", ""),
+                        status="active",
+                        state_version=1,
+                    )
+                    initialize_settings(u, current_user["id"])
+                credential = {
+                    "granted_scopes": tokens.get("scope", "").split(),
+                    "encrypted_credentials": protected,
+                    "status": "active",
+                    "expires_at": expiry,
+                }
+                if current:
+                    u.change("integrations", {"id": current["id"]}, **credential)
+                else:
+                    u.add(
+                        "integrations",
+                        user_id=current_user["id"],
+                        provider="google",
+                        account_ref=sub,
+                        **credential,
+                    )
+                token = issue_session(u, current_user["id"])
+                revoke_session(u, old_cookie)
+        require(
+            token,
+            "OAUTH_SCOPE_REQUIRED",
+            403,
+            "연동 상태가 변경되었습니다. 인증을 다시 시작하세요.",
+        )
+    response = RedirectResponse(state["target"], 303)
+    response.set_cookie(
+        "haejwo_session",
+        token,
+        httponly=True,
+        secure=c.cookie_secure,
+        samesite="lax",
+        path="/",
+        max_age=86400,
+    )
+    return response
+
+
+OPERATIONS = {"startGoogleLogin": start, "completeGoogleLogin": callback}

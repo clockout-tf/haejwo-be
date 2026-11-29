@@ -1,0 +1,82 @@
+import hashlib
+import json
+from pathlib import Path
+
+import yaml
+from fastapi.encoders import jsonable_encoder
+from jsonschema import Draft202012Validator, FormatChecker
+
+from app.core.exceptions import AppError
+
+ROOT = Path(__file__).resolve().parents[2]
+CONTRACT = yaml.safe_load((ROOT / "docs/openapi_v1.4.0.yaml").read_text())
+SCHEMAS = CONTRACT["components"]["schemas"]
+
+
+def resolve(schema: dict) -> dict:
+    if "$ref" in schema:
+        value = CONTRACT
+        for key in schema["$ref"].removeprefix("#/").split("/"):
+            value = value[key]
+        return value
+    return schema
+
+
+def validate(schema: dict, value: object) -> None:
+    spec = {**schema, "components": CONTRACT["components"]}
+    error = next(
+        Draft202012Validator(spec, format_checker=FormatChecker()).iter_errors(value),
+        None,
+    )
+    if error:
+        import logging
+
+        logging.getLogger("haejwo").debug("schema mismatch")
+        raise AppError(
+            "VALIDATION_ERROR",
+            422,
+            "계약의 입력 형식 또는 필드를 확인하세요.",
+            origin="client",
+        )
+
+
+def dto(name: str, row: dict, **extra: object) -> dict:
+    values = {**row, **extra}
+    schema = SCHEMAS[name]
+    return jsonable_encoder(
+        {
+            k: values.get(k)
+            for k in schema.get("properties", {})
+            if values.get(k) is not None or k in schema.get("required", [])
+        }
+    )
+
+
+def digest(value: object) -> str:
+    return hashlib.sha256(
+        json.dumps(
+            jsonable_encoder(value),
+            sort_keys=True,
+            ensure_ascii=False,
+            separators=(",", ":"),
+        ).encode()
+    ).hexdigest()
+
+
+def page(items: list, query: dict, *, key: str = "id") -> dict:
+    # ponytail: 권한 필터·업무별 정렬 이후 메모리 ID 커서, 대량 조회 부하/정렬 계약 검증 후 SQL 커서로 전환.
+    limit = int(query.get("limit", 20))
+    if not 1 <= limit <= 100:
+        raise AppError("VALIDATION_ERROR", 422)
+    cursor = query.get("cursor")
+    if cursor:
+        position = next(
+            (i for i, item in enumerate(items) if item.get(key) == cursor), None
+        )
+        if position is None:
+            raise AppError("VALIDATION_ERROR", 422)
+        items = items[position + 1 :]
+    return {
+        "items": items[:limit],
+        "next_cursor": items[limit - 1].get(key) if len(items) > limit else None,
+    }

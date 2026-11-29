@@ -1,0 +1,201 @@
+from collections.abc import Callable
+from datetime import datetime, timedelta, timezone
+from typing import Any
+from uuid import uuid4
+
+import sqlalchemy as sa
+from sqlalchemy import event
+from sqlalchemy.engine import Connection, Engine
+
+from app.core.exceptions import require
+from app.platform.database.schema import metadata
+
+
+def now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def utc(value: datetime) -> datetime:
+    return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+
+
+def uid() -> str:
+    return str(uuid4())
+
+
+def create_engine(url: str) -> Engine:
+    engine = sa.create_engine(url, pool_pre_ping=True, hide_parameters=True)
+    if url.startswith("sqlite"):
+
+        @event.listens_for(engine, "connect")
+        def foreign_keys(dbapi, _):
+            dbapi.execute("PRAGMA foreign_keys=ON")
+
+    return engine
+
+
+def run_db_transaction(
+    engine: Engine, action: Callable[[Connection], Any], *, retry: bool = True
+) -> Any:
+    """Retry only PG errors that establish transaction rollback.
+
+    The callback must contain database-only effects. Network calls and any
+    uncertain commit/connection errors must never be replayed here.
+    """
+    from time import sleep
+
+    from sqlalchemy.exc import DBAPIError
+
+    for attempt in range(3 if retry else 1):
+        try:
+            with engine.begin() as conn:
+                return action(conn)
+        except DBAPIError as exc:
+            state = getattr(exc.orig, "sqlstate", None) or getattr(
+                exc.orig, "pgcode", None
+            )
+            if (
+                not retry
+                or exc.connection_invalidated
+                or state not in {"40P01", "40001"}
+                or attempt == 2
+            ):
+                raise
+            sleep(0.025 * (attempt + 1))
+
+
+class UnitOfWork:
+    def __init__(self, connection: Connection):
+        self.connection = connection
+        self.timestamp = self.clock()
+
+    def clock(self) -> datetime:
+        if self.connection.dialect.name == "postgresql":
+            return utc(
+                self.connection.execute(
+                    sa.select(sa.func.clock_timestamp())
+                ).scalar_one()
+            )
+        return now()
+
+    def table(self, name: str) -> sa.Table:
+        return metadata.tables[name]
+
+    def _select(self, name: str, *, lock: bool, live: bool, filters: dict) -> Any:
+        table = self.table(name)
+        query = sa.select(table)
+        for key, value in filters.items():
+            query = query.where(table.c[key] == value)
+        if live:
+            if "access_state" in table.c:
+                query = query.where(table.c.access_state == "active")
+            if "expires_at" in table.c and name != "integrations":
+                query = query.where(table.c.expires_at > self.timestamp)
+        return (
+            query.order_by(*table.primary_key.columns).with_for_update()
+            if lock
+            else query
+        )
+
+    @staticmethod
+    def _normalize(row) -> dict:
+        return {
+            key: utc(value) if isinstance(value, datetime) else value
+            for key, value in row.items()
+        }
+
+    def rows(
+        self, name: str, *, lock: bool = False, live: bool = True, **filters: Any
+    ) -> list[dict]:
+        query = self._select(name, lock=lock, live=live, filters=filters)
+        return [
+            self._normalize(row) for row in self.connection.execute(query).mappings()
+        ]
+
+    def one(
+        self, name: str, *, lock: bool = False, live: bool = True, **filters: Any
+    ) -> dict | None:
+        query = self._select(name, lock=lock, live=live, filters=filters)
+        # 기존 FOR UPDATE 잠금 범위를 변경하지 않는다. 실제 PostgreSQL 경합 시험 후 제한한다.
+        if lock:
+            rows = self.connection.execute(query).mappings().all()
+            row = rows[0] if rows else None
+        else:
+            row = self.connection.execute(query.limit(1)).mappings().first()
+        return self._normalize(row) if row is not None else None
+
+    def get(self, name: str, id: str, *, lock: bool = False) -> dict:
+        row = self.one(name, id=id, lock=lock)
+        require(
+            row is not None, "RESOURCE_NOT_FOUND", 404, "조회할 수 없는 자원입니다."
+        )
+        return row
+
+    def add(self, name: str, /, **values: Any) -> dict:
+        table = self.table(name)
+        defaults = {
+            "id": uid(),
+            "created_at": self.timestamp,
+            "updated_at": self.timestamp,
+            "expires_at": self.timestamp + timedelta(days=90),
+            "access_state": "active",
+        }
+        data = {k: v for k, v in defaults.items() if k in table.c}
+        data.update(values)
+        self.connection.execute(table.insert().values(**data))
+        return self.one(
+            name,
+            live=False,
+            **{c.name: data[c.name] for c in table.primary_key.columns},
+        )
+
+    def change(self, name: str, filters: dict, **values: Any) -> None:
+        table = self.table(name)
+        stmt = table.update().where(*(table.c[k] == v for k, v in filters.items()))
+        if "updated_at" in table.c:
+            values["updated_at"] = self.timestamp
+        self.connection.execute(stmt.values(**values))
+
+    def remove(self, name: str, **filters: Any) -> None:
+        table = self.table(name)
+        if not filters:
+            raise ValueError("삭제 범위 필수")
+        self.connection.execute(
+            table.delete().where(*(table.c[k] == v for k, v in filters.items()))
+        )
+
+    def lock_users(self, *users: str) -> None:
+        ids = sorted({user for user in users if user})
+        if ids:
+            table = self.table("users")
+            self.connection.execute(
+                sa.select(table.c.id)
+                .where(table.c.id.in_(ids))
+                .order_by(table.c.id)
+                .with_for_update()
+            ).all()
+
+    def bump(self, *users: str) -> None:
+        table = self.table("users")
+        ids = sorted({user for user in users if user})
+        if not ids:
+            return
+        if len(ids) > 1:
+            self.lock_users(*ids)
+        self.connection.execute(
+            table.update()
+            .where(table.c.id.in_(ids))
+            .values(state_version=table.c.state_version + 1)
+        )
+
+    def owner(
+        self,
+        name: str,
+        id: str,
+        actor: str,
+        field: str = "owner_id",
+        lock: bool = False,
+    ) -> dict:
+        row = self.get(name, id, lock=lock)
+        require(row.get(field) == actor, "RESOURCE_NOT_FOUND", 404)
+        return row
