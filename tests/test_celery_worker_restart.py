@@ -241,18 +241,31 @@ def test_job_kind_limits_and_worker_queue_match_the_contract():
     }
 
 
-def test_전사_작업_시도_기한_만료_후_결과를_차단하고_복구한다(celery_runtime):
+@pytest.mark.parametrize(
+    "kind",
+    (
+        "notify",
+        "send_message",
+        "collect_document",
+        "extract_document",
+        "generate_report",
+        "transcribe",
+        "purge_data",
+    ),
+)
+def test_작업_종류별_시도_기한_초과_결과를_차단하고_미실행_작업을_복구한다(
+    celery_runtime, kind
+):
     runtime, ids, *_ = celery_runtime
-    job_id = None
 
     with runtime.engine.begin() as connection:
         u = UnitOfWork(connection)
         registered = register_job(
             u,
-            "transcribe",
+            kind,
             str(uuid4()),
             ids["author"],
-            effect_key=f"issue6:expired-transcribe:{uuid4()}",
+            effect_key=f"issue6:expired:{kind}:{uuid4()}",
         )
         job_id = registered["id"]
         job = claim_job(u, job_id, "expired-worker")
@@ -264,8 +277,10 @@ def test_전사_작업_시도_기한_만료_후_결과를_차단하고_복구한
         )
 
         with pytest.raises(AppError) as error:
-            success(u, job, {"transcript_id": str(uuid4())})
+            success(u, job, {"result": str(uuid4())})
         assert error.value.info["code"] == "JOB_TIMEOUT"
+        assert u.get("jobs", job_id)["status"] == "running"
+        assert attempt["effect_started_at"] is None
         assert recover_expired_jobs(u, use_test_adapters=True)
         assert u.get("jobs", job_id)["status"] == "pending"
         assert u.get("job_attempts", attempt["id"])["outcome"] == "failed"
