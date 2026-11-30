@@ -2,11 +2,17 @@
 
 from __future__ import annotations
 
+from contextlib import nullcontext
 from datetime import timedelta
 from typing import TYPE_CHECKING
 
 from app.core.exceptions import AppError, require
-from app.modules.auth.credentials import credential_guard, principal
+from app.modules.auth.credentials import (
+    credential_guard,
+    credential_guard_on,
+    oauth_revocation_guard,
+    principal,
+)
 from app.platform.database.maintenance import record_minimum_audit
 from app.platform.database.store import UnitOfWork
 from app.platform.storage.files import lock_object
@@ -157,6 +163,15 @@ def status_for(u: UnitOfWork, deletion_id: str) -> str | None:
 def finalize(u: UnitOfWork, row: dict, status: str) -> None:
     require(status in TERMINAL)
     record_minimum_audit(u, "credential_revocation", status)
+    if row["provider"] == "google" and row["principal_digest"]:
+        for integration in u.rows(
+            "integrations", provider=row["provider"], status="disconnected", live=False
+        ):
+            if (
+                principal(row["provider"], integration["account_ref"])
+                == row["principal_digest"]
+            ):
+                _mark_disconnected_if_unchanged(u, integration)
     if row["deletion_id"] is None or row["expires_at"] <= u.timestamp:
         u.remove("credential_revocations", id=row["id"])
     else:
@@ -169,6 +184,21 @@ def finalize(u: UnitOfWork, row: dict, status: str) -> None:
             next_attempt_at=None,
             lease_until=None,
         )
+
+
+def _mark_disconnected_if_unchanged(u: UnitOfWork, integration: dict) -> None:
+    """Use updated_at as a Google OAuth completion marker without stale writes."""
+    u.change(
+        "integrations",
+        {
+            "id": integration["id"],
+            "status": "disconnected",
+            "updated_at": integration["updated_at"],
+            "encrypted_credentials": integration["encrypted_credentials"],
+            "granted_scopes": integration["granted_scopes"],
+        },
+        status="disconnected",
+    )
 
 
 def process_due(runtime: Runtime, deletion_id: str | None = None) -> None:
@@ -186,17 +216,38 @@ def process_due(runtime: Runtime, deletion_id: str | None = None) -> None:
             row = UnitOfWork(conn).one("credential_revocations", id=id, live=False)
         if not row:
             continue
-        if row["principal_digest"]:
-            # A refresh in flight can still rotate a pending token. Defer
-            # without consuming an attempt until the principal is idle.
-            with credential_guard(
-                runtime.engine, row["principal_digest"], wait=False
-            ) as conn:
-                if conn is not None:
-                    _process_one(runtime, conn, id)
-        else:
-            with runtime.engine.connect() as conn:
-                _process_one(runtime, conn, id)
+        # Lock order is global provider IO, then principal IO, then DB rows.
+        # OAuth must know the subject only after token exchange, so it takes the
+        # shared global lock before exchange while this worker takes exclusive.
+        global_guard = (
+            oauth_revocation_guard(runtime.engine, exclusive=True, wait=False)
+            if row["provider"] == "google"
+            else nullcontext(True)
+        )
+        with global_guard as global_connection:
+            if row["provider"] == "google" and global_connection is None:
+                continue
+            if row["principal_digest"]:
+                # A refresh in flight can still rotate a pending token. Defer
+                # without consuming an attempt until the principal is idle.
+                principal_guard = (
+                    credential_guard_on(
+                        global_connection, row["principal_digest"], wait=False
+                    )
+                    if row["provider"] == "google"
+                    else credential_guard(
+                        runtime.engine, row["principal_digest"], wait=False
+                    )
+                )
+                with principal_guard as conn:
+                    if conn is not None:
+                        _process_one(runtime, conn, id)
+            else:
+                if row["provider"] == "google":
+                    _process_one(runtime, global_connection, id)
+                else:
+                    with runtime.engine.connect() as conn:
+                        _process_one(runtime, conn, id)
 
 
 def _process_one(runtime, conn, id: str) -> None:
