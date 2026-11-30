@@ -1,23 +1,28 @@
 """임시 보고서 편집·검수 경합의 PostgreSQL 회귀 검증."""
 
+import os
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
-from threading import Barrier
+from threading import Barrier, Event
 from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
 import sqlalchemy as sa
 
+from app.bootstrap import Runtime
+from app.core.config import Config
 from app.core.contracts import digest
 from app.core.exceptions import AppError
 from app.modules.report import service as report
 from app.modules.review import service as review
+from app.modules.settings.service import initialize
 from app.platform.database.schema import metadata
 from app.platform.database.store import UnitOfWork
 from app.platform.storage.files import LocalStorage
 from app.use_cases import review_flow
 from app.use_cases.review_flow import commit_edit
+from app.workers.engine import execute
 
 
 class _TestRenderer:
@@ -26,7 +31,7 @@ class _TestRenderer:
         return f"rendered:{title}:{section_text}:{author}".encode()
 
 
-def _seed_report(engine):
+def _seed_report(engine, *, create_review=True):
     owner_id, reviewer_id = str(uuid4()), str(uuid4())
     workflow_id, run_id, report_id, revision_id = (str(uuid4()) for _ in range(4))
     body = {
@@ -74,6 +79,7 @@ def _seed_report(engine):
                 status="active",
                 state_version=0,
             )
+        initialize(u, owner_id)
         u.add(
             "workflows",
             id=workflow_id,
@@ -124,15 +130,19 @@ def _seed_report(engine):
             assigned_by=owner_id,
             assigned_at=u.timestamp,
         )
-        old_review = u.add(
-            "review_requests",
-            revision_id=revision_id,
-            workflow_id=workflow_id,
-            reviewer_id=reviewer_id,
-            status="pending",
-            assigned_at=u.timestamp,
-            requested_at=u.timestamp,
-            config_digest="old-config",
+        old_review = (
+            u.add(
+                "review_requests",
+                revision_id=revision_id,
+                workflow_id=workflow_id,
+                reviewer_id=reviewer_id,
+                status="pending",
+                assigned_at=u.timestamp,
+                requested_at=u.timestamp,
+                config_digest="old-config",
+            )
+            if create_review
+            else None
         )
         edit = report.start_edit(
             u,
@@ -149,7 +159,7 @@ def _seed_report(engine):
         "run_id": run_id,
         "report_id": report_id,
         "revision_id": revision_id,
-        "review_id": old_review["id"],
+        "review_id": old_review["id"] if old_review else None,
         "edit_id": edit["id"],
         "body": body,
         "config": config,
@@ -189,6 +199,49 @@ def _dirty_draft(engine, seeded):
             {},
             SimpleNamespace(),
         )
+
+
+def _runtime(tmp_path, database_url):
+    config = Config(
+        _env_file=None,
+        app_env="test",
+        use_test_adapters=True,
+        cookie_secure=False,
+        database_url=database_url,
+        document_index_backend="memory",
+        storage_dir=tmp_path,
+        session_secret="test-secret",
+        google_client_id="fixture-client",
+        origin="http://testserver",
+        pdf_font_regular=os.environ.get(
+            "PDF_FONT_REGULAR", "/usr/share/fonts/truetype/nanum/NanumGothic.ttf"
+        ),
+        pdf_font_bold=os.environ.get(
+            "PDF_FONT_BOLD", "/usr/share/fonts/truetype/nanum/NanumGothicBold.ttf"
+        ),
+    )
+    return Runtime(config)
+
+
+def _draft(text, seeded):
+    body = {
+        "sections": [
+            {
+                "id": "summary",
+                "order": 1,
+                "title": "요약",
+                "text": text,
+                "source_refs": [],
+                "tables": [],
+            }
+        ],
+        "followups": [],
+    }
+    return {
+        "title": "임시 보고서",
+        "body": body,
+        "delivery_config": seeded["config"],
+    }
 
 
 def test_postgresql_오래된_임시_저장은_최신_초안을_덮어쓰지_않는다(
@@ -429,3 +482,260 @@ def test_postgresql_편집과_승인_경합은_이전_검토결과를_적용하�
     assert latest == new_revision_id
     assert old_reviews[0]["status"] == "superseded"
     assert new_reviews == []
+
+
+def test_postgresql_재검수_중_초안이_바뀌면_이전_ai_결과를_저장하지_않는다(
+    postgres_database_url, tmp_path
+):
+    runtime = _runtime(tmp_path, postgres_database_url)
+    metadata.create_all(runtime.engine)
+    seeded = _seed_report(runtime.engine)
+    saved = _dirty_draft(runtime.engine, seeded)
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        result = report.request_recheck(
+            u,
+            seeded["owner_id"],
+            {
+                "revision_id": seeded["revision_id"],
+                "section_ids": ["summary"],
+                "edit_session_id": seeded["edit_id"],
+                "expected_draft_version": saved["draft_version"],
+            },
+            {"report_id": seeded["report_id"]},
+            {},
+            runtime,
+        )
+
+    waiting_for_ai = Event()
+    resume_ai = Event()
+    test_adapter = runtime.adapters
+    original_check = test_adapter.check
+
+    def delayed_check(body, sources):
+        waiting_for_ai.set()
+        if not resume_ai.wait(10):
+            raise TimeoutError("테스트 AI 응답 대기 시간 초과")
+        return original_check(body, sources)
+
+    test_adapter.check = delayed_check
+    try:
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            worker = pool.submit(execute, runtime, result["job_id"])
+            assert waiting_for_ai.wait(10)
+            with runtime.engine.begin() as connection:
+                u = UnitOfWork(connection)
+                report.save_draft(
+                    u,
+                    seeded["owner_id"],
+                    {
+                        "expected_revision_id": seeded["revision_id"],
+                        "expected_draft_version": saved["draft_version"],
+                        "draft": _draft("AI 응답 대기 중 바뀐 최신 초안", seeded),
+                    },
+                    {"edit_id": seeded["edit_id"]},
+                    {},
+                    runtime,
+                )
+            resume_ai.set()
+            assert worker.result(timeout=15) is False
+    finally:
+        resume_ai.set()
+
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        job = u.get("jobs", result["job_id"])
+        latest = u.get("edit_sessions", seeded["edit_id"])
+        checks = u.rows(
+            "report_checks",
+            edit_session_id=seeded["edit_id"],
+            draft_version=saved["draft_version"],
+        )
+    runtime.engine.dispose()
+    assert job["status"] == "failed"
+    assert latest["draft_version"] == saved["draft_version"] + 1
+    assert (
+        latest["draft_body"]["body"]["sections"][0]["text"]
+        == "AI 응답 대기 중 바뀐 최신 초안"
+    )
+    assert checks == []
+
+
+@pytest.mark.parametrize("choice", ["continue", "stop"])
+def test_postgresql_승인이_먼저_끝난_편집경합은_선택에_따라_슬롯을_처리한다(
+    postgres_database_url, tmp_path, choice
+):
+    runtime = _runtime(tmp_path, postgres_database_url)
+    metadata.create_all(runtime.engine)
+    seeded = _seed_report(runtime.engine, create_review=False)
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        report.prepare_job(u, {"target_id": seeded["revision_id"]}, runtime)
+        output_ids = [
+            row["id"]
+            for row in u.rows("report_outputs", revision_id=seeded["revision_id"])
+        ]
+        review_request, _, _, _ = review.request_review(
+            u,
+            seeded["owner_id"],
+            {
+                "expected_revision_id": seeded["revision_id"],
+                "output_ids": output_ids,
+            },
+            {"report_id": seeded["report_id"]},
+            {},
+            runtime,
+        )
+
+    approval_body = {
+        "expected_revision_id": seeded["revision_id"],
+        "expected_config_digest": digest(seeded["config"]),
+    }
+    approval_path = {"review_id": review_request["id"]}
+    approval_locked = Event()
+    save_started = Event()
+
+    def approve_first():
+        with runtime.engine.begin() as connection:
+            u = UnitOfWork(connection)
+            participants = review_flow.mutation_users(
+                u,
+                seeded["reviewer_id"],
+                "approveReport",
+                approval_body,
+                approval_path,
+            )
+            u.lock_users(*participants)
+            approval_locked.set()
+            if not save_started.wait(10):
+                raise TimeoutError("경합 편집 요청이 시작되지 않았습니다")
+            return review_flow.approve(
+                u,
+                seeded["reviewer_id"],
+                approval_body,
+                approval_path,
+                {},
+                runtime,
+            )
+
+    def save_against_approval():
+        if not approval_locked.wait(10):
+            raise TimeoutError("승인 트랜잭션이 사용자 잠금을 획득하지 못했습니다")
+        with runtime.engine.begin() as connection:
+            u = UnitOfWork(connection)
+            u.owner("edit_sessions", seeded["edit_id"], seeded["owner_id"], "user_id")
+            save_started.set()
+            try:
+                report.save_draft(
+                    u,
+                    seeded["owner_id"],
+                    {
+                        "expected_revision_id": seeded["revision_id"],
+                        "expected_draft_version": 0,
+                        "draft": _draft("승인과 겹친 편집 내용", seeded),
+                    },
+                    {"edit_id": seeded["edit_id"]},
+                    {},
+                    runtime,
+                )
+                return "saved"
+            except AppError as error:
+                return error.info["code"]
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        approval = pool.submit(approve_first)
+        save = pool.submit(save_against_approval)
+        approval.result(timeout=20)
+        save_result = save.result(timeout=20)
+
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        before_choice = u.get("edit_sessions", seeded["edit_id"])
+        assert before_choice["status"] == "awaiting_choice"
+        assert u.one("active_slots", owner_id=seeded["owner_id"]) is None
+        chosen = report.choose(
+            u,
+            seeded["owner_id"],
+            {"expected_draft_version": 0, "choice": choice},
+            {"edit_id": seeded["edit_id"]},
+            {},
+            runtime,
+        )
+        if choice == "continue":
+            report.save_draft(
+                u,
+                seeded["owner_id"],
+                {
+                    "expected_revision_id": seeded["revision_id"],
+                    "expected_draft_version": chosen["draft_version"],
+                    "draft": _draft("승인 후 계속 작성한 내용", seeded),
+                },
+                {"edit_id": seeded["edit_id"]},
+                {},
+                runtime,
+            )
+        latest = u.get("edit_sessions", seeded["edit_id"])
+        slot = u.one("active_slots", owner_id=seeded["owner_id"])
+        run = u.get("workflow_runs", latest["run_id"])
+
+    runtime.engine.dispose()
+    assert save_result == "EDIT_CHOICE_REQUIRED"
+    if choice == "continue":
+        assert run["id"] != seeded["run_id"]
+        assert run["status"] == "editing"
+        assert latest["status"] == "editing"
+        assert latest["draft_version"] == 1
+        assert (
+            latest["draft_body"]["body"]["sections"][0]["text"]
+            == "승인 후 계속 작성한 내용"
+        )
+        assert slot["run_id"] == latest["run_id"]
+    else:
+        assert run["id"] == seeded["run_id"]
+        assert run["status"] == "approved"
+        assert latest["status"] == "cancelled"
+        assert latest["draft_body"] is None
+        assert slot is None
+
+
+def test_postgresql_같은_초안버전의_동시저장은_하나만성공한다(postgres_database_url):
+    engine = sa.create_engine(postgres_database_url, pool_size=2, max_overflow=0)
+    metadata.create_all(engine)
+    seeded = _seed_report(engine)
+    barrier = Barrier(2)
+
+    def save(text):
+        barrier.wait()
+        with engine.begin() as connection:
+            u = UnitOfWork(connection)
+            try:
+                report.save_draft(
+                    u,
+                    seeded["owner_id"],
+                    {
+                        "expected_revision_id": seeded["revision_id"],
+                        "expected_draft_version": 0,
+                        "draft": _draft(text, seeded),
+                    },
+                    {"edit_id": seeded["edit_id"]},
+                    {},
+                    SimpleNamespace(),
+                )
+                return "saved"
+            except AppError as error:
+                return error.info["code"]
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        futures = [pool.submit(save, text) for text in ("동시 저장 A", "동시 저장 B")]
+        results = [future.result(timeout=15) for future in futures]
+
+    with engine.begin() as connection:
+        latest = UnitOfWork(connection).get("edit_sessions", seeded["edit_id"])
+    engine.dispose()
+    assert results.count("saved") == 1
+    assert results.count("DRAFT_VERSION_CONFLICT") == 1
+    assert latest["draft_version"] == 1
+    assert latest["draft_body"]["body"]["sections"][0]["text"] in {
+        "동시 저장 A",
+        "동시 저장 B",
+    }
