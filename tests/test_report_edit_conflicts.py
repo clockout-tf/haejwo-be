@@ -10,7 +10,7 @@ from uuid import uuid4
 import pytest
 import sqlalchemy as sa
 
-from app.bootstrap import Runtime
+from app.bootstrap import COMMAND_KEY, Runtime
 from app.core.config import Config
 from app.core.contracts import digest
 from app.core.exceptions import AppError
@@ -541,6 +541,7 @@ def test_postgresql_재검수_중_초안이_바뀌면_이전_ai_결과를_저장
             assert worker.result(timeout=15) is False
     finally:
         resume_ai.set()
+        test_adapter.check = original_check
 
     with runtime.engine.begin() as connection:
         u = UnitOfWork(connection)
@@ -551,7 +552,6 @@ def test_postgresql_재검수_중_초안이_바뀌면_이전_ai_결과를_저장
             edit_session_id=seeded["edit_id"],
             draft_version=saved["draft_version"],
         )
-    runtime.engine.dispose()
     assert job["status"] == "failed"
     assert latest["draft_version"] == saved["draft_version"] + 1
     assert (
@@ -559,6 +559,45 @@ def test_postgresql_재검수_중_초안이_바뀌면_이전_ai_결과를_저장
         == "AI 응답 대기 중 바뀐 최신 초안"
     )
     assert checks == []
+
+    key_token = COMMAND_KEY.set(str(uuid4()))
+    try:
+        with runtime.engine.begin() as connection:
+            u = UnitOfWork(connection)
+            retry = report.request_recheck(
+                u,
+                seeded["owner_id"],
+                {
+                    "revision_id": seeded["revision_id"],
+                    "section_ids": ["summary"],
+                    "edit_session_id": seeded["edit_id"],
+                    "expected_draft_version": latest["draft_version"],
+                },
+                {"report_id": seeded["report_id"]},
+                {},
+                runtime,
+            )
+    finally:
+        COMMAND_KEY.reset(key_token)
+
+    assert retry["job_id"] != result["job_id"]
+    assert execute(runtime, retry["job_id"]) is True
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        retried_job = u.get("jobs", retry["job_id"])
+        rechecks = u.rows(
+            "report_checks",
+            edit_session_id=seeded["edit_id"],
+            draft_version=latest["draft_version"],
+        )
+        current = u.get("edit_sessions", seeded["edit_id"])
+    runtime.engine.dispose()
+    assert retried_job["status"] == "succeeded"
+    assert len(rechecks) == 1
+    assert rechecks[0]["status"] == "succeeded"
+    assert rechecks[0]["kind"] == "recheck"
+    assert rechecks[0]["draft_version"] == latest["draft_version"]
+    assert current["draft_version"] == latest["draft_version"]
 
 
 @pytest.mark.parametrize("choice", ["continue", "stop"])
