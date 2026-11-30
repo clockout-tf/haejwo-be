@@ -10,10 +10,14 @@ from __future__ import annotations
 from collections import Counter
 from dataclasses import dataclass
 from io import BytesIO
+from statistics import median
 
 from app.core.exceptions import require
 
 Row = dict[str, object]
+PDF_LINE_TOLERANCE = 2.5
+PDF_CELL_TOLERANCE = 0.5
+PDF_PARAGRAPH_LINE_GAP = 18.0
 
 
 @dataclass(frozen=True)
@@ -101,20 +105,24 @@ def docx_extract(data: bytes) -> ExtractedDocument:
     return from_blocks(blocks, limitations)
 
 
-def pdf_page_extract(data: bytes) -> ExtractedDocument:
-    from pypdf import PdfReader
+def _pdf_page_block(page: object, page_no: int) -> Row:
+    return {
+        "kind": "page",
+        "locator": f"page:{page_no}",
+        "page": page_no,
+        "text": page.extract_text() or "",
+    }
 
-    pdf = PdfReader(BytesIO(data))
-    require(not pdf.is_encrypted, "EXTRACTION_FAILED", 422)
-    blocks = [
-        {
-            "kind": "page",
-            "locator": f"page:{i}",
-            "page": i,
-            "text": page.extract_text() or "",
-        }
-        for i, page in enumerate(pdf.pages, 1)
-    ]
+
+def pdf_page_extract(data: bytes) -> ExtractedDocument:
+    """Extract only page text when the caller requests the conservative form."""
+    import pdfplumber
+
+    with pdfplumber.open(BytesIO(data)) as pdf:
+        require(pdf.doc.is_extractable, "EXTRACTION_FAILED", 422)
+        blocks = [
+            _pdf_page_block(page, number) for number, page in enumerate(pdf.pages, 1)
+        ]
     require(any(block["text"].strip() for block in blocks), "EXTRACTION_FAILED", 422)
     return from_blocks(
         blocks,
@@ -122,140 +130,342 @@ def pdf_page_extract(data: bytes) -> ExtractedDocument:
     )
 
 
-def pdf_docling_extract(
-    document: object, fallback: ExtractedDocument
-) -> ExtractedDocument:
-    """Use Docling's actual item provenance and cell grid, not text heuristics."""
-    blocks = []
-    table_no = paragraph_no = 0
-    limitations = []
-    extracted_by_page: dict[int, list[str]] = {}
-    fallback_by_page = {
-        block["page"]: block["text"]
-        for block in fallback.blocks
-        if block["text"].strip()
-    }
-    for item, _ in document.iterate_items():
-        pages = {
-            p.page_no
-            for p in (getattr(item, "prov", None) or [])
-            if getattr(p, "page_no", None)
+def _normalized_text(text: str) -> str:
+    return " ".join(text.split())
+
+
+def _same_page_characters(page_text: str, structure: list[Row]) -> bool:
+    """Ensure structure preserves every non-whitespace source character.
+
+    Page text reading order is unreliable around tables, so this verifies
+    coverage only; paragraph and cell positions establish their associations.
+    """
+    source = Counter(character for character in page_text if not character.isspace())
+    extracted = Counter(
+        character
+        for block in structure
+        for character in block["text"]
+        if not character.isspace()
+    )
+    return source == extracted
+
+
+def _ordered_text(items: list[Row]) -> str:
+    lines: list[list[Row]] = []
+    for item in sorted(items, key=lambda value: (value["top"], value["x0"])):
+        if not lines or item["top"] - lines[-1][0] > PDF_LINE_TOLERANCE:
+            lines.append([item["top"], [item]])
+        else:
+            lines[-1][1].append(item)
+    return "".join(
+        item["text"]
+        for _, line in lines
+        for item in sorted(line, key=lambda value: value["x0"])
+    )
+
+
+def _pdf_cell_span(
+    box: tuple[float, float, float, float],
+    x_edges: list[float],
+    y_edges: list[float],
+) -> tuple[int, int, int, int] | None:
+    x0, top, x1, bottom = box
+    indices = (
+        [i for i, edge in enumerate(x_edges) if abs(edge - x0) <= PDF_CELL_TOLERANCE],
+        [i for i, edge in enumerate(x_edges) if abs(edge - x1) <= PDF_CELL_TOLERANCE],
+        [i for i, edge in enumerate(y_edges) if abs(edge - top) <= PDF_CELL_TOLERANCE],
+        [
+            i
+            for i, edge in enumerate(y_edges)
+            if abs(edge - bottom) <= PDF_CELL_TOLERANCE
+        ],
+    )
+    if any(len(values) != 1 for values in indices):
+        return None
+    x_start, x_end, y_start, y_end = (values[0] for values in indices)
+    if x_end <= x_start or y_end <= y_start:
+        return None
+    return y_start + 1, x_start + 1, y_end - y_start, x_end - x_start
+
+
+def _pdf_table_blocks(
+    table: object, page_no: int, table_no: int
+) -> tuple[list[Row], list[Row]] | None:
+    grid = table.extract()
+    rows = table.rows
+    num_rows = len(grid)
+    num_cols = len(grid[0]) if grid else 0
+    if (
+        num_rows < 1
+        or num_cols < 1
+        or any(len(row) != num_cols for row in grid)
+        or len(rows) != num_rows
+        or any(len(row.cells) != num_cols for row in rows)
+    ):
+        return None
+
+    x_edges = sorted(
+        {
+            round(edge, 3)
+            for row in rows
+            for box in row.cells
+            if box is not None
+            for edge in (box[0], box[2])
         }
-        if len(pages) != 1:
-            # Do not invent one page for a multi-page / unlocated item.
-            return fallback
-        page = next(iter(pages))
-        if page not in {block["page"] for block in fallback.blocks}:
-            return fallback
-        table_data = getattr(item, "data", None)
-        cells = getattr(table_data, "table_cells", None)
-        if cells is not None:
-            if not cells:
-                return fallback
-            num_rows = getattr(table_data, "num_rows", None)
-            num_cols = getattr(table_data, "num_cols", None)
-            if (
-                type(num_rows) is not int
-                or type(num_cols) is not int
-                or num_rows < 1
-                or num_cols < 1
-            ):
-                return fallback
-            table_no += 1
-            occupied = []
-            for cell in cells:
-                start_row = getattr(cell, "start_row_offset_idx", None)
-                start_col = getattr(cell, "start_col_offset_idx", None)
-                cell_text = getattr(cell, "text", None)
-                if (
-                    type(start_row) is not int
-                    or type(start_col) is not int
-                    or not isinstance(cell_text, str)
-                ):
-                    return fallback
-                row, col = start_row + 1, start_col + 1
-                end_row = getattr(cell, "end_row_offset_idx", None)
-                end_col = getattr(cell, "end_col_offset_idx", None)
-                if (end_row is not None and type(end_row) is not int) or (
-                    end_col is not None and type(end_col) is not int
-                ):
-                    return fallback
-                row_span = getattr(
-                    cell,
-                    "row_span",
-                    (end_row if end_row is not None else start_row) - start_row,
-                )
-                column_span = getattr(
-                    cell,
-                    "col_span",
-                    (end_col if end_col is not None else start_col) - start_col,
-                )
-                if type(row_span) is not int or type(column_span) is not int:
-                    return fallback
-                if min(row, col, row_span, column_span) < 1:
-                    return fallback
-                row_end = row + row_span - 1
-                col_end = col + column_span - 1
-                if row_end > num_rows or col_end > num_cols:
-                    return fallback
-                if (
-                    end_row is not None
-                    and cell.end_row_offset_idx - start_row != row_span
-                ) or (
-                    end_col is not None
-                    and cell.end_col_offset_idx - start_col != column_span
-                ):
-                    return fallback
-                if any(
-                    row <= other_row_end
-                    and row_end >= other_row
-                    and col <= other_col_end
-                    and col_end >= other_col
-                    for other_row, other_col, other_row_end, other_col_end in occupied
-                ):
-                    return fallback
-                occupied.append((row, col, row_end, col_end))
-                locator = f"page:{page}/table:{table_no}/row:{row}/column:{col}"
-                blocks.append(
-                    {
-                        "kind": "cell",
-                        "locator": locator,
-                        "page": page,
-                        "table": table_no,
-                        "row": row,
-                        "column": col,
-                        "text": cell_text,
-                        "row_span": row_span,
-                        "column_span": column_span,
-                    }
-                )
-                extracted_by_page.setdefault(page, []).append(cell_text)
-        elif isinstance(getattr(item, "text", None), str):
-            paragraph_no += 1
+    )
+    y_edges = sorted(
+        {
+            round(edge, 3)
+            for row in rows
+            for box in row.cells
+            if box is not None
+            for edge in (box[1], box[3])
+        }
+    )
+    if len(x_edges) != num_cols + 1 or len(y_edges) != num_rows + 1:
+        return None
+
+    blocks = []
+    cell_boxes = []
+    covered = set()
+    for row_no, values in enumerate(grid, 1):
+        for column_no, text in enumerate(values, 1):
+            box = rows[row_no - 1].cells[column_no - 1]
+            if text is None:
+                if box is not None or (row_no, column_no) not in covered:
+                    return None
+                continue
+            if not isinstance(text, str) or box is None:
+                return None
+            span = _pdf_cell_span(box, x_edges, y_edges)
+            if span is None:
+                return None
+            start_row, start_column, row_span, column_span = span
+            if (start_row, start_column) != (row_no, column_no):
+                return None
+            for row in range(row_no, row_no + row_span):
+                for column in range(column_no, column_no + column_span):
+                    location = (row, column)
+                    if location in covered:
+                        return None
+                    covered.add(location)
+                    if location != (row_no, column_no) and (
+                        grid[row - 1][column - 1] is not None
+                        or rows[row - 1].cells[column - 1] is not None
+                    ):
+                        return None
+            locator = f"page:{page_no}/table:{table_no}/row:{row_no}/column:{column_no}"
             blocks.append(
                 {
-                    "kind": "paragraph",
-                    "locator": f"page:{page}/paragraph:{paragraph_no}",
-                    "page": page,
-                    "paragraph": paragraph_no,
-                    "text": item.text,
+                    "kind": "cell",
+                    "locator": locator,
+                    "page": page_no,
+                    "table": table_no,
+                    "row": row_no,
+                    "column": column_no,
+                    "text": text,
+                    "row_span": row_span,
+                    "column_span": column_span,
+                    "bbox": {
+                        "left": box[0],
+                        "top": box[1],
+                        "right": box[2],
+                        "bottom": box[3],
+                    },
                 }
             )
-            extracted_by_page.setdefault(page, []).append(item.text)
-        else:
-            limitations.append(f"page:{page}: unsupported non-text item")
-    if not blocks or not any(b["text"].strip() for b in blocks):
-        return fallback
-    if not fallback_by_page.keys() <= extracted_by_page.keys():
-        return fallback
-    for page, page_text in fallback_by_page.items():
-        extracted_text = "".join(extracted_by_page[page])
-        missing_characters = Counter(c for c in page_text if not c.isspace()) - Counter(
-            c for c in extracted_text if not c.isspace()
+            cell_boxes.append(
+                {
+                    "page": page_no,
+                    "table": table_no,
+                    "row": row_no,
+                    "column": column_no,
+                    "text": text,
+                    "bbox": box,
+                }
+            )
+    if len(covered) != num_rows * num_cols:
+        return None
+    return blocks, cell_boxes
+
+
+def _pdf_paragraph_blocks(
+    page: object, page_no: int, tables: list[object]
+) -> list[Row] | None:
+    words = page.extract_words(x_tolerance=2, y_tolerance=2)
+    body_words = []
+    words_by_cell: dict[tuple[int, int, int], list[Row]] = {}
+    cell_boxes = []
+    for table_no, table in enumerate(tables, 1):
+        parsed = _pdf_table_blocks(table, page_no, table_no)
+        if parsed is None:
+            return None
+        _, current_boxes = parsed
+        cell_boxes.extend(current_boxes)
+
+    for word in words:
+        x = (word["x0"] + word["x1"]) / 2
+        y = (word["top"] + word["bottom"]) / 2
+        table_hits = [
+            table
+            for table in tables
+            if table.bbox[0] <= x <= table.bbox[2]
+            and table.bbox[1] <= y <= table.bbox[3]
+        ]
+        if not table_hits:
+            body_words.append(word)
+            continue
+        matching_cells = [
+            cell
+            for cell in cell_boxes
+            if cell["bbox"][0] <= x <= cell["bbox"][2]
+            and cell["bbox"][1] <= y <= cell["bbox"][3]
+        ]
+        if len(table_hits) != 1 or len(matching_cells) != 1:
+            return None
+        cell = matching_cells[0]
+        key = (cell["page"], cell["table"], cell["row"], cell["column"])
+        words_by_cell.setdefault(key, []).append(word)
+
+    body_chars = []
+    for char in page.chars:
+        x = (char["x0"] + char["x1"]) / 2
+        y = (char["top"] + char["bottom"]) / 2
+        if not any(
+            table.bbox[0] <= x <= table.bbox[2] and table.bbox[1] <= y <= table.bbox[3]
+            for table in tables
+        ):
+            body_chars.append(char)
+    source_body = "".join(_ordered_text(body_chars).split())
+    extracted_body = "".join(_ordered_text(body_words).split())
+    if source_body != extracted_body:
+        return None
+
+    for cell in cell_boxes:
+        key = (cell["page"], cell["table"], cell["row"], cell["column"])
+        positioned_words = sorted(
+            words_by_cell.get(key, []), key=lambda word: (word["top"], word["x0"])
         )
-        if missing_characters:
-            return fallback
-    return from_blocks(blocks, limitations)
+        text = " ".join(word["text"] for word in positioned_words)
+        if _normalized_text(text) != _normalized_text(cell["text"]):
+            return None
+
+    body_words.sort(key=lambda word: (word["top"], word["x0"]))
+    lines = []
+    for word in body_words:
+        if not lines or abs(lines[-1][0] - word["top"]) > PDF_LINE_TOLERANCE:
+            lines.append([word["top"], [word]])
+        else:
+            previous = lines[-1][1][-1]
+            if word["x0"] - previous["x1"] > max(36, page.width * 0.08):
+                return None
+            lines[-1][1].append(word)
+
+    median_height = median(word["height"] for word in body_words) if body_words else 0
+    paragraph_gap = max(PDF_PARAGRAPH_LINE_GAP, median_height * 1.7)
+    paragraphs = []
+    current_words = []
+    previous_top = None
+    for top, line_words in lines:
+        if previous_top is not None:
+            gap = top - previous_top
+            if gap > paragraph_gap:
+                paragraphs.append(
+                    _pdf_paragraph_block(current_words, page_no, len(paragraphs) + 1)
+                )
+                current_words = []
+        current_words.extend(line_words)
+        previous_top = top
+    if current_words:
+        paragraphs.append(
+            _pdf_paragraph_block(current_words, page_no, len(paragraphs) + 1)
+        )
+    return paragraphs
+
+
+def _pdf_paragraph_block(words: list[Row], page_no: int, paragraph_no: int) -> Row:
+    lines = []
+    for word in sorted(words, key=lambda word: (word["top"], word["x0"])):
+        if not lines or abs(lines[-1][0] - word["top"]) > PDF_LINE_TOLERANCE:
+            lines.append([word["top"], [word]])
+        else:
+            lines[-1][1].append(word)
+    ordered = [word for _, line in lines for word in line]
+    return {
+        "kind": "paragraph",
+        "locator": f"page:{page_no}/paragraph:{paragraph_no}",
+        "page": page_no,
+        "paragraph": paragraph_no,
+        "text": " ".join(" ".join(word["text"] for word in line) for _, line in lines),
+        "bbox": {
+            "left": min(word["x0"] for word in ordered),
+            "top": min(word["top"] for word in ordered),
+            "right": max(word["x1"] for word in ordered),
+            "bottom": max(word["bottom"] for word in ordered),
+        },
+    }
+
+
+def pdfplumber_extract(data: bytes) -> ExtractedDocument:
+    import pdfplumber
+
+    with pdfplumber.open(BytesIO(data)) as pdf:
+        require(pdf.doc.is_extractable, "EXTRACTION_FAILED", 422)
+        output_blocks = []
+        limitations = []
+        table_no = 0
+        for page_no, page in enumerate(pdf.pages, 1):
+            page_text = _pdf_page_block(page, page_no)
+            try:
+                tables = page.find_tables(
+                    table_settings={
+                        "vertical_strategy": "lines",
+                        "horizontal_strategy": "lines",
+                    }
+                )
+            except Exception:
+                output_blocks.append(page_text)
+                limitations.append(
+                    f"page:{page_no}: table boundaries or paragraph order could not be certified"
+                )
+                continue
+            page_tables = []
+            valid = True
+            for index, table in enumerate(tables, 1):
+                parsed = _pdf_table_blocks(table, page_no, table_no + index)
+                if parsed is None:
+                    valid = False
+                    break
+                table_blocks, _ = parsed
+                page_tables.append((table.bbox[1], table_blocks))
+            paragraph_blocks = (
+                _pdf_paragraph_blocks(page, page_no, tables) if valid else None
+            )
+            table_no += len(tables)
+            structure = list(paragraph_blocks or []) + [
+                block for _, blocks in page_tables for block in blocks
+            ]
+            if paragraph_blocks is None or not _same_page_characters(
+                page_text["text"], structure
+            ):
+                output_blocks.append(page_text)
+                limitations.append(
+                    f"page:{page_no}: table boundaries or paragraph order could not be certified"
+                )
+                continue
+            page_items = [(block["bbox"]["top"], [block]) for block in paragraph_blocks]
+            page_items.extend(page_tables)
+            output_blocks.extend(
+                block
+                for _, group in sorted(page_items, key=lambda item: item[0])
+                for block in group
+            )
+        require(
+            any(block["text"].strip() for block in output_blocks),
+            "EXTRACTION_FAILED",
+            422,
+        )
+    return from_blocks(output_blocks, list(dict.fromkeys(limitations)))
 
 
 def catalog(version: Row) -> list[Row]:
