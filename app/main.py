@@ -10,10 +10,12 @@ from uuid import UUID
 
 from fastapi import FastAPI, Request
 from fastapi.encoders import jsonable_encoder
+from fastapi.exception_handlers import http_exception_handler
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from starlette.concurrency import run_in_threadpool
+from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.formparsers import MultiPartException, MultiPartParser
 
 from app.bootstrap import COMMAND_KEY, Runtime
@@ -251,6 +253,14 @@ def create_app(config: Config | None = None) -> FastAPI:
             status_code=exc.status,
             headers={"Cache-Control": "no-store"},
         )
+
+    @app.exception_handler(StarletteHTTPException)
+    async def http_error(request, exc):
+        if exc.status_code == 404 and request.url.path.startswith("/api/v1/"):
+            return await app_error(
+                request, AppError("RESOURCE_NOT_FOUND", 404, "대상을 찾을 수 없습니다.")
+            )
+        return await http_exception_handler(request, exc)
 
     @app.exception_handler(Exception)
     async def generic_error(request, exc):
