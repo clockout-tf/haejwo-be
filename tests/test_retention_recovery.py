@@ -1,6 +1,7 @@
 """PostgreSQL과 실제 테스트 파일 저장소로 보존 만료와 삭제 복구를 검증한다."""
 
 from datetime import timedelta
+from hashlib import sha256
 from types import SimpleNamespace
 from uuid import uuid4
 
@@ -376,6 +377,47 @@ def test_업무_만료는_보존기한이_남은_보고서와_출력_파일을_�
             author_name="작성자",
             file_ref_id=ref["id"],
         )
+        reviewer = _user(u)
+        review = u.add(
+            "review_requests",
+            revision_id=revision["id"],
+            workflow_id=workflow["id"],
+            reviewer_id=reviewer["id"],
+            status="approved",
+            assigned_at=u.timestamp,
+            requested_at=u.timestamp,
+            config_digest="fixture",
+        )
+        approval = u.add(
+            "approvals",
+            review_request_id=review["id"],
+            revision_id=revision["id"],
+            reviewer_id=reviewer["id"],
+            approved_at=u.timestamp,
+            snapshot={},
+            snapshot_sha256="0" * 64,
+        )
+        attachment_data = b"expired approval attachment"
+        attachment = create_ref(
+            u,
+            runtime.storage,
+            owner["id"],
+            "source",
+            str(uuid4()),
+            "attachment.txt",
+            "text/plain",
+            attachment_data,
+        )
+        approval_file = u.add(
+            "approval_files",
+            approval_id=approval["id"],
+            file_ref_id=attachment["id"],
+            audience_key="all",
+            role="attachment",
+            frozen_sha256=sha256(attachment_data).hexdigest(),
+            frozen_size=len(attachment_data),
+        )
+        _expire_ref(u, attachment)
         u.change("workflow_runs", {"id": run["id"]}, expires_at=u.timestamp)
 
     recover(runtime)
@@ -386,6 +428,11 @@ def test_업무_만료는_보존기한이_남은_보고서와_출력_파일을_�
         assert u.get("reports", report["id"])["latest_revision_id"] == revision["id"]
         assert revision_access(u, revision["id"], owner["id"])["run_id"] is None
         assert u.get("report_outputs", output_id)["file_ref_id"] == ref["id"]
+        assert u.get("approvals", approval["id"])["revision_id"] == revision["id"]
+        assert u.get("approval_files", approval_file["id"])["file_ref_id"] is None
+        with pytest.raises(AppError) as error:
+            file_access(u, owner["id"], attachment["id"])
+        assert error.value.status == 404
         assert (
             read_ref(u, runtime.storage, file_access(u, owner["id"], ref["id"]))
             == b"retained output"
