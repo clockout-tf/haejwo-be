@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 from app.core.exceptions import AppError, require
 from app.modules.auth.service import SCOPES
 from app.modules.document.service import parse_source_modified_at, persist_document
-from app.modules.workflow.service import register_job
+from app.modules.workflow.service import register_job, requeue_job
 from app.platform.database.store import UnitOfWork, uid
 from app.platform.storage.files import (
     PreparedObject,
@@ -26,6 +26,81 @@ Row = dict[str, object]
 PreparedResult = tuple[Row, bytes, str, PreparedObject]
 
 
+def mark_reauthorized(u: UnitOfWork, user_id: str, integration_id: str) -> None:
+    """Record successful OAuth consent only for currently blocked tracking jobs."""
+    for source in u.rows(
+        "sources", user_id=user_id, integration_id=integration_id, status="active"
+    ):
+        for doc in u.rows(
+            "documents", owner_id=user_id, source_id=source["id"], tracked=True
+        ):
+            for row in u.rows(
+                "jobs",
+                owner_id=user_id,
+                target_id=doc["id"],
+                kind="track_document",
+                status="blocked",
+                error_code="OAUTH_SCOPE_REQUIRED",
+            ):
+                job = u.one("jobs", id=row["id"], lock=True)
+                if (
+                    job
+                    and job["status"] == "blocked"
+                    and job["error_code"] == "OAUTH_SCOPE_REQUIRED"
+                ):
+                    u.change(
+                        "jobs",
+                        {"id": job["id"]},
+                        input_ref={
+                            **job["input_ref"],
+                            "tracking_reauthorized_epoch": job["lease_epoch"],
+                        },
+                    )
+
+
+def reauthorized(u: UnitOfWork, job: Row) -> bool:
+    if not (
+        job["kind"] == "track_document"
+        and job["status"] == "blocked"
+        and job["error_code"] == "OAUTH_SCOPE_REQUIRED"
+        and job["input_ref"].get("tracking_reauthorized_epoch") == job["lease_epoch"]
+    ):
+        return False
+    doc = u.one(
+        "documents", id=job["target_id"], owner_id=job["owner_id"], tracked=True
+    )
+    source = (
+        u.one(
+            "sources",
+            id=doc["source_id"],
+            user_id=job["owner_id"],
+            kind="drive",
+            status="active",
+            purpose="input",
+        )
+        if doc and doc["source_id"]
+        else None
+    )
+    integration = (
+        u.one(
+            "integrations",
+            id=source["integration_id"],
+            user_id=job["owner_id"],
+            provider="google",
+            status="active",
+        )
+        if source and source["integration_id"]
+        else None
+    )
+    return bool(
+        integration
+        and (
+            SCOPES["drive_read"] in integration["granted_scopes"]
+            or "drive_read" in integration["granted_scopes"]
+        )
+    )
+
+
 def tick(u: UnitOfWork) -> None:
     for doc in u.rows("documents", tracked=True):
         source = (
@@ -39,6 +114,15 @@ def tick(u: UnitOfWork) -> None:
             continue
         interval = 30 if source["kind"] == "pc" else 60
         previous = u.rows("jobs", target_id=doc["id"], kind="track_document")
+        for row in previous:
+            if (
+                row["status"] == "blocked"
+                and row["error_code"] == "OAUTH_SCOPE_REQUIRED"
+            ):
+                job = u.one("jobs", id=row["id"], lock=True)
+                if job and reauthorized(u, job):
+                    requeue_job(u, job)
+                    break
         if any(
             j["status"] in {"pending", "running", "retry_wait", "blocked", "unknown"}
             or j["created_at"] > u.timestamp - timedelta(seconds=interval)

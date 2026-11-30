@@ -8,7 +8,7 @@ from uuid import uuid4
 
 from app.core.config import Config
 from app.core.exceptions import AppError
-from app.modules.auth import oauth
+from app.modules.auth import credentials, oauth
 from app.modules.auth.service import SCOPES
 from app.modules.document import service as document
 from app.modules.document import tracking
@@ -19,11 +19,12 @@ from app.platform.database.schema import metadata
 from app.platform.database.store import UnitOfWork, create_engine
 from app.platform.observability import Telemetry
 from app.platform.storage.files import LocalStorage
-from app.workers.engine import due, execute, reserve_dispatch
+from app.workers.engine import due, execute, recover, reserve_dispatch
 from scripts.seed import seed
+from tests.fixtures.adapters import TestDocumentIndex as MemoryDocumentIndex
 
 
-def test_권한오류_job을_차단하고_권한복구후_재시도하면_성공시각을_갱신한다(
+def test_권한재승인후_추적_스케줄러가_차단된_작업을_재개한다(
     postgres_database_url, tmp_path, monkeypatch
 ):
     engine = create_engine(postgres_database_url)
@@ -50,6 +51,7 @@ def test_권한오류_job을_차단하고_권한복구후_재시도하면_성공
         config=config,
         telemetry=Telemetry(config),
         storage=storage,
+        search=MemoryDocumentIndex(),
         adapters=SimpleNamespace(
             collect=collect,
             extract=lambda data, *_args: txt_extract(data),
@@ -141,6 +143,38 @@ def test_권한오류_job을_차단하고_권한복구후_재시도하면_성공
         else:
             raise AssertionError("재승인 전 권한 오류 Job 재시도가 허용되었습니다.")
 
+        # A routine refresh is not an authorization and must not restart tracking.
+        with engine.begin() as connection:
+            u = UnitOfWork(connection)
+            snapshot = u.get("integrations", integration["id"])
+            assert credentials.finish_refresh(
+                u,
+                snapshot,
+                snapshot,
+                protected={"synthetic": {"access_token": "refreshed"}},
+                expires_at=None,
+                scopes=snapshot["granted_scopes"],
+                reauth=False,
+            )
+        with engine.begin() as connection:
+            u = UnitOfWork(connection)
+            tracking.tick(u)
+            assert u.get("jobs", job["id"])["status"] == "blocked"
+        try:
+            with engine.begin() as connection:
+                workflow.retry_job(
+                    UnitOfWork(connection),
+                    ids["author"],
+                    {},
+                    {"job_id": job["id"]},
+                    {},
+                    runtime,
+                )
+        except AppError as error:
+            assert error.info["code"] == "JOB_NOT_RETRYABLE"
+        else:
+            raise AssertionError("일반 토큰 갱신으로 권한 오류 작업이 재개되었습니다.")
+
         class OAuthStateStore:
             def __init__(self):
                 self.values = {}
@@ -158,17 +192,7 @@ def test_권한오류_job을_차단하고_권한복구후_재시도하면_성공
         redis = OAuthStateStore()
         monkeypatch.setattr(oauth, "redis_client", lambda _runtime: redis)
         config.google_client_id = "fixture-oauth-client"
-        with engine.begin() as connection:
-            authorization = oauth.start(
-                UnitOfWork(connection),
-                ids["author"],
-                {"requested_scopes": ["drive_read"]},
-                {},
-                {},
-                runtime,
-                browser_binding="synthetic-browser",
-            )
-        state = parse_qs(urlsplit(authorization["authorization_url"]).query)["state"][0]
+        granted_scopes = "openid email profile"
 
         def exchange(_runtime, query, _binding):
             state_data = json.loads(redis.getdel("oauth:" + query["state"]))
@@ -182,39 +206,71 @@ def test_권한오류_job을_차단하고_권한복구후_재시도하면_성공
                 {
                     "access_token": "synthetic-access-after-reauth",
                     "refresh_token": "synthetic-refresh-after-reauth",
-                    "scope": "openid email profile " + SCOPES["drive_read"],
+                    "scope": granted_scopes,
                 },
             )
 
         monkeypatch.setattr(oauth, "exchange_callback", exchange)
-        response = oauth.callback(
-            runtime,
-            {"state": state, "code": "synthetic-authorization-code"},
-            None,
-            lambda *_args: None,
-            "synthetic-browser",
-        )
-        assert response.status_code == 303
-        provider_permission_restored = True
+
+        def authorize():
+            with engine.begin() as connection:
+                authorization = oauth.start(
+                    UnitOfWork(connection),
+                    ids["author"],
+                    {"requested_scopes": ["drive_read"]},
+                    {},
+                    {},
+                    runtime,
+                    browser_binding="synthetic-browser",
+                )
+            state = parse_qs(urlsplit(authorization["authorization_url"]).query)[
+                "state"
+            ][0]
+            response = oauth.callback(
+                runtime,
+                {"state": state, "code": "synthetic-authorization-code"},
+                None,
+                lambda *_args: None,
+                "synthetic-browser",
+            )
+            assert response.status_code == 303
+
+        # An OAuth completion without Drive access is not enough to resume.
+        authorize()
+        with engine.begin() as connection:
+            u = UnitOfWork(connection)
+            tracking.tick(u)
+            assert u.get("jobs", job["id"])["status"] == "blocked"
+
+        granted_scopes += " " + SCOPES["drive_read"]
+        authorize()
 
         with engine.begin() as connection:
             u = UnitOfWork(connection)
             current_integration = u.get("integrations", integration["id"])
             assert current_integration["updated_at"] > failed_at
 
-        # Use the public Job retry path instead of manually changing status.
+        # The normal maintenance worker invokes the tracking scheduler.
+        recover(runtime)
+        recover(runtime)
         with engine.begin() as connection:
-            retry, retry_input_id = workflow.retry_job(
-                UnitOfWork(connection),
-                ids["author"],
-                {},
-                {"job_id": job["id"]},
-                {},
-                runtime,
-            )
-            assert retry_input_id is None
-            assert retry["status"] == "pending"
+            u = UnitOfWork(connection)
+            assert u.get("jobs", job["id"])["status"] == "pending"
+            assert len(u.rows("jobs", target_id=doc["id"], kind="track_document")) == 1
 
+        assert job["id"] in reserve_dispatch(runtime)
+        # If the provider still denies access, do not loop without new consent.
+        assert execute(runtime, job["id"], worker="tracking-permission-retry") is False
+        recover(runtime)
+        with engine.begin() as connection:
+            u = UnitOfWork(connection)
+            assert u.get("jobs", job["id"])["status"] == "blocked"
+            assert job["id"] not in reserve_dispatch(runtime)
+
+        authorize()
+        provider_permission_restored = True
+        recover(runtime)
+        assert job["id"] in reserve_dispatch(runtime)
         assert execute(runtime, job["id"], worker="tracking-permission-retry") is True
 
         with engine.begin() as connection:
@@ -222,6 +278,8 @@ def test_권한오류_job을_차단하고_권한복구후_재시도하면_성공
             completed = u.get("jobs", job["id"])
             current_doc = u.get("documents", doc["id"])
             assert completed["status"] == "succeeded"
+            assert completed["recovery_round"] == 2
+            assert completed["lease_epoch"] == 3
             assert current_doc["last_successful_check_at"] > prior_success
             assert len(u.rows("document_versions", document_id=doc["id"])) == 1
             visible = document.list_documents(
