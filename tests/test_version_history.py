@@ -9,6 +9,7 @@ import pytest
 
 from app.core.exceptions import AppError
 from app.modules.document import service as document
+from app.modules.document.extraction import txt_extract
 from app.modules.report import service as report
 from app.platform.database.schema import metadata
 from app.platform.database.store import UnitOfWork, create_engine
@@ -329,6 +330,88 @@ def test_문서비교는문단순서숫자표셀및추출제한을반환한다(h
     assert any(change["kind"] == "moved" for change in result["changes"])
     assert any("row:1/column:2" in change["item_id"] for change in result["changes"])
     assert any("row:1/column:3" in change["item_id"] for change in result["changes"])
+
+
+def test_추적된원본은내용이바뀔때만새버전을만든다(history_case):
+    case = history_case
+    changed_at = datetime(2026, 12, 1, tzinfo=timezone.utc)
+    with case["engine"].begin() as connection:
+        u = UnitOfWork(connection)
+        source = u.add(
+            "sources",
+            user_id=case["owner"],
+            kind="drive",
+            purpose="input",
+            locator="test-folder",
+            status="active",
+        )
+        u.change(
+            "documents",
+            {"id": case["doc_id"]},
+            source_id=source["id"],
+            external_id="test-document",
+        )
+        latest = case["doc_versions"][1]
+        repeated = document.persist_document(
+            u,
+            SimpleNamespace(storage=case["storage"], adapters=SimpleNamespace()),
+            {"source_id": source["id"], "external_id": "test-document"},
+            {"owner_id": case["owner"]},
+            b"version-2",
+            "source-2.txt",
+            "text/plain",
+            prepared_text=txt_extract(b"version-2"),
+            source_modified_at=changed_at,
+        )
+
+        assert repeated["id"] == latest["id"]
+        assert (
+            u.get("document_versions", latest["id"])["source_modified_at"]
+            == latest["source_modified_at"]
+        )
+
+        new_source_time = datetime(2026, 12, 2, tzinfo=timezone.utc)
+        changed = document.persist_document(
+            u,
+            SimpleNamespace(storage=case["storage"], adapters=SimpleNamespace()),
+            {"source_id": source["id"], "external_id": "test-document"},
+            {"owner_id": case["owner"]},
+            b"changed source",
+            "source-2.txt",
+            "text/plain",
+            prepared_text=txt_extract(b"changed source"),
+            source_modified_at=new_source_time,
+        )
+        assert changed["id"] != latest["id"]
+        assert changed["parent_version_id"] == latest["id"]
+        assert changed["source_modified_at"] == new_source_time
+        assert u.get("documents", case["doc_id"])["latest_version_id"] == changed["id"]
+
+        impacts = document.change_impacts(
+            u,
+            u.get("documents", case["doc_id"]),
+            case["owner"],
+            {
+                version["id"]: u.get("document_versions", version["id"])
+                for version in case["doc_versions"]
+            }
+            | {changed["id"]: changed},
+        )
+        assert {impact["report_id"] for impact in impacts} == {case["report_id"]}
+        assert {impact["revision_id"] for impact in impacts} == set(
+            case["revision_ids"]
+        )
+        assert all(
+            impact["used_version_ids"] == [case["doc_versions"][0]["id"]]
+            and impact["latest_version_id"] == changed["id"]
+            for impact in impacts
+        )
+        assert (
+            u.get("report_revisions", case["revision_ids"][0])["source_refs"][0][
+                "version_id"
+            ]
+            == case["doc_versions"][0]["id"]
+        )
 
 
 def test_정확한본문추출이없으면파일정보만비교하고제한사항을표시한다(history_case):

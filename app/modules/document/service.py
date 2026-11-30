@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import datetime, timedelta
 from difflib import SequenceMatcher
 from typing import TYPE_CHECKING
 
@@ -7,6 +8,7 @@ from fastapi.responses import Response
 
 from app.core.contracts import dto, page
 from app.core.exceptions import AppError, require
+from app.modules.auth.service import SCOPES
 from app.modules.workflow.service import (
     block_collection,
     close_input_selection,
@@ -424,6 +426,7 @@ def persist_document(
     upload: dict | None = None,
     prepared_text: ExtractedDocument | None = None,
     prepared_object: PreparedObject | None = None,
+    source_modified_at: datetime | None = None,
 ) -> dict:
     extracted = (
         prepared_text
@@ -493,9 +496,18 @@ def persist_document(
         extraction_version=extracted.extraction_version,
         extracted_text=extracted.text,
         extraction_metadata=extracted.metadata(media),
+        source_modified_at=source_modified_at,
     )
     u.change("documents", {"id": doc["id"]}, latest_version_id=vid)
     return v
+
+
+def parse_source_modified_at(value: str | None) -> datetime | None:
+    if value is None:
+        return None
+    modified_at = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    require(modified_at.tzinfo is not None, "VALIDATION_ERROR", 422)
+    return modified_at
 
 
 def doc_version_dto(u: UnitOfWork, r: dict) -> dict:
@@ -617,7 +629,8 @@ def list_documents(
             and term.casefold() not in d["title"].casefold()
         ):
             continue
-        if d["owner_id"] != a:
+        shared = d["owner_id"] != a
+        if shared:
             d = {
                 **d,
                 "source_id": None,
@@ -627,7 +640,12 @@ def list_documents(
                 else None,
             }
         rows.append(
-            dto("Document", d, change_impacts=change_impacts(u, d, a, versions))
+            dto(
+                "Document",
+                d,
+                **document_tracking_fields(u, d, shared=shared),
+                change_impacts=change_impacts(u, d, a, versions),
+            )
         )
     # Stable ID cursor; ranking must not change as indexing catches up.
     return page(sorted(rows, key=lambda d: d["id"]), q)
@@ -636,7 +654,101 @@ def list_documents(
 def track(u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime) -> dict:
     r = u.owner("documents", p["document_id"], a)
     u.change("documents", {"id": r["id"]}, tracked=b["tracked"])
-    return dto("Document", u.get("documents", r["id"]))
+    r = u.get("documents", r["id"])
+    return dto("Document", r, **document_tracking_fields(u, r))
+
+
+def document_tracking_fields(
+    u: UnitOfWork, doc: dict, *, shared: bool = False
+) -> dict[str, object]:
+    """Return the read-only tracking fields using the current source state."""
+    if shared:
+        return {"tracking_reason": None, "last_successful_check_at": None}
+
+    last_success = doc.get("last_successful_check_at")
+    if not doc["tracked"]:
+        return {"tracking_reason": None, "last_successful_check_at": last_success}
+
+    source = (
+        u.one("sources", id=doc["source_id"], user_id=doc["owner_id"])
+        if doc["source_id"]
+        else None
+    )
+    if not source or source["purpose"] != "input":
+        return {
+            "tracking_reason": "cannot_verify",
+            "last_successful_check_at": last_success,
+        }
+    if source["status"] != "active":
+        return {
+            "tracking_reason": (
+                "permission_required"
+                if source["kind"] == "pc"
+                else "integration_disconnected"
+            ),
+            "last_successful_check_at": last_success,
+        }
+
+    if source["kind"] == "pc":
+        device = u.one(
+            "devices",
+            id=source["device_id"],
+            user_id=doc["owner_id"],
+        )
+        if device and device["revoked_at"]:
+            return {
+                "tracking_reason": "permission_required",
+                "last_successful_check_at": last_success,
+            }
+        if not device or device["last_seen_at"] + timedelta(seconds=90) <= u.timestamp:
+            return {
+                "tracking_reason": "pc_offline",
+                "last_successful_check_at": last_success,
+            }
+    elif source["kind"] == "drive":
+        it = (
+            u.one(
+                "integrations",
+                id=source["integration_id"],
+                user_id=doc["owner_id"],
+                provider="google",
+                status="active",
+            )
+            if source["integration_id"]
+            else None
+        )
+        if not it:
+            return {
+                "tracking_reason": "integration_disconnected",
+                "last_successful_check_at": last_success,
+            }
+        if (
+            SCOPES["drive_read"] not in it["granted_scopes"]
+            and "drive_read" not in it["granted_scopes"]
+        ):
+            return {
+                "tracking_reason": "permission_required",
+                "last_successful_check_at": last_success,
+            }
+    else:
+        return {
+            "tracking_reason": "cannot_verify",
+            "last_successful_check_at": last_success,
+        }
+
+    jobs = u.rows("jobs", target_id=doc["id"], kind="track_document")
+    latest = max(jobs, key=lambda job: (job["created_at"], job["id"]), default=None)
+    reason = None
+    if latest and (
+        latest["status"] in {"failed", "unknown", "retry_wait"}
+        or (latest["status"] == "blocked" and latest["error_code"])
+    ):
+        reason = {
+            "SOURCE_ACCESS_FAILED": "permission_required",
+            "PC_PERMISSION_REVOKED": "permission_required",
+            "OAUTH_SCOPE_REQUIRED": "permission_required",
+        }.get(latest["error_code"], "cannot_verify")
+    return {"tracking_reason": reason, "last_successful_check_at": last_success}
 
 
 def list_versions(

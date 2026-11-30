@@ -1,5 +1,7 @@
 """외부 경계만 대체한다. DB/HTTP/권한/Job/PDF는 제품 코드를 실행한다."""
 
+from datetime import datetime, timezone
+
 from app.core.adapters import PdfPlumberAdapter
 from app.core.exceptions import AppError
 
@@ -58,7 +60,12 @@ class TestAdapters:
     def collect(self, integration, folder, file_id):
         if folder != "test-folder" or file_id != "test-document":
             raise AppError("SOURCE_ACCESS_FAILED", 422)
-        return "가상 Drive 자료".encode(), "drive.txt", "text/plain"
+        return (
+            "가상 Drive 자료".encode(),
+            "drive.txt",
+            "text/plain",
+            datetime(2026, 11, 30, tzinfo=timezone.utc),
+        )
 
     def send(self, integration, message_id, mime):
         if self.send_failure:

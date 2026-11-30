@@ -3,6 +3,7 @@ import json
 from types import SimpleNamespace
 from uuid import uuid4
 
+import pytest
 from fastapi.testclient import TestClient
 
 from app.core.config import Config
@@ -31,7 +32,7 @@ class UserStore:
         return {"timezone": "Asia/Seoul"}
 
 
-def test_runtime_contract_is_openapi_v1_9_and_hides_unimplemented_ops():
+def test_runtime_contract_is_openapi_v1_10_and_hides_unimplemented_ops():
     spec = create_app(Config(_env_file=None)).openapi()
     operation_ids = {
         operation["operationId"]
@@ -40,7 +41,7 @@ def test_runtime_contract_is_openapi_v1_9_and_hides_unimplemented_ops():
         if "operationId" in operation
     }
 
-    assert spec["info"]["version"] == "1.9.0"
+    assert spec["info"]["version"] == "1.10.0"
     assert operation_ids <= OPERATIONS.keys() | {"logout", "streamEvents"}
     assert not operation_ids & {
         "createOpsTeam",
@@ -75,6 +76,32 @@ def test_실제_api_경로와_http_메서드는_공개된_openapi와_일치한�
         and operation["operationId"] in OPERATIONS.keys() | {"logout", "streamEvents"}
     }
     assert registered == published == source_implemented
+
+
+def test_문서_추적_사유와_성공_시각은_응답에만_포함된다():
+    document = {
+        "id": str(uuid4()),
+        "title": "원본",
+        "latest_version_id": None,
+        "source_id": None,
+        "tracked": True,
+        "tracking_reason": None,
+        "last_successful_check_at": None,
+    }
+    validate(SCHEMAS["Document"], document)
+    limited = {
+        **document,
+        "tracking_reason": "pc_offline",
+        "last_successful_check_at": "2026-11-30T01:00:00Z",
+    }
+    validate(SCHEMAS["DocumentList"], {"items": [limited], "next_cursor": None})
+    for field in ("tracking_reason", "last_successful_check_at"):
+        with pytest.raises(AppError):
+            validate(
+                SCHEMAS["Document"], {k: v for k, v in document.items() if k != field}
+            )
+        with pytest.raises(AppError):
+            validate(SCHEMAS["TrackInput"], {"tracked": True, field: limited[field]})
 
 
 def test_user_response_satisfies_current_contract():

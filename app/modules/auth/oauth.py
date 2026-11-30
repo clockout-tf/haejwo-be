@@ -339,6 +339,10 @@ def _callback_locked(
                 }
                 if current:
                     u.change("integrations", {"id": current["id"]}, **credential)
+                    if SCOPES["drive_read"] in credential["granted_scopes"]:
+                        from app.modules.document.tracking import mark_reauthorized
+
+                        mark_reauthorized(u, current_user["id"], current["id"])
                 else:
                     u.add(
                         "integrations",

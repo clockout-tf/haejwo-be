@@ -175,6 +175,7 @@ def result(
             )
             from app.modules.document.service import (
                 complete_document_input,
+                parse_source_modified_at,
                 persist_document,
             )
 
@@ -197,6 +198,9 @@ def result(
                 upload,
                 prepared_text=text,
                 prepared_object=obj,
+                source_modified_at=parse_source_modified_at(
+                    files[0].get("modified_at")
+                ),
             )
             complete_document_input(u, i["id"], v["id"])
         else:

@@ -669,10 +669,13 @@ def retry_job(
     u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime
 ) -> tuple[dict, str | None]:
     j = u.owner("jobs", p["job_id"], a, lock=True)
+    from app.modules.document.tracking import reauthorized
+
+    scope_reauthorized = reauthorized(u, j)
     require(
         j["status"] in {"failed", "blocked"}
         and j["error_info"]
-        and j["error_info"].get("retryable"),
+        and (j["error_info"].get("retryable") or scope_reauthorized),
         "JOB_NOT_RETRYABLE",
     )
     retry_input_id = None
@@ -702,6 +705,11 @@ def retry_job(
             )
         elif j["kind"] in {"extract_document", "collect_document"}:
             retry_input_id = j["target_id"]
+    requeue_job(u, j)
+    return get_job(u, a, b, p, q, app), retry_input_id
+
+
+def requeue_job(u: UnitOfWork, j: dict) -> None:
     u.change(
         "jobs",
         {"id": j["id"]},
@@ -713,7 +721,6 @@ def retry_job(
         error_info=None,
         error_code=None,
     )
-    return get_job(u, a, b, p, q, app), retry_input_id
 
 
 def schedule_dto(r: dict) -> dict:
