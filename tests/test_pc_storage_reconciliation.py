@@ -2,6 +2,7 @@
 
 from datetime import datetime, timedelta, timezone
 from hashlib import sha256
+from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
@@ -11,12 +12,18 @@ from app.modules.auth.service import token_digest
 from app.modules.delivery.storage_jobs import (
     pc_reconcile_result,
     pc_result,
+    queue_pc,
     queue_pc_reconciliation,
 )
-from app.modules.workflow.pc import authorize_result
+from app.modules.lifecycle.maintenance import expire_temporary
+from app.modules.workflow.jobs import RECONCILE_DELAYS
+from app.modules.workflow.pc import authorize_result, claim
 from app.modules.workflow.service import register_job
 from app.platform.database.schema import metadata
 from app.platform.database.store import UnitOfWork, create_engine
+from app.platform.storage.files import LocalStorage, ref_snapshot
+from app.use_cases.pc_flow import result as submit_pc_result
+from app.workers.reconciliation import reconcile_due
 from scripts.seed import seed
 
 
@@ -171,9 +178,11 @@ def pc_storage_case(postgres_database_url):
             ref=ref,
             item=item,
             original=original,
+            revision_id=revision_id,
             target=target,
             digest=digest,
             size=len(content),
+            content=content,
         )
     yield engine, values
     engine.dispose()
@@ -453,3 +462,256 @@ def test_late_write_response_after_verified_check_is_rejected(pc_storage_case):
                 {},
                 None,
             )
+
+
+def test_획득한_PC_쓰기_실행권이_만료되면_unknown_전환후_지연응답을_거절한다(
+    pc_storage_case, tmp_path
+):
+    engine, case = pc_storage_case
+    runtime = SimpleNamespace(storage=LocalStorage(tmp_path))
+    with engine.begin() as connection:
+        u = UnitOfWork(connection)
+        command = u.get("pc_commands", case["original"]["id"])
+        u.change(
+            "jobs",
+            {"id": case["job"]["id"]},
+            status="blocked",
+            unknown_since=None,
+            next_reconcile_at=None,
+            reconcile_count=0,
+        )
+        u.change("storage_tasks", {"id": case["task"]["id"]}, status="writing")
+        u.change("storage_items", {"id": case["item"]["id"]}, status="writing")
+        u.change(
+            "pc_commands",
+            {"id": command["id"]},
+            status="pending",
+            claim_token_digest=None,
+            claim_until=None,
+        )
+        acquired = claim(
+            u,
+            case["ids"]["author"],
+            {"device_id": case["device"]["id"]},
+            {"command_id": command["id"]},
+            {},
+            None,
+        )
+        late_token = acquired["claim_token"]
+        u.change(
+            "pc_commands",
+            {"id": command["id"]},
+            claim_until=u.timestamp - timedelta(seconds=1),
+        )
+
+        expire_temporary(u, runtime)
+        expired = u.get("pc_commands", command["id"])
+        unknown_job = u.get("jobs", case["job"]["id"])
+        assert expired["status"] == "unknown"
+        assert expired["claim_token_digest"] is None
+        assert unknown_job["status"] == "unknown"
+        assert unknown_job["next_reconcile_at"] == (
+            unknown_job["unknown_since"] + timedelta(seconds=RECONCILE_DELAYS[0])
+        )
+        assert u.get("storage_items", case["item"]["id"])["status"] == "unknown"
+        assert u.get("storage_tasks", case["task"]["id"])["status"] == "unknown"
+
+        with pytest.raises(AppError, match="PC_COMMAND_CONFLICT"):
+            submit_pc_result(
+                u,
+                case["ids"]["author"],
+                {
+                    "device_id": case["device"]["id"],
+                    "claim_token": late_token,
+                    "outcome": "succeeded",
+                    "files": [
+                        {
+                            "relative_locator": case["target"]["relative_locator"],
+                            "sha256": case["digest"],
+                            "size_bytes": case["size"],
+                        }
+                    ],
+                },
+                {"command_id": command["id"]},
+                {},
+                None,
+            )
+
+
+def test_PC_저장_불명확_대조를_30초_2분_10분에_최대_세번_자동실행한다(
+    pc_storage_case,
+):
+    assert RECONCILE_DELAYS == (30, 120, 600)
+    engine, case = pc_storage_case
+    runtime = SimpleNamespace(engine=engine)
+    with engine.begin() as connection:
+        u = UnitOfWork(connection)
+        job = u.get("jobs", case["job"]["id"])
+        unknown_since = job["unknown_since"]
+        first_due = unknown_since + timedelta(seconds=RECONCILE_DELAYS[0])
+        u.change("jobs", {"id": job["id"]}, next_reconcile_at=first_due)
+
+    for index, delay in enumerate(RECONCILE_DELAYS):
+        with engine.begin() as connection:
+            u = UnitOfWork(connection)
+            job = u.get("jobs", case["job"]["id"])
+            expected_due = unknown_since + timedelta(seconds=delay)
+            assert job["next_reconcile_at"] == expected_due
+            # 대기 시간을 실제로 소비하지 않고 스케줄러의 due 경로를 검증한다.
+            u.change("jobs", {"id": job["id"]}, next_reconcile_at=u.timestamp)
+            u.change(
+                "devices",
+                {"id": case["device"]["id"]},
+                last_seen_at=u.timestamp,
+            )
+
+        reconcile_due(runtime)
+
+        with engine.begin() as connection:
+            u = UnitOfWork(connection)
+            job = u.get("jobs", case["job"]["id"])
+            checks = u.rows("pc_commands", job_id=job["id"], action="check")
+            check = checks[-1]
+            assert job["reconcile_count"] == index + 1
+            assert job["next_reconcile_at"] is None
+            assert check["status"] == "pending"
+            assert check["target"]["original_command_id"] == case["original"]["id"]
+
+            acquired = claim(
+                u,
+                case["ids"]["author"],
+                {"device_id": case["device"]["id"]},
+                {"command_id": check["id"]},
+                {},
+                None,
+            )
+            submit_pc_result(
+                u,
+                case["ids"]["author"],
+                {
+                    "device_id": case["device"]["id"],
+                    "claim_token": acquired["claim_token"],
+                    "outcome": "unknown",
+                    "files": [],
+                },
+                {"command_id": check["id"]},
+                {},
+                None,
+            )
+            updated = u.get("jobs", case["job"]["id"])
+            next_delay = (
+                RECONCILE_DELAYS[index + 1]
+                if index + 1 < len(RECONCILE_DELAYS)
+                else None
+            )
+            assert updated["unknown_since"] == unknown_since
+            assert updated["next_reconcile_at"] == (
+                unknown_since + timedelta(seconds=next_delay)
+                if next_delay is not None
+                else None
+            )
+
+    with engine.begin() as connection:
+        u = UnitOfWork(connection)
+        job = u.get("jobs", case["job"]["id"])
+        u.change("jobs", {"id": job["id"]}, next_reconcile_at=u.timestamp)
+    reconcile_due(runtime)
+    with engine.begin() as connection:
+        u = UnitOfWork(connection)
+        job = u.get("jobs", case["job"]["id"])
+        checks = u.rows("pc_commands", job_id=job["id"], action="check")
+        assert len(checks) == len(RECONCILE_DELAYS) == 3
+        assert job["reconcile_count"] == 3
+        assert job["next_reconcile_at"] is None
+
+
+def test_PC_백업_일부성공_재개는_완료파일을_건너뛰고_미완료만_저장한다(
+    pc_storage_case,
+):
+    engine, case = pc_storage_case
+    new_contents = {"json": b"approved report json", "manifest": b"signed manifest"}
+    with engine.begin() as connection:
+        u = UnitOfWork(connection)
+        pdf_item = u.get("storage_items", case["item"]["id"])
+        u.change(
+            "storage_items",
+            {"id": pdf_item["id"]},
+            status="succeeded",
+            external_ref=case["target"]["relative_locator"],
+            verified_sha256=case["digest"],
+            written_at=u.timestamp,
+        )
+        verified = {case["ref"]["id"]: (ref_snapshot(u, case["ref"]), case["content"])}
+        expected_item_ids = set()
+        for role, content in new_contents.items():
+            blob_digest = sha256(content).hexdigest()
+            blob = u.add(
+                "file_blobs",
+                sha256=blob_digest,
+                size_bytes=len(content),
+                object_key=f"fixture/{role}.bin",
+                state="available",
+            )
+            ref = u.add(
+                "file_refs",
+                blob_id=blob["id"],
+                owner_id=case["ids"]["author"],
+                kind="backup_package",
+                resource_id=case["task"]["id"],
+                filename=f"approved.{role}",
+                media_type="application/json",
+            )
+            u.add(
+                "storage_items",
+                storage_task_id=case["task"]["id"],
+                file_ref_id=ref["id"],
+                role=role,
+                status="pending",
+            )
+            expected_item_ids.add(
+                u.one(
+                    "storage_items",
+                    storage_task_id=case["task"]["id"],
+                    file_ref_id=ref["id"],
+                )["id"]
+            )
+            verified[ref["id"]] = (ref_snapshot(u, ref), content)
+
+        attempt = u.add(
+            "job_attempts",
+            job_id=case["job"]["id"],
+            recovery_round=0,
+            attempt_no=1,
+            lease_epoch=case["job"]["lease_epoch"],
+            started_at=u.timestamp,
+        )
+        job = {**u.get("jobs", case["job"]["id"]), "attempt_id": attempt["id"]}
+        queue_pc(
+            u,
+            job,
+            u.get("storage_tasks", case["task"]["id"]),
+            u.get("report_revisions", case["revision_id"]),
+            u.get("sources", case["source"]["id"]),
+            SimpleNamespace(storage=None),
+            verified,
+        )
+
+        pending_writes = [
+            command
+            for command in u.rows("pc_commands", job_id=case["job"]["id"])
+            if command["action"] == "write" and command["status"] == "pending"
+        ]
+        queued_items = {
+            command["target"]["storage_item_id"] for command in pending_writes
+        }
+        successful_pdf = u.get("storage_items", pdf_item["id"])
+        assert successful_pdf["status"] == "succeeded"
+        assert successful_pdf["verified_sha256"] == case["digest"]
+        assert u.get("jobs", case["job"]["id"])["status"] == "blocked"
+
+    assert len(pending_writes) == 2
+    assert queued_items == expected_item_ids
+    assert all(
+        command["target"]["relative_locator"].endswith((".json", ".manifest.json"))
+        for command in pending_writes
+    )
