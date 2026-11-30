@@ -8,14 +8,20 @@ import hmac
 import json
 import secrets
 from collections.abc import Callable
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import TYPE_CHECKING
 from urllib.parse import urlencode
 
 from fastapi.responses import RedirectResponse
 
 from app.core.exceptions import AppError, require
-from app.modules.auth.credentials import credential_guard, principal, same_credential
+from app.modules.auth.constants import OAUTH_STATE_TTL_SECONDS
+from app.modules.auth.credentials import (
+    credential_guard_on,
+    oauth_revocation_guard,
+    principal,
+    same_credential,
+)
 from app.modules.auth.service import SCOPES, issue_session, revoke_session
 from app.platform.database.store import UnitOfWork, now
 
@@ -72,9 +78,10 @@ def start(
                 "verifier": verifier,
                 "target": target,
                 "browser_digest": hashlib.sha256(browser_binding.encode()).hexdigest(),
+                "started_at": u.timestamp.isoformat(),
             }
         ),
-        ex=600,
+        ex=OAUTH_STATE_TTL_SECONDS,
         nx=True,
     )
     challenge = (
@@ -138,6 +145,7 @@ def exchange_callback(
         key,
     )
     require(consumed == raw, "OAUTH_STATE_INVALID", 400)
+    _authorization_started_at(state)
     response = app.telemetry.call(
         "provider",
         "google_oauth_exchange",
@@ -204,11 +212,21 @@ def _snapshot(
     return user, integration
 
 
+def _authorization_started_at(state: dict) -> datetime:
+    try:
+        value = datetime.fromisoformat(state["started_at"])
+    except KeyError, TypeError, ValueError:
+        raise AppError("OAUTH_STATE_INVALID", 400) from None
+    require(value.tzinfo is not None, "OAUTH_STATE_INVALID", 400)
+    return value
+
+
 def _matches(
     previous: dict | None,
     current: dict | None,
     old_integration: dict | None,
     new_integration: dict | None,
+    authorization_started_at: datetime,
 ) -> bool:
     if previous is None:
         return current is None
@@ -217,19 +235,21 @@ def _matches(
         and current["id"] == previous["id"]
         and current["status"] == "active"
         and (
-            same_credential(new_integration, old_integration)
+            old_integration["updated_at"] <= authorization_started_at
+            and same_credential(new_integration, old_integration)
             if old_integration
             else new_integration is None
         )
     )
 
 
-def callback(
+def _callback_locked(
     app: Runtime,
     q: dict,
     old_cookie: str | None,
     initialize_settings: Callable[[UnitOfWork, str], None],
     browser_binding: str | None,
+    connection,
 ) -> RedirectResponse:
     """Exchange and encrypt outside the database transaction, then reauthorize."""
     from app.core.adapters import GoogleAdapter
@@ -238,10 +258,12 @@ def callback(
 
     c = app.config
     state, claims, tokens = exchange_callback(app, q, browser_binding)
+    started_at = _authorization_started_at(state)
     sub = claims["sub"]
     key = principal("google", sub)
     adapter = getattr(app.adapters, "google", None) or GoogleAdapter(c, app.engine)
-    with credential_guard(app.engine, key) as connection:
+    with credential_guard_on(connection, key) as guarded_connection:
+        require(guarded_connection is not None, "INTEGRATION_UNAVAILABLE", 503)
         with connection.begin():
             u = UnitOfWork(connection)
             user, old = _snapshot(u, sub)
@@ -275,15 +297,21 @@ def callback(
             else None
         )
         token = None
+        state_expired = False
         with connection.begin():
             u = UnitOfWork(connection)
             current_user, current = _snapshot(u, sub, lock=True)
             lock_object(u, "credential:" + key)
             # For first login, recheck after the principal lock as well.
-            if current_user is None and u.one("users", google_sub=sub):
+            state_expired = u.timestamp >= started_at + timedelta(
+                seconds=OAUTH_STATE_TTL_SECONDS
+            )
+            if state_expired:
+                allowed = False
+            elif current_user is None and u.one("users", google_sub=sub):
                 allowed = False
             else:
-                allowed = _matches(user, current_user, old, current)
+                allowed = _matches(user, current_user, old, current, started_at)
             pending = u.one(
                 "credential_revocations",
                 principal_digest=key,
@@ -321,6 +349,8 @@ def callback(
                     )
                 token = issue_session(u, current_user["id"])
                 revoke_session(u, old_cookie)
+        if state_expired:
+            raise AppError("OAUTH_STATE_INVALID", 400)
         require(
             token,
             "OAUTH_SCOPE_REQUIRED",
@@ -338,6 +368,26 @@ def callback(
         max_age=86400,
     )
     return response
+
+
+def callback(
+    app: Runtime,
+    q: dict,
+    old_cookie: str | None,
+    initialize_settings: Callable[[UnitOfWork, str], None],
+    browser_binding: str | None,
+) -> RedirectResponse:
+    """Hold the shared provider lock for exchange, validation, and final save."""
+    with oauth_revocation_guard(app.engine, exclusive=False) as connection:
+        require(connection is not None, "INTEGRATION_UNAVAILABLE", 503)
+        return _callback_locked(
+            app,
+            q,
+            old_cookie,
+            initialize_settings,
+            browser_binding,
+            connection,
+        )
 
 
 OPERATIONS = {"startGoogleLogin": start, "completeGoogleLogin": callback}
