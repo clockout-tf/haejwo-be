@@ -9,9 +9,37 @@ from celery.signals import task_postrun, worker_init
 
 @worker_init.connect(weak=False)
 def install_effect_barrier(sender=None, **kwargs):
+    from time import monotonic
+
     from app.workers import celery_app as worker_module
+    from app.workers import engine as engine_module
 
     original_runtime = worker_module.runtime
+    original_execute = worker_module.execute
+    pre_effect_jobs = set(
+        os.environ.get("HAEJWO_TEST_PRE_EFFECT_JOB_IDS", "").split(",")
+    )
+
+    def execute_with_pre_effect_barrier(
+        runtime, job_id, worker="local-worker", parent=None
+    ):
+        if job_id not in pre_effect_jobs:
+            return original_execute(runtime, job_id, worker, parent)
+        before_claim = monotonic()
+        job = engine_module.claim(runtime, job_id, worker)
+        if not job:
+            return False
+        control = Path(os.environ["HAEJWO_TEST_EFFECT_CONTROL_DIR"])
+        (control / f"{job_id}.claimed-before-effect").touch()
+        release = control / f"{job_id}.release-before-effect"
+        deadline = time.monotonic() + 30
+        while not release.exists():
+            if time.monotonic() >= deadline:
+                raise TimeoutError("test pre-effect release timed out")
+            time.sleep(0.02)
+        return engine_module._execute_claimed(runtime, job, before_claim)
+
+    worker_module.execute = execute_with_pre_effect_barrier
 
     def runtime_with_barrier():
         runtime = original_runtime()

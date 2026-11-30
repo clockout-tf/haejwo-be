@@ -67,23 +67,39 @@ def _start_worker(
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
     )
-    _wait_for(control / f"{name}.ready", worker)
-    return worker
+    try:
+        _wait_for(control / f"{name}.ready", worker)
+        return worker
+    except BaseException:
+        _stop_worker(worker, hard=True)
+        raise
 
 
 def _stop_worker(worker: subprocess.Popen, *, hard: bool = False) -> None:
     if worker.poll() is not None:
         return
-    if hard:
+    try:
+        if hard:
+            worker.kill()
+        else:
+            worker.send_signal(signal.SIGTERM)
+        worker.wait(timeout=15)
+    except ProcessLookupError:
+        worker.wait(timeout=10)
+    except subprocess.TimeoutExpired:
         worker.kill()
-    else:
-        worker.send_signal(signal.SIGTERM)
-    worker.wait(timeout=15)
+        worker.wait(timeout=10)
 
 
-def _completed_tasks(control: Path, worker_name: str) -> list[str]:
-    path = control / f"{worker_name}.tasks"
-    return path.read_text(encoding="ascii").splitlines() if path.exists() else []
+def _stop_workers(workers: list[subprocess.Popen]) -> None:
+    failures = []
+    for worker in reversed(workers):
+        try:
+            _stop_worker(worker)
+        except Exception as exc:  # noqa: BLE001 - still stop every owned process
+            failures.append(exc)
+    if failures:
+        raise failures[0]
 
 
 def _wait_for_task(control: Path, worker: subprocess.Popen, name: str, job_id: str):
@@ -114,8 +130,52 @@ def _font_path(environment_key: str, linux_path: str) -> str:
     return next(path for path in candidates if path and Path(path).exists())
 
 
+def test_worker_startup_timeout_terminates_created_process(monkeypatch, tmp_path):
+    process = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+
+    def timeout(*_args, **_kwargs):
+        raise TimeoutError("worker readiness timed out")
+
+    monkeypatch.setattr(subprocess, "Popen", lambda *_args, **_kwargs: process)
+    monkeypatch.setattr(sys.modules[__name__], "_wait_for", timeout)
+    try:
+        with pytest.raises(TimeoutError, match="readiness timed out"):
+            _start_worker(env={}, name="timeout-worker", queue="test", control=tmp_path)
+        assert process.poll() is not None
+    finally:
+        _stop_worker(process, hard=True)
+
+
+def test_early_exception_still_stops_every_started_worker():
+    workers = [
+        subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+        for _ in range(2)
+    ]
+    try:
+        with pytest.raises(RuntimeError, match="injected before next worker startup"):
+            try:
+                raise RuntimeError("injected before next worker startup")
+            finally:
+                _stop_workers(workers)
+        assert all(worker.poll() is not None for worker in workers)
+    finally:
+        _stop_workers(workers)
+
+
 @pytest.fixture
-def celery_runtime(postgres_database_url, tmp_path, monkeypatch):
+def celery_broker_config_guard():
+    from app.workers import celery_app as worker_module
+
+    celery = worker_module.celery_app
+    original_broker_url = celery.conf.broker_url
+    yield celery, original_broker_url
+    assert celery.conf.broker_url == original_broker_url
+
+
+@pytest.fixture
+def celery_runtime(
+    postgres_database_url, tmp_path, monkeypatch, celery_broker_config_guard
+):
     redis_url = os.environ.get("HAEJWO_TEST_REDIS_URL")
     if not redis_url:
         pytest.skip("HAEJWO_TEST_REDIS_URL 격리 Redis가 필요합니다.")
@@ -159,9 +219,13 @@ def celery_runtime(postgres_database_url, tmp_path, monkeypatch):
     monkeypatch.setenv("REDIS_URL", redis_url)
     from app.workers import celery_app as worker_module
 
+    celery, previous_broker_url = celery_broker_config_guard
     worker_module.celery_app.conf.broker_url = redis_url
-    yield runtime, ids, control, storage_root, env, worker_module.celery_app
-    runtime.engine.dispose()
+    try:
+        yield runtime, ids, control, storage_root, env, worker_module.celery_app
+    finally:
+        worker_module.celery_app.conf.broker_url = previous_broker_url
+        runtime.engine.dispose()
 
 
 def test_celery_worker_crash_late_result_and_restart_never_repeat_external_effect(
@@ -192,7 +256,7 @@ def test_celery_worker_crash_late_result_and_restart_never_repeat_external_effec
             target_ref="private",
             enabled=True,
         )
-        for name in ("crash", "late", "success"):
+        for name in ("pre_effect", "crash", "late", "success"):
             request = create_request(u, owner, workerflow, "receipt", str(uuid4()))
             notice = u.add(
                 "notification_deliveries",
@@ -210,17 +274,78 @@ def test_celery_worker_crash_late_result_and_restart_never_repeat_external_effec
     env["HAEJWO_TEST_PAUSE_REQUEST_IDS"] = ",".join(
         (requests["crash"], requests["late"])
     )
-    worker1 = _start_worker(
-        env=env, name="issue34-worker-1", queue=queue, control=control
-    )
-    workers = [worker1]
+    env["HAEJWO_TEST_PRE_EFFECT_JOB_IDS"] = jobs["pre_effect"]["job_id"]
+    workers: list[subprocess.Popen] = []
     try:
+        worker1 = _start_worker(
+            env=env, name="issue34-worker-1", queue=queue, control=control
+        )
+        workers.append(worker1)
+        celery.tasks["haejwo.execute"].apply_async(
+            args=[jobs["pre_effect"]["job_id"]],
+            task_id=jobs["pre_effect"]["job_id"],
+            queue=queue,
+        )
+        _wait_for(
+            control / f"{jobs['pre_effect']['job_id']}.claimed-before-effect", worker1
+        )
+        # 실행권은 획득했지만 외부 효과 시작 기록 전인 Worker를 종료한다.
+        _stop_worker(worker1, hard=True)
+        with runtime.engine.begin() as connection:
+            u = UnitOfWork(connection)
+            job = u.get("jobs", jobs["pre_effect"]["job_id"])
+            u.change("jobs", {"id": job["id"]}, lease_until=u.timestamp)
+        recover(runtime)
+        with runtime.engine.begin() as connection:
+            u = UnitOfWork(connection)
+            job = u.get("jobs", jobs["pre_effect"]["job_id"])
+            attempt = u.one("job_attempts", job_id=job["id"])
+            assert job["status"] == "pending"
+            assert attempt["effect_started_at"] is None
+            assert attempt["outcome"] == "failed"
+            assert (
+                u.get("notification_deliveries", jobs["pre_effect"]["notice_id"])[
+                    "status"
+                ]
+                == "pending"
+            )
+
+        # 다음 Worker가 새 실행권을 얻고 정상 외부 효과를 완료하도록 연다.
+        (control / f"{jobs['pre_effect']['job_id']}.release-before-effect").touch()
+        worker2 = _start_worker(
+            env=env, name="issue34-worker-2", queue=queue, control=control
+        )
+        workers.append(worker2)
+        celery.tasks["haejwo.execute"].apply_async(
+            args=[jobs["pre_effect"]["job_id"]],
+            task_id=jobs["pre_effect"]["job_id"],
+            queue=queue,
+        )
+        _wait_for_task(
+            control, worker2, "issue34-worker-2", jobs["pre_effect"]["job_id"]
+        )
+        with runtime.engine.begin() as connection:
+            u = UnitOfWork(connection)
+            job = u.get("jobs", jobs["pre_effect"]["job_id"])
+            attempts = u.rows("job_attempts", job_id=job["id"])
+            assert job["status"] == "succeeded"
+            assert job["lease_epoch"] == 2
+            assert len(attempts) == 2
+            assert attempts[0]["effect_started_at"] is None
+            assert attempts[1]["effect_started_at"] is not None
+        assert len(_effect_files(storage_root)) == 1
+
+        _stop_worker(worker2)
+        worker3 = _start_worker(
+            env=env, name="issue34-worker-3", queue=queue, control=control
+        )
+        workers.append(worker3)
         celery.tasks["haejwo.execute"].apply_async(
             args=[jobs["crash"]["job_id"]], task_id=jobs["crash"]["job_id"], queue=queue
         )
-        _wait_for(control / f"{requests['crash']}.effect", worker1)
+        _wait_for(control / f"{requests['crash']}.effect", worker3)
         # TestAdapters가 외부 효과 파일을 만든 뒤, 응답을 반환하기 전에 실제 Celery 프로세스를 강제 종료한다.
-        _stop_worker(worker1, hard=True)
+        _stop_worker(worker3, hard=True)
 
         with runtime.engine.begin() as connection:
             u = UnitOfWork(connection)
@@ -235,21 +360,21 @@ def test_celery_worker_crash_late_result_and_restart_never_repeat_external_effec
                 == "unknown"
             )
 
-        worker2 = _start_worker(
-            env=env, name="issue34-worker-2", queue=queue, control=control
+        worker4 = _start_worker(
+            env=env, name="issue34-worker-4", queue=queue, control=control
         )
-        workers.append(worker2)
+        workers.append(worker4)
         celery.tasks["haejwo.execute"].apply_async(
             args=[jobs["crash"]["job_id"]], task_id=jobs["crash"]["job_id"], queue=queue
         )
-        _wait_for_task(control, worker2, "issue34-worker-2", jobs["crash"]["job_id"])
-        assert len(_effect_files(storage_root)) == 1
+        _wait_for_task(control, worker4, "issue34-worker-4", jobs["crash"]["job_id"])
+        assert len(_effect_files(storage_root)) == 2
 
         # 늦은 응답 경합: 외부 효과 후 실행권을 회수하고, 구 워커가 결과를 반환해도 unknown이 유지된다.
         celery.tasks["haejwo.execute"].apply_async(
             args=[jobs["late"]["job_id"]], task_id=jobs["late"]["job_id"], queue=queue
         )
-        _wait_for(control / f"{requests['late']}.effect", worker2)
+        _wait_for(control / f"{requests['late']}.effect", worker4)
         with runtime.engine.begin() as connection:
             u = UnitOfWork(connection)
             job = u.get("jobs", jobs["late"]["job_id"])
@@ -259,8 +384,8 @@ def test_celery_worker_crash_late_result_and_restart_never_repeat_external_effec
             u = UnitOfWork(connection)
             assert u.get("jobs", jobs["late"]["job_id"])["status"] == "unknown"
         (control / f"{requests['late']}.release").touch()
-        _wait_for(control / f"{requests['late']}.returned", worker2)
-        _wait_for_task(control, worker2, "issue34-worker-2", jobs["late"]["job_id"])
+        _wait_for(control / f"{requests['late']}.returned", worker4)
+        _wait_for_task(control, worker4, "issue34-worker-4", jobs["late"]["job_id"])
         with runtime.engine.begin() as connection:
             u = UnitOfWork(connection)
             assert u.get("jobs", jobs["late"]["job_id"])["status"] == "unknown"
@@ -268,7 +393,7 @@ def test_celery_worker_crash_late_result_and_restart_never_repeat_external_effec
                 u.get("notification_deliveries", jobs["late"]["notice_id"])["status"]
                 == "unknown"
             )
-        assert len(_effect_files(storage_root)) == 2
+        assert len(_effect_files(storage_root)) == 3
 
         # 정상 성공 후 프로세스를 재시작해 같은 Job ID가 다시 전달되어도 외부 효과는 1회다.
         celery.tasks["haejwo.execute"].apply_async(
@@ -276,7 +401,7 @@ def test_celery_worker_crash_late_result_and_restart_never_repeat_external_effec
             task_id=jobs["success"]["job_id"],
             queue=queue,
         )
-        _wait_for_task(control, worker2, "issue34-worker-2", jobs["success"]["job_id"])
+        _wait_for_task(control, worker4, "issue34-worker-4", jobs["success"]["job_id"])
         with runtime.engine.begin() as connection:
             u = UnitOfWork(connection)
             assert u.get("jobs", jobs["success"]["job_id"])["status"] == "succeeded"
@@ -284,22 +409,23 @@ def test_celery_worker_crash_late_result_and_restart_never_repeat_external_effec
                 u.get("notification_deliveries", jobs["success"]["notice_id"])["status"]
                 == "sent"
             )
-        assert len(_effect_files(storage_root)) == 3
-        _stop_worker(worker2)
+        assert len(_effect_files(storage_root)) == 4
+        _stop_worker(worker4)
 
-        worker3 = _start_worker(
-            env=env, name="issue34-worker-3", queue=queue, control=control
+        worker5 = _start_worker(
+            env=env, name="issue34-worker-5", queue=queue, control=control
         )
-        workers.append(worker3)
-        for name in ("crash", "late", "success"):
+        workers.append(worker5)
+        for name in ("pre_effect", "crash", "late", "success"):
             celery.tasks["haejwo.execute"].apply_async(
                 args=[jobs[name]["job_id"]], task_id=jobs[name]["job_id"], queue=queue
             )
-        for name in ("crash", "late", "success"):
-            _wait_for_task(control, worker3, "issue34-worker-3", jobs[name]["job_id"])
-        assert len(_effect_files(storage_root)) == 3
+        for name in ("pre_effect", "crash", "late", "success"):
+            _wait_for_task(control, worker5, "issue34-worker-5", jobs[name]["job_id"])
+        assert len(_effect_files(storage_root)) == 4
         with runtime.engine.begin() as connection:
             u = UnitOfWork(connection)
+            assert u.get("jobs", jobs["pre_effect"]["job_id"])["status"] == "succeeded"
             assert u.get("jobs", jobs["crash"]["job_id"])["status"] == "unknown"
             assert u.get("jobs", jobs["late"]["job_id"])["status"] == "unknown"
             assert u.get("jobs", jobs["success"]["job_id"])["status"] == "succeeded"
@@ -307,5 +433,4 @@ def test_celery_worker_crash_late_result_and_restart_never_repeat_external_effec
             assert len(attempts) == 1
             assert attempts[0]["outcome"] == "unknown"
     finally:
-        for worker in reversed(workers):
-            _stop_worker(worker, hard=worker is worker1 and worker.poll() is None)
+        _stop_workers(workers)
