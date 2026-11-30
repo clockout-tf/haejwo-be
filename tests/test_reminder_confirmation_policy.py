@@ -6,9 +6,9 @@ import sqlalchemy as sa
 
 from app.core.exceptions import AppError
 from app.modules.reminder import service as reminder
-from app.modules.settings import service as settings
 from app.platform.database.schema import metadata
-from app.platform.database.store import UnitOfWork
+from app.platform.database.store import UnitOfWork, run_db_transaction
+from app.use_cases import settings_flow
 from scripts.seed import seed
 
 
@@ -110,6 +110,207 @@ def test_부재_종료시_다음_알림을_기다리지_않고_새_확인_기회
         )
 
 
+def test_확인_기회가_없던_사용자도_부재가_끝나면_즉시_새_알림을_받는다(case):
+    engine, ids = case
+    with engine.begin() as connection:
+        u = UnitOfWork(connection)
+        start = u.timestamp
+        request, confirmation = request_for(
+            u, ids["recipient"], start + timedelta(hours=8)
+        )
+        settings_flow.create_absence(
+            u,
+            ids["recipient"],
+            {
+                "start_at": (start + timedelta(minutes=1)).isoformat(),
+                "end_at": (start + timedelta(hours=2)).isoformat(),
+                "timezone": "UTC",
+                "absence_type": "half_day",
+            },
+            {},
+            {},
+            None,
+        )
+        u.change(
+            "requests", {"id": request["id"]}, next_notify_at=start + timedelta(hours=5)
+        )
+        u.timestamp = start + timedelta(hours=1)
+        reminder.tick(u)
+        assert (
+            u.get("confirmation_records", confirmation["id"])["classification"]
+            == "excluded"
+        )
+        assert not u.rows("notification_deliveries", request_id=request["id"])
+
+        u.timestamp = start + timedelta(hours=2)
+        reminder.tick(u)
+
+        current = u.get("confirmation_records", confirmation["id"])
+        assert current["classification"] == "unavailable"
+        assert current["opportunity_at"] is None
+        deliveries = u.rows(
+            "notification_deliveries",
+            request_id=request["id"],
+            channel="web",
+            status="pending",
+        )
+        assert len(deliveries) == 1
+        assert deliveries[0]["planned_at"] == u.timestamp
+
+
+def test_부재가_알림_사이_끝나면_다음_알림_시각을_기다리지_않고_한_번_안내한다(case):
+    engine, ids = case
+    with engine.begin() as connection:
+        u = UnitOfWork(connection)
+        start = u.timestamp
+        request, confirmation = request_for(u, ids["recipient"])
+        u.add(
+            "notification_deliveries",
+            request_id=request["id"],
+            channel="web",
+            notification_key=f"web:{uuid4()}",
+            status="sent",
+            planned_at=start,
+        )
+        u.change(
+            "requests", {"id": request["id"]}, next_notify_at=start + timedelta(hours=5)
+        )
+        u.add(
+            "absence_periods",
+            user_id=ids["recipient"],
+            changed_by=ids["recipient"],
+            start_at=start + timedelta(minutes=30),
+            end_at=start + timedelta(hours=2),
+            timezone="UTC",
+            absence_type="half_day",
+        )
+
+        # 부재 시작·종료 구간에는 tick이나 설정 변경이 실행되지 않았다.
+        u.timestamp = start + timedelta(hours=3)
+        reminder.tick(u)
+
+        current = u.get("confirmation_records", confirmation["id"])
+        assert current["classification"] == "unavailable"
+        assert current["opportunity_at"] is None
+        deliveries = u.rows(
+            "notification_deliveries", request_id=request["id"], channel="web"
+        )
+        assert len(deliveries) == 2
+        assert max(row["planned_at"] for row in deliveries) == u.timestamp
+
+        u.timestamp += timedelta(minutes=1)
+        reminder.tick(u)
+        deliveries = u.rows(
+            "notification_deliveries", request_id=request["id"], channel="web"
+        )
+        assert len(deliveries) == 2
+
+
+def test_요청_생성_전에_끝난_부재는_즉시_재알림_사유가_되지_않는다(case):
+    engine, ids = case
+    with engine.begin() as connection:
+        u = UnitOfWork(connection)
+        start = u.timestamp
+        u.add(
+            "absence_periods",
+            user_id=ids["recipient"],
+            changed_by=ids["recipient"],
+            start_at=start - timedelta(hours=3),
+            end_at=start - timedelta(hours=1),
+            timezone="UTC",
+            absence_type="half_day",
+        )
+        request, _ = request_for(u, ids["recipient"])
+        u.change(
+            "requests", {"id": request["id"]}, next_notify_at=start + timedelta(hours=5)
+        )
+
+        reminder.tick(u)
+
+        assert not u.rows(
+            "notification_deliveries", request_id=request["id"], channel="web"
+        )
+
+
+@pytest.mark.parametrize("classification", ["unavailable", "excluded"])
+def test_부재_복귀_자동_재알림은_관리자_수동_정정을_덮어쓰지_않는다(
+    case, classification
+):
+    engine, ids = case
+    with engine.begin() as connection:
+        u = UnitOfWork(connection)
+        start = u.timestamp
+        request, confirmation = request_for(u, ids["recipient"])
+        reminder.correct(
+            u,
+            ids["admin"],
+            {"classification": classification, "reason": "관리자 확인"},
+            {"org_id": ids["org"], "confirmation_id": confirmation["id"]},
+            {},
+            None,
+        )
+        u.change(
+            "requests", {"id": request["id"]}, next_notify_at=start + timedelta(hours=5)
+        )
+        u.add(
+            "absence_periods",
+            user_id=ids["recipient"],
+            changed_by=ids["recipient"],
+            start_at=start + timedelta(minutes=30),
+            end_at=start + timedelta(hours=2),
+            timezone="UTC",
+            absence_type="half_day",
+        )
+        u.timestamp = start + timedelta(hours=3)
+
+        reminder.tick(u)
+
+        current = u.get("confirmation_records", confirmation["id"])
+        assert current["classification"] == classification
+        assert current["exclusion_reason"] == "manual_correction"
+        assert not u.rows(
+            "notification_deliveries", request_id=request["id"], channel="web"
+        )
+
+
+def test_부재_복귀_자동_재알림보다_전체_알림_제외가_우선한다(case):
+    engine, ids = case
+    with engine.begin() as connection:
+        u = UnitOfWork(connection)
+        start = u.timestamp
+        request, confirmation = request_for(u, ids["recipient"])
+        u.add(
+            "absence_periods",
+            user_id=ids["recipient"],
+            changed_by=ids["recipient"],
+            start_at=start + timedelta(minutes=30),
+            end_at=start + timedelta(hours=2),
+            timezone="UTC",
+            absence_type="half_day",
+        )
+        settings_flow.admin_exclude(
+            u,
+            ids["admin"],
+            {"user_id": ids["recipient"], "excluded": True, "reason": "알림 제외"},
+            {"org_id": ids["org"]},
+            {},
+            None,
+        )
+        u.change(
+            "requests", {"id": request["id"]}, next_notify_at=start + timedelta(hours=5)
+        )
+        u.timestamp = start + timedelta(hours=3)
+
+        reminder.tick(u)
+
+        current = u.get("confirmation_records", confirmation["id"])
+        assert current["classification"] == "excluded"
+        assert current["exclusion_reason"] == "alert_policy"
+        assert not u.rows(
+            "notification_deliveries", request_id=request["id"], channel="web"
+        )
+
+
 def test_일반_확인은_실제_업무_요청을_완료하지_않는다(case):
     engine, ids = case
     with engine.begin() as connection:
@@ -177,7 +378,7 @@ def test_전체_알림_제외는_예약을_차단하고_해제시_새_확인_기
             planned_at=start,
         )
         u.timestamp += timedelta(minutes=1)
-        settings.admin_exclude(
+        settings_flow.admin_exclude(
             u,
             ids["admin"],
             {"user_id": ids["recipient"], "excluded": True, "reason": "요청"},
@@ -193,7 +394,7 @@ def test_전체_알림_제외는_예약을_차단하고_해제시_새_확인_기
         notices = u.rows("notification_deliveries", request_id=request["id"])
         assert len(notices) == 1 and notices[0]["status"] == "suppressed"
         u.timestamp += timedelta(minutes=1)
-        settings.admin_exclude(
+        settings_flow.admin_exclude(
             u,
             ids["admin"],
             {"user_id": ids["recipient"], "excluded": False, "reason": "해제"},
@@ -220,6 +421,109 @@ def test_전체_알림_제외는_예약을_차단하고_해제시_새_확인_기
             u.get("confirmation_records", confirmation["id"])["opportunity_at"]
             == u.timestamp
         )
+
+
+@pytest.mark.parametrize("classification", ["unavailable", "excluded"])
+def test_관리자_확인_정정은_제외_중에도_자동_재분류로_덮어쓰지_않는다(
+    case, classification
+):
+    engine, ids = case
+    with engine.begin() as connection:
+        u = UnitOfWork(connection)
+        request, confirmation = request_for(u, ids["recipient"])
+        u.add(
+            "notification_deliveries",
+            request_id=request["id"],
+            channel="web",
+            notification_key=f"web:{uuid4()}",
+            status="pending",
+            planned_at=u.timestamp,
+        )
+        settings_flow.admin_exclude(
+            u,
+            ids["admin"],
+            {"user_id": ids["recipient"], "excluded": True, "reason": "알림 제외"},
+            {"org_id": ids["org"]},
+            {},
+            None,
+        )
+        reminder.correct(
+            u,
+            ids["admin"],
+            {"classification": classification, "reason": "관리자 확인"},
+            {"org_id": ids["org"], "confirmation_id": confirmation["id"]},
+            {},
+            None,
+        )
+
+        reminder.tick(u)
+
+        current = u.get("confirmation_records", confirmation["id"])
+        assert current["classification"] == classification
+        assert current["exclusion_reason"] == "manual_correction"
+        assert u.get("requests", request["id"])["status"] == "open"
+        notices = u.rows("notification_deliveries", request_id=request["id"])
+        assert len(notices) == 1 and notices[0]["status"] == "suppressed"
+
+        settings_flow.admin_exclude(
+            u,
+            ids["admin"],
+            {"user_id": ids["recipient"], "excluded": False, "reason": "해제"},
+            {"org_id": ids["org"]},
+            {},
+            None,
+        )
+        current = u.get("confirmation_records", confirmation["id"])
+        assert current["classification"] == classification
+        assert current["exclusion_reason"] == "manual_correction"
+
+        view(u, ids["recipient"], request)
+        current = u.get("confirmation_records", confirmation["id"])
+        assert current["opportunity_at"] == u.timestamp
+        assert current["exclusion_reason"] is None
+
+
+def test_전체_알림_제외중_명시적_미확인_재정정은_거부한다(case):
+    engine, ids = case
+    with engine.begin() as connection:
+        u = UnitOfWork(connection)
+        _, confirmation = request_for(u, ids["recipient"])
+        settings_flow.admin_exclude(
+            u,
+            ids["admin"],
+            {"user_id": ids["recipient"], "excluded": True, "reason": "알림 제외"},
+            {"org_id": ids["org"]},
+            {},
+            None,
+        )
+        reminder.correct(
+            u,
+            ids["admin"],
+            {"classification": "unavailable", "reason": "확인 불가"},
+            {"org_id": ids["org"], "confirmation_id": confirmation["id"]},
+            {},
+            None,
+        )
+        confirmation_id = confirmation["id"]
+
+    with pytest.raises(AppError) as error:
+        run_db_transaction(
+            engine,
+            lambda connection: reminder.correct(
+                UnitOfWork(connection),
+                ids["admin"],
+                {"classification": "unconfirmed", "reason": "재정정"},
+                {"org_id": ids["org"], "confirmation_id": confirmation_id},
+                {},
+                None,
+            ),
+        )
+    assert error.value.info["code"] == "INVALID_STATE"
+
+    with engine.begin() as connection:
+        current = UnitOfWork(connection).get("confirmation_records", confirmation_id)
+        assert current["classification"] == "unavailable"
+        assert current["exclusion_reason"] == "manual_correction"
 
 
 def test_다른_팀_관리자와_일반_사용자는_타인_확인_기록을_볼_수_없다(case):
@@ -292,7 +596,7 @@ def test_관리자가_부재를_소급_정정하면_확인_분류가_재계산�
             u.get("confirmation_records", confirmation["id"])["classification"]
             == "excluded"
         )
-        settings.update_absence(
+        settings_flow.update_absence(
             u,
             ids["admin"],
             {
@@ -376,3 +680,86 @@ def test_확인_불가_정정은_실제_새_확인_기회가_생길_때까지_�
         current = u.get("confirmation_records", confirmation["id"])
         assert current["opportunity_at"] == u.timestamp
         assert current["corrected_by"] == ids["admin"]
+
+
+def test_관리자_재정정은_기존_확인_기회를_다시_검사하고_근거가_있을_때만_미확인으로_바꾼다(
+    case,
+):
+    engine, ids = case
+    with engine.begin() as connection:
+        u = UnitOfWork(connection)
+        start = u.timestamp
+        request, confirmation = request_for(
+            u, ids["recipient"], start + timedelta(hours=1)
+        )
+        view(u, ids["recipient"], request)
+        u.timestamp = start + timedelta(hours=2)
+        reminder.refresh_confirmations(u, ids["recipient"])
+        assert (
+            u.get("confirmation_records", confirmation["id"])["classification"]
+            == "unconfirmed"
+        )
+
+        reminder.correct(
+            u,
+            ids["admin"],
+            {"classification": "unavailable", "reason": "새 증거 확인"},
+            {"org_id": ids["org"], "confirmation_id": confirmation["id"]},
+            {},
+            None,
+        )
+        reminder.refresh_confirmations(u, ids["recipient"])
+        assert (
+            u.get("confirmation_records", confirmation["id"])["classification"]
+            == "unavailable"
+        )
+
+        reminder.correct(
+            u,
+            ids["admin"],
+            {"classification": "unconfirmed", "reason": "재검토 완료"},
+            {"org_id": ids["org"], "confirmation_id": confirmation["id"]},
+            {},
+            None,
+        )
+
+        current = u.get("confirmation_records", confirmation["id"])
+        assert current["classification"] == "unconfirmed"
+        assert current["exclusion_reason"] is None
+        assert current["correction_reason"] == "재검토 완료"
+
+
+def test_관리자_재정정도_확인_기회가_없으면_미확인으로_바꿀_수_없다(case):
+    engine, ids = case
+    with engine.begin() as connection:
+        u = UnitOfWork(connection)
+        _, confirmation = request_for(u, ids["recipient"])
+        path = {"org_id": ids["org"], "confirmation_id": confirmation["id"]}
+        reminder.correct(
+            u,
+            ids["admin"],
+            {"classification": "unavailable", "reason": "확인 불가"},
+            path,
+            {},
+            None,
+        )
+
+    with pytest.raises(AppError) as error:
+        run_db_transaction(
+            engine,
+            lambda connection: reminder.correct(
+                UnitOfWork(connection),
+                ids["admin"],
+                {"classification": "unconfirmed", "reason": "재정정"},
+                path,
+                {},
+                None,
+            ),
+        )
+
+    assert error.value.info["code"] == "INVALID_STATE"
+    with engine.begin() as connection:
+        u = UnitOfWork(connection)
+        current = u.get("confirmation_records", confirmation["id"])
+        assert current["classification"] == "unavailable"
+        assert current["exclusion_reason"] == "manual_correction"
