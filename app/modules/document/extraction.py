@@ -148,9 +148,19 @@ def pdf_docling_extract(
             table_no += 1
             seen = set()
             for cell in cells:
-                row, col = cell.start_row_offset_idx + 1, cell.start_col_offset_idx + 1
-                row_span = getattr(cell, "end_row_offset_idx", row) - row + 1
-                column_span = getattr(cell, "end_col_offset_idx", col) - col + 1
+                start_row = cell.start_row_offset_idx
+                start_col = cell.start_col_offset_idx
+                row, col = start_row + 1, start_col + 1
+                row_span = getattr(
+                    cell,
+                    "row_span",
+                    getattr(cell, "end_row_offset_idx", start_row) - start_row,
+                )
+                column_span = getattr(
+                    cell,
+                    "col_span",
+                    getattr(cell, "end_col_offset_idx", start_col) - start_col,
+                )
                 if min(row, col, row_span, column_span) < 1:
                     return fallback
                 locator = f"page:{page}/table:{table_no}/row:{row}/column:{col}"
