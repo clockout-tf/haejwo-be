@@ -1,9 +1,0 @@
-# Generated from pyproject.toml; not a lock file.
-opentelemetry-api==1.45.2
-opentelemetry-sdk==1.45.2
-opentelemetry-exporter-otlp-proto-http==1.45.2
-opentelemetry-instrumentation-fastapi[instruments]==0.66b2
-opentelemetry-instrumentation-celery[instruments]==0.66b2
-opentelemetry-instrumentation-sqlalchemy[instruments]==0.66b2
-opentelemetry-instrumentation-redis[instruments]==0.66b2
-opentelemetry-instrumentation-httpx==0.66b2
