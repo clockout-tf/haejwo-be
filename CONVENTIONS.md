@@ -84,7 +84,7 @@ docs/             # 실행 계약 사본이 필요한 경우만
 - LLM, STT, 검색, Drive/Gmail, 파일 저장, 문서 변환·렌더링, 작업 큐, 웹·Slack·Discord 알림 전달 등 확정된 교체·확장 지점을 분리한다. 현행 기술 스택과 ADR의 채택 상태를 준수한다. faster-whisper 1.2.1(large-v3-turbo CPU INT8, small 조건부 대안), Docling 2.154.0은 신규 잠금·보안·운영 재현 검증 전 운영 의존성에 무단 추가하지 않는다. GPT-6 Luna(`gpt-6-luna`)는 목표, GPT-5.4 mini(`gpt-5.4-mini`)는 임시 모델이며 모델 ID와 SDK 버전은 별도 설정한다. Responses API/Structured Outputs를 사용하고 모델 교체 경계를 둔다. ADR의 기술 결정과 PoC 결과는 제품 구현·실환경 검증과 구분하며 Mock 성공으로 실제 검증을 대체하지 않는다. 화자 구분·식별은 MVP 제외다. 미승인 확장 기능은 구현하지 않는다.
 
 ## 4. API·상태·데이터 처리
-- [공통 OpenAPI 원본](https://github.com/clockout-tf/haejwo-docs/blob/main/openapi.yaml)과 실제 API를 일치시킨다. 현재 실행 코드가 읽는 `docs/openapi_v1.4.0.yaml`은 전환 전 로컬 사본이다. 계약 이관 이슈에서 로더·사본·검증을 함께 갱신하며, 이전 사본을 새 계약의 원본으로 취급하지 않는다. URL kebab-case/복수 리소스, JSON snake_case, 상태 lower_snake_case, 오류 UPPER_SNAKE_CASE, DB 테이블 복수 snake_case 및 컬럼 snake_case가 기본이다. 확정 ERD/API가 우선한다.
+- [공통 OpenAPI 원본](https://github.com/clockout-tf/haejwo-docs/blob/main/openapi.yaml)과 실제 API를 일치시킨다. 실행 코드는 원본의 사본인 `docs/openapi.yaml`을 읽는다. 계약 변경 시 로더·사본·검증을 함께 갱신한다. URL kebab-case/복수 리소스, JSON snake_case, 상태 lower_snake_case, 오류 UPPER_SNAKE_CASE, DB 테이블 복수 snake_case 및 컬럼 snake_case가 기본이다. 확정 ERD/API가 우선한다.
 - 서버가 업무·권한·상태의 기준이다. 역할 및 자원별 인가, 최신 버전 검사, 승인 조건, 수신자 및 첨부 검증, 증빙 판정, 상태 전이를 우회하지 못하도록 서버에서 검증한다.
 - 업무 처리, 보고서 검토, 전달, 외부 저장, 수신 확인, 증빙, 알림의 상태를 구분한다. 독립 검토자 1명만 승인하며 동일 업무 자기 승인 및 참조자의 결재는 금지한다. 승인 스냅샷 및 파일 버전을 고정하고 변경 시 재승인한다. 동시 수정, 멱등 키, 중복 실행과 중복 발송을 처리한다.
 - 외부 API는 타임아웃, 오류 분류, 현행 계약의 제한된 재시도를 적용한다. 발송 응답 유실 등 결과 불명확 상태를 성공이나 확정 실패로 처리하지 않고 자동 재발송하지 않는다. 구체적인 예외를 처리하며 비동기 I/O에 async를 사용하고 CPU 작업은 워커에서 처리한다.

@@ -9,7 +9,7 @@ from jsonschema import Draft202012Validator, FormatChecker
 from app.core.exceptions import AppError
 
 ROOT = Path(__file__).resolve().parents[2]
-CONTRACT = yaml.safe_load((ROOT / "docs/openapi_v1.4.0.yaml").read_text())
+CONTRACT = yaml.safe_load((ROOT / "docs/openapi.yaml").read_text())
 SCHEMAS = CONTRACT["components"]["schemas"]
 
 

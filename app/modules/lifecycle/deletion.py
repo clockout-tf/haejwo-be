@@ -158,6 +158,7 @@ def preview_response(u: UnitOfWork, row: Row) -> Row:
         "affected_resources": serialize_resources(resources),
         "impact_digest": row["impact_digest"],
         "requires_confirmation": True,
+        **({"last_admin_teams": []} if row["scope"] != "account" else {}),
     }
 
 
