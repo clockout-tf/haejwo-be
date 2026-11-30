@@ -490,6 +490,7 @@ class AccessTelemetry:
         status = 500
         begun = False
         finished = False
+        failed = False
         with correlate() as identifier, telemetry.span("http.request") as span:
 
             async def capture(message: Message) -> None:
@@ -511,6 +512,7 @@ class AccessTelemetry:
             try:
                 await self.app(scope, receive, capture)
             except Exception:
+                failed = True
                 if not begun:
                     error = AppError("INTERNAL_ERROR", 500, owner="backend")
                     scope["haejwo_error_code"] = error.info["code"]
@@ -530,7 +532,7 @@ class AccessTelemetry:
             finally:
                 op = scope.get("haejwo_operation", "unmatched")
                 elapsed = round((monotonic() - started) * 1000)
-                outcome = "failed" if status >= 400 else "completed"
+                outcome = "failed" if failed or status >= 400 else "completed"
                 fields = {
                     "operation": op,
                     "status": status,
@@ -542,10 +544,15 @@ class AccessTelemetry:
                         {
                             "http.operation": op,
                             "http.response.status_code": status,
+                            "http.outcome": outcome,
                             "request.id": identifier,
                         }
                     )
-                telemetry.measure("http", elapsed, {"operation": op, "status": status})
+                telemetry.measure(
+                    "http",
+                    elapsed,
+                    {"operation": op, "status": status, "outcome": outcome},
+                )
                 telemetry.event("access", "http.request", outcome, **fields)
                 if status in {401, 403, 404, 413, 422}:
                     telemetry.event("security", "http.denied", "denied", **fields)
