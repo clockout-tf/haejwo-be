@@ -758,10 +758,16 @@ def diff_document(
         def facts(v):
             ref = file_access(u, a, v["file_ref_id"]) if v["file_ref_id"] else None
             blob = u.get("file_blobs", ref["blob_id"]) if ref else None
+            if not ref or not blob:
+                return "파일 정보 없음"
+            modified_at = (
+                v["source_modified_at"].isoformat()
+                if v["source_modified_at"]
+                else "확인 불가"
+            )
             return (
-                f"SHA-256 {blob['sha256']} / {blob['size_bytes']} bytes"
-                if blob
-                else "파일 정보 없음"
+                f"파일명 {ref['filename']} / SHA-256 {blob['sha256']} / "
+                f"{blob['size_bytes']} bytes / 원본 변경 시각 {modified_at}"
             )
 
         before, after = facts(left_version), facts(r)

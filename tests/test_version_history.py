@@ -1,6 +1,7 @@
 """문서·보고서 버전 비교와 복원을 PostgreSQL에서 검증한다."""
 
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
+from hashlib import sha256
 from types import SimpleNamespace
 from uuid import uuid4
 
@@ -11,7 +12,12 @@ from app.modules.document import service as document
 from app.modules.report import service as report
 from app.platform.database.schema import metadata
 from app.platform.database.store import UnitOfWork, create_engine
-from app.platform.storage.files import LocalStorage, prepare_object
+from app.platform.storage.files import (
+    LocalStorage,
+    prepare_object,
+    read_snapshot,
+    ref_snapshot,
+)
 from app.use_cases import review_flow
 from scripts.seed import seed
 
@@ -137,6 +143,9 @@ def history_case(postgres_database_url, tmp_path):
                         if number == 2
                         else [],
                     },
+                    source_modified_at=datetime(
+                        2026, 11, 28 + number, tzinfo=timezone.utc
+                    ),
                 )
             )
         u.change("documents", {"id": doc_id}, latest_version_id=latest_doc_version)
@@ -346,6 +355,16 @@ def test_정확한본문추출이없으면파일정보만비교하고제한사�
         )
     assert result["mode"] == "metadata"
     assert "본문 추출 불가" in result["limitation"]
+    change = result["changes"][0]
+    before, after = change["before"], change["after"]
+    assert "source-1.txt" in before
+    assert sha256(b"version-1").hexdigest() in before
+    assert "9 bytes" in before
+    assert "2026-11-29T00:00:00+00:00" in before
+    assert "source-2.txt" in after
+    assert sha256(b"version-2").hexdigest() in after
+    assert "9 bytes" in after
+    assert "2026-11-30T00:00:00+00:00" in after
 
 
 def test_문서비교는다른소유자의버전을숨긴다(history_case):
@@ -391,11 +410,9 @@ def test_문서복원은새버전을만들고기존버전과승인본을보존�
             },
             {"document_id": case["doc_id"]},
         )[-1]
-        raw = case["storage"].read(
-            u.get("file_blobs", u.get("file_refs", source["file_ref_id"])["blob_id"])[
-                "object_key"
-            ]
-        )
+        source_ref = u.get("file_refs", source["file_ref_id"])
+        source_snapshot = ref_snapshot(u, source_ref)
+        raw = read_snapshot(case["storage"], source_snapshot)
         restored = document.OPERATIONS["restoreDocument"](
             u,
             case["owner"],
@@ -412,6 +429,13 @@ def test_문서복원은새버전을만들고기존버전과승인본을보존�
         assert restored["id"] != source["id"]
         restored_row = u.get("document_versions", restored["id"])
         assert restored_row["extracted_text"] == source["extracted_text"]
+        restored_ref = u.get("file_refs", restored_row["file_ref_id"])
+        restored_snapshot = ref_snapshot(u, restored_ref)
+        assert read_snapshot(case["storage"], restored_snapshot) == b"version-1"
+        assert read_snapshot(case["storage"], restored_snapshot) == raw
+        assert restored_snapshot[4] == source_snapshot[4]
+        assert restored_snapshot[5] == len(b"version-1")
+        assert restored["file"]["sha256"] == restored_snapshot[4]
         assert (
             u.get("document_versions", source["id"])["extracted_text"]
             == "요약\n매출 100원\n종료"
@@ -439,6 +463,72 @@ def test_최신문서버전이바뀐뒤복원요청은거절한다(history_case)
                 {"document_id": case["doc_id"]},
             )
     assert error.value.info["code"] == "REVISION_CONFLICT"
+
+
+def test_복원대상확인후최신문서가바뀌면파일복원을차단한다(history_case):
+    case = history_case
+    source = case["doc_versions"][0]
+    expected_latest = case["doc_versions"][1]["id"]
+    body = {
+        "source_version_id": source["id"],
+        "expected_latest_id": expected_latest,
+    }
+    path = {"document_id": case["doc_id"]}
+    with case["engine"].begin() as connection:
+        u = UnitOfWork(connection)
+        snapshot = document.restore_context(u, case["owner"], body, path)[-1]
+    raw = read_snapshot(case["storage"], snapshot)
+    prepared = prepare_object(case["storage"], raw)
+
+    with case["engine"].begin() as connection:
+        u = UnitOfWork(connection)
+        latest_bytes = b"new concurrent latest source"
+        latest_version_id = str(uuid4())
+        latest_file = document.create_ref(
+            u,
+            case["storage"],
+            case["owner"],
+            "source",
+            latest_version_id,
+            "source-3.txt",
+            "text/plain",
+            latest_bytes,
+        )
+        u.add(
+            "document_versions",
+            id=latest_version_id,
+            owner_id=case["owner"],
+            document_id=case["doc_id"],
+            version_no=3,
+            parent_version_id=expected_latest,
+            file_ref_id=latest_file["id"],
+            extraction_version="v2",
+            extracted_text="새 최신 문서",
+            extraction_metadata={"blocks": [], "limitations": []},
+        )
+        u.change(
+            "documents", {"id": case["doc_id"]}, latest_version_id=latest_version_id
+        )
+
+    with case["engine"].begin() as connection:
+        u = UnitOfWork(connection)
+        file_ref_count = len(u.rows("file_refs", owner_id=case["owner"]))
+        with pytest.raises(AppError) as error:
+            document.OPERATIONS["restoreDocument"](
+                u,
+                case["owner"],
+                body,
+                path,
+                {},
+                SimpleNamespace(storage=case["storage"]),
+                verified=(snapshot, raw, prepared),
+            )
+        assert error.value.info["code"] == "REVISION_CONFLICT"
+        assert (
+            u.get("documents", case["doc_id"])["latest_version_id"] == latest_version_id
+        )
+        assert len(u.rows("document_versions", document_id=case["doc_id"])) == 3
+        assert len(u.rows("file_refs", owner_id=case["owner"])) == file_ref_count
 
 
 def test_보고서비교는숫자문장순서와표셀변경을표시한다(history_case):
@@ -488,6 +578,12 @@ def test_보고서복원은새버전을만들고기존승인본을보존한다(h
         assert restored["version_no"] == 3
         restored_row = u.get("report_revisions", restored["id"])
         assert restored_row["restored_from_id"] == case["revision_ids"][0]
+        original_row = u.get("report_revisions", case["revision_ids"][0])
+        assert restored_row["body"] == original_row["body"]
+        assert restored_row["title"] == original_row["title"]
+        assert restored_row["delivery_config"] == original_row["delivery_config"]
+        assert restored_row["source_refs"] == original_row["source_refs"]
+        assert restored_row["parent_revision_id"] == case["revision_ids"][1]
         assert restored["id"] not in case["revision_ids"]
         assert (
             u.get("report_revisions", case["revision_ids"][0])["body"]["sections"][0][
@@ -495,9 +591,13 @@ def test_보고서복원은새버전을만들고기존승인본을보존한다(h
             ]
             == "매출 100원. 종료."
         )
+        assert (
+            u.get("reports", case["report_id"])["latest_revision_id"] == restored["id"]
+        )
         approval = u.get("approvals", case["approval_id"])
         assert approval["snapshot"] == case["approval_snapshot"]
         assert approval["revision_id"] == case["revision_ids"][0]
+        assert u.one("approvals", revision_id=restored["id"]) is None
 
 
 def test_최신보고서버전이바뀐뒤복원요청은거절하고최신본을유지한다(history_case):
