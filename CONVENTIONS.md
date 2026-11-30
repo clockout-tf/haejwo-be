@@ -40,7 +40,7 @@
 
 코드 식별자는 영어, 함수명은 동사+목적어, 클래스는 책임을 나타내는 명사를 사용한다. PEP 8은 Python 스타일 권장 사항이며 88자 줄 길이와 한국어 테스트명은 프로젝트 예외 규칙이다.
 
-포트와 구현체는 간결하고 역할을 식별 가능하게 명명한다. 클래스 다이어그램의 공개 명칭(`ReportGenerator`, `ReportInspector`, `OpenAIReportAdapter`, `DocumentExtractor`, `DoclingAdapter`, `SpeechRecognizer`, `FasterWhisperAdapter`, `PdfRenderer`)을 우선 사용한다. SDK 명칭 충돌은 import alias 또는 역할 이름으로 해결하고 의미 없는 Impl/Concrete/Default 접미사를 사용하지 않는다.
+포트와 구현체는 간결하고 역할을 식별 가능하게 명명한다. 클래스 다이어그램의 공개 명칭(`ReportGenerator`, `ReportInspector`, `OpenAIReportAdapter`, `DocumentExtractor`, `PdfPlumberAdapter`, `SpeechRecognizer`, `FasterWhisperAdapter`, `PdfRenderer`)을 우선 사용한다. SDK 명칭 충돌은 import alias 또는 역할 이름으로 해결하고 의미 없는 Impl/Concrete/Default 접미사를 사용하지 않는다.
 
 ## 3. 아키텍처: Modular Monolith + Vertical Slice + 선택적 Ports & Adapters
 ```text
@@ -81,7 +81,7 @@ docs/             # 실행 계약 사본이 필요한 경우만
 - 복잡한 모듈은 `router.py`, `schemas.py`, `domain.py`, `ports.py`, `repository.py`, `use_cases/`, `adapters/`로 필요한 만큼 나눈다. 단순 CRUD는 `router.py`, `schemas.py`, `service.py` 등으로 충분하다. 모든 계층을 강제하지 않는다.
 - Router는 HTTP 입력·출력·인증 정보 처리, 유스케이스는 업무 흐름·트랜잭션 조율, Domain은 업무 규칙, Repository는 데이터 접근, Adapter는 외부 기술 연동을 담당한다. Domain은 FastAPI, ORM, SDK 등 구체 기술에 의존하지 않는다.
 - 변경 가능성이 높은 기술에만 포트를 적용한다. `typing.Protocol` 등을 사용하고 구현체 선택은 bootstrap/config에서 수행한다. API와 워커는 같은 코드베이스에서 별도 프로세스로 실행할 수 있게 한다. MSA 선행 구현은 하지 않는다.
-- LLM, STT, 검색, Drive/Gmail, 파일 저장, 문서 변환·렌더링, 작업 큐, 웹·Slack·Discord 알림 전달 등 확정된 교체·확장 지점을 분리한다. 현행 기술 스택과 ADR의 채택 상태를 준수한다. faster-whisper 1.2.1(large-v3-turbo CPU INT8, small 조건부 대안), Docling 2.154.0은 신규 잠금·보안·운영 재현 검증 전 운영 의존성에 무단 추가하지 않는다. GPT-6 Luna(`gpt-6-luna`)는 목표, GPT-5.4 mini(`gpt-5.4-mini`)는 임시 모델이며 모델 ID와 SDK 버전은 별도 설정한다. Responses API/Structured Outputs를 사용하고 모델 교체 경계를 둔다. ADR의 기술 결정과 PoC 결과는 제품 구현·실환경 검증과 구분하며 Mock 성공으로 실제 검증을 대체하지 않는다. 화자 구분·식별은 MVP 제외다. 미승인 확장 기능은 구현하지 않는다.
+- LLM, STT, 검색, Drive/Gmail, 파일 저장, 문서 변환·렌더링, 작업 큐, 웹·Slack·Discord 알림 전달 등 확정된 교체·확장 지점을 분리한다. 현행 기술 스택과 ADR의 채택 상태를 준수한다. faster-whisper 1.2.1(large-v3-turbo CPU INT8, small 조건부 대안)은 신규 잠금·보안·운영 재현 검증 전 운영 의존성에 무단 추가하지 않는다. PDF 구조 추출은 pdfplumber 0.11.11을 사용한다. PDF 텍스트·표 경계·위치가 불확실하면 페이지 단위 추출과 제한 사항을 반환한다. GPT-6 Luna(`gpt-6-luna`)는 목표, GPT-5.4 mini(`gpt-5.4-mini`)는 임시 모델이며 모델 ID와 SDK 버전은 별도 설정한다. Responses API/Structured Outputs를 사용하고 모델 교체 경계를 둔다. ADR의 기술 결정과 PoC 결과는 제품 구현·실환경 검증과 구분하며 Mock 성공으로 실제 검증을 대체하지 않는다. 화자 구분·식별은 MVP 제외다. 미승인 확장 기능은 구현하지 않는다.
 
 ## 4. API·상태·데이터 처리
 - [공통 OpenAPI 원본](https://github.com/clockout-tf/haejwo-docs/blob/main/openapi.yaml)과 실제 API를 일치시킨다. 실행 코드는 원본의 사본인 `docs/openapi.yaml`을 읽는다. 계약 변경 시 로더·사본·검증을 함께 갱신한다. URL kebab-case/복수 리소스, JSON snake_case, 상태 lower_snake_case, 오류 UPPER_SNAKE_CASE, DB 테이블 복수 snake_case 및 컬럼 snake_case가 기본이다. 확정 ERD/API가 우선한다.

@@ -1,6 +1,6 @@
 """외부 경계만 대체한다. DB/HTTP/권한/Job/PDF는 제품 코드를 실행한다."""
 
-from app.core.adapters import DoclingAdapter
+from app.core.adapters import PdfPlumberAdapter
 from app.core.exceptions import AppError
 
 
@@ -9,7 +9,7 @@ class TestAdapters:
         assert config.app_env == "test" and config.use_test_adapters
         self.root = config.storage_dir.parent / "mailbox"
         self.root.mkdir(parents=True, exist_ok=True)
-        self.extractor = DoclingAdapter()
+        self.extractor = PdfPlumberAdapter()
         self.send_failure = None
 
     def extract(self, data, name, media):

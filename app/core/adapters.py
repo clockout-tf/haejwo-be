@@ -7,7 +7,6 @@ import json
 from collections.abc import Iterator
 from dataclasses import dataclass, replace
 from datetime import datetime
-from io import BytesIO as BytesIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import TYPE_CHECKING, Protocol
@@ -18,8 +17,7 @@ from app.core.exceptions import AppError, rate_limit_error, require
 from app.modules.document.extraction import (
     ExtractedDocument,
     docx_extract,
-    pdf_docling_extract,
-    pdf_page_extract,
+    pdfplumber_extract,
     txt_extract,
 )
 
@@ -58,7 +56,7 @@ class SpeechRecognizer(Protocol):
     ) -> list[JsonObject]: ...
 
 
-class DoclingAdapter:
+class PdfPlumberAdapter:
     def extract(self, data: bytes, name: str, media: str) -> ExtractedDocument:
         suffix = Path(name).suffix.lower()
         try:
@@ -67,14 +65,7 @@ class DoclingAdapter:
             if suffix == ".docx":
                 return docx_extract(data)
             if suffix == ".pdf":
-                fallback = pdf_page_extract(data)
-                from docling.document_converter import DocumentConverter
-
-                with TemporaryDirectory() as tmp:
-                    path = Path(tmp) / "source.pdf"
-                    path.write_bytes(data)
-                    document = DocumentConverter().convert(path).document
-                    return pdf_docling_extract(document, fallback)
+                return pdfplumber_extract(data)
         except AppError:
             raise
         except Exception:
@@ -940,7 +931,7 @@ class RealAdapters:
         self.google = GoogleAdapter(config, engine)
         self.llm = OpenAIReportAdapter(config)
         self.stt = FasterWhisperAdapter(config.stt_model)
-        self.extractor = DoclingAdapter()
+        self.extractor = PdfPlumberAdapter()
 
     def _call(self, operation, function, *args):
         if self.telemetry is None:

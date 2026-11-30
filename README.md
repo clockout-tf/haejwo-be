@@ -39,7 +39,7 @@ DB 테스트는 `127.0.0.1`의 `haejwo_test` 데이터베이스만 허용합니�
 
 운영 구성에는 인증서와 호스트 이름을 검증하는 PostgreSQL (`sslmode=verify-full`), Redis (`rediss`와 `ssl_cert_reqs=required`), HTTPS Elasticsearch, S3 및 KMS 설정이 필요합니다. 서비스 계정에 필요한 최소 권한과 TLS 신뢰 체인을 별도로 구성해야 합니다. `HAEJWO_ORIGIN`은 경로가 없는 HTTPS 출처입니다.
 
-운영 이미지는 문서 추출과 음성 전사에 필요한 모델 패키지를 포함합니다. 모델 가중치 준비, 실행 환경의 저장 공간과 외부 연결은 별도로 확인해야 합니다.
+운영 이미지는 음성 전사에 필요한 모델 패키지를 포함합니다. 문서 추출은 pdfplumber 기반이며 별도 추출 모델 가중치를 사용하지 않습니다. 음성 모델 가중치 준비, 실행 환경의 저장 공간과 외부 연결은 별도로 확인해야 합니다.
 
 Compose가 요구하는 `HAEJWO_*` 변수에는 이미지 이름, 네트워크 이름, 서비스 설정 및 비밀 파일의 **경로**를 지정합니다. DB·Redis·검색 URL, 세션 키, Google OAuth 자격증명, OpenAI 키는 각각 `HAEJWO_*_FILE`이 가리키는 Docker runtime secret 파일로 전달합니다. 비밀값을 이미지나 저장소에 넣지 마세요. 컨테이너는 UID 10001로 실행되므로 파일 기반 Compose secret은 해당 UID에서 읽을 수 있도록 제한된 권한으로 준비해야 합니다. 마이그레이션은 배포 대상 DB를 확인한 뒤 별도 배포 절차에서 실행합니다.
 
