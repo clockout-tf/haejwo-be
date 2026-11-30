@@ -6,6 +6,14 @@ from uuid import uuid4
 import pytest
 import sqlalchemy as sa
 
+from tests.fixtures.pdf_fonts import nanum_font_paths
+
+
+@pytest.fixture(scope="session", autouse=True)
+def validate_pdf_test_fonts():
+    """모든 pytest 실행에서 실제 나눔고딕 글꼴 설정을 확인한다."""
+    return nanum_font_paths()
+
 
 @pytest.fixture
 def postgres_database_url():
