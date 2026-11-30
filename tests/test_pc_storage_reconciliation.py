@@ -10,6 +10,7 @@ import pytest
 from app.core.exceptions import AppError
 from app.modules.auth.service import token_digest
 from app.modules.delivery.storage_jobs import (
+    name_for,
     pc_reconcile_result,
     pc_result,
     queue_pc,
@@ -715,3 +716,207 @@ def test_PC_백업_일부성공_재개는_완료파일을_건너뛰고_미완료
         command["target"]["relative_locator"].endswith((".json", ".manifest.json"))
         for command in pending_writes
     )
+
+
+def test_PC_JSON_unknown_대조후_성공한_PDF_JSON은_건너뛰고_manifest만_쓴다(
+    pc_storage_case,
+):
+    engine, case = pc_storage_case
+    content_by_role = {
+        "json": b"approved report json",
+        "manifest": b"signed manifest",
+    }
+    verified = {}
+    items = {}
+    with engine.begin() as connection:
+        u = UnitOfWork(connection)
+        pdf_item = u.get("storage_items", case["item"]["id"])
+        pdf_ref = u.get("file_refs", pdf_item["file_ref_id"])
+        pdf_target = {
+            **case["target"],
+            "relative_locator": name_for(case["revision_id"], "pdf"),
+            "size_bytes": case["size"],
+        }
+        u.change("storage_tasks", {"id": case["task"]["id"]}, status="writing")
+        u.change("storage_items", {"id": pdf_item["id"]}, status="writing")
+        u.change(
+            "pc_commands",
+            {"id": case["original"]["id"]},
+            status="pending",
+            target=pdf_target,
+            claim_token_digest=None,
+            claim_until=None,
+        )
+        verified[pdf_ref["id"]] = (ref_snapshot(u, pdf_ref), case["content"])
+        for role, content in content_by_role.items():
+            digest = sha256(content).hexdigest()
+            blob = u.add(
+                "file_blobs",
+                sha256=digest,
+                size_bytes=len(content),
+                object_key=f"fixture/{role}.bin",
+                state="available",
+            )
+            ref = u.add(
+                "file_refs",
+                blob_id=blob["id"],
+                owner_id=case["ids"]["author"],
+                kind="backup_package",
+                resource_id=case["task"]["id"],
+                filename=f"approved.{role}",
+                media_type="application/json",
+            )
+            item = u.add(
+                "storage_items",
+                storage_task_id=case["task"]["id"],
+                file_ref_id=ref["id"],
+                role=role,
+                status="pending",
+            )
+            items[role] = {"item": item, "ref": ref, "digest": digest, "data": content}
+            verified[ref["id"]] = (ref_snapshot(u, ref), content)
+
+        attempt = u.add(
+            "job_attempts",
+            job_id=case["job"]["id"],
+            recovery_round=0,
+            attempt_no=1,
+            lease_epoch=case["job"]["lease_epoch"],
+            started_at=u.timestamp,
+        )
+        job = {**u.get("jobs", case["job"]["id"]), "attempt_id": attempt["id"]}
+        queue_pc(
+            u,
+            job,
+            u.get("storage_tasks", case["task"]["id"]),
+            u.get("report_revisions", case["revision_id"]),
+            u.get("sources", case["source"]["id"]),
+            SimpleNamespace(storage=None),
+            verified,
+        )
+        initial_writes = {
+            command["target"]["storage_item_id"]: command
+            for command in u.rows("pc_commands", job_id=job["id"], action="write")
+            if command["status"] == "pending"
+        }
+        assert set(initial_writes) == {
+            pdf_item["id"],
+            items["json"]["item"]["id"],
+            items["manifest"]["item"]["id"],
+        }
+
+    def pc_command_result(command_id, outcome, files):
+        with engine.begin() as connection:
+            u = UnitOfWork(connection)
+            acquired = claim(
+                u,
+                case["ids"]["author"],
+                {"device_id": case["device"]["id"]},
+                {"command_id": command_id},
+                {},
+                None,
+            )
+            submit_pc_result(
+                u,
+                case["ids"]["author"],
+                {
+                    "device_id": case["device"]["id"],
+                    "claim_token": acquired["claim_token"],
+                    "outcome": outcome,
+                    "files": files,
+                },
+                {"command_id": command_id},
+                {},
+                None,
+            )
+
+    def matched_file(role):
+        return {
+            "relative_locator": name_for(case["revision_id"], role),
+            "sha256": case["digest"] if role == "pdf" else items[role]["digest"],
+            "size_bytes": case["size"] if role == "pdf" else len(items[role]["data"]),
+        }
+
+    pdf_command = initial_writes[case["item"]["id"]]
+    pc_command_result(pdf_command["id"], "succeeded", [matched_file("pdf")])
+
+    json_item = items["json"]["item"]
+    json_command = initial_writes[json_item["id"]]
+    pc_command_result(json_command["id"], "unknown", [])
+
+    with engine.begin() as connection:
+        u = UnitOfWork(connection)
+        job = u.get("jobs", case["job"]["id"])
+        assert job["status"] == "unknown"
+        assert u.get("storage_items", case["item"]["id"])["status"] == "succeeded"
+        assert u.get("storage_items", json_item["id"])["status"] == "unknown"
+        assert (
+            u.get("storage_items", items["manifest"]["item"]["id"])["status"]
+            == "pending"
+        )
+        u.change("jobs", {"id": job["id"]}, next_reconcile_at=u.timestamp)
+        u.change("devices", {"id": case["device"]["id"]}, last_seen_at=u.timestamp)
+
+    reconcile_due(SimpleNamespace(engine=engine))
+
+    with engine.begin() as connection:
+        u = UnitOfWork(connection)
+        checks = u.rows("pc_commands", job_id=case["job"]["id"], action="check")
+        assert len(checks) == 1
+        check = checks[0]
+        assert check["target"]["original_command_id"] == json_command["id"]
+        assert check["target"]["storage_item_id"] == json_item["id"]
+        assert check["status"] == "pending"
+
+    pc_command_result(check["id"], "succeeded", [matched_file("json")])
+
+    with engine.begin() as connection:
+        u = UnitOfWork(connection)
+        pdf_item = u.get("storage_items", case["item"]["id"])
+        reconciled_json = u.get("storage_items", json_item["id"])
+        manifest_item = u.get("storage_items", items["manifest"]["item"]["id"])
+        assert pdf_item["status"] == reconciled_json["status"] == "succeeded"
+        assert pdf_item["verified_sha256"] == case["digest"]
+        assert reconciled_json["verified_sha256"] == items["json"]["digest"]
+        assert manifest_item["status"] == "pending"
+        pending_writes = [
+            command
+            for command in u.rows(
+                "pc_commands", job_id=case["job"]["id"], action="write"
+            )
+            if command["status"] == "pending"
+        ]
+        assert len(pending_writes) == 1
+        assert pending_writes[0]["target"]["storage_item_id"] == manifest_item["id"]
+        manifest_command = pending_writes[0]
+
+    pc_command_result(manifest_command["id"], "succeeded", [matched_file("manifest")])
+
+    with engine.begin() as connection:
+        u = UnitOfWork(connection)
+        items_by_role = {
+            item["role"]: item
+            for item in u.rows("storage_items", storage_task_id=case["task"]["id"])
+        }
+        writes = u.rows("pc_commands", job_id=case["job"]["id"], action="write")
+        writes_by_role = {
+            command["target"]["storage_item_id"]: command for command in writes
+        }
+        assert len(writes) == len(writes_by_role) == 3
+        assert {role: item["status"] for role, item in items_by_role.items()} == {
+            "pdf": "succeeded",
+            "json": "succeeded",
+            "manifest": "succeeded",
+        }
+        assert {
+            role: items_by_role[role]["verified_sha256"] for role in items_by_role
+        } == {
+            "pdf": case["digest"],
+            "json": items["json"]["digest"],
+            "manifest": items["manifest"]["digest"],
+        }
+        assert writes_by_role[case["item"]["id"]]["status"] == "succeeded"
+        assert writes_by_role[json_item["id"]]["status"] == "unknown"
+        assert writes_by_role[items["manifest"]["item"]["id"]]["status"] == "succeeded"
+        assert u.get("storage_tasks", case["task"]["id"])["status"] == "succeeded"
+        assert u.get("jobs", case["job"]["id"])["status"] == "succeeded"
