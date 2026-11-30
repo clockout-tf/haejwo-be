@@ -3,7 +3,12 @@
 from __future__ import annotations
 
 import json
+from datetime import timedelta
+from io import BytesIO
 from typing import TYPE_CHECKING
+from zipfile import ZIP_DEFLATED, ZipFile
+
+from fastapi.responses import Response
 
 from app.core.contracts import digest, dto
 from app.core.exceptions import require
@@ -152,25 +157,54 @@ def preview_response(u: UnitOfWork, row: Row) -> Row:
         (item["target_kind"], item["target_id"])
         for item in u.rows("deletion_items", deletion_task_id=row["id"])
     }
+    teams = []
+    if row["scope"] == "account":
+        spec = json.loads(row["reason"])
+        require("last_admin_teams" in spec, "DELETE_IMPACT_CHANGED")
+        teams = spec["last_admin_teams"]
     return {
         "id": row["id"],
         "scope": row["scope"],
         "affected_resources": serialize_resources(resources),
         "impact_digest": row["impact_digest"],
         "requires_confirmation": True,
-        **({"last_admin_teams": []} if row["scope"] != "account" else {}),
+        "last_admin_teams": teams,
     }
+
+
+def last_admin_teams(u: UnitOfWork, actor: str, *, lock: bool = False) -> list[Row]:
+    teams = []
+    memberships = u.rows("org_memberships", user_id=actor, active=True, is_admin=True)
+    for member in sorted(memberships, key=lambda item: item["org_id"]):
+        org = u.get("organizations", member["org_id"], lock=lock)
+        if org["retired_at"] is not None:
+            continue
+        admins = [
+            other
+            for other in u.rows(
+                "org_memberships", org_id=org["id"], active=True, is_admin=True
+            )
+            if u.one("users", id=other["user_id"], status="active")
+        ]
+        if len(admins) == 1 and admins[0]["user_id"] == actor:
+            teams.append(
+                {"org_id": org["id"], "name": org["name"], "revision": org["revision"]}
+            )
+    return teams
 
 
 def preview(
     u: UnitOfWork, actor: str, body: Row, path: Row, query: Row, app: Runtime
 ) -> Row:
     items = impact(u, actor, body["target_kind"], body["target_id"], body["scope"])
+    spec = dict(body)
+    if body["target_kind"] == "account":
+        spec["last_admin_teams"] = last_admin_teams(u, actor, lock=True)
     row = u.add(
         "deletion_tasks",
         requested_by=actor,
         owner_id=actor,
-        reason=json.dumps(body, sort_keys=True),
+        reason=json.dumps(spec, sort_keys=True),
         scope=body["scope"],
         status="pending",
         impact_digest=digest(items),
@@ -209,11 +243,88 @@ def confirm(u: UnitOfWork, a: str, b: Row, p: Row, q: Row, app: Runtime) -> Row:
     r = u.owner("deletion_tasks", p["deletion_id"], a, lock=True)
     require(r["confirmed_at"] is None and b["confirmed"], "INVALID_STATE")
     spec = json.loads(r["reason"])
+    memberships = []
+    if spec["target_kind"] == "account":
+        u.get("users", a, lock=True)
+        memberships = u.rows("org_memberships", user_id=a, active=True)
+        for member in sorted(memberships, key=lambda item: item["org_id"]):
+            u.get("organizations", member["org_id"], lock=True)
     items = impact(u, a, spec["target_kind"], spec["target_id"], spec["scope"])
     require(
         digest(items) == r["impact_digest"] == b["impact_digest"],
         "DELETE_IMPACT_CHANGED",
     )
+    if spec["target_kind"] == "account":
+        teams = last_admin_teams(u, a, lock=True)
+        require(
+            "last_admin_teams" in spec and teams == spec["last_admin_teams"],
+            "DELETE_IMPACT_CHANGED",
+        )
+        choices = b.get("team_dispositions", [])
+        require(
+            len(choices) == len(teams)
+            and {choice["org_id"] for choice in choices}
+            == {team["org_id"] for team in teams},
+            "DELETE_IMPACT_CHANGED",
+        )
+        by_id = {team["org_id"]: team for team in teams}
+        for choice in choices:
+            team = by_id[choice["org_id"]]
+            require(
+                choice["expected_revision"] == team["revision"], "DELETE_IMPACT_CHANGED"
+            )
+            require(
+                choice["retention"] in {"delete_now", "retain_90d"},
+                "VALIDATION_ERROR",
+                422,
+            )
+            require(
+                choice["backup_choice"] in {"acknowledged", "skip"},
+                "VALIDATION_ERROR",
+                422,
+            )
+        for choice in choices:
+            team = by_id[choice["org_id"]]
+            due = u.timestamp + timedelta(
+                days=90 if choice["retention"] == "retain_90d" else 0
+            )
+            u.change(
+                "organizations",
+                {"id": team["org_id"]},
+                retired_at=u.timestamp,
+                purge_due_at=due,
+                revision=team["revision"] + 1,
+            )
+            members = u.rows(
+                "org_memberships", org_id=team["org_id"], active=True, lock=True
+            )
+            for member in members:
+                u.change(
+                    "org_memberships",
+                    {"id": member["id"]},
+                    active=False,
+                    is_admin=False,
+                )
+            u.bump(*(member["user_id"] for member in members if member["user_id"] != a))
+            u.add(
+                "team_purge_tasks",
+                org_id=team["org_id"],
+                status="pending",
+                purge_due_at=due,
+                lease_epoch=0,
+                attempt_count=0,
+                expires_at=None,
+            )
+        for member in memberships:
+            if member["org_id"] in by_id:
+                continue
+            org = u.get("organizations", member["org_id"], lock=True)
+            u.change(
+                "org_memberships", {"id": member["id"]}, active=False, is_admin=False
+            )
+            u.change("organizations", {"id": org["id"]}, revision=org["revision"] + 1)
+    else:
+        require(not b.get("team_dispositions"), "VALIDATION_ERROR", 422)
     if b["remember_scope"] and spec["target_kind"] == "document":
         from app.modules.settings.service import remember_deletion_scope
 
@@ -259,6 +370,89 @@ def deletion_dto(u: UnitOfWork, row: Row) -> Row:
 
 def get_deletion(u: UnitOfWork, a: str, b: Row, p: Row, q: Row, app: Runtime) -> Row:
     return deletion_dto(u, u.owner("deletion_tasks", p["deletion_id"], a))
+
+
+def export_team_backup(
+    u: UnitOfWork, a: str, b: Row, p: Row, q: Row, app: Runtime
+) -> Response:
+    from app.platform.observability import request_id
+
+    task = u.owner("deletion_tasks", p["deletion_id"], a, lock=True)
+    require(task["confirmed_at"] is None, "INVALID_STATE")
+    spec = json.loads(task["reason"])
+    require(spec["target_kind"] == "account", "RESOURCE_NOT_FOUND", 404)
+    teams = last_admin_teams(u, a, lock=True)
+    require(
+        "last_admin_teams" in spec and teams == spec["last_admin_teams"],
+        "DELETE_IMPACT_CHANGED",
+    )
+    require(
+        digest(impact(u, a, spec["target_kind"], spec["target_id"], spec["scope"]))
+        == task["impact_digest"]
+        == b["impact_digest"],
+        "DELETE_IMPACT_CHANGED",
+    )
+    team = next((item for item in teams if item["org_id"] == p["org_id"]), None)
+    require(team is not None, "RESOURCE_NOT_FOUND", 404)
+    require(team["revision"] == b["expected_revision"], "DELETE_IMPACT_CHANGED")
+    members = [
+        member
+        for member in u.rows("org_memberships", org_id=team["org_id"], active=True)
+        if u.one("users", id=member["user_id"], status="active")
+    ]
+    dictionaries = []
+    for dictionary in u.rows("dictionaries", org_id=team["org_id"]):
+        versions = u.rows("dictionary_versions", dictionary_id=dictionary["id"])
+        dictionaries.append(
+            {
+                "id": dictionary["id"],
+                "scope": dictionary["scope"],
+                "active_version_id": dictionary["active_version_id"],
+                "versions": [
+                    {
+                        "id": v["id"],
+                        "version_no": v["version_no"],
+                        "entries": v["entries"],
+                        "active": v["active"],
+                    }
+                    for v in versions
+                ],
+            }
+        )
+    output = BytesIO()
+    with ZipFile(output, "w", compression=ZIP_DEFLATED) as archive:
+        archive.writestr(
+            "team.json",
+            json.dumps(
+                {
+                    "id": team["org_id"],
+                    "name": team["name"],
+                    "revision": team["revision"],
+                    "active_member_count": len(members),
+                    "active_admin_count": sum(member["is_admin"] for member in members),
+                    "dictionaries": dictionaries,
+                },
+                ensure_ascii=False,
+            ),
+        )
+    u.add(
+        "service_operator_audit_events",
+        actor_id=a,
+        actor_kind="user",
+        action="team_backup_export",
+        target_kind="team",
+        target_id=team["org_id"],
+        request_id=request_id(),
+        outcome="succeeded",
+    )
+    return Response(
+        output.getvalue(),
+        media_type="application/zip",
+        headers={
+            "Content-Disposition": 'attachment; filename="team-backup.zip"',
+            "Cache-Control": "no-store",
+        },
+    )
 
 
 def purge_job(u: UnitOfWork, j: Row, app: Runtime) -> tuple[set[str], set[str]]:
@@ -373,6 +567,7 @@ OPERATIONS = {
     "previewDeletion": preview,
     "confirmDeletion": confirm,
     "getDeletion": get_deletion,
+    "exportTeamBackup": export_team_backup,
     "disconnectSource": disconnect,
     "disconnectIntegration": disconnect,
 }

@@ -47,7 +47,7 @@ from app.modules.workflow import service as workflow
 from app.platform.database.commands import record_command, remove_expired_command
 from app.platform.database.store import UnitOfWork, now, run_db_transaction
 from app.platform.database.store import uid as uid
-from app.platform.observability import AccessTelemetry, request_id
+from app.platform.observability import AccessTelemetry, request_id, uuid_value
 from app.platform.storage.files import (
     fetch_refs,
     file_access,
@@ -92,7 +92,7 @@ OPERATIONS = {
     key: value for module in MODULES for key, value in module.OPERATIONS.items()
 }
 PUBLIC = {"startGoogleLogin", "completeGoogleLogin", "getHealth"}
-NO_KEY = PUBLIC | {"logout", "heartbeatDevice", "heartbeatEdit"}
+NO_KEY = PUBLIC | {"logout", "heartbeatDevice", "heartbeatEdit", "exportTeamBackup"}
 MAX_JSON_BYTES = 2_000_000
 MAX_MULTIPART_BYTES = 51_000_000
 
@@ -245,8 +245,32 @@ def create_app(config: Config | None = None) -> FastAPI:
 
     app.add_middleware(AccessTelemetry, runtime=runtime)
 
+    def audit_backup_failure(request, status):
+        if request.scope.get("haejwo_operation") != "exportTeamBackup":
+            return
+        with runtime().engine.begin() as conn:
+            u = UnitOfWork(conn)
+            actor = request.scope.get("haejwo_actor_id")
+            if actor and not u.one("users", id=actor):
+                actor = None
+            org_id = uuid_value(request.path_params.get("org_id"))
+            u.add(
+                "service_operator_audit_events",
+                actor_id=actor,
+                actor_kind="user" if actor else "unauthenticated",
+                action="team_backup_export",
+                target_kind="team" if org_id else None,
+                target_id=org_id,
+                request_id=request_id(),
+                outcome="failed" if status >= 500 else "denied",
+            )
+
     @app.exception_handler(AppError)
     async def app_error(request, exc):
+        try:
+            await run_in_threadpool(audit_backup_failure, request, exc.status)
+        except Exception:
+            exc = AppError("INTERNAL_ERROR", 500, owner="backend")
         request.scope["haejwo_error_code"] = exc.info["code"]
         return JSONResponse(
             {"error": exc.info},
@@ -268,6 +292,10 @@ def create_app(config: Config | None = None) -> FastAPI:
             "request failed exception=%s", type(exc).__name__
         )
         e = AppError("INTERNAL_ERROR", 500, owner="backend")
+        try:
+            await run_in_threadpool(audit_backup_failure, request, 500)
+        except Exception:
+            logging.getLogger("haejwo").error("team backup audit failed")
         return JSONResponse(
             {"error": e.info}, status_code=500, headers={"Cache-Control": "no-store"}
         )
@@ -631,6 +659,8 @@ def create_app(config: Config | None = None) -> FastAPI:
 
             return run_db_transaction(rt.engine, commit_request, retry=op not in PUBLIC)
         except SQLAlchemyError as error:
+            if op == "exportTeamBackup":
+                raise AppError("INTERNAL_ERROR", 500, owner="backend") from None
             if op == "getHealth":
                 raise AppError(
                     "SERVICE_UNAVAILABLE",
@@ -642,6 +672,10 @@ def create_app(config: Config | None = None) -> FastAPI:
                 raise AppError(
                     "INVALID_STATE", 409, "데이터 무결성 제약을 확인하세요."
                 ) from None
+            raise
+        except Exception as error:
+            if op == "exportTeamBackup" and not isinstance(error, AppError):
+                raise AppError("INTERNAL_ERROR", 500, owner="backend") from None
             raise
 
     def route_factory(operation, status, success_schema):
@@ -682,11 +716,12 @@ def create_app(config: Config | None = None) -> FastAPI:
 
                 def preauthorize():
                     with rt.engine.begin() as conn:
-                        authenticate_request(
+                        user = authenticate_request(
                             UnitOfWork(conn),
                             cookie,
                             request.headers.get("X-Haejwo-User"),
                         )
+                    request.scope["haejwo_actor_id"] = user["id"]
                     require(
                         request.headers.get("origin") == rt.config.origin
                         and hmac.compare_digest(
@@ -699,8 +734,11 @@ def create_app(config: Config | None = None) -> FastAPI:
 
                 await run_in_threadpool(preauthorize)
             if "application/json" in content:
+                limit = min(
+                    MAX_JSON_BYTES, operation.get("x-request-max-bytes", MAX_JSON_BYTES)
+                )
                 raw = b"".join(
-                    [chunk async for chunk in bounded_stream(request, MAX_JSON_BYTES)]
+                    [chunk async for chunk in bounded_stream(request, limit)]
                 )
                 if raw:
                     try:

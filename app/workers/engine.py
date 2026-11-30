@@ -347,6 +347,10 @@ def due(runtime: Runtime) -> list[str]:
 
 
 def recover(runtime: Runtime) -> None:
+    from app.modules.lifecycle.team_purge import process_due as process_due_team_purges
+
+    process_due_team_purges(runtime)
+
     def maintain(conn):
         u = UnitOfWork(conn)
         # A single bounded internal sweep can touch many owners. Lock users

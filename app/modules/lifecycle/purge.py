@@ -331,6 +331,10 @@ def withdraw(u: UnitOfWork, runtime: Any, actor: str) -> None:
 
     for integration in u.rows("integrations", user_id=actor, lock=True):
         enqueue(u, integration)
+    for event in u.rows(
+        "service_operator_audit_events", actor_id=actor, live=False, lock=True
+    ):
+        u.remove("service_operator_audit_events", id=event["id"])
     selected = expand(u, [("users", user)])
     purge_rows(u, runtime, selected, independent=False)
     record_minimum_audit(u, "account_withdrawal", "succeeded")
