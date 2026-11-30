@@ -93,7 +93,8 @@ def replay(
         require(row["status"] == "active")
         return {"status": "connected", "authorization_url": None, "integration_id": id}
     if op == "setTracking":
-        return dto("Document", u.owner("documents", p["document_id"], a))
+        row = u.owner("documents", p["document_id"], a)
+        return dto("Document", row, **document.document_tracking_fields(u, row))
     if op == "restoreDocument":
         return document.doc_version_dto(u, u.owner("document_versions", id, a))
     if op in {"restoreReport", "commitEdit"}:

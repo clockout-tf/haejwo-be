@@ -267,12 +267,13 @@ def perform_call(j: dict[str, Any], prepared: dict[str, Any], app: Runtime) -> A
         data = app.storage.read(p["upload"]["staged_object_key"])
         require(sha(data) == p["upload"]["sha256"], "INVALID_CONTENT", 422)
         name, media = p["name"], p["media"]
+        modified_at = None
     else:
-        data, name, media = app.adapters.collect(
+        data, name, media, modified_at = app.adapters.collect(
             p["integration"], p["source"]["locator"], p["external_id"]
         )
     text = app.adapters.extract(data, name, media)
-    return data, name, media, text, prepare_object(app.storage, data)
+    return data, name, media, text, prepare_object(app.storage, data), modified_at
 
 
 def finish_call(
@@ -352,7 +353,7 @@ def finish_call(
             "SOURCE_ACCESS_FAILED",
             422,
         )
-    data, name, media, text, prepared_object = result
+    data, name, media, text, prepared_object, modified_at = result
     v = persist_document(
         u,
         app,
@@ -364,6 +365,7 @@ def finish_call(
         upload,
         prepared_text=text,
         prepared_object=prepared_object,
+        source_modified_at=modified_at,
     )
     from app.modules.document.service import complete_document_input
 

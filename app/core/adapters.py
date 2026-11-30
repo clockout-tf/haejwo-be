@@ -841,7 +841,7 @@ class GoogleAdapter:
 
     def collect(
         self, integration: JsonObject, folder: str, file_id: str
-    ) -> tuple[bytes, str, str]:
+    ) -> tuple[bytes, str, str, datetime | None]:
         base = "https://www.googleapis.com/drive/v3/files/"
         current = file_id
         selected = None
@@ -856,6 +856,7 @@ class GoogleAdapter:
                     "parents",
                     "trashed",
                     "capabilities(canDownload)",
+                    "modifiedTime",
                 )
             )
             item = self._request(
@@ -884,6 +885,12 @@ class GoogleAdapter:
             "SOURCE_ACCESS_FAILED",
             422,
         )
+        modified_time = selected.get("modifiedTime")
+        modified_at = (
+            datetime.fromisoformat(modified_time.replace("Z", "+00:00"))
+            if isinstance(modified_time, str)
+            else None
+        )
         if media == "application/vnd.google-apps.document":
             media = (
                 "application/vnd.openxmlformats-officedocument."
@@ -904,7 +911,7 @@ class GoogleAdapter:
                 params={"alt": "media"},
             )
         require(len(r.content) <= 50_000_000, "FILE_SIZE_LIMIT", 413)
-        return r.content, name, media
+        return r.content, name, media, modified_at
 
     def send(self, integration: JsonObject, message_id: str, mime: bytes) -> str:
         r = self._request(
@@ -959,7 +966,7 @@ class RealAdapters:
 
     def collect(
         self, integration: JsonObject, folder: str, file_id: str
-    ) -> tuple[bytes, str, str]:
+    ) -> tuple[bytes, str, str, datetime | None]:
         return self._call("collect", self.google.collect, integration, folder, file_id)
 
     def send(self, integration: JsonObject, message_id: str, mime: bytes) -> str:

@@ -5,9 +5,9 @@ from __future__ import annotations
 from datetime import timedelta
 from typing import TYPE_CHECKING
 
-from app.core.exceptions import require
-from app.modules.auth.service import integration
-from app.modules.document.service import persist_document
+from app.core.exceptions import AppError, require
+from app.modules.auth.service import SCOPES
+from app.modules.document.service import parse_source_modified_at, persist_document
 from app.modules.workflow.service import register_job
 from app.platform.database.store import UnitOfWork, uid
 from app.platform.storage.files import PreparedObject, prepare_object
@@ -94,10 +94,21 @@ def execute(runtime: Runtime, j: Row) -> None:
             handoff_to_pc(u, j)
             u.bump(j["owner_id"])
             return
-        it = integration(u, j["owner_id"], "drive_read")
-        require(it["id"] == source["integration_id"], "OAUTH_SCOPE_REQUIRED", 403)
+        it = u.one(
+            "integrations",
+            id=source["integration_id"],
+            user_id=j["owner_id"],
+            provider="google",
+            status="active",
+        )
+        require(it is not None, "OAUTH_SCOPE_REQUIRED", 403)
+        if (
+            SCOPES["drive_read"] not in it["granted_scopes"]
+            and "drive_read" not in it["granted_scopes"]
+        ):
+            raise AppError("OAUTH_SCOPE_REQUIRED", 403, "원본 권한을 다시 승인하세요.")
     with renewal(runtime, j):
-        data, name, media = runtime.adapters.collect(
+        data, name, media, modified_at = runtime.adapters.collect(
             it, source["locator"], doc["external_id"]
         )
         text = runtime.adapters.extract(data, name, media)
@@ -107,8 +118,21 @@ def execute(runtime: Runtime, j: Row) -> None:
         live_job(u, j)
         fresh, src = current(u, j)
         require(src == source and fresh["external_id"] == doc["external_id"])
-        current_it = integration(u, j["owner_id"], "drive_read")
+        current_it = u.one(
+            "integrations",
+            id=source["integration_id"],
+            user_id=j["owner_id"],
+            provider="google",
+            status="active",
+        )
+        require(current_it is not None, "OAUTH_SCOPE_REQUIRED", 403)
         require(current_it["id"] == it["id"], "OAUTH_SCOPE_REQUIRED", 403)
+        require(
+            SCOPES["drive_read"] in current_it["granted_scopes"]
+            or "drive_read" in current_it["granted_scopes"],
+            "OAUTH_SCOPE_REQUIRED",
+            403,
+        )
         v = persist_document(
             u,
             runtime,
@@ -119,6 +143,12 @@ def execute(runtime: Runtime, j: Row) -> None:
             media,
             prepared_text=text,
             prepared_object=obj,
+            source_modified_at=modified_at,
+        )
+        u.change(
+            "documents",
+            {"id": fresh["id"]},
+            last_successful_check_at=u.timestamp,
         )
         success(u, j, v["id"])
 
@@ -158,6 +188,7 @@ def pc_result(
             422,
         )
         _, data, text, obj = prepared
+        modified_at = parse_source_modified_at(files[0].get("modified_at"))
         v = persist_document(
             u,
             app,
@@ -169,8 +200,14 @@ def pc_result(
             upload,
             prepared_text=text,
             prepared_object=obj,
+            source_modified_at=modified_at,
         )
         result = v["id"]
+        u.change(
+            "documents",
+            {"id": doc["id"]},
+            last_successful_check_at=u.timestamp,
+        )
     from app.modules.workflow.pc import finish_claim
     from app.modules.workflow.service import finish_tracking
 
