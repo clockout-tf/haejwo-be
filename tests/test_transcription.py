@@ -1,16 +1,23 @@
 """실제 PostgreSQL을 사용해 단어집과 녹음 조각 경계를 검증한다."""
 
+import math
+import struct
+import wave
+from io import BytesIO
 from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
 import sqlalchemy as sa
 
+from app.bootstrap import Runtime
+from app.core.config import Config
 from app.core.exceptions import AppError
 from app.modules.transcription import service as transcription
 from app.platform.database.schema import metadata
 from app.platform.database.store import UnitOfWork
 from app.platform.storage.files import LocalStorage, prepare_object, sha
+from app.workers.engine import execute
 from tests.fixtures.adapters import TestAdapters as FixtureAdapters
 
 
@@ -65,6 +72,76 @@ def entry(term: str, standard_form: str) -> dict:
         "aliases": [],
         "enabled": True,
     }
+
+
+def make_wav() -> bytes:
+    sample_rate = 16_000
+    duration_seconds = 10
+    output = BytesIO()
+    with wave.open(output, "wb") as audio:
+        audio.setnchannels(1)
+        audio.setsampwidth(2)
+        audio.setframerate(sample_rate)
+        samples = b"".join(
+            struct.pack(
+                "<h",
+                int(12_000 * math.sin(2 * math.pi * 440 * index / sample_rate)),
+            )
+            for index in range(sample_rate * duration_seconds)
+        )
+        audio.writeframes(samples)
+    return output.getvalue()
+
+
+def upload_recording(runtime, author_id: str, run_id: str, device_id: str) -> str:
+    from app.platform.database.store import UnitOfWork
+
+    wav = make_wav()
+    split_at = 44 + 5 * 16_000 * 2
+    chunks = (wav[:split_at], wav[split_at:])
+    with runtime.engine.begin() as conn:
+        u = UnitOfWork(conn)
+        recording = transcription.start(
+            u,
+            author_id,
+            {
+                "device_id": device_id,
+                "mode": "meeting",
+                "codec": "pcm_s16le",
+                "container": "wav",
+            },
+            {"run_id": run_id},
+            {},
+            runtime,
+        )
+        for seq, audio in enumerate(chunks):
+            body = {
+                "chunk_key": f"wav-chunk-{seq}",
+                "seq": seq,
+                "offset_ms": seq * 5000,
+                "duration_ms": 5000,
+                "sha256": sha(audio),
+                "file": audio,
+            }
+            transcription.chunk(
+                u,
+                author_id,
+                body,
+                {"recording_id": recording["id"], "seq": seq},
+                {},
+                runtime,
+                prepared=prepare_object(runtime.storage, audio),
+            )
+        finished = transcription.finish(
+            u,
+            author_id,
+            {"expected_chunk_count": 2, "duration_ms": 10_000},
+            {"recording_id": recording["id"]},
+            {},
+            runtime,
+        )
+        assert finished["status"] == "ready"
+        return u.one("jobs", target_id=recording["id"], kind="transcribe")["id"]
 
 
 def test_팀_관리자만_단어집을_수정하고_예상_버전으로_충돌을_막는다(database):
@@ -332,3 +409,100 @@ def test_누락_조각은_재개할_수_있고_중복_전송은_한번만_저장
         assert u.get("dictionary_versions", first["version_id"])["entries"] == [
             entry("CTF", "옛 표기")
         ]
+
+
+def test_합성_wav_청크는_실제_worker와_고정_단어집_버전으로_전사된다(
+    database, postgres_database_url, tmp_path
+):
+    pytest.importorskip("av", reason="`uv sync --locked --extra models`가 필요합니다")
+    config = Config(
+        _env_file=None,
+        app_env="test",
+        use_test_adapters=True,
+        cookie_secure=False,
+        database_url=postgres_database_url,
+        document_index_backend="memory",
+        storage_dir=tmp_path / "storage",
+        session_secret="test-session-secret",
+        stt_model="test-adapter",
+    )
+    runtime = Runtime(config)
+    try:
+        metadata.create_all(runtime.engine)
+        with database.begin() as conn:
+            u = UnitOfWork(conn)
+            org = u.add("organizations", name="가상 팀")
+            author = add_user(u, org["id"], is_admin=True)
+            template = u.add(
+                "report_templates",
+                template_key="test-weekly",
+                version=1,
+                schema={"title": "테스트"},
+                enabled=True,
+            )
+            run = add_run(u, author["id"], template["id"])
+            device = u.add("devices", user_id=author["id"], last_seen_at=u.timestamp)
+            first = transcription.create_dict(
+                u,
+                author["id"],
+                {
+                    "scope": "test-weekly",
+                    "expected_version_id": None,
+                    "entries": [entry("회의", "실무회의")],
+                },
+                {"org_id": org["id"]},
+                {},
+                runtime,
+            )
+
+        first_job_id = upload_recording(runtime, author["id"], run["id"], device["id"])
+        assert execute(runtime, first_job_id) is True
+        with database.begin() as conn:
+            u = UnitOfWork(conn)
+            first_transcript = u.one(
+                "transcripts", recording_id=u.one("jobs", id=first_job_id)["target_id"]
+            )
+            assert first_transcript["status"] == "ready"
+            assert first_transcript["dictionary_version_id"] == first["version_id"]
+            assert first_transcript["raw_text"] == "가상 회의 전사"
+            assert first_transcript["corrected_text"] == "가상 실무회의 전사"
+            first_transcript_id = first_transcript["id"]
+
+            second = transcription.update_dict(
+                u,
+                author["id"],
+                {
+                    "scope": "test-weekly",
+                    "expected_version_id": first["version_id"],
+                    "entries": [entry("회의", "점검회의")],
+                },
+                {"org_id": org["id"], "dictionary_id": first["id"]},
+                {},
+                runtime,
+            )
+
+        second_job_id = upload_recording(runtime, author["id"], run["id"], device["id"])
+        with database.begin() as conn:
+            second_job = UnitOfWork(conn).get("jobs", second_job_id)
+            assert (
+                second_job["input_ref"]["dictionary_version_id"] == second["version_id"]
+            )
+        assert execute(runtime, second_job_id) is True
+
+        with database.begin() as conn:
+            u = UnitOfWork(conn)
+            first_saved = u.get("transcripts", first_transcript_id)
+            second_transcript = u.one(
+                "transcripts",
+                recording_id=u.get("jobs", second_job_id)["target_id"],
+            )
+            assert first_saved["dictionary_version_id"] == first["version_id"]
+            assert first_saved["corrected_text"] == "가상 실무회의 전사"
+            assert second_transcript["dictionary_version_id"] == second["version_id"]
+            assert second_transcript["raw_text"] == "가상 회의 전사"
+            assert second_transcript["corrected_text"] == "가상 점검회의 전사"
+            assert u.get("jobs", first_job_id)["status"] == "succeeded"
+            assert u.get("jobs", second_job_id)["status"] == "succeeded"
+    finally:
+        runtime.telemetry.shutdown()
+        runtime.engine.dispose()
