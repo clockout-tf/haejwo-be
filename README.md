@@ -11,9 +11,27 @@ cd ../frontend
 sh scripts/run_integrated.sh
 ```
 
-기본 Compose 구성은 테스트용 어댑터와 가상 계정만 사용합니다. 실제 자격증명이나 업무 데이터를 넣지 마세요. API 문서는 `http://localhost:8000/docs`에서 확인할 수 있습니다. 애플리케이션이 사용하는 API 계약은 `docs/openapi_v1.4.0.yaml`에 있습니다.
+기본 Compose 구성은 테스트용 어댑터와 가상 계정만 사용합니다. 실제 자격증명이나 업무 데이터를 넣지 마세요. API 문서는 `http://localhost:8000/docs`에서 확인할 수 있습니다. 애플리케이션이 사용하는 API 계약은 `docs/openapi.yaml`에 있습니다.
 
 백엔드 의존성은 Python 3.14.10과 `uv.lock`을 기준으로 합니다. 마이그레이션은 `alembic upgrade head`로 적용합니다. 테스트 외 환경에서는 실제 데이터베이스, 저장소, 인증 및 외부 서비스 설정이 필요하며 기본 테스트 Compose를 운영 환경으로 사용하지 않습니다.
+
+## 테스트
+
+DB가 필요한 테스트는 격리된 PostgreSQL을 사용합니다. 예를 들어 다음 명령으로 테스트 전용 DB를 실행하고 전체 테스트를 수행할 수 있습니다.
+
+```sh
+docker run -d --rm --name haejwo-test-postgres \
+  -e POSTGRES_USER=haejwo_test -e POSTGRES_PASSWORD=local-test-only \
+  -e POSTGRES_DB=haejwo_test -p 127.0.0.1:55439:5432 postgres:18.7
+
+until docker exec haejwo-test-postgres pg_isready -U haejwo_test -d haejwo_test; do sleep 1; done
+
+HAEJWO_TEST_DATABASE_URL='postgresql+psycopg://haejwo_test:local-test-only@127.0.0.1:55439/haejwo_test' uv run pytest
+
+docker stop haejwo-test-postgres
+```
+
+DB 테스트는 `127.0.0.1`의 `haejwo_test` 데이터베이스만 허용합니다. 각 테스트는 임의 이름의 스키마를 생성하고 종료 후 해당 스키마만 삭제합니다. 환경 변수를 지정하지 않으면 DB 테스트는 실패합니다. Linux 기본 글꼴 경로를 사용할 수 없는 환경에서는 `PDF_FONT_REGULAR`과 `PDF_FONT_BOLD`에 테스트용 글꼴 경로를 지정합니다.
 
 ## 운영 배포
 

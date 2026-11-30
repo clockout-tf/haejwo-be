@@ -111,7 +111,58 @@
         "pk": false,
         "unique": false,
         "nullable": false
+      },
+      "retired_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "purge_due_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "revision": {
+        "type": "bigint",
+        "pk": false,
+        "unique": false,
+        "nullable": false
       }
+    },
+    "unique": []
+  },
+  "service_operator_audit_events": {
+    "columns": {
+      "id": {"type": "uuid", "pk": true, "unique": false, "nullable": false},
+      "actor_id": {"type": "uuid", "pk": false, "unique": false, "nullable": true, "fk": ["users", "id", "SET NULL"]},
+      "actor_kind": {"type": "text", "pk": false, "unique": false, "nullable": false},
+      "action": {"type": "text", "pk": false, "unique": false, "nullable": false},
+      "target_kind": {"type": "text", "pk": false, "unique": false, "nullable": true},
+      "target_id": {"type": "uuid", "pk": false, "unique": false, "nullable": true},
+      "request_id": {"type": "uuid", "pk": false, "unique": false, "nullable": false},
+      "outcome": {"type": "text", "pk": false, "unique": false, "nullable": false},
+      "created_at": {"type": "timestamptz", "pk": false, "unique": false, "nullable": false},
+      "expires_at": {"type": "timestamptz", "pk": false, "unique": false, "nullable": false}
+    },
+    "unique": []
+  },
+  "team_purge_tasks": {
+    "columns": {
+      "id": {"type": "uuid", "pk": true, "unique": false, "nullable": false},
+      "org_id": {"type": "uuid", "pk": false, "unique": true, "nullable": false},
+      "status": {"type": "text", "pk": false, "unique": false, "nullable": false},
+      "purge_due_at": {"type": "timestamptz", "pk": false, "unique": false, "nullable": false},
+      "lease_owner": {"type": "text", "pk": false, "unique": false, "nullable": true},
+      "lease_until": {"type": "timestamptz", "pk": false, "unique": false, "nullable": true},
+      "lease_epoch": {"type": "bigint", "pk": false, "unique": false, "nullable": false},
+      "attempt_count": {"type": "integer", "pk": false, "unique": false, "nullable": false},
+      "last_error_code": {"type": "text", "pk": false, "unique": false, "nullable": true},
+      "created_at": {"type": "timestamptz", "pk": false, "unique": false, "nullable": false},
+      "updated_at": {"type": "timestamptz", "pk": false, "unique": false, "nullable": false},
+      "completed_at": {"type": "timestamptz", "pk": false, "unique": false, "nullable": true},
+      "expires_at": {"type": "timestamptz", "pk": false, "unique": false, "nullable": true}
     },
     "unique": []
   },

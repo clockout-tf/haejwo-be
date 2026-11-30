@@ -131,6 +131,7 @@ def me(u: UnitOfWork, actor: str) -> dict:
         timezone=settings["timezone"],
         is_org_admin=bool(orgs),
         admin_org_ids=orgs,
+        is_service_admin=False,
     )
 
 

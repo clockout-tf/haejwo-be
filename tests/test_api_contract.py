@@ -1,0 +1,157 @@
+import asyncio
+import json
+from types import SimpleNamespace
+from uuid import uuid4
+
+from fastapi.testclient import TestClient
+
+from app.core.config import Config
+from app.core.contracts import CONTRACT, SCHEMAS, validate
+from app.core.exceptions import AppError
+from app.main import OPERATIONS, create_app
+from app.modules.auth.service import me
+from app.modules.lifecycle.deletion import preview_response
+from app.platform.observability import Telemetry
+
+
+class UserStore:
+    def __init__(self, user):
+        self.user = user
+
+    def get(self, table, row_id):
+        assert table == "users"
+        return self.user
+
+    def rows(self, table, **filters):
+        assert table == "org_memberships"
+        return []
+
+    def one(self, table, **filters):
+        assert table == "user_settings"
+        return {"timezone": "Asia/Seoul"}
+
+
+def test_runtime_contract_is_openapi_v1_9_and_hides_unimplemented_ops():
+    spec = create_app(Config(_env_file=None)).openapi()
+    operation_ids = {
+        operation["operationId"]
+        for methods in spec["paths"].values()
+        for operation in methods.values()
+        if "operationId" in operation
+    }
+
+    assert spec["info"]["version"] == "1.9.0"
+    assert operation_ids <= OPERATIONS.keys() | {"logout", "streamEvents"}
+    assert not operation_ids & {
+        "createOpsTeam",
+        "getOpsUsage",
+        "listOpsTeams",
+        "retireOpsTeam",
+        "setOpsMembership",
+        "listOpsTeamMembers",
+        "lookupOpsUser",
+    }
+
+
+def test_실제_api_경로와_http_메서드는_공개된_openapi와_일치한다():
+    app = create_app(Config(_env_file=None))
+    registered = {
+        (route.path, method.lower(), route.operation_id)
+        for route in app.routes
+        if getattr(route, "path", "").startswith("/api/v1/")
+        for method in route.methods
+    }
+    published = {
+        (path, method, operation["operationId"])
+        for path, methods in app.openapi()["paths"].items()
+        for method, operation in methods.items()
+        if method in {"get", "post", "put", "patch", "delete"}
+    }
+    source_implemented = {
+        ("/api/v1" + path, method, operation["operationId"])
+        for path, methods in CONTRACT["paths"].items()
+        for method, operation in methods.items()
+        if method in {"get", "post", "put", "patch", "delete"}
+        and operation["operationId"] in OPERATIONS.keys() | {"logout", "streamEvents"}
+    }
+    assert registered == published == source_implemented
+
+
+def test_user_response_satisfies_current_contract():
+    user = {
+        "id": str(uuid4()),
+        "display_name": "테스트 사용자",
+        "email": "user@example.test",
+        "status": "active",
+        "state_version": 0,
+    }
+
+    result = me(UserStore(user), user["id"])
+
+    assert result["is_service_admin"] is False
+    validate(SCHEMAS["User"], result)
+
+
+def test_app_error_response_matches_current_contract():
+    app = create_app(Config(_env_file=None))
+    handler = app.exception_handlers[AppError]
+    error = AppError("VALIDATION_ERROR", 422)
+
+    response = asyncio.run(handler(SimpleNamespace(scope={}), error))
+    payload = json.loads(response.body)
+
+    assert response.status_code == 422
+    assert response.headers["cache-control"] == "no-store"
+    validate(SCHEMAS["ErrorResponse"], payload)
+
+
+def test_contract_error_catalog_is_available_to_runtime():
+    assert "VALIDATION_ERROR" in CONTRACT["x-error-catalog"]
+
+
+def test_없는_api_경로는_공통_오류_형식으로_응답한다():
+    config = Config(_env_file=None)
+    app = create_app(config)
+    app.state.runtime = SimpleNamespace(telemetry=Telemetry(config))
+
+    response = TestClient(app).get("/api/v1/없는-경로")
+
+    assert response.status_code == 404
+    assert response.json()["error"]["code"] == "RESOURCE_NOT_FOUND"
+    assert response.json()["error"]["request_id"] == response.headers["X-Request-ID"]
+    validate(SCHEMAS["ErrorResponse"], response.json())
+
+
+def test_일반_삭제_미리보기는_계약의_필수_팀_목록을_포함한다():
+    store = SimpleNamespace(rows=lambda *args, **kwargs: [])
+    row = {
+        "id": str(uuid4()),
+        "scope": "source_only",
+        "impact_digest": "0" * 64,
+    }
+
+    response = preview_response(store, row)
+
+    assert response["last_admin_teams"] == []
+    validate(SCHEMAS["DeleteImpact"], response)
+
+
+def test_요청_검증과_인증_오류는_공통_오류_형식으로_응답한다():
+    config = Config(_env_file=None, app_env="test")
+    app = create_app(config)
+    app.state.runtime = SimpleNamespace(telemetry=Telemetry(config))
+    client = TestClient(app)
+
+    invalid = client.post("/api/v1/auth/google/start", json={"unexpected": True})
+    unauthenticated = client.post("/api/v1/deletions/preview", json={})
+
+    for response, status, code in (
+        (invalid, 422, "VALIDATION_ERROR"),
+        (unauthenticated, 401, "AUTH_REQUIRED"),
+    ):
+        assert response.status_code == status
+        assert response.json()["error"]["code"] == code
+        assert (
+            response.json()["error"]["request_id"] == response.headers["X-Request-ID"]
+        )
+        validate(SCHEMAS["ErrorResponse"], response.json())

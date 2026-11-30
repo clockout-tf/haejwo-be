@@ -392,7 +392,9 @@ def list_dict(u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime) ->
 
 
 def create_dict(u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime) -> dict:
+    org = u.get("organizations", p["org_id"], lock=True)
     admin(u, a, p["org_id"])
+    require(org["retired_at"] is None, "RESOURCE_NOT_FOUND", 404)
     require(b["expected_version_id"] is None, "DICTIONARY_VERSION_CONFLICT")
     d = u.add("dictionaries", org_id=p["org_id"], scope=b["scope"])
     v = u.add(
@@ -404,11 +406,14 @@ def create_dict(u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime) 
         active=True,
     )
     u.change("dictionaries", {"id": d["id"]}, active_version_id=v["id"])
+    u.change("organizations", {"id": org["id"]}, revision=org["revision"] + 1)
     return dict_dto(u, u.get("dictionaries", d["id"]))
 
 
 def update_dict(u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime) -> dict:
+    org = u.get("organizations", p["org_id"], lock=True)
     admin(u, a, p["org_id"])
+    require(org["retired_at"] is None, "RESOURCE_NOT_FOUND", 404)
     d = u.get("dictionaries", p["dictionary_id"], lock=True)
     require(d["org_id"] == p["org_id"], "RESOURCE_NOT_FOUND", 404)
     require(
@@ -427,6 +432,7 @@ def update_dict(u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime) 
     u.change(
         "dictionaries", {"id": d["id"]}, active_version_id=v["id"], scope=b["scope"]
     )
+    u.change("organizations", {"id": org["id"]}, revision=org["revision"] + 1)
     return dict_dto(u, u.get("dictionaries", d["id"]))
 
 
