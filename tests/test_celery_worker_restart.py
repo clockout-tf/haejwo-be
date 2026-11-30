@@ -7,8 +7,11 @@ import signal
 import subprocess
 import sys
 import time
+from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from pathlib import Path
+from threading import Barrier
 from uuid import uuid4
 
 import pytest
@@ -21,13 +24,19 @@ from app.modules.workflow.jobs import (
     claim_job,
     limits,
     live_job,
+    record_send_start,
     recover_expired_jobs,
     success,
 )
 from app.modules.workflow.service import register_job
 from app.platform.database.schema import metadata
 from app.platform.database.store import UnitOfWork
-from app.workers.engine import dispatch_options, recover, reserve_dispatch
+from app.workers.engine import (
+    dispatch_options,
+    mark_published,
+    recover,
+    reserve_dispatch,
+)
 from scripts.seed import seed
 
 
@@ -200,6 +209,52 @@ def test_dispatch_batch_includes_waiting_jobs_from_other_owners(celery_runtime):
     assert waiting_id in reserved
 
 
+def test_오래된_사용자_작업이_먼저_등록돼도_반복_배치마다_공정하게_전달한다(
+    celery_runtime,
+):
+    runtime, ids, *_ = celery_runtime
+    jobs_by_owner = {ids["author"]: [], ids["reviewer"]: []}
+
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        registration_times = {
+            ids["author"]: u.timestamp - timedelta(days=2),
+            ids["reviewer"]: u.timestamp - timedelta(days=1),
+        }
+        for owner_id, job_ids in jobs_by_owner.items():
+            for number in range(80):
+                job = register_job(
+                    u,
+                    "notify",
+                    str(uuid4()),
+                    owner_id,
+                    effect_key=f"issue6:fair:{owner_id}:{number}",
+                )
+                u.change(
+                    "jobs",
+                    {"id": job["id"]},
+                    created_at=registration_times[owner_id],
+                )
+                job_ids.append(job["id"])
+
+    selected_ids = set()
+    for _ in range(5):
+        reserved = reserve_dispatch(runtime)
+        assert len(reserved) == 32
+        assert selected_ids.isdisjoint(reserved)
+        selected_ids.update(reserved)
+        with runtime.engine.begin() as connection:
+            u = UnitOfWork(connection)
+            counts = Counter(u.get("jobs", job_id)["owner_id"] for job_id in reserved)
+            assert counts == Counter({ids["author"]: 16, ids["reviewer"]: 16})
+        for job_id in reserved:
+            mark_published(runtime, job_id)
+
+    assert selected_ids == set(
+        jobs_by_owner[ids["author"]] + jobs_by_owner[ids["reviewer"]]
+    )
+
+
 def test_gmail_capacity_reopens_after_the_24_hour_window(celery_runtime):
     runtime, ids, *_ = celery_runtime
 
@@ -225,6 +280,91 @@ def test_gmail_capacity_reopens_after_the_24_hour_window(celery_runtime):
             accepted_at=u.timestamp - timedelta(hours=24, seconds=1),
         )
         reserve_send_capacity(u, integration, str(uuid4()))
+
+
+@pytest.mark.parametrize("uncertain_status", ("sending", "unknown"))
+def test_동시_발송은_sending_unknown_예약을_포함해_계정_한도를_넘지_않는다(
+    celery_runtime, uncertain_status
+):
+    runtime, ids, *_ = celery_runtime
+    barrier = Barrier(2)
+    sends = []
+
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        integration = u.one("integrations", user_id=ids["author"], provider="google")
+        for _ in range(98):
+            u.add(
+                "delivery_messages",
+                sender_integration_id=integration["id"],
+                status="accepted",
+                accepted_at=u.timestamp,
+                access_state="inaccessible",
+            )
+
+        existing = u.add(
+            "delivery_messages",
+            sender_integration_id=integration["id"],
+            status=uncertain_status,
+            access_state="inaccessible",
+        )
+        existing_job = register_job(
+            u,
+            "send_message",
+            existing["id"],
+            ids["author"],
+            effect_key=f"issue6:reserved:{uncertain_status}:{uuid4()}",
+        )
+        existing_job = claim_job(u, existing_job["id"], "prior-worker")
+        record_send_start(u, existing_job["attempt_id"], {})
+
+        for _ in range(2):
+            message = u.add(
+                "delivery_messages",
+                sender_integration_id=integration["id"],
+                status="pending",
+                access_state="inaccessible",
+            )
+            job = register_job(
+                u,
+                "send_message",
+                message["id"],
+                ids["author"],
+                effect_key=f"issue6:concurrent:{uuid4()}",
+            )
+            job = claim_job(u, job["id"], "concurrent-worker")
+            sends.append((message["id"], job["attempt_id"]))
+
+    def send(message_id: str, attempt_id: str) -> str:
+        with runtime.engine.begin() as connection:
+            u = UnitOfWork(connection)
+            current = u.get("integrations", integration["id"])
+            barrier.wait(timeout=10)
+            try:
+                reserved = reserve_send_capacity(u, current, message_id)
+            except AppError as error:
+                assert error.info["code"] == "PROVIDER_RATE_LIMIT"
+                return "limited"
+            u.change(
+                "delivery_messages",
+                {"id": message_id},
+                status="sending",
+                sender_integration_id=reserved["id"],
+            )
+            record_send_start(u, attempt_id, {})
+            return "reserved"
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        outcomes = [pool.submit(send, *item) for item in sends]
+        results = [future.result(timeout=20) for future in outcomes]
+
+    assert Counter(results) == Counter({"reserved": 1, "limited": 1})
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        current = u.get("integrations", integration["id"])
+        with pytest.raises(AppError) as error:
+            reserve_send_capacity(u, current, str(uuid4()))
+        assert error.value.info["code"] == "PROVIDER_RATE_LIMIT"
 
 
 def test_job_kind_limits_and_worker_queue_match_the_contract():
