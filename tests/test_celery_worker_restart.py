@@ -327,7 +327,10 @@ def test_celery_worker_crash_late_result_and_restart_never_repeat_external_effec
         with runtime.engine.begin() as connection:
             u = UnitOfWork(connection)
             job = u.get("jobs", jobs["pre_effect"]["job_id"])
-            attempts = u.rows("job_attempts", job_id=job["id"])
+            attempts = sorted(
+                u.rows("job_attempts", job_id=job["id"]),
+                key=lambda attempt: attempt["lease_epoch"],
+            )
             assert job["status"] == "succeeded"
             assert job["lease_epoch"] == 2
             assert len(attempts) == 2
