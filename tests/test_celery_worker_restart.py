@@ -7,6 +7,7 @@ import signal
 import subprocess
 import sys
 import time
+from datetime import timedelta
 from pathlib import Path
 from uuid import uuid4
 
@@ -14,10 +15,19 @@ import pytest
 from sqlalchemy.engine import make_url
 
 from app.core.config import Config
+from app.core.exceptions import AppError
+from app.modules.delivery.service import reserve_send_capacity
+from app.modules.workflow.jobs import (
+    claim_job,
+    limits,
+    live_job,
+    recover_expired_jobs,
+    success,
+)
 from app.modules.workflow.service import register_job
 from app.platform.database.schema import metadata
 from app.platform.database.store import UnitOfWork
-from app.workers.engine import recover
+from app.workers.engine import dispatch_options, recover, reserve_dispatch
 from scripts.seed import seed
 
 
@@ -160,6 +170,109 @@ def test_early_exception_still_stops_every_started_worker():
         assert all(worker.poll() is not None for worker in workers)
     finally:
         _stop_workers(workers)
+
+
+def test_dispatch_batch_includes_waiting_jobs_from_other_owners(celery_runtime):
+    runtime, ids, *_ = celery_runtime
+
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        for number in range(40):
+            register_job(
+                u,
+                "notify",
+                str(uuid4()),
+                ids["author"],
+                effect_key=f"issue6:busy:{number}",
+            )
+        waiting = register_job(
+            u,
+            "notify",
+            str(uuid4()),
+            ids["reviewer"],
+            effect_key="issue6:other-owner",
+        )
+        waiting_id = waiting["id"]
+
+    reserved = reserve_dispatch(runtime)
+
+    assert len(reserved) == 32
+    assert waiting_id in reserved
+
+
+def test_gmail_capacity_reopens_after_the_24_hour_window(celery_runtime):
+    runtime, ids, *_ = celery_runtime
+
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        integration = u.one("integrations", user_id=ids["author"], provider="google")
+        messages = [
+            u.add(
+                "delivery_messages",
+                sender_integration_id=integration["id"],
+                status="accepted",
+                accepted_at=u.timestamp,
+                access_state="inaccessible",
+            )
+            for _ in range(100)
+        ]
+        with pytest.raises(AppError, match="PROVIDER_RATE_LIMIT"):
+            reserve_send_capacity(u, integration, str(uuid4()))
+
+        u.change(
+            "delivery_messages",
+            {"id": messages[0]["id"]},
+            accepted_at=u.timestamp - timedelta(hours=24, seconds=1),
+        )
+        reserve_send_capacity(u, integration, str(uuid4()))
+
+
+def test_job_kind_limits_and_worker_queue_match_the_contract():
+    assert limits({"kind": "send_message"}) == (90, 120, 30)
+    assert limits({"kind": "transcribe"}) == (9000, 180, 45)
+    assert limits({"kind": "extract_document"}) == (600, 180, 45)
+    assert dispatch_options({"kind": "transcribe"}) == {
+        "queue": "long",
+        "time_limit": 9005,
+    }
+    assert dispatch_options({"kind": "notify"}) == {
+        "queue": "short",
+        "time_limit": 65,
+    }
+
+
+def test_전사_작업_시도_기한_만료_후_결과를_차단하고_복구한다(celery_runtime):
+    runtime, ids, *_ = celery_runtime
+    job_id = None
+
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        registered = register_job(
+            u,
+            "transcribe",
+            str(uuid4()),
+            ids["author"],
+            effect_key=f"issue6:expired-transcribe:{uuid4()}",
+        )
+        job_id = registered["id"]
+        job = claim_job(u, job_id, "expired-worker")
+        attempt = u.get("job_attempts", job["attempt_id"])
+        u.change(
+            "job_attempts",
+            {"id": attempt["id"]},
+            started_at=u.timestamp - timedelta(seconds=limits(job)[0] + 1),
+        )
+
+        with pytest.raises(AppError) as error:
+            success(u, job, {"transcript_id": str(uuid4())})
+        assert error.value.info["code"] == "JOB_TIMEOUT"
+        assert recover_expired_jobs(u, use_test_adapters=True)
+        assert u.get("jobs", job_id)["status"] == "pending"
+        assert u.get("job_attempts", attempt["id"])["outcome"] == "failed"
+
+        with pytest.raises(AppError) as stale_error:
+            live_job(u, job)
+        assert stale_error.value.info["code"] != "JOB_TIMEOUT"
 
 
 @pytest.fixture
