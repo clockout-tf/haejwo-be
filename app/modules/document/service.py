@@ -464,16 +464,6 @@ def persist_document(
             # 같은 원본 버전 재사용 시 새 논리 참조를 만들지 않는다.
             if upload:
                 settle_reservation(u, upload, "committed", ref_id=latest["file_ref_id"])
-            if (
-                source_modified_at
-                and latest["source_modified_at"] != source_modified_at
-            ):
-                u.change(
-                    "document_versions",
-                    {"id": latest["id"]},
-                    source_modified_at=source_modified_at,
-                )
-                latest = u.get("document_versions", latest["id"])
             return latest
     vid = uid()
     ref = create_ref(
@@ -749,7 +739,10 @@ def document_tracking_fields(
     jobs = u.rows("jobs", target_id=doc["id"], kind="track_document")
     latest = max(jobs, key=lambda job: (job["created_at"], job["id"]), default=None)
     reason = None
-    if latest and latest["status"] in {"failed", "unknown", "retry_wait"}:
+    if latest and (
+        latest["status"] in {"failed", "unknown", "retry_wait"}
+        or (latest["status"] == "blocked" and latest["error_code"])
+    ):
         reason = {
             "SOURCE_ACCESS_FAILED": "permission_required",
             "PC_PERMISSION_REVOKED": "permission_required",

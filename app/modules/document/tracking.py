@@ -10,7 +10,13 @@ from app.modules.auth.service import SCOPES
 from app.modules.document.service import parse_source_modified_at, persist_document
 from app.modules.workflow.service import register_job
 from app.platform.database.store import UnitOfWork, uid
-from app.platform.storage.files import PreparedObject, prepare_object
+from app.platform.storage.files import (
+    PreparedObject,
+    clear_staged_object,
+    prepare_object,
+    queue_object_deletion,
+    settle_reservation,
+)
 from app.platform.storage.files import sha as sha
 
 if TYPE_CHECKING:
@@ -60,8 +66,8 @@ def tick(u: UnitOfWork) -> None:
         )
 
 
-def current(u: UnitOfWork, j: Row) -> tuple[Row, Row]:
-    doc = u.owner("documents", j["target_id"], j["owner_id"])
+def current(u: UnitOfWork, j: Row, *, lock: bool = False) -> tuple[Row, Row]:
+    doc = u.owner("documents", j["target_id"], j["owner_id"], lock=lock)
     require(doc["tracked"])
     source = u.owner("sources", doc["source_id"], j["owner_id"], "user_id")
     require(
@@ -78,11 +84,19 @@ def execute(runtime: Runtime, j: Row) -> None:
     with runtime.engine.begin() as conn:
         u = UnitOfWork(conn)
         live_job(u, j)
-        doc, source = current(u, j)
+        doc, source = current(u, j, lock=True)
         if source["kind"] == "pc":
             from app.modules.workflow.pc import queue_external_command
             from app.modules.workflow.service import handoff_to_pc
 
+            u.change(
+                "jobs",
+                {"id": j["id"]},
+                input_ref={
+                    **j["input_ref"],
+                    "tracking_expected_latest_version_id": doc["latest_version_id"],
+                },
+            )
             queue_external_command(
                 u,
                 j,
@@ -116,8 +130,13 @@ def execute(runtime: Runtime, j: Row) -> None:
     with runtime.engine.begin() as conn:
         u = UnitOfWork(conn)
         live_job(u, j)
-        fresh, src = current(u, j)
+        fresh, src = current(u, j, lock=True)
         require(src == source and fresh["external_id"] == doc["external_id"])
+        require(
+            fresh["latest_version_id"] == doc["latest_version_id"],
+            "REVISION_CONFLICT",
+            409,
+        )
         current_it = u.one(
             "integrations",
             id=source["integration_id"],
@@ -162,11 +181,50 @@ def pc_result(
     *,
     prepared: PreparedResult | None = None,
 ) -> None:
-    doc, source = current(u, j)
+    doc, source = current(u, j, lock=True)
     require(c["source_id"] == source["id"] and c["target"]["document_id"] == doc["id"])
     outcome = b["outcome"]
     result = None
     if outcome == "succeeded":
+        expected_latest = j["input_ref"].get("tracking_expected_latest_version_id")
+        if (
+            "tracking_expected_latest_version_id" not in j["input_ref"]
+            or doc["latest_version_id"] != expected_latest
+        ):
+            for upload_id in b.get("upload_ids", []):
+                upload = u.one(
+                    "upload_reservations",
+                    id=upload_id,
+                    owner_id=j["owner_id"],
+                    lock=True,
+                    live=False,
+                )
+                if (
+                    upload
+                    and upload["purpose"] == "pc_result"
+                    and upload["target_id"] == c["id"]
+                    and upload["status"] in {"reserved", "staged"}
+                ):
+                    settle_reservation(u, upload, "released")
+                    clear_staged_object(u, app.storage, upload)
+            if prepared:
+                queue_object_deletion(u, prepared[3].key)
+            from app.modules.workflow.pc import finish_claim
+            from app.modules.workflow.service import finish_tracking
+
+            finish_claim(
+                u,
+                c["id"],
+                {
+                    "outcome": "failed",
+                    "error_code": "PC_COMMAND_CONFLICT",
+                    "files": [],
+                },
+            )
+            conflict = AppError("PC_COMMAND_CONFLICT", 409, stage="input_collection")
+            finish_tracking(u, j, "failed", None, "PC_COMMAND_CONFLICT")
+            u.change("jobs", {"id": j["id"]}, error_info=conflict.info)
+            return
         ids = b.get("upload_ids", [])
         files = b.get("files", [])
         require(len(ids) == len(files) == 1, "VALIDATION_ERROR", 422)

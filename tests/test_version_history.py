@@ -366,7 +366,8 @@ def test_추적된원본은내용이바뀔때만새버전을만든다(history_ca
 
         assert repeated["id"] == latest["id"]
         assert (
-            u.get("document_versions", latest["id"])["source_modified_at"] == changed_at
+            u.get("document_versions", latest["id"])["source_modified_at"]
+            == latest["source_modified_at"]
         )
 
         new_source_time = datetime(2026, 12, 2, tzinfo=timezone.utc)

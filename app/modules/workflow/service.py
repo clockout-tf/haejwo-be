@@ -669,10 +669,55 @@ def retry_job(
     u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime
 ) -> tuple[dict, str | None]:
     j = u.owner("jobs", p["job_id"], a, lock=True)
+    scope_reauthorized = False
+    if (
+        j["kind"] == "track_document"
+        and j["status"] == "blocked"
+        and j["error_code"] == "OAUTH_SCOPE_REQUIRED"
+    ):
+        from app.modules.auth.service import SCOPES
+
+        doc = u.one("documents", id=j["target_id"], owner_id=a)
+        source = (
+            u.one(
+                "sources",
+                id=doc["source_id"],
+                user_id=a,
+                status="active",
+                purpose="input",
+            )
+            if doc and doc["source_id"]
+            else None
+        )
+        integration = (
+            u.one(
+                "integrations",
+                id=source["integration_id"],
+                user_id=a,
+                provider="google",
+                status="active",
+            )
+            if source and source["kind"] == "drive" and source["integration_id"]
+            else None
+        )
+        failed_attempt = u.one(
+            "job_attempts", job_id=j["id"], lease_epoch=j["lease_epoch"]
+        )
+        scope_reauthorized = bool(
+            integration
+            and failed_attempt
+            and failed_attempt["outcome"] == "failed"
+            and failed_attempt["finished_at"]
+            and (
+                SCOPES["drive_read"] in integration["granted_scopes"]
+                or "drive_read" in integration["granted_scopes"]
+            )
+            and integration["updated_at"] > failed_attempt["finished_at"]
+        )
     require(
         j["status"] in {"failed", "blocked"}
         and j["error_info"]
-        and j["error_info"].get("retryable"),
+        and (j["error_info"].get("retryable") or scope_reauthorized),
         "JOB_NOT_RETRYABLE",
     )
     retry_input_id = None
