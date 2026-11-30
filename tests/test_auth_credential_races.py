@@ -380,6 +380,7 @@ def test_폐기_대기_중_OAuth_재연결은_새_토큰을_활성화하지_않�
             "fixture-browser",
         )
     assert error.value.info["code"] == "OAUTH_SCOPE_REQUIRED"
+    assert error.value.status == 403
 
     with runtime.engine.begin() as connection:
         u = UnitOfWork(connection)
@@ -931,7 +932,8 @@ def test_만료된_OAuth_state의_늦은_교환_결과는_활성화하지_않고
             lambda *_: None,
             "fixture-browser",
         )
-    assert error.value.info["code"] == "OAUTH_SCOPE_REQUIRED"
+    assert error.value.info["code"] == "OAUTH_STATE_INVALID"
+    assert error.value.status == 400
 
     with runtime.engine.begin() as connection:
         u = UnitOfWork(connection)

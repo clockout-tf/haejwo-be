@@ -297,15 +297,16 @@ def _callback_locked(
             else None
         )
         token = None
+        state_expired = False
         with connection.begin():
             u = UnitOfWork(connection)
             current_user, current = _snapshot(u, sub, lock=True)
             lock_object(u, "credential:" + key)
             # For first login, recheck after the principal lock as well.
-            expired = u.timestamp >= started_at + timedelta(
+            state_expired = u.timestamp >= started_at + timedelta(
                 seconds=OAUTH_STATE_TTL_SECONDS
             )
-            if expired:
+            if state_expired:
                 allowed = False
             elif current_user is None and u.one("users", google_sub=sub):
                 allowed = False
@@ -348,6 +349,8 @@ def _callback_locked(
                     )
                 token = issue_session(u, current_user["id"])
                 revoke_session(u, old_cookie)
+        if state_expired:
+            raise AppError("OAUTH_STATE_INVALID", 400)
         require(
             token,
             "OAUTH_SCOPE_REQUIRED",
