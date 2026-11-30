@@ -489,10 +489,11 @@ class AccessTelemetry:
         started = monotonic()
         status = 500
         begun = False
+        finished = False
         with correlate() as identifier, telemetry.span("http.request") as span:
 
             async def capture(message: Message) -> None:
-                nonlocal status, begun
+                nonlocal status, begun, finished
                 if message["type"] == "http.response.start":
                     begun = True
                     status = message["status"]
@@ -501,6 +502,10 @@ class AccessTelemetry:
                         for key, value in message.get("headers", [])
                         if key.lower() != b"x-request-id"
                     ] + [(b"x-request-id", identifier.encode())]
+                elif message["type"] == "http.response.body" and not message.get(
+                    "more_body", False
+                ):
+                    finished = True
                 await send(message)
 
             try:
@@ -515,7 +520,7 @@ class AccessTelemetry:
                         headers={"Cache-Control": "no-store"},
                     )
                     await response(scope, receive, capture)
-                else:
+                elif not finished:
                     # Once a stream has started, no replacement success/error
                     # envelope is possible. Close it without leaking traceback.
                     status = 500
