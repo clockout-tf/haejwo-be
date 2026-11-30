@@ -194,6 +194,9 @@ def update_absence(
     )
     current = u.get("absence_periods", row["id"])
     absence_history(u, a, target, current, "absence_update")
+    from app.modules.reminder.service import refresh_confirmations
+
+    refresh_confirmations(u, target)
     return dto("Absence", current)
 
 

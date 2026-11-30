@@ -128,6 +128,8 @@ def recompute_confirmation(
 ) -> None:
     if c["confirmed_at"]:
         return
+    if c["exclusion_reason"] == "manual_correction":
+        return
     a = c["user_id"]
     opportunity = c["opportunity_at"]
     current_reason = current_exclusion_reason(u, a)
@@ -256,7 +258,11 @@ def get_request(
         if (
             c
             and not c["confirmed_at"]
-            and (c["opportunity_at"] is None or c["classification"] == "excluded")
+            and (
+                c["opportunity_at"] is None
+                or c["classification"] == "excluded"
+                or c["exclusion_reason"] == "manual_correction"
+            )
         ):
             u.change(
                 "confirmation_records",
@@ -372,6 +378,11 @@ def correct(
         "confirmation_records",
         {"id": c["id"]},
         classification=b["classification"],
+        exclusion_reason=(
+            "manual_correction"
+            if b["classification"] in {"excluded", "unavailable"}
+            else None
+        ),
         correction_reason=b["reason"],
         corrected_by=a,
         corrected_at=u.timestamp,
@@ -576,6 +587,10 @@ def tick(u: UnitOfWork) -> None:
             if (
                 c
                 and not c["confirmed_at"]
+                and not (
+                    c["exclusion_reason"] == "manual_correction"
+                    and c["classification"] == "excluded"
+                )
                 and (
                     c["classification"] != "excluded"
                     or c["exclusion_reason"] != exclusion_reason
@@ -609,6 +624,7 @@ def tick(u: UnitOfWork) -> None:
             current = u.get("confirmation_records", c["id"])
             recompute_confirmation(u, current, r)
             reopen_after_absence(u, u.get("confirmation_records", c["id"]), r)
+            r = u.get("requests", r["id"])
         if r["next_notify_at"] is None or utc(r["next_notify_at"]) > u.timestamp:
             continue
         pref = (
