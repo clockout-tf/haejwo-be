@@ -428,6 +428,8 @@ def test_문서복원은새버전을만들고기존버전과승인본을보존�
         assert restored["version_no"] == 3
         assert restored["id"] != source["id"]
         restored_row = u.get("document_versions", restored["id"])
+        assert restored_row["parent_version_id"] == case["doc_versions"][1]["id"]
+        assert u.get("documents", case["doc_id"])["latest_version_id"] == restored["id"]
         assert restored_row["extracted_text"] == source["extracted_text"]
         restored_ref = u.get("file_refs", restored_row["file_ref_id"])
         restored_snapshot = ref_snapshot(u, restored_ref)
