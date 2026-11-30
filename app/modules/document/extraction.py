@@ -7,6 +7,7 @@ that a PDF contains a table.
 
 from __future__ import annotations
 
+from collections import Counter
 from dataclasses import dataclass
 from io import BytesIO
 
@@ -128,6 +129,12 @@ def pdf_docling_extract(
     blocks = []
     table_no = paragraph_no = 0
     limitations = []
+    extracted_by_page: dict[int, list[str]] = {}
+    fallback_by_page = {
+        block["page"]: block["text"]
+        for block in fallback.blocks
+        if block["text"].strip()
+    }
     for item, _ in document.iterate_items():
         pages = {
             p.page_no
@@ -145,28 +152,70 @@ def pdf_docling_extract(
         if cells is not None:
             if not cells:
                 return fallback
+            num_rows = getattr(table_data, "num_rows", None)
+            num_cols = getattr(table_data, "num_cols", None)
+            if (
+                type(num_rows) is not int
+                or type(num_cols) is not int
+                or num_rows < 1
+                or num_cols < 1
+            ):
+                return fallback
             table_no += 1
-            seen = set()
+            occupied = []
             for cell in cells:
-                start_row = cell.start_row_offset_idx
-                start_col = cell.start_col_offset_idx
+                start_row = getattr(cell, "start_row_offset_idx", None)
+                start_col = getattr(cell, "start_col_offset_idx", None)
+                cell_text = getattr(cell, "text", None)
+                if (
+                    type(start_row) is not int
+                    or type(start_col) is not int
+                    or not isinstance(cell_text, str)
+                ):
+                    return fallback
                 row, col = start_row + 1, start_col + 1
+                end_row = getattr(cell, "end_row_offset_idx", None)
+                end_col = getattr(cell, "end_col_offset_idx", None)
+                if (end_row is not None and type(end_row) is not int) or (
+                    end_col is not None and type(end_col) is not int
+                ):
+                    return fallback
                 row_span = getattr(
                     cell,
                     "row_span",
-                    getattr(cell, "end_row_offset_idx", start_row) - start_row,
+                    (end_row if end_row is not None else start_row) - start_row,
                 )
                 column_span = getattr(
                     cell,
                     "col_span",
-                    getattr(cell, "end_col_offset_idx", start_col) - start_col,
+                    (end_col if end_col is not None else start_col) - start_col,
                 )
+                if type(row_span) is not int or type(column_span) is not int:
+                    return fallback
                 if min(row, col, row_span, column_span) < 1:
                     return fallback
-                locator = f"page:{page}/table:{table_no}/row:{row}/column:{col}"
-                if locator in seen:
+                row_end = row + row_span - 1
+                col_end = col + column_span - 1
+                if row_end > num_rows or col_end > num_cols:
                     return fallback
-                seen.add(locator)
+                if (
+                    end_row is not None
+                    and cell.end_row_offset_idx - start_row != row_span
+                ) or (
+                    end_col is not None
+                    and cell.end_col_offset_idx - start_col != column_span
+                ):
+                    return fallback
+                if any(
+                    row <= other_row_end
+                    and row_end >= other_row
+                    and col <= other_col_end
+                    and col_end >= other_col
+                    for other_row, other_col, other_row_end, other_col_end in occupied
+                ):
+                    return fallback
+                occupied.append((row, col, row_end, col_end))
+                locator = f"page:{page}/table:{table_no}/row:{row}/column:{col}"
                 blocks.append(
                     {
                         "kind": "cell",
@@ -175,11 +224,12 @@ def pdf_docling_extract(
                         "table": table_no,
                         "row": row,
                         "column": col,
-                        "text": cell.text,
+                        "text": cell_text,
                         "row_span": row_span,
                         "column_span": column_span,
                     }
                 )
+                extracted_by_page.setdefault(page, []).append(cell_text)
         elif isinstance(getattr(item, "text", None), str):
             paragraph_no += 1
             blocks.append(
@@ -191,10 +241,20 @@ def pdf_docling_extract(
                     "text": item.text,
                 }
             )
+            extracted_by_page.setdefault(page, []).append(item.text)
         else:
             limitations.append(f"page:{page}: unsupported non-text item")
     if not blocks or not any(b["text"].strip() for b in blocks):
         return fallback
+    if not fallback_by_page.keys() <= extracted_by_page.keys():
+        return fallback
+    for page, page_text in fallback_by_page.items():
+        extracted_text = "".join(extracted_by_page[page])
+        missing_characters = Counter(c for c in page_text if not c.isspace()) - Counter(
+            c for c in extracted_text if not c.isspace()
+        )
+        if missing_characters:
+            return fallback
     return from_blocks(blocks, limitations)
 
 

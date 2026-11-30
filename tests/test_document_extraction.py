@@ -1,10 +1,14 @@
 """문서 추출의 구조와 원문 위치를 검증한다."""
 
+import os
 from io import BytesIO
+from pathlib import Path
 
 import pytest
 from docx import Document
 from pypdf import PdfReader, PdfWriter
+from reportlab.pdfbase import pdfmetrics
+from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.pdfgen.canvas import Canvas
 
 from app.core.adapters import DoclingAdapter
@@ -40,6 +44,31 @@ def _pdf_bytes(text: str = "한글 PDF 2026 · #완료") -> bytes:
     return stream.getvalue()
 
 
+def _korean_pdf_bytes() -> bytes:
+    font_path = next(
+        (
+            path
+            for path in (
+                os.environ.get("PDF_FONT_REGULAR"),
+                "/usr/share/fonts/truetype/nanum/NanumGothic.ttf",
+                "/System/Library/Fonts/Supplemental/AppleGothic.ttf",
+            )
+            if path and Path(path).is_file()
+        ),
+        None,
+    )
+    if font_path is None:
+        pytest.skip("PDF_FONT_REGULAR 또는 한글 지원 글꼴이 필요함")
+    if "extraction-korean" not in pdfmetrics.getRegisteredFontNames():
+        pdfmetrics.registerFont(TTFont("extraction-korean", font_path))
+    stream = BytesIO()
+    canvas = Canvas(stream)
+    canvas.setFont("extraction-korean", 12)
+    canvas.drawString(72, 720, "한글 문서 2026년 ₩12,300 · #완료!")
+    canvas.save()
+    return stream.getvalue()
+
+
 def _structured_pdf_bytes() -> bytes:
     stream = BytesIO()
     canvas = Canvas(stream)
@@ -56,6 +85,16 @@ def _structured_pdf_bytes() -> bytes:
         (224, 640, "1,245"),
     ):
         canvas.drawString(x, y, text)
+    canvas.save()
+    return stream.getvalue()
+
+
+def _multipage_pdf_bytes() -> bytes:
+    stream = BytesIO()
+    canvas = Canvas(stream)
+    canvas.drawString(72, 720, "Page one body 2026")
+    canvas.showPage()
+    canvas.drawString(72, 720, "Page two must not disappear #2")
     canvas.save()
     return stream.getvalue()
 
@@ -117,12 +156,12 @@ def test_docx_문단표좌표와병합셀을보존한다() -> None:
 
 
 def test_pdf_페이지결과에구조불확실성제한을표시한다() -> None:
-    result = pdf_page_extract(_pdf_bytes())
+    result = pdf_page_extract(_korean_pdf_bytes())
 
     assert len(result.blocks) == 1
     assert result.blocks[0]["kind"] == "page"
     assert result.blocks[0]["locator"] == "page:1"
-    assert "PDF 2026 · #" in result.text
+    assert result.text == "한글 문서 2026년 ₩12,300 · #완료!"
     assert result.limitations == [
         "PDF page text only: table cells and exact reading order are not certified."
     ]
@@ -168,7 +207,7 @@ def test_docling_구조근거가불확실하면페이지결과로돌아간다() 
 
 
 def test_docling_페이지문단표셀및병합좌표를보존한다() -> None:
-    fallback = pdf_page_extract(_pdf_bytes())
+    fallback = pdf_page_extract(_pdf_bytes("source #1 2026 table 12"))
 
     class Provenance:
         page_no = 1
@@ -184,7 +223,7 @@ def test_docling_페이지문단표셀및병합좌표를보존한다() -> None:
             self.col_span = col_end - col
 
     class Paragraph:
-        text = "근거 문단 2026년"
+        text = "source #1 2026"
         prov = [Provenance()]
 
     class Table:
@@ -193,10 +232,12 @@ def test_docling_페이지문단표셀및병합좌표를보존한다() -> None:
             "Data",
             (),
             {
+                "num_rows": 2,
+                "num_cols": 2,
                 "table_cells": [
-                    Cell("항목 #1", 0, 0, 1, 1),
-                    Cell("병합 ₩12", 1, 0, 2, 2),
-                ]
+                    Cell("source #1", 0, 0, 1, 1),
+                    Cell("table 12", 1, 0, 2, 2),
+                ],
             },
         )()
 
@@ -213,6 +254,80 @@ def test_docling_페이지문단표셀및병합좌표를보존한다() -> None:
     ]
     assert result.blocks[-1]["column_span"] == 2
     assert result.limitations == []
+
+
+def test_페이지일부구조추출이면전체본문을페이지결과로보존한다() -> None:
+    fallback = pdf_page_extract(_multipage_pdf_bytes())
+
+    class Provenance:
+        page_no = 1
+
+    class PartialDocument:
+        def iterate_items(self):
+            return [
+                (
+                    type(
+                        "Paragraph",
+                        (),
+                        {"text": "Page one body 2026", "prov": [Provenance()]},
+                    )(),
+                    0,
+                )
+            ]
+
+    result = pdf_docling_extract(PartialDocument(), fallback)
+
+    assert result.blocks == fallback.blocks
+    assert "Page two must not disappear #2" in result.text
+    assert result.limitations == fallback.limitations
+
+
+@pytest.mark.parametrize(
+    ("cells", "num_rows", "num_cols"),
+    [
+        ([(0, 0, 2, 2), (1, 1, 1, 1)], 2, 2),  # span 겹침
+        ([(-1, 0, 1, 1)], 2, 2),  # 음수 좌표
+        ([(2, 0, 1, 1)], 2, 2),  # 선언한 행 범위 초과
+        ([(0, 2, 1, 1)], 2, 2),  # 선언한 열 범위 초과
+        ([(0, 0, 10**9, 1)], 2, 2),  # 거대한 span
+        ([(0, 0, 1, 1)], 0, 2),  # 신뢰할 수 없는 표 크기
+    ],
+)
+def test_docling_겹치거나표크기를벗어난좌표는페이지결과로돌아간다(
+    cells, num_rows, num_cols
+) -> None:
+    fallback = pdf_page_extract(_pdf_bytes(" ".join("table cell" for _ in cells)))
+
+    class Provenance:
+        page_no = 1
+
+    class Cell:
+        def __init__(self, row, col, row_span, col_span):
+            self.start_row_offset_idx = row
+            self.start_col_offset_idx = col
+            self.row_span = row_span
+            self.col_span = col_span
+            self.text = "table cell"
+
+    table = type(
+        "Table",
+        (),
+        {
+            "prov": [Provenance()],
+            "data": type(
+                "Data",
+                (),
+                {
+                    "num_rows": num_rows,
+                    "num_cols": num_cols,
+                    "table_cells": [Cell(*coords) for coords in cells],
+                },
+            )(),
+        },
+    )()
+    document = type("Document", (), {"iterate_items": lambda self: [(table, 0)]})()
+
+    assert pdf_docling_extract(document, fallback) == fallback
 
 
 def test_실제_docling_pdf문단과표셀좌표를검증한다() -> None:
@@ -235,3 +350,7 @@ def test_실제_docling_pdf문단과표셀좌표를검증한다() -> None:
     ]
     assert all(cell["page"] == 1 for cell in cells)
     assert all(cell["row_span"] == cell["column_span"] == 1 for cell in cells)
+    korean_result = DoclingAdapter().extract(
+        _korean_pdf_bytes(), "korean-fixture.pdf", "application/pdf"
+    )
+    assert korean_result.text == "한글 문서 2026년 ₩12,300 · #완료!"
