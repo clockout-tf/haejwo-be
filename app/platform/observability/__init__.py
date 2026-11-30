@@ -489,10 +489,12 @@ class AccessTelemetry:
         started = monotonic()
         status = 500
         begun = False
+        finished = False
+        failed = False
         with correlate() as identifier, telemetry.span("http.request") as span:
 
             async def capture(message: Message) -> None:
-                nonlocal status, begun
+                nonlocal status, begun, finished
                 if message["type"] == "http.response.start":
                     begun = True
                     status = message["status"]
@@ -501,11 +503,16 @@ class AccessTelemetry:
                         for key, value in message.get("headers", [])
                         if key.lower() != b"x-request-id"
                     ] + [(b"x-request-id", identifier.encode())]
+                elif message["type"] == "http.response.body" and not message.get(
+                    "more_body", False
+                ):
+                    finished = True
                 await send(message)
 
             try:
                 await self.app(scope, receive, capture)
             except Exception:
+                failed = True
                 if not begun:
                     error = AppError("INTERNAL_ERROR", 500, owner="backend")
                     scope["haejwo_error_code"] = error.info["code"]
@@ -515,7 +522,7 @@ class AccessTelemetry:
                         headers={"Cache-Control": "no-store"},
                     )
                     await response(scope, receive, capture)
-                else:
+                elif not finished:
                     # Once a stream has started, no replacement success/error
                     # envelope is possible. Close it without leaking traceback.
                     status = 500
@@ -525,7 +532,7 @@ class AccessTelemetry:
             finally:
                 op = scope.get("haejwo_operation", "unmatched")
                 elapsed = round((monotonic() - started) * 1000)
-                outcome = "failed" if status >= 400 else "completed"
+                outcome = "failed" if failed or status >= 400 else "completed"
                 fields = {
                     "operation": op,
                     "status": status,
@@ -537,10 +544,15 @@ class AccessTelemetry:
                         {
                             "http.operation": op,
                             "http.response.status_code": status,
+                            "http.outcome": outcome,
                             "request.id": identifier,
                         }
                     )
-                telemetry.measure("http", elapsed, {"operation": op, "status": status})
+                telemetry.measure(
+                    "http",
+                    elapsed,
+                    {"operation": op, "status": status, "outcome": outcome},
+                )
                 telemetry.event("access", "http.request", outcome, **fields)
                 if status in {401, 403, 404, 413, 422}:
                     telemetry.event("security", "http.denied", "denied", **fields)
