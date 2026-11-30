@@ -1,5 +1,5 @@
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from threading import Barrier
 from uuid import uuid4
 
@@ -327,3 +327,123 @@ def test_같은_예정_시각에는_등록_순서에_따라_하나만_시작한�
         )
         assert u.get("schedule_occurrences", rows[0]["id"])["status"] == "started"
         assert u.get("schedule_occurrences", rows[1]["id"])["status"] == "queued"
+
+
+def test_실행_시각_변경_후_기간은_직전_실제_회차에서_이어진다(database):
+    with database.begin() as connection:
+        u = UnitOfWork(connection)
+        user, schedule, config = make_schedule(
+            u,
+            created=at(2026, 1, 1, 8),
+            frequency="daily",
+            zone="UTC",
+            local_time="09:00",
+        )
+        u.timestamp = at(2026, 1, 2, 10)
+        service.register_occurrences(u)
+        service.update_schedule(
+            u,
+            user["id"],
+            {
+                "expected_schedule_version": 1,
+                "config": {**config, "local_time": "12:00"},
+            },
+            {"schedule_id": schedule["id"]},
+            {},
+            None,
+        )
+        u.timestamp = at(2026, 1, 3, 13)
+        service.register_occurrences(u)
+        rows = occurrences(u, schedule["id"])
+        assert [row["scheduled_at"] for row in rows] == [
+            at(2026, 1, 1, 9),
+            at(2026, 1, 2, 9),
+            at(2026, 1, 2, 12),
+            at(2026, 1, 3, 12),
+        ]
+        assert [row["period_start"] for row in rows[1:]] == [
+            at(2026, 1, 1, 9),
+            at(2026, 1, 2, 9),
+            at(2026, 1, 2, 12),
+        ]
+
+
+def test_서로_다른_사용자_일정의_동시_등록_순번은_충돌하지_않는다(
+    database, monkeypatch
+):
+    with database.begin() as connection:
+        u = UnitOfWork(connection)
+        schedules = [
+            make_schedule(
+                u,
+                created=at(2026, 1, 1, 8),
+                frequency="daily",
+                zone="UTC",
+                local_time="09:00",
+            )[:2]
+            for _ in range(2)
+        ]
+
+    barrier = Barrier(2)
+    original = service.queue_sequence
+
+    def synchronize_sequence(u):
+        barrier.wait(timeout=5)
+        return original(u)
+
+    monkeypatch.setattr(service, "queue_sequence", synchronize_sequence)
+
+    def register(user_schedule):
+        user, schedule = user_schedule
+
+        def action(connection):
+            u = UnitOfWork(connection)
+            u.timestamp = at(2026, 1, 1, 10)
+            service.register_occurrences(u, owner_id=user["id"])
+
+        run_db_transaction(database, action)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        list(pool.map(register, schedules))
+
+    with database.begin() as connection:
+        rows = [
+            row
+            for _, schedule in schedules
+            for row in occurrences(UnitOfWork(connection), schedule["id"])
+        ]
+        assert len(rows) == 2
+        assert len({row["registration_order"] for row in rows}) == 2
+
+
+def test_90일_만료된_취소_회차는_삭제_후_다시_등록되지_않는다(database):
+    from app.modules.lifecycle.purge import expire_due
+
+    with database.begin() as connection:
+        u = UnitOfWork(connection)
+        user, schedule, _ = make_schedule(
+            u,
+            created=at(2026, 1, 1, 8),
+            frequency="daily",
+            zone="UTC",
+            local_time="09:00",
+        )
+        u.timestamp = at(2026, 1, 1, 10)
+        service.register_occurrences(u)
+        first = occurrences(u, schedule["id"])[0]
+        service.cancel_occurrence(
+            u, user["id"], {}, {"occurrence_id": first["id"]}, {}, None
+        )
+
+    with database.begin() as connection:
+        u = UnitOfWork(connection)
+        u.timestamp = first["expires_at"] + timedelta(seconds=1)
+        expire_due(u, None)
+        assert not u.one("schedule_occurrences", id=first["id"], live=False)
+        service.register_occurrences(u)
+        assert not u.one(
+            "schedule_occurrences",
+            schedule_id=schedule["id"],
+            scheduled_at=first["scheduled_at"],
+            live=False,
+        )

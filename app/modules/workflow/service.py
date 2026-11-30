@@ -425,6 +425,10 @@ def queued_occurrences(u: UnitOfWork, owner: str) -> list[dict]:
 
 
 def queue_sequence(u: UnitOfWork) -> int:
+    from app.platform.storage.files import lock_object
+
+    # Registration order is global across users and occurrence/workflow queues.
+    lock_object(u, "workflow:queue-sequence")
     return (
         max(
             [
@@ -772,6 +776,8 @@ def create_schedule(
 def update_schedule(
     u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime
 ) -> dict:
+    u.owner("schedules", p["schedule_id"], a)
+    u.get("users", a, lock=True)
     r = u.owner("schedules", p["schedule_id"], a, lock=True)
     require(
         r["schedule_version"] == b["expected_schedule_version"],
@@ -876,16 +882,26 @@ def register_occurrences(u: UnitOfWork, *, owner_id: str | None = None) -> None:
             day -= timedelta(days=1)
         return instant(s, day)
 
-    seq = queue_sequence(u) - 1
-    for candidate in u.rows(
+    candidates = u.rows(
         "schedules", enabled=True, **({"owner_id": owner_id} if owner_id else {})
-    ):
-        owner = u.get("users", candidate["owner_id"], lock=True)
-        s = u.get("schedules", candidate["id"], lock=True)
+    )
+    u.lock_users(*(candidate["owner_id"] for candidate in candidates))
+    schedules = [
+        u.get("schedules", candidate["id"], lock=True) for candidate in candidates
+    ]
+    seq = queue_sequence(u) - 1
+    for s in schedules:
+        owner = u.get("users", s["owner_id"], lock=True)
         if not s["enabled"]:
             continue
         if owner["status"] != "active":
             continue
+        existing_times = sorted(
+            row["scheduled_at"]
+            for row in u.rows("schedule_occurrences", schedule_id=s["id"], live=False)
+        )
+        existing_index = 0
+        previous_occurrence = None
         day = utc(s["updated_at"]).astimezone(tz(s["timezone"])).date()
         last = u.timestamp.astimezone(tz(s["timezone"])).date()
         # 90일 이전 실행 데이터는 만료 정책상 신규 생성하지 않는다.
@@ -893,14 +909,24 @@ def register_occurrences(u: UnitOfWork, *, owner_id: str | None = None) -> None:
         while day <= last:
             if due_dates(s, day):
                 when = instant(s, day)
-                if utc(s["updated_at"]) <= when <= u.timestamp and not u.one(
-                    "schedule_occurrences",
-                    schedule_id=s["id"],
-                    scheduled_at=when,
-                    live=False,
+                while (
+                    existing_index < len(existing_times)
+                    and existing_times[existing_index] < when
                 ):
+                    previous_occurrence = existing_times[existing_index]
+                    existing_index += 1
+                exists = (
+                    existing_index < len(existing_times)
+                    and existing_times[existing_index] == when
+                )
+                if exists:
+                    previous_occurrence = when
+                    existing_index += 1
+                elif utc(
+                    s["updated_at"]
+                ) <= when <= u.timestamp and when > u.timestamp - timedelta(days=90):
                     seq += 1
-                    period_start = previous(s, day)
+                    period_start = previous_occurrence or previous(s, day)
                     period_end = when
                     rule = s["period_rule"]
                     if isinstance(rule.get("days"), int) and 0 < rule["days"] <= 90:
@@ -916,6 +942,7 @@ def register_occurrences(u: UnitOfWork, *, owner_id: str | None = None) -> None:
                         status="queued",
                         schedule_version=s["schedule_version"],
                     )
+                    previous_occurrence = when
                     u.bump(s["owner_id"])
             day += timedelta(days=1)
     return
