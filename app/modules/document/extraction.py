@@ -119,6 +119,7 @@ def pdf_page_extract(data: bytes) -> ExtractedDocument:
     import pdfplumber
 
     with pdfplumber.open(BytesIO(data)) as pdf:
+        require(not pdf.doc.encryption, "EXTRACTION_FAILED", 422)
         require(pdf.doc.is_extractable, "EXTRACTION_FAILED", 422)
         blocks = [
             _pdf_page_block(page, number) for number, page in enumerate(pdf.pages, 1)
@@ -410,12 +411,24 @@ def pdfplumber_extract(data: bytes) -> ExtractedDocument:
     import pdfplumber
 
     with pdfplumber.open(BytesIO(data)) as pdf:
+        require(not pdf.doc.encryption, "EXTRACTION_FAILED", 422)
         require(pdf.doc.is_extractable, "EXTRACTION_FAILED", 422)
         output_blocks = []
         limitations = []
         table_no = 0
         for page_no, page in enumerate(pdf.pages, 1):
             page_text = _pdf_page_block(page, page_no)
+            has_images = bool(page.images)
+            if has_images:
+                limitations.append(
+                    f"page:{page_no}: embedded image content is not extracted"
+                )
+                if not page_text["text"].strip():
+                    output_blocks.append(page_text)
+                    limitations.append(
+                        f"page:{page_no}: image content is not extractable without OCR"
+                    )
+                    continue
             try:
                 tables = page.find_tables(
                     table_settings={

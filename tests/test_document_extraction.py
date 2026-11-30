@@ -1,5 +1,6 @@
 """문서 추출의 구조와 원문 위치를 검증한다."""
 
+import base64
 import os
 from io import BytesIO
 from pathlib import Path
@@ -118,6 +119,22 @@ def _mixed_multipage_pdf_bytes() -> bytes:
     return output.getvalue()
 
 
+def _text_image_pdf_bytes() -> bytes:
+    from reportlab.lib.utils import ImageReader
+
+    image = base64.b64decode(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADUlEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC"
+    )
+    stream = BytesIO()
+    canvas = Canvas(stream, pagesize=A4)
+    canvas.drawString(72, 720, "Readable text page 1")
+    canvas.drawImage(ImageReader(BytesIO(image)), 72, 650, width=24, height=24)
+    canvas.showPage()
+    canvas.drawImage(ImageReader(BytesIO(image)), 72, 650, width=24, height=24)
+    canvas.save()
+    return stream.getvalue()
+
+
 def test_txt_문단순서와문자및원문위치를보존한다() -> None:
     result = txt_extract("첫 줄 2026년 #1\n둘째 줄: 완료!\n".encode())
 
@@ -190,6 +207,19 @@ def test_pdfplumber_경계없는열은페이지단위fallback한다() -> None:
     assert result.limitations == [
         "page:1: table boundaries or paragraph order could not be certified"
     ]
+
+
+def test_pdfplumber_텍스트이미지혼합에서이미지내용제한을표시한다() -> None:
+    result = PdfPlumberAdapter().extract(
+        _text_image_pdf_bytes(), "mixed-image.pdf", "application/pdf"
+    )
+
+    assert "Readable text page 1" in result.text
+    assert any(
+        block["kind"] == "page" and block["page"] == 2 for block in result.blocks
+    )
+    assert "page:1: embedded image content is not extracted" in result.limitations
+    assert "page:2: image content is not extractable without OCR" in result.limitations
 
 
 def test_pdfplumber_불확실한페이지에서다른페이지구조를유지한다() -> None:
@@ -277,6 +307,20 @@ def test_pdf_암호화손상빈본문은실패한다() -> None:
         with pytest.raises(AppError) as error:
             adapter.extract(data, "source.pdf", "application/pdf")
         assert error.value.info["code"] == "EXTRACTION_FAILED"
+
+    empty_password_writer = PdfWriter()
+    empty_password_writer.append(PdfReader(BytesIO(_grid_pdf_bytes())))
+    empty_password_writer.encrypt("")
+    empty_password_pdf = BytesIO()
+    empty_password_writer.write(empty_password_pdf)
+    with pytest.raises(AppError) as error:
+        PdfPlumberAdapter().extract(
+            empty_password_pdf.getvalue(), "empty-password.pdf", "application/pdf"
+        )
+    assert error.value.info["code"] == "EXTRACTION_FAILED"
+    with pytest.raises(AppError) as error:
+        pdf_page_extract(empty_password_pdf.getvalue())
+    assert error.value.info["code"] == "EXTRACTION_FAILED"
 
     with pytest.raises(AppError) as error:
         adapter.extract(_grid_pdf_bytes()[:0], "empty.pdf", "application/pdf")
