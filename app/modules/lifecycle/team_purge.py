@@ -3,6 +3,7 @@
 from datetime import timedelta
 from typing import TYPE_CHECKING
 
+from app.platform.database.maintenance import record_minimum_audit
 from app.platform.database.store import UnitOfWork, uid
 
 if TYPE_CHECKING:
@@ -114,6 +115,7 @@ def process_due(runtime: Runtime) -> None:
                     completed_at=u.timestamp,
                     expires_at=u.timestamp + timedelta(days=180),
                 )
+                record_minimum_audit(u, "team_purge", "succeeded")
         except Exception:
             with runtime.engine.begin() as connection:
                 u = UnitOfWork(connection)
@@ -132,3 +134,4 @@ def process_due(runtime: Runtime) -> None:
                         lease_until=None,
                         last_error_code="INTERNAL_ERROR",
                     )
+                    record_minimum_audit(u, "team_purge", "failed")
