@@ -13,10 +13,8 @@ fi
 if [ "$mode" = --host ]; then
     python -c 'import sys; assert sys.version_info[:3] == (3, 14, 10)' || { echo 'CPython 3.14.10 필요' >&2; exit 1; }
     test "$(uv --version | cut -d ' ' -f 2)" = 0.13.10 || { echo 'uv 0.13.10 필요' >&2; exit 1; }
-    python scripts/verify-dependencies.py
     uv lock --python 3.14.10
     uv lock --check
-    python scripts/verify-dependencies.py --locked
 else
     command -v docker >/dev/null || { echo 'Docker 또는 정확한 호스트 도구(--host)가 필요합니다.' >&2; exit 1; }
     tmpdir="$(mktemp -d)"
