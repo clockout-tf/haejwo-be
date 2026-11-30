@@ -21,7 +21,6 @@ from app.platform.database.store import UnitOfWork
 from app.platform.observability import (
     AccessTelemetry,
     Telemetry,
-    bind_database_observability,
     correlate,
     current_traceparent,
     job_context,
@@ -253,7 +252,6 @@ def test_api에서_등록한_작업의_추적이_실제_워커까지_이어진�
     sql_parameter = "실제 SQL 바인드 비밀값 SQL-BIND-852"
     external_argument = "외부 호출 인자 비밀값 PROVIDER-ARG-963"
     external_response = "외부 호출 응답 비밀값 PROVIDER-RESULT-174"
-    bind_database_observability(runtime.engine, lambda: instance)
     with instance.span("db.input"):
         with runtime.engine.connect() as connection:
             assert (
