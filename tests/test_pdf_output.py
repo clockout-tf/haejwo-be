@@ -23,6 +23,8 @@ from app.modules.review import service as review
 from app.platform.database.schema import metadata
 from app.platform.database.store import UnitOfWork
 from app.platform.storage.files import LocalStorage
+from app.use_cases.delivery_flow import confirm as confirm_receipt
+from app.use_cases.delivery_flow import finalize_send
 from app.use_cases.review_flow import approve as approve_report
 
 
@@ -241,15 +243,51 @@ def test_postgresql_검토_승인_pdf는_전달_시_같은_바이트를_사용�
                     "tables": [],
                 },
             ],
-            "followups": [],
+            "followups": [
+                {
+                    "action_key": "verify-delivery",
+                    "description": "지정 수신자에게 전달됐는지 확인",
+                    "assignee_id": second_recipient_id,
+                    "deadline_at": None,
+                    "conditions": {
+                        "description": "승인된 Gmail 발송 접수 확인",
+                        "required_information": [],
+                        "allow_links": False,
+                        "rule_key": "gmail_send",
+                        "rule_parameters": {
+                            "recipient_email": "second-recipient@example.test"
+                        },
+                    },
+                    "judge_id": reviewer_id,
+                    "source_refs": [],
+                },
+                {
+                    "action_key": "confirm-receipt",
+                    "description": "지정 수신자가 직접 확인했는지 확인",
+                    "assignee_id": second_recipient_id,
+                    "deadline_at": None,
+                    "conditions": {
+                        "description": "전달 당시 가입된 수신자의 명시 확인",
+                        "required_information": [],
+                        "allow_links": False,
+                        "rule_key": "receipt_confirmation",
+                        "rule_parameters": {
+                            "recipient_email": "second-recipient@example.test",
+                            "recipient_user_id": second_recipient_id,
+                        },
+                    },
+                    "judge_id": reviewer_id,
+                    "source_refs": [],
+                },
+            ],
         }
         recipient = {
             "email": "recipient@example.test",
             "address_kind": "to",
             "visible_section_ids": ["public-section"],
             "attachment_ref_ids": [],
-            "recipient_role": "recipient",
-            "required_recipient": True,
+            "recipient_role": "reference",
+            "required_recipient": False,
             "visible_followup_keys": [],
             "visible_assignee_keys": [],
             "visible_deadline_keys": [],
@@ -259,6 +297,8 @@ def test_postgresql_검토_승인_pdf는_전달_시_같은_바이트를_사용�
         recipient_b = {
             **recipient,
             "email": "second-recipient@example.test",
+            "recipient_role": "recipient",
+            "required_recipient": True,
             "visible_section_ids": ["public-section", "recipient-b-private"],
         }
         recipient["visible_section_ids"] = [
@@ -340,6 +380,85 @@ def test_postgresql_검토_승인_pdf는_전달_시_같은_바이트를_사용�
             snapshot = delivery.send_snapshot(u, job)
             email_data = render_send(storage, snapshot)
             sent[message["audience_key"]] = (snapshot, email_data)
+
+        # 실제 전달 완료 경로가 독립 승인에 고정된 업무만 활성화하는지 확인한다.
+        assert u.rows("evidence_tasks", approval_id=approval["id"]) == []
+        recipient_message = next(
+            message
+            for message in messages
+            if u.one("delivery_recipients", message_id=message["id"])["email"]
+            == "recipient@example.test"
+        )
+        recipient_row = u.one("delivery_recipients", message_id=recipient_message["id"])
+        recipient_job = u.one(
+            "jobs", kind="send_message", target_id=recipient_message["id"]
+        )
+        finalize_send(
+            u,
+            recipient_job,
+            app,
+            "provider-reference-accepted",
+            {recipient_row["id"]: None},
+        )
+        assert u.rows("evidence_tasks", approval_id=approval["id"]) == []
+
+        assignee_message = next(
+            message
+            for message in messages
+            if u.one("delivery_recipients", message_id=message["id"])["email"]
+            == "second-recipient@example.test"
+        )
+        assignee_row = u.one("delivery_recipients", message_id=assignee_message["id"])
+        assignee_job = u.one(
+            "jobs", kind="send_message", target_id=assignee_message["id"]
+        )
+        u.change(
+            "delivery_messages",
+            {"id": assignee_message["id"]},
+            status="unknown",
+            provider_message_id=None,
+        )
+        assert u.rows("evidence_tasks", approval_id=approval["id"]) == []
+        finalize_send(
+            u,
+            assignee_job,
+            app,
+            "provider-assignee-accepted",
+            {assignee_row["id"]: second_recipient_id},
+        )
+        evidence_task = u.one(
+            "evidence_tasks",
+            approval_id=approval["id"],
+            action_key="verify-delivery",
+        )
+        evidence_decision = u.one("evidence_decisions", task_id=evidence_task["id"])
+        receipt_task = u.one(
+            "evidence_tasks", approval_id=approval["id"], action_key="confirm-receipt"
+        )
+        assert receipt_task["status"] == "waiting"
+        confirmed_receipt = confirm_receipt(
+            u,
+            second_recipient_id,
+            {},
+            {"recipient_id": assignee_row["id"]},
+            {},
+            app,
+        )
+        receipt_task = u.get("evidence_tasks", receipt_task["id"])
+        receipt_decision = u.one("evidence_decisions", task_id=receipt_task["id"])
+        receipt_record = u.one("receipts", recipient_id=assignee_row["id"])
+        evidence_flow_facts = {
+            "approval_id": approval["id"],
+            "revision_id": revision_id,
+            "message_id": assignee_message["id"],
+            "task": evidence_task,
+            "decision": evidence_decision,
+            "receipt_task": receipt_task,
+            "receipt_decision": receipt_decision,
+            "receipt": confirmed_receipt,
+            "receipt_record_id": receipt_record["id"],
+            "receipt_recipient_id": assignee_row["id"],
+        }
         recipient_outputs = {
             row["audience_key"]: row
             for row in u.rows("report_outputs", revision_id=revision_id)
@@ -360,6 +479,31 @@ def test_postgresql_검토_승인_pdf는_전달_시_같은_바이트를_사용�
             )
 
     engine.dispose()
+    assert (
+        evidence_flow_facts["task"]["approval_id"] == evidence_flow_facts["approval_id"]
+    )
+    assert (
+        evidence_flow_facts["task"]["revision_id"] == evidence_flow_facts["revision_id"]
+    )
+    assert (
+        evidence_flow_facts["task"]["activated_by_message_id"]
+        == evidence_flow_facts["message_id"]
+    )
+    assert (
+        evidence_flow_facts["decision"]["message_id"]
+        == evidence_flow_facts["message_id"]
+    )
+    assert evidence_flow_facts["decision"]["outcome"] == "satisfied"
+    assert evidence_flow_facts["receipt_task"]["status"] == "satisfied"
+    assert (
+        evidence_flow_facts["receipt_decision"]["receipt_id"]
+        == evidence_flow_facts["receipt_record_id"]
+    )
+    assert (
+        evidence_flow_facts["receipt"]["recipient_id"]
+        == evidence_flow_facts["receipt_recipient_id"]
+    )
+    assert evidence_flow_facts["receipt"]["confirmed_at"] is not None
     assert full_output["id"] == frozen_file["output_id"]
     assert frozen_file["frozen_sha256"] == blob["sha256"]
     assert frozen_file["frozen_size"] == blob["size_bytes"]
