@@ -15,6 +15,7 @@ from app.platform.database.store import UnitOfWork, create_engine
 from app.platform.observability import Telemetry
 from app.platform.storage.files import LocalStorage, create_ref
 from app.use_cases import input_flow
+from app.use_cases.pc_flow import perform_read, read_context
 from app.use_cases.pc_flow import result as submit_pc_result
 from app.workers.engine import execute as execute_job
 from scripts.seed import seed
@@ -89,7 +90,11 @@ def collection_case(postgres_database_url, tmp_path):
         engine=engine,
         adapters=adapter,
         storage=storage,
-        config=SimpleNamespace(use_test_adapters=True),
+        config=SimpleNamespace(
+            use_test_adapters=True,
+            generation_model="test-generation",
+            review_model="test-review",
+        ),
         telemetry=Telemetry(
             SimpleNamespace(app_env="test", otel_exporter_otlp_endpoint="")
         ),
@@ -197,6 +202,52 @@ def _add_valid_input(u, case, run_id, key):
     )
     u.change("documents", {"id": doc["id"]}, latest_version_id=version["id"])
     return _add_input(u, run_id, key, "valid", version["id"])
+
+
+def _stage_input_upload(case, item, filename, content):
+    actor = case["ids"]["author"]
+    runtime = case["runtime"] if "runtime" in case else case["app"]
+    runtime.command_key = f"reserve:{uuid4()}"
+    with case["engine"].begin() as connection:
+        upload = document.reserve_upload(
+            UnitOfWork(connection),
+            actor,
+            {
+                "purpose": "input",
+                "size_bytes": len(content),
+                "filename": filename,
+                "media_type": "text/plain",
+                "run_id": item["run_id"],
+                "input_id": item["id"],
+            },
+            {},
+            {},
+            runtime,
+        )
+    runtime.command_key = f"upload:{uuid4()}"
+    with case["engine"].begin() as connection:
+        document.upload_content(
+            UnitOfWork(connection),
+            actor,
+            content,
+            {"upload_id": upload["id"]},
+            {},
+            runtime,
+        )
+    runtime.command_key = f"attach:{uuid4()}"
+    with case["engine"].begin() as connection:
+        result = document.attach_input(
+            UnitOfWork(connection),
+            actor,
+            {"upload_id": upload["id"]},
+            {"input_id": item["id"]},
+            {},
+            runtime,
+        )
+        job = UnitOfWork(connection).one(
+            "jobs", kind="extract_document", target_id=item["id"]
+        )
+    return result, job
 
 
 def test_선택입력하나라도확보중이면생성준비가되지않는다(input_case):
@@ -377,6 +428,178 @@ def test_Drive_PC_직접입력을병행선택하고_PC_목록에서선택대상�
         )
 
 
+def test_Drive_PC_직접파일을모두확보하면생성준비와_Job_1건에확정된다(
+    collection_case,
+):
+    case = collection_case
+    runtime = case["runtime"]
+    actor = case["ids"]["author"]
+    run_id = case["run"]["id"]
+    runtime.adapters.files = [{"id": "drive-selected", "name": "drive.txt"}]
+    runtime.command_key = "direct-selection"
+    with case["engine"].begin() as connection:
+        direct = document.select_input(
+            UnitOfWork(connection),
+            actor,
+            {"source_kind": "direct", "client_filename": "direct.txt"},
+            {"run_id": run_id},
+            {},
+            runtime,
+        )
+    direct, direct_job = _stage_input_upload(
+        case, direct, "direct.txt", b"direct content"
+    )
+    assert direct["status"] == "acquiring"
+
+    with case["engine"].begin() as connection:
+        u = UnitOfWork(connection)
+        document.close_selection(
+            u,
+            actor,
+            {"input_modes": ["automatic", "direct"]},
+            {"run_id": run_id},
+            {},
+            runtime,
+        )
+        discovery = u.one(
+            "jobs",
+            run_id=run_id,
+            kind="collect_document",
+            target_id=case["drive_source"]["id"],
+        )
+        listing = u.one(
+            "pc_commands",
+            source_id=case["pc_source"]["id"],
+            action="list",
+            status="pending",
+        )
+
+    assert execute_job(runtime, discovery["id"])
+    with case["engine"].begin() as connection:
+        u = UnitOfWork(connection)
+        drive_item = u.one(
+            "input_items",
+            run_id=run_id,
+            source_kind="drive",
+            external_id="drive-selected",
+        )
+        drive_job = u.one("jobs", kind="collect_document", target_id=drive_item["id"])
+    assert execute_job(runtime, drive_job["id"])
+    assert execute_job(runtime, direct_job["id"])
+
+    with case["engine"].begin() as connection:
+        u = UnitOfWork(connection)
+        list_claim = claim_pc(
+            u,
+            actor,
+            {"device_id": case["device"]["id"]},
+            {"command_id": listing["id"]},
+            {},
+            runtime,
+        )
+        submit_pc_result(
+            u,
+            actor,
+            {
+                "device_id": case["device"]["id"],
+                "claim_token": list_claim["claim_token"],
+                "outcome": "succeeded",
+                "files": [
+                    {
+                        "relative_locator": "team/pc.txt",
+                        "filename": "pc.txt",
+                        "modified_at": (u.timestamp - timedelta(hours=1)).isoformat(),
+                    }
+                ],
+            },
+            {"command_id": listing["id"]},
+            {},
+            runtime,
+        )
+        pc_item = u.one(
+            "input_items", run_id=run_id, source_kind="pc", external_id="team/pc.txt"
+        )
+        assert pc_item["status"] == "acquiring"
+        read_command = u.one(
+            "pc_commands",
+            source_id=case["pc_source"]["id"],
+            action="read",
+            status="pending",
+        )
+        read_claim = claim_pc(
+            u,
+            actor,
+            {"device_id": case["device"]["id"]},
+            {"command_id": read_command["id"]},
+            {},
+            runtime,
+        )
+        pc_content = b"virtual PC source"
+        pc_upload = document.reserve_upload(
+            u,
+            actor,
+            {
+                "purpose": "pc_result",
+                "size_bytes": len(pc_content),
+                "filename": "pc.txt",
+                "media_type": "text/plain",
+                "target_id": read_command["id"],
+            },
+            {},
+            {},
+            runtime,
+        )
+        document.upload_content(
+            u,
+            actor,
+            pc_content,
+            {"upload_id": pc_upload["id"]},
+            {},
+            runtime,
+        )
+        pc_upload = u.get("upload_reservations", pc_upload["id"])
+        pc_body = {
+            "device_id": case["device"]["id"],
+            "claim_token": read_claim["claim_token"],
+            "outcome": "succeeded",
+            "upload_ids": [pc_upload["id"]],
+            "files": [
+                {
+                    "relative_locator": "team/pc.txt",
+                    "sha256": pc_upload["sha256"],
+                    "size_bytes": pc_upload["actual_bytes"],
+                    "modified_at": (u.timestamp - timedelta(hours=1)).isoformat(),
+                }
+            ],
+        }
+        upload = read_context(
+            u, actor, pc_body, {"command_id": read_command["id"]}, {}, runtime
+        )
+        prepared = perform_read(runtime, upload)
+
+    with case["engine"].begin() as connection:
+        submit_pc_result(
+            UnitOfWork(connection),
+            actor,
+            pc_body,
+            {"command_id": read_command["id"]},
+            {},
+            runtime,
+            prepared=prepared,
+        )
+
+    with case["engine"].begin() as connection:
+        u = UnitOfWork(connection)
+        run = u.get("workflow_runs", run_id)
+        items = u.rows("input_items", run_id=run_id)
+        generation_jobs = u.rows("jobs", run_id=run_id, kind="generate_report")
+        assert run["status"] == "generating"
+        assert workflow.readiness(u, run)
+        assert {item["source_kind"] for item in items} == {"drive", "pc", "direct"}
+        assert all(item["status"] == "valid" for item in items)
+        assert len(generation_jobs) == 1
+
+
 def test_검색_0건과_선택대상_추출실패를서로다르게기록한다(collection_case):
     case = collection_case
     with case["engine"].begin() as connection:
@@ -440,8 +663,36 @@ def test_검색_0건과_선택대상_추출실패를서로다르게기록한다(
 def test_실패한_Drive_입력을resolve로재확보하면새_Job이등록된다(collection_case):
     case = collection_case
     case["runtime"].adapters.extraction_error = AppError("EXTRACTION_FAILED", 422)
+    case["runtime"].adapters.files = []
     with case["engine"].begin() as connection:
         u = UnitOfWork(connection)
+        discovery = u.one(
+            "jobs",
+            run_id=case["run"]["id"],
+            kind="collect_document",
+            target_id=case["drive_source"]["id"],
+        )
+        listing = u.one(
+            "pc_commands",
+            source_id=case["pc_source"]["id"],
+            action="list",
+            status="pending",
+        )
+        u.change("jobs", {"id": listing["job_id"]}, status="cancelled")
+        u.change("pc_commands", {"id": listing["id"]}, status="cancelled")
+        document.close_selection(
+            u,
+            case["ids"]["author"],
+            {"input_modes": ["automatic"]},
+            {"run_id": case["run"]["id"]},
+            {},
+            case["runtime"],
+        )
+
+    assert execute_job(case["runtime"], discovery["id"])
+    with case["engine"].begin() as connection:
+        u = UnitOfWork(connection)
+        assert u.get("workflow_runs", case["run"]["id"])["status"] == "blocked"
         case["runtime"].command_key = "selected-for-retry"
         item = document.select_input(
             u,
@@ -452,6 +703,14 @@ def test_실패한_Drive_입력을resolve로재확보하면새_Job이등록된�
                 "external_id": "retry-file",
                 "client_filename": "retry.txt",
             },
+            {"run_id": case["run"]["id"]},
+            {},
+            case["runtime"],
+        )
+        document.close_selection(
+            u,
+            case["ids"]["author"],
+            {"input_modes": ["automatic"]},
             {"run_id": case["run"]["id"]},
             {},
             case["runtime"],
@@ -481,7 +740,11 @@ def test_실패한_Drive_입력을resolve로재확보하면새_Job이등록된�
     assert execute_job(case["runtime"], retry_job["id"])
     with case["engine"].begin() as connection:
         u = UnitOfWork(connection)
+        run = u.get("workflow_runs", case["run"]["id"])
         assert u.get("input_items", item["id"])["status"] == "valid"
+        assert run["status"] == "generating"
+        assert workflow.readiness(u, run)
+        assert len(u.rows("jobs", run_id=run["id"], kind="generate_report")) == 1
 
 
 def test_Drive_권한회수후에는원본을가져오지않는다(collection_case):
