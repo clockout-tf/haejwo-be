@@ -1,4 +1,4 @@
-"""Security boundary regression tests using isolated SQLite and provider stubs."""
+"""Security boundary tests using isolated PostgreSQL and provider stubs."""
 
 from urllib.parse import parse_qs, urlsplit
 from uuid import uuid4
@@ -17,12 +17,12 @@ from scripts.seed import seed
 
 
 @pytest.fixture
-def clients(tmp_path):
+def clients(tmp_path, postgres_database_url):
     config = Config(
         app_env="test",
         use_test_adapters=True,
         cookie_secure=False,
-        database_url=f"sqlite:///{tmp_path}/test.db",
+        database_url=postgres_database_url,
         document_index_backend="memory",
         storage_dir=tmp_path / "storage",
         session_secret="local-test-only",

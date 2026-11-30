@@ -48,10 +48,33 @@ def test_runtime_contract_is_openapi_v1_9_and_hides_unimplemented_ops():
         "listOpsTeams",
         "retireOpsTeam",
         "setOpsMembership",
-        "exportTeamBackup",
         "listOpsTeamMembers",
         "lookupOpsUser",
     }
+
+
+def test_실제_api_경로와_http_메서드는_공개된_openapi와_일치한다():
+    app = create_app(Config(_env_file=None))
+    registered = {
+        (route.path, method.lower(), route.operation_id)
+        for route in app.routes
+        if getattr(route, "path", "").startswith("/api/v1/")
+        for method in route.methods
+    }
+    published = {
+        (path, method, operation["operationId"])
+        for path, methods in app.openapi()["paths"].items()
+        for method, operation in methods.items()
+        if method in {"get", "post", "put", "patch", "delete"}
+    }
+    source_implemented = {
+        ("/api/v1" + path, method, operation["operationId"])
+        for path, methods in CONTRACT["paths"].items()
+        for method, operation in methods.items()
+        if method in {"get", "post", "put", "patch", "delete"}
+        and operation["operationId"] in OPERATIONS.keys() | {"logout", "streamEvents"}
+    }
+    assert registered == published == source_implemented
 
 
 def test_user_response_satisfies_current_contract():

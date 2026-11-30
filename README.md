@@ -15,6 +15,24 @@ sh scripts/run_integrated.sh
 
 백엔드 의존성은 Python 3.14.10과 `uv.lock`을 기준으로 합니다. 마이그레이션은 `alembic upgrade head`로 적용합니다. 테스트 외 환경에서는 실제 데이터베이스, 저장소, 인증 및 외부 서비스 설정이 필요하며 기본 테스트 Compose를 운영 환경으로 사용하지 않습니다.
 
+## 테스트
+
+DB가 필요한 테스트는 격리된 PostgreSQL을 사용합니다. 예를 들어 다음 명령으로 테스트 전용 DB를 실행하고 전체 테스트를 수행할 수 있습니다.
+
+```sh
+docker run -d --rm --name haejwo-test-postgres \
+  -e POSTGRES_USER=haejwo_test -e POSTGRES_PASSWORD=local-test-only \
+  -e POSTGRES_DB=haejwo_test -p 127.0.0.1:55439:5432 postgres:18.7
+
+until docker exec haejwo-test-postgres pg_isready -U haejwo_test -d haejwo_test; do sleep 1; done
+
+HAEJWO_TEST_DATABASE_URL='postgresql+psycopg://haejwo_test:local-test-only@127.0.0.1:55439/haejwo_test' uv run pytest
+
+docker stop haejwo-test-postgres
+```
+
+DB 테스트는 `127.0.0.1`의 `haejwo_test` 데이터베이스만 허용합니다. 각 테스트는 임의 이름의 스키마를 생성하고 종료 후 해당 스키마만 삭제합니다. 환경 변수를 지정하지 않으면 DB 테스트는 실패합니다. Linux 기본 글꼴 경로를 사용할 수 없는 환경에서는 `PDF_FONT_REGULAR`과 `PDF_FONT_BOLD`에 테스트용 글꼴 경로를 지정합니다.
+
 ## 운영 배포
 
 `compose.production.yaml`은 운영용 구성입니다. 기본 `compose.yaml`과 테스트 로그인, 가상 계정, 테스트 비밀키를 운영에 사용하지 마세요. 운영 이미지를 별도 태그로 빌드하고, 백엔드와 프런트엔드가 공유할 외부 Docker 네트워크를 준비하세요. HTTPS 종료와 공개 도메인 연결은 별도 인그레스에서 처리합니다. 백엔드 API 포트는 로컬 호스트에만 바인딩됩니다.
