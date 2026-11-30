@@ -7,7 +7,7 @@ import sqlalchemy as sa
 from alembic import command
 from alembic.config import Config as AlembicConfig
 
-from app.modules.workflow.service import register_job
+from app.modules.workflow.service import finish_tracking, handoff_to_pc, register_job
 from app.platform.database.schema import metadata
 from app.platform.database.store import UnitOfWork, create_engine
 from scripts.seed import seed
@@ -82,6 +82,44 @@ def _tracking_job(
     return job
 
 
+def _pc_tracking_history(u, owner_id, doc, *, outcome, version_id=None):
+    """Create the real handoff attempt state, then its later PC result state."""
+    job = register_job(
+        u,
+        "track_document",
+        doc["id"],
+        owner_id,
+        effect_key=f"pc-migration:{uuid4()}",
+    )
+    u.change(
+        "jobs",
+        {"id": job["id"]},
+        status="running",
+        lease_epoch=1,
+        lease_owner="fixture-worker",
+        lease_until=u.timestamp + timedelta(minutes=2),
+    )
+    attempt = u.add(
+        "job_attempts",
+        job_id=job["id"],
+        recovery_round=0,
+        attempt_no=1,
+        lease_epoch=1,
+        started_at=u.timestamp,
+    )
+    claimed = {**u.get("jobs", job["id"]), "attempt_id": attempt["id"]}
+    handoff_to_pc(u, claimed)
+    handoff_at = u.get("job_attempts", attempt["id"])["finished_at"]
+    finish_tracking(
+        u,
+        claimed,
+        outcome,
+        version_id,
+        None if outcome == "succeeded" else "PC_PERMISSION_REVOKED",
+    )
+    return job, handoff_at
+
+
 def test_0012는_현재문서에연결된최종성공시도만_마지막성공시각으로복구한다(
     postgres_database_url, monkeypatch
 ):
@@ -101,6 +139,22 @@ def test_0012는_현재문서에연결된최종성공시도만_마지막성공�
             integration_id=integration["id"],
             device_id=None,
             locator="migration-fixture",
+            status="active",
+        )
+        device = u.add(
+            "devices",
+            user_id=ids["author"],
+            last_seen_at=u.timestamp,
+            revoked_at=None,
+        )
+        pc_source = u.add(
+            "sources",
+            user_id=ids["author"],
+            kind="pc",
+            purpose="input",
+            integration_id=None,
+            device_id=device["id"],
+            locator="pc-migration-fixture",
             status="active",
         )
         valid = _document(u, ids["author"], source["id"], "current", "valid")
@@ -124,6 +178,21 @@ def test_0012는_현재문서에연결된최종성공시도만_마지막성공�
         )
         no_source = _document(u, ids["author"], None, "deleted-source", "no source")
         no_source_version = _version(u, ids["author"], no_source["id"])
+        pc_succeeded = _document(
+            u, ids["author"], pc_source["id"], "pc-succeeded", "PC succeeded"
+        )
+        pc_success_version = _version(u, ids["author"], pc_succeeded["id"])
+        u.change(
+            "documents",
+            {"id": pc_succeeded["id"]},
+            latest_version_id=pc_success_version["id"],
+        )
+        pc_failed = _document(
+            u, ids["author"], pc_source["id"], "pc-failed", "PC failed"
+        )
+        pc_unknown = _document(
+            u, ids["author"], pc_source["id"], "pc-unknown", "PC unknown"
+        )
         _tracking_job(
             u,
             ids["author"],
@@ -183,6 +252,20 @@ def test_0012는_현재문서에연결된최종성공시도만_마지막성공�
             status="succeeded",
             attempts=[{"lease_epoch": 1, "finished_day": 10, "outcome": "succeeded"}],
         )
+        pc_succeeded_job, pc_handoff_at = _pc_tracking_history(
+            u,
+            ids["author"],
+            pc_succeeded,
+            outcome="succeeded",
+            version_id=pc_success_version["id"],
+        )
+        _pc_tracking_history(u, ids["author"], pc_failed, outcome="failed")
+        _pc_tracking_history(u, ids["author"], pc_unknown, outcome="unknown")
+        assert u.get("jobs", pc_succeeded_job["id"])["status"] == "succeeded"
+        assert (
+            u.rows("job_attempts", job_id=pc_succeeded_job["id"])[0]["finished_at"]
+            == pc_handoff_at
+        )
 
     # Model the deployed 0011 schema, where the new column is absent.
     with engine.begin() as connection:
@@ -212,7 +295,16 @@ def test_0012는_현재문서에연결된최종성공시도만_마지막성공�
         assert u.get("documents", other["id"])["last_successful_check_at"] == (
             base + timedelta(days=4)
         )
-        for doc in (failed, unknown, cancelled, wrong_result, no_source):
+        for doc in (
+            failed,
+            unknown,
+            cancelled,
+            wrong_result,
+            no_source,
+            pc_succeeded,
+            pc_failed,
+            pc_unknown,
+        ):
             assert u.get("documents", doc["id"])["last_successful_check_at"] is None
         version = connection.execute(sa.text("SELECT version_num FROM alembic_version"))
         assert version.scalar_one() == "0012_document_tracking_success"

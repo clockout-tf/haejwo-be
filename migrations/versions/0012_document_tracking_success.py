@@ -33,6 +33,10 @@ def upgrade() -> None:
                         ON current_document.id = j.target_id
                        AND current_document.source_id IS NOT NULL
                        AND current_document.external_id IS NOT NULL
+                      JOIN sources AS current_source
+                        ON current_source.id = current_document.source_id
+                       AND current_source.kind = 'drive'
+                       AND current_source.purpose = 'input'
                       JOIN document_versions AS result_version
                         ON result_version.id = j.result_ref
                        AND result_version.document_id = current_document.id
