@@ -63,7 +63,7 @@ class PdfRenderer:
         footer_style = ParagraphStyle(
             "footer", parent=normal, fontSize=9, leading=12, alignment=TA_RIGHT
         )
-        footer_text = self.paragraph(author, footer_style)
+        footer_text = self.paragraph(f"작성자: {author.strip()}", footer_style)
         width = A4[0] - 36 * mm
         _, footer_height = footer_text.wrap(width, A4[1])
         bottom_margin = max(22 * mm, 12 * mm + footer_height + 4 * mm)

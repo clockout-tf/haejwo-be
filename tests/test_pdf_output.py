@@ -11,8 +11,11 @@ import pytest
 import sqlalchemy as sa
 from pypdf import PdfReader
 from reportlab.lib.pagesizes import A4
+from reportlab.lib.units import mm
+from reportlab.pdfbase import pdfmetrics
 
-from app.modules.delivery.service import frozen_file_refs, render_send
+from app.modules.delivery import service as delivery
+from app.modules.delivery.service import render_send
 from app.modules.report import service as report
 from app.modules.report.renderer import PdfRenderer
 from app.modules.report.service import project_output
@@ -20,6 +23,7 @@ from app.modules.review import service as review
 from app.platform.database.schema import metadata
 from app.platform.database.store import UnitOfWork
 from app.platform.storage.files import LocalStorage
+from app.use_cases.review_flow import approve as approve_report
 
 
 def korean_font_paths() -> tuple[str, str]:
@@ -69,8 +73,24 @@ def test_한글_표_다페이지_pdf는_a4와_각_페이지_작성자를_포함�
     )
     for page in pdf.pages:
         text = page.extract_text()
-        assert "김 보고서 작성자" in text
+        assert "작성자: 김 보고서 작성자" in text
         assert "항목" in text or "구분" in text
+        positions = []
+        page.extract_text(
+            visitor_text=lambda text, cm, tm, _font, _size: positions.append(
+                (text, cm[4] + tm[4], cm[5] + tm[5])
+            )
+        )
+        watermark = [p for p in positions if "작성자:" in p[0]]
+        content = [p for p in positions if p[0].strip() and "작성자:" not in p[0]]
+        assert len(watermark) == 1
+        _, watermark_x, watermark_y = watermark[0]
+        watermark_right = watermark_x + pdfmetrics.stringWidth(
+            "작성자: 김 보고서 작성자", "HaejwoRegular", 9
+        )
+        assert abs(watermark_right - (float(page.mediabox.width) - 18 * mm)) < 2
+        assert 10 < watermark_y < 55
+        assert min(p[2] for p in content) > watermark_y + 10
     combined = "\n".join(page.extract_text() for page in pdf.pages)
     assert "한글 보고서 제목" in combined
     assert "항목 90" in combined
@@ -143,6 +163,7 @@ def test_postgresql_검토_승인_pdf는_전달_시_같은_바이트를_사용�
     metadata.create_all(engine)
     app = SimpleNamespace(renderer=renderer, storage=storage)
     owner_id, reviewer_id, recipient_id = (str(uuid4()) for _ in range(3))
+    second_recipient_id = str(uuid4())
     workflow_id, run_id, report_id, revision_id = (str(uuid4()) for _ in range(4))
 
     with engine.begin() as connection:
@@ -151,6 +172,7 @@ def test_postgresql_검토_승인_pdf는_전달_시_같은_바이트를_사용�
             (owner_id, "김 보고서 작성자", "owner@example.test"),
             (reviewer_id, "이 독립 검토자", "reviewer@example.test"),
             (recipient_id, "박 수신자", "recipient@example.test"),
+            (second_recipient_id, "정 수신자", "second-recipient@example.test"),
         ):
             u.add(
                 "users",
@@ -161,6 +183,15 @@ def test_postgresql_검토_승인_pdf는_전달_시_같은_바이트를_사용�
                 status="active",
                 state_version=0,
             )
+        u.add(
+            "integrations",
+            user_id=owner_id,
+            provider="google",
+            account_ref="pdf-test-google-sub",
+            granted_scopes=["gmail_send"],
+            encrypted_credentials={"fixture": True},
+            status="active",
+        )
         u.add("workflows", id=workflow_id, owner_id=owner_id, start_key=str(uuid4()))
         u.add(
             "workflow_runs",
@@ -192,7 +223,23 @@ def test_postgresql_검토_승인_pdf는_전달_시_같은_바이트를_사용�
                     "text": "검토 후 고정된 한글 PDF입니다.",
                     "source_refs": [],
                     "tables": [],
-                }
+                },
+                {
+                    "id": "recipient-a-private",
+                    "order": 2,
+                    "title": "수신자 A 전용",
+                    "text": "RECIPIENT_A_PRIVATE_CONTENT",
+                    "source_refs": [],
+                    "tables": [],
+                },
+                {
+                    "id": "recipient-b-private",
+                    "order": 3,
+                    "title": "수신자 B 전용",
+                    "text": "RECIPIENT_B_PRIVATE_CONTENT",
+                    "source_refs": [],
+                    "tables": [],
+                },
             ],
             "followups": [],
         }
@@ -209,8 +256,17 @@ def test_postgresql_검토_승인_pdf는_전달_시_같은_바이트를_사용�
             "visible_source_ref_keys": [],
             "visible_recipient_emails": [],
         }
+        recipient_b = {
+            **recipient,
+            "email": "second-recipient@example.test",
+            "visible_section_ids": ["public-section", "recipient-b-private"],
+        }
+        recipient["visible_section_ids"] = [
+            "public-section",
+            "recipient-a-private",
+        ]
         config = {
-            "recipients": [recipient],
+            "recipients": [recipient, recipient_b],
             "attachment_ref_ids": [],
             "output_format": "pdf",
             "output_source_ids": [],
@@ -252,7 +308,7 @@ def test_postgresql_검토_승인_pdf는_전달_시_같은_바이트를_사용�
             app,
         )
         review_request = u.get("review_requests", review_summary["id"])
-        approval, _, _, _ = review.freeze_approval(
+        approve_report(
             u,
             reviewer_id,
             {
@@ -263,14 +319,7 @@ def test_postgresql_검토_승인_pdf는_전달_시_같은_바이트를_사용�
             {},
             app,
         )
-        review.finish_approval(
-            u,
-            approval,
-            u.get("report_revisions", revision_id),
-            u.get("reports", report_id),
-            u.get("review_requests", review_summary["id"]),
-        )
-
+        approval = u.one("approvals", review_request_id=review_summary["id"])
         full_output = u.one(
             "report_outputs", revision_id=revision_id, audience_key="full"
         )
@@ -282,31 +331,76 @@ def test_postgresql_검토_승인_pdf는_전달_시_같은_바이트를_사용�
             audience_key="full",
             role="pdf",
         )
-        delivered_files = frozen_file_refs(u, approval["id"], "full")
-        email_data = render_send(
-            storage,
-            {
-                "message_id": str(uuid4()),
-                "sender_email": "owner@example.test",
-                "recipients": [
-                    {"address_kind": "to", "email": "recipient@example.test"}
-                ],
-                "files": delivered_files,
-            },
-        )
+        full_files = delivery.frozen_file_refs(u, approval["id"], "full")
+        full_pdf = delivery.read_snapshot(storage, full_files[0][2])
+        messages = u.rows("delivery_messages", approval_id=approval["id"])
+        sent = {}
+        for message in messages:
+            job = u.one("jobs", kind="send_message", target_id=message["id"])
+            snapshot = delivery.send_snapshot(u, job)
+            email_data = render_send(storage, snapshot)
+            sent[message["audience_key"]] = (snapshot, email_data)
+        recipient_outputs = {
+            row["audience_key"]: row
+            for row in u.rows("report_outputs", revision_id=revision_id)
+            if row["audience_key"] != "full"
+        }
+        frozen_outputs = {
+            row["audience_key"]: row
+            for row in u.rows("approval_files", approval_id=approval["id"])
+            if row["role"] == "pdf" and row["audience_key"] != "full"
+        }
+        recipient_blob_facts = {}
+        for key, output in recipient_outputs.items():
+            ref = u.get("file_refs", output["file_ref_id"])
+            recipient_blob = u.get("file_blobs", ref["blob_id"])
+            recipient_blob_facts[key] = (
+                recipient_blob["sha256"],
+                recipient_blob["size_bytes"],
+            )
 
     engine.dispose()
-    email = BytesParser(policy=policy.default).parsebytes(email_data)
-    delivered_pdf = next(part for part in email.iter_attachments()).get_payload(
-        decode=True
-    )
-
     assert full_output["id"] == frozen_file["output_id"]
-    assert (
-        frozen_file["frozen_sha256"]
-        == blob["sha256"]
-        == sha256(delivered_pdf).hexdigest()
+    assert frozen_file["frozen_sha256"] == blob["sha256"]
+    assert frozen_file["frozen_size"] == blob["size_bytes"]
+    assert sha256(full_pdf).hexdigest() == frozen_file["frozen_sha256"]
+    assert len(full_pdf) == frozen_file["frozen_size"]
+    full_text = "\n".join(
+        page.extract_text() for page in PdfReader(BytesIO(full_pdf)).pages
     )
-    assert frozen_file["frozen_size"] == blob["size_bytes"] == len(delivered_pdf)
-    parsed_pdf = PdfReader(BytesIO(delivered_pdf))
-    assert "김 보고서 작성자" in parsed_pdf.pages[0].extract_text()
+    assert "작성자: 김 보고서 작성자" in full_text
+    assert "RECIPIENT_A_PRIVATE_CONTENT" in full_text
+    assert "RECIPIENT_B_PRIVATE_CONTENT" in full_text
+    assert len(sent) == 2
+    assert set(sent) == set(recipient_outputs) == set(frozen_outputs)
+    for key, (_snapshot, email_data) in sent.items():
+        email = BytesParser(policy=policy.default).parsebytes(email_data)
+        delivered_pdf = next(part for part in email.iter_attachments()).get_payload(
+            decode=True
+        )
+        approved = frozen_outputs[key]
+        output = recipient_outputs[key]
+        pdf = PdfReader(BytesIO(delivered_pdf))
+        text = "\n".join(page.extract_text() for page in pdf.pages)
+        assert approved["output_id"] == output["id"]
+        assert approved["frozen_sha256"] == sha256(delivered_pdf).hexdigest()
+        assert approved["frozen_size"] == len(delivered_pdf)
+        assert recipient_blob_facts[key] == (
+            approved["frozen_sha256"],
+            approved["frozen_size"],
+        )
+        assert email["To"] in {
+            "recipient@example.test",
+            "second-recipient@example.test",
+        }
+        assert "작성자: 김 보고서 작성자" in text
+        assert "검토 후 고정된 한글 PDF입니다." in text
+        if email["To"] == "recipient@example.test":
+            assert "RECIPIENT_A_PRIVATE_CONTENT" in text
+            assert "RECIPIENT_B_PRIVATE_CONTENT" not in text
+        else:
+            assert "RECIPIENT_B_PRIVATE_CONTENT" in text
+            assert "RECIPIENT_A_PRIVATE_CONTENT" not in text
+        body = email.get_body(preferencelist=("plain",)).get_content()
+        assert "RECIPIENT_A_PRIVATE_CONTENT" not in body
+        assert "RECIPIENT_B_PRIVATE_CONTENT" not in body
