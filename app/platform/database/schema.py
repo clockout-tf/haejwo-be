@@ -40,12 +40,36 @@ for name, spec in SPEC.items():
                 **(
                     {"server_default": "unspecified"}
                     if name == "absence_periods" and key == "absence_type"
+                    else {"server_default": "1"}
+                    if name == "organizations" and key == "revision"
                     else {}
                 ),
             )
         )
     sa.Table(name, metadata, *cols, *(sa.UniqueConstraint(*u) for u in spec["unique"]))
 CHECKS = {
+    "organizations": [
+        "revision >= 1",
+        "(retired_at IS NULL AND purge_due_at IS NULL) OR "
+        "(retired_at IS NOT NULL AND purge_due_at IS NOT NULL)",
+    ],
+    "team_purge_tasks": [
+        "status IN ('pending','running','failed','succeeded')",
+        "lease_epoch >= 0 AND attempt_count >= 0",
+        "(status = 'running' AND lease_owner IS NOT NULL AND lease_until IS NOT NULL) "
+        "OR (status <> 'running' AND lease_owner IS NULL AND lease_until IS NULL)",
+        "(status = 'succeeded' AND completed_at IS NOT NULL AND expires_at IS NOT NULL) "
+        "OR (status <> 'succeeded' AND completed_at IS NULL AND expires_at IS NULL)",
+    ],
+    "service_operator_audit_events": [
+        "actor_kind IN ('operator','deployment','unauthenticated','user')",
+        "outcome IN ('succeeded','denied','failed')",
+        "action IN ('teams_read','team_create','team_retire','membership_set',"
+        "'usage_read','members_read','user_lookup','team_backup_export','grant','revoke')",
+        "target_kind IS NULL OR target_kind IN ('team','user','grant')",
+        "(target_kind IS NULL AND target_id IS NULL) OR "
+        "(target_kind IS NOT NULL AND target_id IS NOT NULL)",
+    ],
     "credential_revocations": [
         "attempt_count BETWEEN 0 AND 3",
         "status IN ('pending','revoked','unconfirmed','not_supported')",
@@ -219,6 +243,17 @@ for name, required in ACTIVE_REQUIRED.items():
     )
 
 COMPOSITE_INDEXES = {
+    "team_purge_tasks": (
+        ("status", "purge_due_at"),
+        ("status", "lease_until"),
+        ("expires_at",),
+    ),
+    "service_operator_audit_events": (
+        ("created_at", "id"),
+        ("expires_at",),
+        ("actor_id", "created_at"),
+        ("target_kind", "target_id"),
+    ),
     "credential_revocations": (
         ("principal_digest", "status"),
         ("status", "next_attempt_at"),
