@@ -1,13 +1,13 @@
 openapi: 3.1.0
 info:
   title: 해줘 API 계약
-  version: 1.9.0
-  description: 요구사항 3.2 · API 1.10. 총 132 operation. 기존 삭제 API의 팀별 탈퇴 선택과 백업, 운영 소속 조회를 포함한다.
+  version: 1.10.0
+  description: 상세 기능 3.3 · API 1.11. 총 132 operation. 문서 추적 제한 사유와 마지막 원문 확인 성공 시각을 포함한다.
   x-document-info:
-    current_version: 1.9.0
+    current_version: 1.10.0
     updated_at: '2026-11-30'
     responsibility: HTTP 기계 판독 계약
-    basis: 요구사항 v3.2 · 유스케이스 v2.6 · 시스템 구조도 v2.11 · API v1.10
+    basis: 상세 기능 v3.3 · 유스케이스 v2.6 · 시스템 구조도 v2.12 · API v1.11
     status: 현행 설계 기준
 servers:
 - url: /api/v1
@@ -3286,7 +3286,7 @@ paths:
         추적: UC-01-10/11
 
 
-        처리: 허용 원본 검색/이력, DB 재인가.
+        처리: 허용 원본 검색/이력, DB 재인가. 소유자에게 문서별 추적 제한 사유와 마지막 원문 확인 성공 시각을 반환한다. 공유받은 문서에서는 두 값 모두 null이다.
 
 
         오류: x-error-codes의 HTTP 상태별 원인 코드. 실패 화면: 허용 원본 검색 결과를 갱신한다.'
@@ -3358,7 +3358,7 @@ paths:
         추적: UC-00-07, UC-01-11
 
 
-        처리: 중요 원본 추적 설정.
+        처리: tracked로 추적 설정을 변경하고 문서 목록과 같은 추적 정보를 반환한다. 설정 변경 자체는 원문 검사 성공으로 기록하지 않는다.
 
 
         오류: x-error-codes의 HTTP 상태별 원인 코드. 실패 화면: 원본 추적 설정과 원본 접근 상태를 확인한다.'
@@ -11808,6 +11808,20 @@ components:
         tracked:
           type: boolean
           description: 변경 감지 대상 지정 여부
+        tracking_reason:
+          anyOf:
+          - type: string
+            enum: [pc_offline, permission_required, integration_disconnected, cannot_verify]
+          - type: 'null'
+          readOnly: true
+          description: 현재 확인된 추적 제한 사유. PC 미접속, 원본 권한 부족, 연동 해제, 그 밖의 검사 실패·결과 미확정을 구분한다. 제한이 없거나 추적이 꺼졌거나 공유받은 문서이면 null.
+        last_successful_check_at:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          readOnly: true
+          description: 서버가 이 원본의 변경 여부를 마지막으로 확인한 UTC 시각. 같은 내용도 성공하면 갱신한다. 실패·결과 미확정·미접속이면 이전 값을 유지한다. 성공 기록이 없거나 공유받은 문서이면 null.
         source_id:
           anyOf:
           - type: string
@@ -11820,6 +11834,8 @@ components:
       - title
       - latest_version_id
       - tracked
+      - tracking_reason
+      - last_successful_check_at
       - source_id
       description: 원본 문서
     DocumentVersion:
@@ -16645,6 +16661,9 @@ x-request-body-policy:
   protected_mutations: 경로/쿼리 검증 후 본문 읽기 전에 세션·선택 계정·Origin·CSRF 검사, dispatch 및 TX 확정 시 재검사
   ops_json_max_bytes: 16384
 x-version-history:
+- version: 1.10.0
+  date: '2026-11-30'
+  change: Document 응답에 추적 제한 사유와 마지막 원문 확인 성공 시각 추가
 - version: 1.9.0
   date: '2026-11-30'
   change: 팀 revision 및 expected_revision 최솟값을 1로 통일
