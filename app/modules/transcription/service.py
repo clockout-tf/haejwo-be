@@ -16,12 +16,20 @@ if TYPE_CHECKING:
 
 
 def recording_dto(u: UnitOfWork, r: dict) -> dict:
+    chunks = u.rows("audio_chunks", recording_id=r["id"])
+    missing_ranges = r["missing_ranges"]
+    if r["expected_chunk_count"] is not None:
+        received = {chunk["seq"] for chunk in chunks}
+        missing_ranges = [
+            {"start": seq, "end": seq}
+            for seq in range(r["expected_chunk_count"])
+            if seq not in received
+        ]
     return dto(
         "Recording",
         r,
-        received_sequences=sorted(
-            c["seq"] for c in u.rows("audio_chunks", recording_id=r["id"])
-        ),
+        received_sequences=sorted(chunk["seq"] for chunk in chunks),
+        missing_ranges=missing_ranges,
     )
 
 
