@@ -1,6 +1,5 @@
 """임시 보고서 편집·검수 경합의 PostgreSQL 회귀 검증."""
 
-import os
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from threading import Barrier, Event
@@ -23,6 +22,7 @@ from app.platform.storage.files import LocalStorage
 from app.use_cases import review_flow
 from app.use_cases.review_flow import commit_edit
 from app.workers.engine import execute
+from tests.fixtures.pdf_fonts import nanum_font_paths
 
 
 class _TestRenderer:
@@ -202,6 +202,7 @@ def _dirty_draft(engine, seeded):
 
 
 def _runtime(tmp_path, database_url):
+    regular, bold = nanum_font_paths()
     config = Config(
         _env_file=None,
         app_env="test",
@@ -213,12 +214,8 @@ def _runtime(tmp_path, database_url):
         session_secret="test-secret",
         google_client_id="fixture-client",
         origin="http://testserver",
-        pdf_font_regular=os.environ.get(
-            "PDF_FONT_REGULAR", "/usr/share/fonts/truetype/nanum/NanumGothic.ttf"
-        ),
-        pdf_font_bold=os.environ.get(
-            "PDF_FONT_BOLD", "/usr/share/fonts/truetype/nanum/NanumGothicBold.ttf"
-        ),
+        pdf_font_regular=regular,
+        pdf_font_bold=bold,
     )
     return Runtime(config)
 

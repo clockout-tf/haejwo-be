@@ -15,6 +15,34 @@ sh scripts/run_integrated.sh
 
 백엔드 의존성은 Python 3.14.10과 `uv.lock`을 기준으로 합니다. 마이그레이션은 `alembic upgrade head`로 적용합니다. 테스트 외 환경에서는 실제 데이터베이스, 저장소, 인증 및 외부 서비스 설정이 필요하며 기본 테스트 Compose를 운영 환경으로 사용하지 않습니다.
 
+## PDF 글꼴
+
+PDF 기본 글꼴은 나눔고딕 일반·굵은 글꼴입니다. Linux와 Docker의 기본 경로는 `/usr/share/fonts/truetype/nanum/NanumGothic.ttf`와 `/usr/share/fonts/truetype/nanum/NanumGothicBold.ttf`입니다. Dockerfile은 `fonts-nanum` 패키지를 설치합니다.
+
+서버 시작 시 두 경로의 파일을 읽고 완성형 한글 음절(U+AC00–U+D7A3) 전체를 지원하는지 확인합니다. 다른 한글 글꼴도 `PDF_FONT_REGULAR`, `PDF_FONT_BOLD`로 명시해 전체 음절 범위를 지원하면 사용할 수 있습니다. 보고서에 선택한 글꼴이 지원하지 않는 문자가 있으면 해당 PDF 생성은 계속 차단됩니다.
+
+macOS에서는 나눔고딕 일반·굵은 글꼴을 저장소 밖의 `~/Library/Fonts`에 설치한 뒤 테스트 전에 경로를 지정합니다.
+
+```sh
+export PDF_FONT_REGULAR="$HOME/Library/Fonts/NanumGothic.ttf"
+export PDF_FONT_BOLD="$HOME/Library/Fonts/NanumGothicBold.ttf"
+```
+
+Linux 호스트에서는 `fonts-nanum`을 설치하면 기본 경로를 사용할 수 있습니다. Dockerfile에서 만든 이미지로 호스트 테스트용 글꼴 파일을 준비할 수도 있습니다.
+
+```sh
+docker build -t haejwo-font-source-image .
+mkdir -p "$HOME/.local/share/haejwo-fonts"
+docker create --name haejwo-font-source haejwo-font-source-image
+docker cp haejwo-font-source:/usr/share/fonts/truetype/nanum/NanumGothic.ttf "$HOME/.local/share/haejwo-fonts/NanumGothic.ttf"
+docker cp haejwo-font-source:/usr/share/fonts/truetype/nanum/NanumGothicBold.ttf "$HOME/.local/share/haejwo-fonts/NanumGothicBold.ttf"
+docker rm haejwo-font-source
+export PDF_FONT_REGULAR="$HOME/.local/share/haejwo-fonts/NanumGothic.ttf"
+export PDF_FONT_BOLD="$HOME/.local/share/haejwo-fonts/NanumGothicBold.ttf"
+```
+
+PDF 테스트는 두 경로가 실제 NanumGothic 일반·굵은 파일인지 확인합니다. 글꼴 파일이 없거나 다른 글꼴이면 테스트가 이유를 표시하고 실패합니다. 자동 대체나 건너뛰기는 하지 않습니다.
+
 ## 테스트
 
 DB가 필요한 테스트는 격리된 PostgreSQL을 사용합니다. 예를 들어 다음 명령으로 테스트 전용 DB를 실행하고 전체 테스트를 수행할 수 있습니다.

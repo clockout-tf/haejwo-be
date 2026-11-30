@@ -1,9 +1,7 @@
 """문서 추출의 구조와 원문 위치를 검증한다."""
 
 import base64
-import os
 from io import BytesIO
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -24,6 +22,7 @@ from app.modules.document.extraction import (
     pdfplumber_extract,
     txt_extract,
 )
+from tests.fixtures.pdf_fonts import nanum_font_paths
 
 
 def _docx_bytes() -> bytes:
@@ -40,25 +39,8 @@ def _docx_bytes() -> bytes:
     return stream.getvalue()
 
 
-def _korean_font_path() -> str | None:
-    return next(
-        (
-            path
-            for path in (
-                os.environ.get("PDF_FONT_REGULAR"),
-                "/usr/share/fonts/truetype/nanum/NanumGothic.ttf",
-                "/System/Library/Fonts/Supplemental/AppleGothic.ttf",
-            )
-            if path and Path(path).is_file()
-        ),
-        None,
-    )
-
-
 def _korean_pdf_bytes() -> bytes:
-    font_path = _korean_font_path()
-    if font_path is None:
-        pytest.skip("PDF_FONT_REGULAR 또는 한글 지원 글꼴이 필요함")
+    font_path, _ = nanum_font_paths()
     if "extraction-korean" not in pdfmetrics.getRegisteredFontNames():
         pdfmetrics.registerFont(TTFont("extraction-korean", font_path))
     stream = BytesIO()

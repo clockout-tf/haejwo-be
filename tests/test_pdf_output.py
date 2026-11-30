@@ -1,4 +1,3 @@
-import os
 from datetime import datetime, timezone
 from email import policy
 from email.parser import BytesParser
@@ -7,7 +6,6 @@ from io import BytesIO
 from types import SimpleNamespace
 from uuid import uuid4
 
-import pytest
 import sqlalchemy as sa
 from pypdf import PdfReader
 from reportlab.lib.pagesizes import A4
@@ -24,22 +22,11 @@ from app.platform.database.schema import metadata
 from app.platform.database.store import UnitOfWork
 from app.platform.storage.files import LocalStorage
 from app.use_cases.review_flow import approve as approve_report
-
-
-def korean_font_paths() -> tuple[str, str]:
-    regular = os.environ.get(
-        "PDF_FONT_REGULAR", "/usr/share/fonts/truetype/nanum/NanumGothic.ttf"
-    )
-    bold = os.environ.get(
-        "PDF_FONT_BOLD", "/usr/share/fonts/truetype/nanum/NanumGothicBold.ttf"
-    )
-    if not os.path.exists(regular) or not os.path.exists(bold):
-        pytest.fail("PDF_FONT_REGULAR와 PDF_FONT_BOLD에 한글 글꼴 경로를 지정하세요.")
-    return regular, bold
+from tests.fixtures.pdf_fonts import nanum_font_paths
 
 
 def test_한글_표_다페이지_pdf는_a4와_각_페이지_작성자를_포함한다():
-    regular, bold = korean_font_paths()
+    regular, bold = nanum_font_paths()
     renderer = PdfRenderer(regular, bold)
     rows = [
         [
@@ -134,7 +121,7 @@ def test_참조자_pdf_projection은_비공개_정보를_제외한다():
 
     projected = project_output(None, body, recipient)
     rendered_text = repr(projected)
-    regular, bold = korean_font_paths()
+    regular, bold = nanum_font_paths()
     pdf = PdfReader(
         BytesIO(
             PdfRenderer(regular, bold).render("참조 보고서", projected, "김 작성자")
@@ -156,7 +143,7 @@ def test_참조자_pdf_projection은_비공개_정보를_제외한다():
 def test_postgresql_검토_승인_pdf는_전달_시_같은_바이트를_사용한다(
     postgres_database_url, tmp_path
 ):
-    regular, bold = korean_font_paths()
+    regular, bold = nanum_font_paths()
     renderer = PdfRenderer(regular, bold)
     storage = LocalStorage(tmp_path)
     engine = sa.create_engine(postgres_database_url)

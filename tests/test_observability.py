@@ -1,6 +1,5 @@
 import json
 import logging
-import os
 from datetime import timedelta
 from time import monotonic
 from types import SimpleNamespace
@@ -27,6 +26,7 @@ from app.platform.observability import (
 )
 from app.workers.engine import execute
 from scripts.seed import seed
+from tests.fixtures.pdf_fonts import nanum_font_paths
 
 
 @pytest.fixture
@@ -227,6 +227,7 @@ def test_api에서_등록한_작업의_추적이_실제_워커까지_이어진�
     telemetry, postgres_database_url, tmp_path, caplog
 ):
     instance, spans, metrics = telemetry
+    regular, bold = nanum_font_paths()
     config = Config(
         _env_file=None,
         app_env="test",
@@ -237,12 +238,8 @@ def test_api에서_등록한_작업의_추적이_실제_워커까지_이어진�
         session_secret="test-secret",
         origin="http://testserver",
         cookie_secure=False,
-        pdf_font_regular=os.environ.get(
-            "PDF_FONT_REGULAR", "/usr/share/fonts/truetype/nanum/NanumGothic.ttf"
-        ),
-        pdf_font_bold=os.environ.get(
-            "PDF_FONT_BOLD", "/usr/share/fonts/truetype/nanum/NanumGothicBold.ttf"
-        ),
+        pdf_font_regular=regular,
+        pdf_font_bold=bold,
     )
     runtime = Runtime(config)
     runtime.telemetry = instance
