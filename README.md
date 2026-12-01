@@ -115,7 +115,7 @@ DB 테스트는 `127.0.0.1`의 `haejwo_test` 데이터베이스만 허용합니�
 
 - 현재 FastAPI는 동기 SQLAlchemy `Engine`과 `UnitOfWork`를 사용한다. DB를 사용하는 API 처리와 사전 인가·오류 감사·SSE 조회는 Starlette threadpool에서 실행한다. Celery Worker도 동기 DB 연결과 트랜잭션을 사용한다.
 - `run_db_transaction()`은 DB 작업만 포함하는 콜백을 트랜잭션으로 실행한다. PostgreSQL이 트랜잭션을 되돌렸다고 알리는 `40P01`(교착)과 `40001`(직렬화 실패)만 최대 세 번 시도한다. 연결 단절, 커밋 결과 불명확 및 그 밖의 DB 오류는 다시 실행하지 않는다.
-- `tests/test_issue10_database_access.py`는 PostgreSQL 실제 행 잠금 대기·커밋, `40P01`/`40001` 재시도와 롤백, 재시도 한도, 재시도 금지 오류, 커밋 연결 단절 및 threadpool DB 처리 중 이벤트 루프 진행을 확인한다. threadpool 검증은 API가 사용하는 실행 방식을 확인하며, 부하가 큰 상황의 threadpool 포화까지 검증하지는 않는다.
+- `tests/test_issue10_database_access.py`는 PostgreSQL 실제 행 잠금 대기·커밋, `40P01`/`40001` 재시도와 롤백, 재시도 한도, 재시도 금지 오류, 커밋 완료 후 연결 오류 모의 주입 및 threadpool DB 처리 중 이벤트 루프 진행을 확인한다. 커밋 오류는 연결을 실제로 끊은 시험이 아니라 DBAPI 커밋 성공 뒤 `connection_invalidated` 오류를 주입한 모의 시험이다. threadpool 검증은 API가 사용하는 실행 방식을 확인하며, 부하가 큰 상황의 threadpool 포화까지 검증하지는 않는다.
 - 설계 원본에는 아직 해석 차이가 있다. 기술 스택 문서는 SQLAlchemy의 asyncio 지원 구성을 선택 기술로 기재하고, 시스템 구조 문서는 동기 DB 사용을 추가 검증·개선 대상으로 남긴다. 위 구현·테스트 결과는 현재 동기+threadpool 방식의 동작 증거이며 두 문서 중 어느 설계를 확정할지는 결정하지 않는다. 동기 방식을 공식 채택해 문서에 반영할지, AsyncEngine 전환을 요구할지는 설계 원본 담당자의 결정이 필요하다.
 
 ## PR 병합 방식

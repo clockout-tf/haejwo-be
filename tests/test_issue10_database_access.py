@@ -1,13 +1,17 @@
 """PostgreSQL 트랜잭션 경계와 동기 DB 접근 회귀 테스트."""
 
 import asyncio
+from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack, contextmanager
 from threading import Barrier, Event, Thread
+from typing import Any
 
 import httpx
 import pytest
 import sqlalchemy as sa
 from sqlalchemy import event
+from sqlalchemy.engine import Engine
 from sqlalchemy.exc import DBAPIError, OperationalError
 
 from app.bootstrap import Runtime
@@ -17,6 +21,76 @@ from app.modules.auth.service import issue_session
 from app.platform.database.schema import metadata
 from app.platform.database.store import UnitOfWork, create_engine, run_db_transaction
 from scripts.seed import seed
+
+
+@contextmanager
+def _blocked_users_table(
+    database: Engine, runtime: Runtime
+) -> Iterator[dict[str, Any]]:
+    with ExitStack() as cleanup:
+        users_query_started = Event()
+
+        def observe_users_query(
+            _conn, _cursor, statement, _parameters, _context, _many
+        ):
+            if "from users" in statement.lower():
+                users_query_started.set()
+
+        event.listen(runtime.engine, "before_cursor_execute", observe_users_query)
+        cleanup.callback(
+            event.remove, runtime.engine, "before_cursor_execute", observe_users_query
+        )
+
+        blocker = database.connect()
+        cleanup.callback(blocker.close)
+        blocker_transaction = blocker.begin()
+
+        def rollback_blocker():
+            if blocker_transaction.is_active:
+                try:
+                    blocker_transaction.rollback()
+                except DBAPIError:
+                    if not blocker.invalidated:
+                        raise
+
+        cleanup.callback(rollback_blocker)
+        blocker_pid = blocker.exec_driver_sql("SELECT pg_backend_pid()").scalar_one()
+        blocker.exec_driver_sql("LOCK TABLE users IN ACCESS EXCLUSIVE MODE")
+        health_requested = Event()
+        health_completed = Event()
+        forced_unlock = Event()
+
+        def release_lock_if_event_loop_stalls():
+            if health_requested.wait(timeout=5) and not health_completed.wait(
+                timeout=2
+            ):
+                forced_unlock.set()
+                with database.begin() as control:
+                    control.execute(
+                        sa.text("SELECT pg_terminate_backend(:pid)"),
+                        {"pid": blocker_pid},
+                    )
+
+        watchdog = Thread(target=release_lock_if_event_loop_stalls, daemon=True)
+        watchdog.start()
+
+        def stop_watchdog():
+            health_requested.set()
+            health_completed.set()
+            watchdog.join(timeout=3)
+            assert not watchdog.is_alive()
+
+        cleanup.callback(stop_watchdog)
+        yield {
+            "blocker": blocker,
+            "blocker_transaction": blocker_transaction,
+            "forced_unlock": forced_unlock,
+            "health_completed": health_completed,
+            "health_requested": health_requested,
+            "listener": observe_users_query,
+            "users_query_started": users_query_started,
+            "watchdog": watchdog,
+        }
 
 
 @pytest.fixture
@@ -208,18 +282,18 @@ def test_postgresql_serializable_경합은_충돌_트랜잭션을_재실행한�
         )
 
 
-def test_commit_시_연결이_끊기면_결과가_불명확하므로_재실행하지_않는다(database):
+def test_commit_완료후_연결오류_모의주입시_콜백을_재실행하지_않는다(database):
     attempts = 0
 
     def fail_after_database_commit(connection):
         if not connection.info.pop("issue10_drop_commit_ack", False):
             return
-        # DBAPI 수준에서 PostgreSQL 커밋을 완료한 뒤 응답 유실을 주입한다.
+        # DBAPI 수준에서 PostgreSQL 커밋을 완료한 뒤 연결 오류를 모의 주입한다.
         connection.connection.driver_connection.commit()
         raise OperationalError(
             "COMMIT",
             None,
-            OSError("테스트용 커밋 응답 유실"),
+            OSError("테스트용 커밋 후 연결 오류"),
             connection_invalidated=True,
         )
 
@@ -268,63 +342,68 @@ async def test_실제_api의_동기_DB_대기_중_다른_api_요청은_응답한
         origin="http://testserver",
         cookie_secure=False,
     )
-    runtime = Runtime(config)
-    app = create_app(config)
-    app.state.runtime = runtime
-    users_query_started = Event()
-
-    def observe_users_query(_conn, _cursor, statement, _parameters, _context, _many):
-        if "from users" in statement.lower():
-            users_query_started.set()
-
-    event.listen(runtime.engine, "before_cursor_execute", observe_users_query)
-
-    blocker = database.connect()
-    blocker_transaction = blocker.begin()
-    blocker_pid = blocker.exec_driver_sql("SELECT pg_backend_pid()").scalar_one()
-    blocker.exec_driver_sql("LOCK TABLE users IN ACCESS EXCLUSIVE MODE")
-    health_requested = Event()
-    health_completed = Event()
-    forced_unlock = Event()
-
-    def release_lock_if_event_loop_stalls():
-        if health_requested.wait(timeout=5) and not health_completed.wait(timeout=2):
-            forced_unlock.set()
-            with database.begin() as control:
-                control.execute(
-                    sa.text("SELECT pg_terminate_backend(:pid)"),
-                    {"pid": blocker_pid},
+    with ExitStack() as cleanup:
+        runtime = Runtime(config)
+        cleanup.callback(runtime.engine.dispose)
+        cleanup.callback(runtime.telemetry.shutdown)
+        app = create_app(config)
+        app.state.runtime = runtime
+        with _blocked_users_table(database, runtime) as probe:
+            async with httpx.AsyncClient(
+                transport=httpx.ASGITransport(app=app), base_url="http://testserver"
+            ) as client:
+                client.cookies.set("haejwo_session", session_token)
+                me_request = asyncio.create_task(client.get("/api/v1/me"))
+                assert await asyncio.to_thread(
+                    probe["users_query_started"].wait, timeout=3
                 )
+                assert not me_request.done()
 
-    watchdog = Thread(target=release_lock_if_event_loop_stalls, daemon=True)
-    watchdog.start()
+                probe["health_requested"].set()
+                health_response = await client.get("/api/v1/health")
+                probe["health_completed"].set()
+                assert health_response.status_code == 200
+                assert not me_request.done()
 
+                probe["blocker_transaction"].commit()
+                me_response = await me_request
+                assert me_response.status_code == 200
+                assert not probe["forced_unlock"].is_set()
+
+
+def test_api_잠금_준비후_오류가나도_리소스와_잠금을_정리한다(database, tmp_path):
+    metadata.create_all(database)
+    config = Config(
+        _env_file=None,
+        app_env="test",
+        use_test_adapters=True,
+        database_url=database.url.render_as_string(hide_password=False),
+        document_index_backend="memory",
+        storage_dir=tmp_path,
+        session_secret="issue10-test-session-secret",
+        origin="http://testserver",
+        cookie_secure=False,
+    )
+
+    runtime = Runtime(config)
+    probe = None
     try:
-        async with httpx.AsyncClient(
-            transport=httpx.ASGITransport(app=app), base_url="http://testserver"
-        ) as client:
-            client.cookies.set("haejwo_session", session_token)
-            me_request = asyncio.create_task(client.get("/api/v1/me"))
-            assert await asyncio.to_thread(users_query_started.wait, timeout=3)
-            assert not me_request.done()
+        with pytest.raises(RuntimeError, match="injected setup failure"):
+            with _blocked_users_table(database, runtime) as probe:
+                raise RuntimeError("injected setup failure")
 
-            health_requested.set()
-            health_response = await client.get("/api/v1/health")
-            health_completed.set()
-            assert health_response.status_code == 200
-            assert not me_request.done()
-
-            blocker_transaction.commit()
-            me_response = await me_request
-            assert me_response.status_code == 200
-            assert not forced_unlock.is_set()
+        with database.begin() as connection:
+            connection.exec_driver_sql(
+                "LOCK TABLE users IN ACCESS EXCLUSIVE MODE NOWAIT"
+            )
+        assert probe["blocker"].closed
+        assert not probe["blocker_transaction"].is_active
+        assert not probe["watchdog"].is_alive()
+        assert not event.contains(
+            runtime.engine,
+            "before_cursor_execute",
+            probe["listener"],
+        )
     finally:
-        health_requested.set()
-        health_completed.set()
-        if blocker_transaction.is_active:
-            blocker_transaction.rollback()
-        blocker.close()
-        watchdog.join(timeout=3)
-        event.remove(runtime.engine, "before_cursor_execute", observe_users_query)
         runtime.telemetry.shutdown()
         runtime.engine.dispose()
