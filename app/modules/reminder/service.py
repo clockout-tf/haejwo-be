@@ -188,6 +188,7 @@ def reopen_after_absence(
     request: dict[str, Any],
     *,
     previous: dict[str, Any] | None = None,
+    alert_exclusion_released: bool = False,
 ) -> None:
     """Give an open request a fresh view opportunity after an absence ends.
 
@@ -211,9 +212,17 @@ def reopen_after_absence(
     if (
         request["status"] == "open"
         and not c["confirmed_at"]
-        and c["opportunity_at"] is None
+        and (
+            c["opportunity_at"] is None or c["exclusion_reason"] == "manual_correction"
+        )
         and not excluded(u, c["user_id"])
-        and ended_absence_since_last_notice(u, c["user_id"], request)
+        and (
+            ended_absence_since_last_notice(u, c["user_id"], request)
+            or (
+                c["exclusion_reason"] == "manual_correction"
+                and alert_exclusion_released
+            )
+        )
     ):
         if (
             request["next_notify_at"] is None
@@ -266,7 +275,9 @@ def ended_absence_since_last_notice(
     )
 
 
-def refresh_confirmations(u: UnitOfWork, actor: str) -> None:
+def refresh_confirmations(
+    u: UnitOfWork, actor: str, *, alert_exclusion_released: bool = False
+) -> None:
     for c in u.rows("confirmation_records", user_id=actor):
         request = u.one("requests", id=c["request_id"])
         if not request:
@@ -290,7 +301,11 @@ def refresh_confirmations(u: UnitOfWork, actor: str) -> None:
                 c = u.get("confirmation_records", c["id"])
         recompute_confirmation(u, c, request)
         reopen_after_absence(
-            u, u.get("confirmation_records", c["id"]), request, previous=c
+            u,
+            u.get("confirmation_records", c["id"]),
+            request,
+            previous=c,
+            alert_exclusion_released=alert_exclusion_released,
         )
 
 

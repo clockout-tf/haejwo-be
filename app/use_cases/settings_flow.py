@@ -33,8 +33,10 @@ def delete_absence(
 def admin_exclude(
     u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime
 ) -> dict:
+    target = b["user_id"]
     result = settings.admin_exclude(u, a, b, p, q, app)
-    refresh_confirmations(u, b["user_id"])
+    exclusion_released = result.pop("_alert_exclusion_released")
+    refresh_confirmations(u, target, alert_exclusion_released=exclusion_released)
     return result
 
 

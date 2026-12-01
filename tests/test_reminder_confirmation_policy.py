@@ -617,6 +617,245 @@ def test_전체_알림_제외중_명시적_미확인_재정정은_거부한다(c
         assert current["exclusion_reason"] == "manual_correction"
 
 
+@pytest.mark.parametrize("classification", ["unavailable", "excluded"])
+@pytest.mark.parametrize("transition", ["absence", "exclusion", "both"])
+def test_수동_정정된_요청은_부재_복귀와_전체_제외_해제_후_새_기회를_받는다(
+    case, classification, transition
+):
+    engine, ids = case
+    with engine.begin() as connection:
+        u = UnitOfWork(connection)
+        start = u.timestamp
+        deadline = start + timedelta(hours=8)
+        request, confirmation = request_for(u, ids["recipient"], deadline)
+        view(u, ids["recipient"], request)
+        reminder.correct(
+            u,
+            ids["admin"],
+            {"classification": classification, "reason": "접근 제한 정정"},
+            {"org_id": ids["org"], "confirmation_id": confirmation["id"]},
+            {},
+            None,
+        )
+        corrected = u.get("confirmation_records", confirmation["id"])
+        correction = (
+            corrected["corrected_by"],
+            corrected["corrected_at"],
+            corrected["correction_reason"],
+        )
+        with_absence = transition in {"absence", "both"}
+        with_exclusion = transition in {"exclusion", "both"}
+        if with_absence:
+            absence = settings_flow.create_absence(
+                u,
+                ids["recipient"],
+                {
+                    "start_at": (start + timedelta(minutes=30)).isoformat(),
+                    "end_at": (start + timedelta(hours=2)).isoformat(),
+                    "timezone": "UTC",
+                    "absence_type": "half_day",
+                },
+                {},
+                {},
+                None,
+            )
+        u.change(
+            "requests", {"id": request["id"]}, next_notify_at=start + timedelta(hours=5)
+        )
+        u.add(
+            "notification_deliveries",
+            request_id=request["id"],
+            channel="web",
+            notification_key=f"web:{uuid4()}",
+            status="pending",
+            planned_at=start,
+        )
+
+        u.timestamp = start + timedelta(hours=1)
+        if with_exclusion:
+            settings_flow.admin_exclude(
+                u,
+                ids["admin"],
+                {"user_id": ids["recipient"], "excluded": True, "reason": "알림 제외"},
+                {"org_id": ids["org"]},
+                {},
+                None,
+            )
+        reminder.tick(u)
+        notices = u.rows("notification_deliveries", request_id=request["id"])
+        assert len(notices) == 1 and notices[0]["status"] == "suppressed"
+
+        u.timestamp = start + timedelta(hours=3)
+        if with_absence:
+            settings_flow.update_absence(
+                u,
+                ids["admin"],
+                {
+                    "start_at": (start + timedelta(minutes=30)).isoformat(),
+                    "end_at": (start + timedelta(hours=2)).isoformat(),
+                    "timezone": "UTC",
+                    "absence_type": "half_day",
+                },
+                {
+                    "org_id": ids["org"],
+                    "user_id": ids["recipient"],
+                    "absence_id": absence["id"],
+                },
+                {},
+                None,
+            )
+        if with_exclusion:
+            if with_absence:
+                reminder.tick(u)
+                assert (
+                    len(u.rows("notification_deliveries", request_id=request["id"]))
+                    == 1
+                )
+            settings_flow.admin_exclude(
+                u,
+                ids["admin"],
+                {"user_id": ids["recipient"], "excluded": False, "reason": "해제"},
+                {"org_id": ids["org"]},
+                {},
+                None,
+            )
+        current = u.get("confirmation_records", confirmation["id"])
+        current_request = u.get("requests", request["id"])
+        assert current["classification"] == classification
+        assert current["exclusion_reason"] == "manual_correction"
+        assert (
+            current["corrected_by"],
+            current["corrected_at"],
+            current["correction_reason"],
+        ) == correction
+        assert current_request["deadline_at"] == deadline
+        assert current_request["next_notify_at"] <= u.timestamp
+
+        reminder.tick(u)
+        pending = u.rows(
+            "notification_deliveries",
+            request_id=request["id"],
+            channel="web",
+            status="pending",
+        )
+        assert len(pending) == 1
+        assert pending[0]["planned_at"] == u.timestamp
+        current = u.get("confirmation_records", confirmation["id"])
+        assert current["classification"] == classification
+        assert current["exclusion_reason"] == "manual_correction"
+        assert (
+            current["corrected_by"],
+            current["corrected_at"],
+            current["correction_reason"],
+        ) == correction
+
+        u.timestamp += timedelta(minutes=1)
+        reminder.tick(u)
+        pending = u.rows(
+            "notification_deliveries",
+            request_id=request["id"],
+            channel="web",
+            status="pending",
+        )
+        assert len(pending) == 1
+
+        view(u, ids["recipient"], request)
+        current = u.get("confirmation_records", confirmation["id"])
+        assert current["classification"] == "unavailable"
+        assert current["exclusion_reason"] is None
+        assert current["opportunity_at"] == u.timestamp
+        assert current["corrected_by"] == correction[0]
+        assert current["corrected_at"] == correction[1]
+        assert current["correction_reason"] == correction[2]
+        assert u.get("requests", request["id"])["deadline_at"] == deadline
+
+
+def test_같은_시각의_전체_제외_설정과_해제도_수동_정정_재알림을_예약한다(case):
+    engine, ids = case
+    with engine.begin() as connection:
+        u = UnitOfWork(connection)
+        start = u.timestamp
+        u.timestamp += timedelta(minutes=1)
+        settings_flow.admin_exclude(
+            u,
+            ids["admin"],
+            {"user_id": ids["recipient"], "excluded": True, "reason": "알림 제외 설정"},
+            {"org_id": ids["org"]},
+            {},
+            None,
+        )
+        request, confirmation = request_for(
+            u, ids["recipient"], start + timedelta(hours=8)
+        )
+        reminder.correct(
+            u,
+            ids["admin"],
+            {"classification": "excluded", "reason": "수동 정정"},
+            {"org_id": ids["org"], "confirmation_id": confirmation["id"]},
+            {},
+            None,
+        )
+        u.change(
+            "requests", {"id": request["id"]}, next_notify_at=start + timedelta(hours=5)
+        )
+        settings_flow.admin_exclude(
+            u,
+            ids["admin"],
+            {
+                "user_id": ids["recipient"],
+                "excluded": False,
+                "reason": "알림 제외 해제",
+            },
+            {"org_id": ids["org"]},
+            {},
+            None,
+        )
+
+        events = u.rows(
+            "settings_change_records",
+            user_id=ids["recipient"],
+            kind="alert_exclusion",
+        )
+        assert events[0]["created_at"] == events[1]["created_at"]
+        assert request["created_at"] == events[0]["created_at"]
+        current = u.get("confirmation_records", confirmation["id"])
+        assert current["classification"] == "excluded"
+        assert current["exclusion_reason"] == "manual_correction"
+        assert u.get("requests", request["id"])["next_notify_at"] == u.timestamp
+
+        reminder.tick(u)
+        pending = u.rows(
+            "notification_deliveries",
+            request_id=request["id"],
+            channel="web",
+            status="pending",
+        )
+        assert len(pending) == 1
+        next_notify_at = u.get("requests", request["id"])["next_notify_at"]
+
+        settings_flow.admin_exclude(
+            u,
+            ids["admin"],
+            {"user_id": ids["recipient"], "excluded": False, "reason": "반복 해제"},
+            {"org_id": ids["org"]},
+            {},
+            None,
+        )
+        assert u.get("requests", request["id"])["next_notify_at"] == next_notify_at
+        reminder.tick(u)
+        assert (
+            len(
+                u.rows(
+                    "notification_deliveries",
+                    request_id=request["id"],
+                    channel="web",
+                    status="pending",
+                )
+            )
+            == 1
+        )
+
+
 def test_다른_팀_관리자와_일반_사용자는_타인_확인_기록을_볼_수_없다(case):
     engine, ids = case
     with engine.begin() as connection:
