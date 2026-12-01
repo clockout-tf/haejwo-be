@@ -1,13 +1,13 @@
 openapi: 3.1.0
 info:
   title: 해줘 API 계약
-  version: 1.10.0
-  description: 상세 기능 3.3 · API 1.11. 총 132 operation. 문서 추적 제한 사유와 마지막 원문 확인 성공 시각을 포함한다.
+  version: 1.11.1
+  description: 개인별 AI 사용량과 팀별 저장량을 구분한 HTTP 설계 계약. 총 133 operation. 운영 API의 구현·런타임 인수 검증은 미완료다.
   x-document-info:
-    current_version: 1.10.0
-    updated_at: '2026-11-30'
+    current_version: 1.11.1
+    updated_at: '2026-12-01'
     responsibility: HTTP 기계 판독 계약
-    basis: 상세 기능 v3.3 · 유스케이스 v2.6 · 시스템 구조도 v2.12 · API v1.11
+    basis: 상세 기능 · 유스케이스 · 시스템 구조도 · API v1.13 · ADR-018
     status: 현행 설계 기준
 servers:
 - url: /api/v1
@@ -9900,24 +9900,22 @@ paths:
         '500':
         - INTERNAL_ERROR
       x-ui-error-action: 가입·소속 결과와 운영 감사 상태를 확인하고 이메일은 다시 필요할 때만 입력한다.
-  /ops/usage:
+  /ops/users/{user_id}/ai-usage:
     get:
+      x-ui-refresh-policy: 최초 진입·화면 새로고침·브라우저 새로고침 시 요청한다. 사용자와 기간 변경은 다음 새로고침에 적용하고 주기적 자동 조회는 하지 않는다.
       tags:
       - 서비스 운영 관리
-      summary: 팀별 AI·저장소 사용량 조회
-      description: '권한: 활성 세션과 독립 서비스 관리자 grant. UC-07-04/05, AT-40. org_id 생략은 최초부터 미귀속인 행만 의미. 존재하지 않는 팀 404. UTC [period_start,period_end),
-        최대 31일, 종료≤as_of, 시작≥as_of−90일. AI는 시작 시각과 유효한 시도 기준, 저장소는 동일 DB 스냅샷 현재치. 확인 비용·미정산 예약·unknown 분리. 소속 변경은 발생 당시 귀속을 바꾸지
-        않는다. retired 팀은 purge_due_at까지 조회할 수 있고 팀 정리 후 `purged` 귀속은 팀·미귀속 집계에서 제외한다. 조회·변경·거절을 감사하며 감사 실패 시 응답/변경을 차단한다.'
-      operationId: getOpsUsage
+      summary: 개인별 AI 사용량 조회
+      description: '활성 세션과 독립 서비스 관리자 권한을 검사한다. 지정된 활성 사용자에게 귀속된 AI 시도만 집계하며 팀별 AI 합계는 제공하지 않는다. 기간은 시작 < 종료인 UTC [period_start,period_end), 최대 31일 및 as_of 기준 최근 90일이며 종료는 as_of 이내다. 기간에 소유자를 복구할 수 없는 유효한 confirmed/reserved/unknown AI 시도가 있으면 모든 사용자 조회에 coverage=partial을 반환한다. 확정 비용과 미정산 예약 비용 및 미확인 건수를 구분한다. 금액은 정수 마이크로 USD이며 화면은 미국 달러로 표시한다. 조회·거절을 감사하고 감사 실패 시 응답하지 않는다. 원문·이름·이메일은 제공하지 않는다.'
+      operationId: getOpsUserAiUsage
       parameters:
       - $ref: '#/components/parameters/HeaderExpectedUser'
-      - name: org_id
-        in: query
-        required: false
+      - name: user_id
+        in: path
+        required: true
         schema:
           type: string
           format: uuid
-        description: 팀 ID; 생략하면 미귀속 그룹만 조회
       - name: period_start
         in: query
         required: true
@@ -9930,6 +9928,82 @@ paths:
         schema:
           type: string
           format: date-time
+      responses:
+        '200':
+          description: 사용자별 AI 사용량
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, request_id, server_time]
+                properties:
+                  data:
+                    $ref: '#/components/schemas/OpsUserAiUsage'
+                  request_id:
+                    type: string
+                    format: uuid
+                  server_time:
+                    type: string
+                    format: date-time
+                  state_version:
+                    type: integer
+                    format: int64
+                additionalProperties: false
+              example:
+                data:
+                  user_id: 11111111-1111-4111-8111-111111111111
+                  period_start: '2026-11-01T00:00:00Z'
+                  period_end: '2026-12-01T00:00:00Z'
+                  as_of: '2026-12-01T01:00:00Z'
+                  coverage: complete
+                  ai:
+                    confirmed_input_tokens: 1000
+                    confirmed_output_tokens: 500
+                    confirmed_cost_microusd: 250000
+                    reserved_cost_microusd: 50000
+                    unknown_attempt_count: 1
+                request_id: 22222222-2222-4222-8222-222222222222
+                server_time: '2026-12-01T01:00:00Z'
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+              description: 운영 데이터 캐시 금지
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '500':
+          $ref: '#/components/responses/Error500'
+      x-error-codes:
+        '401': [AUTH_REQUIRED, SESSION_EXPIRED]
+        '403': [ACCESS_DENIED]
+        '404': [RESOURCE_NOT_FOUND]
+        '422': [VALIDATION_ERROR]
+        '500': [INTERNAL_ERROR]
+      x-ui-error-action: 사용자와 기간, 서비스 관리자 권한 및 운영 감사 상태를 확인한다.
+  /ops/usage:
+    get:
+      x-ui-refresh-policy: 최초 진입·화면 새로고침·브라우저 새로고침 시 요청한다. 팀 변경은 다음 새로고침에 적용하고 주기적 자동 조회는 하지 않는다.
+      tags:
+      - 서비스 운영 관리
+      summary: 팀별 저장소 사용량 조회
+      description: '활성 세션과 독립 서비스 관리자 권한을 검사한다. org_id 생략은 최초 미귀속 저장 기록만 의미한다. 존재하지 않는 팀은 404다. 저장량은 as_of 시각의 유효 논리 참조와 예약을 기준으로 한다. retired 팀은 purge_due_at까지 조회하며 정리 후 purged 귀속은 팀·미귀속 집계에서 제외한다. 조회·거절을 감사하고 감사 실패 시 응답하지 않는다.'
+      operationId: getOpsUsage
+      parameters:
+      - $ref: '#/components/parameters/HeaderExpectedUser'
+      - name: org_id
+        in: query
+        required: false
+        schema:
+          type: string
+          format: uuid
+        description: 팀 ID; 생략하면 미귀속 그룹만 조회
       responses:
         '200':
           description: 운영 조회 또는 변경 확정
@@ -15702,9 +15776,37 @@ components:
       - used_bytes
       - reserved_bytes
       additionalProperties: false
+    OpsUserAiUsage:
+      type: object
+      description: 사용자 한 명의 기간별 AI 사용량. 팀별 합계와 개인 업무 원문은 포함하지 않는다.
+      properties:
+        user_id:
+          type: string
+          format: uuid
+          description: 조회한 활성 사용자 ID
+        period_start:
+          type: string
+          format: date-time
+          description: 조회 기간 시작 포함
+        period_end:
+          type: string
+          format: date-time
+          description: 조회 기간 종료 미포함
+        as_of:
+          type: string
+          format: date-time
+          description: UTC DB 집계 기준 시각
+        coverage:
+          type: string
+          enum: [complete, partial]
+          description: 조회 기간의 개인 귀속 완전성; 부분 집계는 추측해 배분하지 않는다.
+        ai:
+          $ref: '#/components/schemas/OpsAiUsage'
+      required: [user_id, period_start, period_end, as_of, coverage, ai]
+      additionalProperties: false
     OpsUsage:
       type: object
-      description: 팀 또는 미귀속의 사용량
+      description: 팀 또는 미귀속의 저장량
       properties:
         org_id:
           type:
@@ -15712,28 +15814,15 @@ components:
           - 'null'
           description: 팀 ID; 미귀속이면 null
           format: uuid
-        period_start:
-          type: string
-          description: AI 조회 기간 시작 포함
-          format: date-time
-        period_end:
-          type: string
-          description: AI 조회 기간 종료 미포함
-          format: date-time
         as_of:
           type: string
           description: UTC DB 집계 기준 시각
           format: date-time
-        ai:
-          $ref: '#/components/schemas/OpsAiUsage'
         storage:
           $ref: '#/components/schemas/OpsStorageUsage'
       required:
       - org_id
-      - period_start
-      - period_end
       - as_of
-      - ai
       - storage
       additionalProperties: false
   responses:
@@ -16661,6 +16750,12 @@ x-request-body-policy:
   protected_mutations: 경로/쿼리 검증 후 본문 읽기 전에 세션·선택 계정·Origin·CSRF 검사, dispatch 및 TX 확정 시 재검사
   ops_json_max_bytes: 16384
 x-version-history:
+- version: 1.11.1
+  date: '2026-12-01'
+  change: 운영 사용량 조회 시점 명시
+- version: 1.11.0
+  date: '2026-12-01'
+  change: 개인 AI 사용량과 팀 저장량 조회를 분리하고 USD 표시 및 귀속 완전성 추가
 - version: 1.10.0
   date: '2026-11-30'
   change: Document 응답에 추적 제한 사유와 마지막 원문 확인 성공 시각 추가
