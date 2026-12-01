@@ -13,7 +13,9 @@ from app.modules.reminder.service import (
     record_notification_failure,
     record_reconciled_notification,
     refresh_confirmations,
+    request_dto,
     requests_for_subject,
+    set_preference,
     tick,
 )
 
@@ -31,5 +33,7 @@ __all__ = [
     "record_notification_failure",
     "record_reconciled_notification",
     "refresh_confirmations",
+    "request_dto",
+    "set_preference",
     "tick",
 ]

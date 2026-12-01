@@ -2,10 +2,37 @@
 
 import ast
 import inspect
+from importlib import import_module
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 MODULE_ROOT = ROOT / "app" / "modules"
+
+
+def test_호출하는_업무_공개_기능은_실제로_사용할_수_있다() -> None:
+    modules = {path.name for path in MODULE_ROOT.iterdir() if path.is_dir()}
+    violations = []
+    for path in (ROOT / "app").rglob("*.py"):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        aliases = {}
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ImportFrom) and node.module == "app.modules":
+                aliases.update(
+                    (alias.asname or alias.name, alias.name)
+                    for alias in node.names
+                    if alias.name in modules
+                )
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name):
+                module_name = aliases.get(node.value.id)
+                if module_name and not hasattr(
+                    import_module(f"app.modules.{module_name}"), node.attr
+                ):
+                    violations.append(
+                        f"{path.relative_to(ROOT)}:{node.lineno} "
+                        f"{module_name}.{node.attr}"
+                    )
+    assert not violations, "\n".join(violations)
 
 
 def _module_dependencies() -> dict[str, set[str]]:

@@ -102,6 +102,7 @@ from app.modules.workflow.service import (
     schedule_occurrences_for_schedule,
     service_ai_usage,
     set_job_error_info,
+    start,
     target_jobs,
     update_job_input_ref,
     workflow_by_id,
@@ -211,5 +212,6 @@ __all__ = [
     "owned_pc_command",
     "pc_commands_for_job",
     "set_job_error_info",
+    "start",
     "update_job_input_ref",
 ]
