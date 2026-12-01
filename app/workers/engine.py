@@ -3,11 +3,31 @@ from typing import Any, Literal
 
 from app.bootstrap import Runtime
 from app.core.exceptions import AppError, require
-from app.modules.delivery.service import prepare_send, render_send, send_snapshot
-from app.modules.lifecycle.deletion import execute_purge
-from app.modules.lifecycle.service import execute_prepare as backup_job
-from app.modules.reminder.service import tick as reminder_tick
-from app.modules.workflow.jobs import (
+from app.modules.delivery import (
+    execute_check,
+    execute_store,
+    prepare_send,
+    record_send_failure,
+    record_storage_failure,
+    render_send,
+    send_snapshot,
+)
+from app.modules.document import record_input_failure
+from app.modules.lifecycle import (
+    backup_package_for_revision,
+    ensure_package,
+    execute_purge,
+    owned_backup_package,
+    record_backup_check,
+    record_purge_failure,
+)
+from app.modules.lifecycle import (
+    execute_prepare as backup_job,
+)
+from app.modules.reminder import (
+    record_notification_failure,
+)
+from app.modules.workflow import (
     EXTERNAL,
     block_job_run,
     claim_job,
@@ -15,19 +35,13 @@ from app.modules.workflow.jobs import (
     limits,
     live_job,
     mark_job_published,
+    record_external_effect_start,
+    record_external_receipt,
     record_send_start,
     recover_expired_jobs,
     renewal,
     reserve_dispatch_jobs,
     success,
-)
-from app.modules.workflow.jobs import JOB_LIMITS as JOB_LIMITS
-from app.modules.workflow.jobs import first_check as first_check
-from app.modules.workflow.jobs import renew as renew
-from app.modules.workflow.jobs import renew_lease as renew_lease
-from app.modules.workflow.service import (
-    record_external_effect_start,
-    record_external_receipt,
 )
 from app.platform.database.store import UnitOfWork, run_db_transaction, utc
 from app.use_cases.delivery_flow import finalize_send
@@ -76,27 +90,17 @@ def update_failure_target(
     """Coordinate target-specific failure within the caller's transaction."""
     kind = job["kind"]
     if kind == "send_message":
-        from app.modules.delivery.service import record_send_failure
-
         record_send_failure(u, job["target_id"], status, info["code"])
     elif kind == "notify":
-        from app.modules.reminder.service import record_notification_failure
-
         record_notification_failure(u, job["target_id"], status, info["code"])
     elif kind == "store_backup":
-        from app.modules.delivery.storage_jobs import record_storage_failure
-
         record_storage_failure(u, job["target_id"], status, info["code"])
     elif kind == "purge_data":
-        from app.modules.lifecycle.deletion import record_purge_failure
-
         record_purge_failure(u, job["target_id"], status)
     elif status not in {"pending", "retry_wait"}:
         if job["input_ref"].get("discover"):
             block_job_run(u, job["run_id"], "input_collection")
         elif kind in {"extract_document", "collect_document"}:
-            from app.modules.document.service import record_input_failure
-
             record_input_failure(u, job["target_id"], info)
         elif (
             kind in {"generate_report", "check_report"}
@@ -107,7 +111,7 @@ def update_failure_target(
                 "AI_COST_LIMIT",
                 "AI_INPUT_LIMIT",
             }:
-                from app.modules.report import service as report
+                from app.modules import report
 
                 report.fail_check_for_limit(u, job, info["code"])
             if not job["input_ref"].get("edit_session_id") and not job["input_ref"].get(
@@ -176,29 +180,25 @@ def _execute_claimed(runtime, j, before_claim):
 
             execute_index(runtime, j)
         elif j["kind"] == "track_document":
-            from app.modules.document.tracking import execute as track_execute
+            from app.modules.document import execute
 
-            track_execute(runtime, j)
+            execute(runtime, j)
         elif j["kind"] == "notify":
             from app.modules.reminder.channel_jobs import execute_notify
 
             started = True
             execute_notify(runtime, j)
         elif j["kind"] == "store_backup":
-            from app.modules.delivery.storage_jobs import execute_store
-
             started = True
-            from app.modules.lifecycle.service import ensure_package
-
-            execute_store(runtime, j, ensure_package)
+            execute_store(runtime, j, ensure_package, backup_package_for_revision)
         elif j["kind"] == "check_backup":
-            from app.modules.delivery.storage_jobs import execute_check
-            from app.modules.lifecycle.service import (
+            execute_check(
+                runtime,
+                j,
                 ensure_package,
                 record_backup_check,
+                owned_backup_package,
             )
-
-            execute_check(runtime, j, ensure_package, record_backup_check)
         elif j["kind"] == "send_message":
             with runtime.engine.begin() as conn:
                 u = UnitOfWork(conn)
@@ -293,7 +293,7 @@ def _execute_claimed(runtime, j, before_claim):
         elif j["kind"] == "prepare_backup":
             backup_job(runtime, j)
         elif j["kind"] == "prepare_pdf":
-            from app.modules.report.service import (
+            from app.modules.report import (
                 missing_outputs,
                 output_snapshot,
                 render_outputs,
@@ -379,10 +379,11 @@ def recover(runtime: Runtime) -> None:
             withdraw(u, runtime, user["id"])
         expire_temporary(u, runtime)
         expire_due(u, runtime)
+        from app.use_cases.reminder_flow import tick as reminder_tick
         from app.use_cases.workflow_flow import schedule_tick
 
         schedule_tick(u, runtime)
-        from app.modules.document.tracking import tick as tracking_tick
+        from app.modules.document import tick as tracking_tick
 
         tracking_tick(u)
         reminder_tick(u)
@@ -401,7 +402,7 @@ def recover(runtime: Runtime) -> None:
     from app.modules.document.search import remove_stale
 
     remove_stale(runtime)
-    from app.modules.auth.revocation import process_due
+    from app.modules.auth import process_due
 
     process_due(runtime)
     reconcile_due(runtime)

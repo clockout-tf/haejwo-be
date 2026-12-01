@@ -7,7 +7,18 @@ import sqlalchemy as sa
 
 from app.core.contracts import digest, dto, page
 from app.core.exceptions import AppError, require
-from app.modules.settings.service import settings, time_value, tz
+from app.modules.auth import user_by_id
+from app.modules.settings import (
+    owned_source,
+    record_schedule_version,
+    schedule_defaults_for_version,
+    settings,
+    source_for_user,
+    template_by_id,
+    template_if_enabled,
+    time_value,
+    tz,
+)
 from app.platform.database.store import UnitOfWork
 
 
@@ -112,39 +123,83 @@ if TYPE_CHECKING:
 
 
 def acquire(u: UnitOfWork, actor: str, run_id: str) -> None:
-    u.get("users", actor, lock=True)
+    user_by_id(u, actor, lock=True)
     require(not u.one("active_slots", owner_id=actor), "ACTIVE_SLOT_BUSY")
     u.add("active_slots", owner_id=actor, run_id=run_id, acquired_at=u.timestamp)
 
 
 def release(u: UnitOfWork, actor: str, run_id: str) -> None:
-    u.get("users", actor, lock=True)
+    user_by_id(u, actor, lock=True)
     u.remove("active_slots", owner_id=actor, run_id=run_id)
 
 
-def access(u: UnitOfWork, workflow_id: str, actor: str, write: bool = False) -> dict:
+def access(
+    u: UnitOfWork,
+    workflow_id: str,
+    actor: str,
+    write: bool = False,
+    *,
+    reviewer_assigned: bool = False,
+) -> dict:
     row = u.get("workflows", workflow_id)
     require(
-        u.get("users", row["owner_id"])["status"] == "active", "RESOURCE_NOT_FOUND", 404
+        user_by_id(u, row["owner_id"])["status"] == "active",
+        "RESOURCE_NOT_FOUND",
+        404,
     )
     if row["owner_id"] != actor:
         require(
-            not write
-            and u.one("review_assignments", workflow_id=workflow_id, reviewer_id=actor),
+            not write and reviewer_assigned,
             "RESOURCE_NOT_FOUND",
             404,
         )
     return row
 
 
-def run_access(u: UnitOfWork, run_id: str, actor: str, write: bool = False) -> dict:
+def run_access(
+    u: UnitOfWork,
+    run_id: str,
+    actor: str,
+    write: bool = False,
+    *,
+    reviewer_assigned: bool = False,
+) -> dict:
     row = u.get("workflow_runs", run_id, lock=write)
     if row["owner_id"] != actor:
-        access(u, row["workflow_id"], actor, write)
+        access(
+            u,
+            row["workflow_id"],
+            actor,
+            write,
+            reviewer_assigned=reviewer_assigned,
+        )
     require(
-        u.get("users", row["owner_id"])["status"] == "active", "RESOURCE_NOT_FOUND", 404
+        user_by_id(u, row["owner_id"])["status"] == "active",
+        "RESOURCE_NOT_FOUND",
+        404,
     )
     return row
+
+
+def backup_restore_context(u: UnitOfWork, workflow_id: str) -> dict | None:
+    """백업 복원이 접근할 workflow를 기존 잠금 규칙으로 읽는다."""
+    return u.one("workflows", id=workflow_id, lock=True, live=False)
+
+
+def active_run_for_owner(u: UnitOfWork, actor: str) -> dict | None:
+    """사용자의 활성 슬롯과 연결된 실행을 반환한다."""
+    slot = u.one("active_slots", owner_id=actor)
+    if not slot:
+        return None
+    return u.get("workflow_runs", slot["run_id"])
+
+
+def run_period(u: UnitOfWork, run_id: str) -> tuple[datetime, datetime] | None:
+    """보고서 보관에 필요한 실행 기간을 반환한다."""
+    run = u.one("workflow_runs", id=run_id)
+    if run is None:
+        return None
+    return run["period_start"], run["period_end"]
 
 
 def reopen_selection(u: UnitOfWork, run_id: str) -> None:
@@ -336,40 +391,26 @@ def cancel_unstarted_notification(u: UnitOfWork, delivery_id: str) -> None:
             u.change("jobs", {"id": job["id"]}, status="cancelled")
 
 
-def readiness(u: UnitOfWork, r: dict) -> bool:
-    if not r["input_selection_closed_at"] or not r["selection_finalized_at"]:
-        return False
-    inputs = [
-        i for i in u.rows("input_items", run_id=r["id"]) if i["status"] != "excluded"
-    ]
-    if not inputs or any(i["status"] != "valid" for i in inputs):
-        return False
-    kinds = {
-        "automatic" if i["source_kind"] in {"pc", "drive"} else i["source_kind"]
-        for i in inputs
-    }
-    return set(r["settings_snapshot"]["input_modes"]) <= kinds
-
-
-def run_dto(u: UnitOfWork, row: dict) -> dict:
+def run_dto(u: UnitOfWork, row: dict, *, input_ready: bool) -> dict:
     return dto(
         "Run",
         row,
         slot_held=bool(u.one("active_slots", run_id=row["id"])),
-        input_ready=readiness(u, row),
+        input_ready=input_ready,
     )
 
 
-def workflow_dto(u: UnitOfWork, row: dict) -> dict:
+def workflow_dto(
+    u: UnitOfWork, row: dict, *, latest_report_id: str | None = None
+) -> dict:
     slot = u.one("active_slots", owner_id=row["owner_id"])
     active = u.one("workflow_runs", id=slot["run_id"]) if slot else None
     run_id = active["id"] if active and active["workflow_id"] == row["id"] else None
-    rep = u.one("reports", workflow_id=row["id"])
     return dto(
         "Workflow",
         row,
         active_run_id=run_id,
-        latest_report_id=rep["id"] if rep else None,
+        latest_report_id=latest_report_id,
     )
 
 
@@ -451,19 +492,129 @@ def invalidate_job(u: UnitOfWork, job: dict) -> None:
             failed_usage(u, attempt["id"])
 
 
-def generation_context(
-    u: UnitOfWork, run_id: str
-) -> tuple[dict, list[dict], dict] | None:
-    r = u.get("workflow_runs", run_id, lock=True)
-    if (
-        r["status"] not in {"collecting", "blocked"}
-        or r["generation_input_snapshot"] is not None
-        or not readiness(u, r)
-    ):
-        return None
-    inputs = [i for i in u.rows("input_items", run_id=run_id) if i["status"] == "valid"]
-    template = u.get("report_templates", r["template_id"])
-    return r, inputs, template
+def invalidate_user_jobs(u: UnitOfWork, owner_id: str) -> None:
+    """계정 접근 차단 시 해당 사용자 소유 Job의 실행권을 무효화한다."""
+    for job in u.rows("jobs", owner_id=owner_id, lock=True):
+        invalidate_job(u, job)
+
+
+def job_by_id(u: UnitOfWork, job_id: str, *, lock: bool = False) -> dict | None:
+    return u.get("jobs", job_id, lock=lock)
+
+
+def pc_commands_for_owner(u: UnitOfWork, owner_id: str) -> list[dict]:
+    return u.rows("pc_commands", owner_id=owner_id)
+
+
+def owned_pc_command(u: UnitOfWork, command_id: str, owner_id: str) -> dict:
+    """사용자 소유 PC 명령을 반환한다."""
+    return u.owner("pc_commands", command_id, owner_id)
+
+
+def pc_commands_for_job(
+    u: UnitOfWork,
+    job_id: str,
+    *,
+    action: str | None = None,
+    status: str | None = None,
+    command_key: str | None = None,
+    live: bool = True,
+) -> list[dict]:
+    """Job에 연결된 PC 명령을 조건별로 반환한다."""
+    filters = {"job_id": job_id}
+    if action is not None:
+        filters["action"] = action
+    if status is not None:
+        filters["status"] = status
+    if command_key is not None:
+        filters["command_key"] = command_key
+    return u.rows("pc_commands", live=live, **filters)
+
+
+def update_job_input_ref(u: UnitOfWork, job: dict, values: dict) -> None:
+    u.change("jobs", {"id": job["id"]}, input_ref={**job["input_ref"], **values})
+
+
+def set_job_error_info(u: UnitOfWork, job_id: str, info: dict) -> None:
+    u.change("jobs", {"id": job_id}, error_info=info)
+
+
+def mark_tracking_reauthorized(u: UnitOfWork, job: dict) -> None:
+    update_job_input_ref(
+        u,
+        job,
+        {"tracking_reauthorized_epoch": job["lease_epoch"]},
+    )
+
+
+def target_jobs(
+    u: UnitOfWork,
+    target_id: str,
+    *,
+    live: bool = False,
+    lock: bool = False,
+    kind: str | None = None,
+    status: str | None = None,
+    error_code: str | None = None,
+    owner_id: str | None = None,
+) -> list[dict]:
+    """업무 대상에 연결된 Job을 workflow 소유 데이터에서 조회한다."""
+    filters = {"target_id": target_id}
+    if kind is not None:
+        filters["kind"] = kind
+    if status is not None:
+        filters["status"] = status
+    if error_code is not None:
+        filters["error_code"] = error_code
+    if owner_id is not None:
+        filters["owner_id"] = owner_id
+    return u.rows("jobs", live=live, lock=lock, **filters)
+
+
+def job_attempts_for_jobs(
+    u: UnitOfWork, job_ids: set[str], *, live: bool = True
+) -> list[dict]:
+    """선택된 실행의 시도 기록을 반환한다."""
+    if not job_ids:
+        return []
+    return [
+        attempt
+        for job_id in job_ids
+        for attempt in u.rows("job_attempts", job_id=job_id, live=live)
+    ]
+
+
+def run_jobs(u: UnitOfWork, run_id: str, *, lock: bool = False) -> list[dict]:
+    """실행에 속한 Job을 workflow 소유 데이터에서 조회한다."""
+    return u.rows("jobs", run_id=run_id, lock=lock)
+
+
+def run_by_id(u: UnitOfWork, run_id: str, *, lock: bool = False) -> dict:
+    """실행 상태를 workflow 모듈에서 조회한다."""
+    return u.get("workflow_runs", run_id, lock=lock)
+
+
+def workflow_by_id(u: UnitOfWork, workflow_id: str) -> dict:
+    """업무 흐름 원본 행을 조회한다."""
+    return u.get("workflows", workflow_id)
+
+
+def active_slot_for_owner(u: UnitOfWork, owner_id: str) -> dict | None:
+    """사용자의 활성 업무 슬롯을 조회한다."""
+    return u.one("active_slots", owner_id=owner_id)
+
+
+def active_slot_for_run(u: UnitOfWork, owner_id: str, run_id: str) -> dict | None:
+    """사용자와 실행에 연결된 활성 슬롯을 조회한다."""
+    return u.one("active_slots", owner_id=owner_id, run_id=run_id)
+
+
+def workflows_for_owner(u: UnitOfWork, owner_id: str) -> list[dict]:
+    return u.rows("workflows", owner_id=owner_id)
+
+
+def runs_for_workflow(u: UnitOfWork, workflow_id: str) -> list[dict]:
+    return u.rows("workflow_runs", workflow_id=workflow_id)
 
 
 def register_frozen_generation(
@@ -605,7 +756,7 @@ def next_report_run(
 ) -> dict:
     old = u.get("workflow_runs", v["run_id"])
     owner = rep["owner_id"]
-    u.get("users", owner, lock=True)
+    user_by_id(u, owner, lock=True)
     waiting = bool(
         u.one("active_slots", owner_id=owner)
         or waiting_runs(u, owner)
@@ -632,11 +783,15 @@ def next_report_run(
     return run
 
 
-def activate_waiting_edit(u: UnitOfWork, run: dict) -> str | bool:
-    u.get("users", run["owner_id"], lock=True)
+def activate_waiting_edit(
+    u: UnitOfWork,
+    run: dict,
+    waiting_edit_for_run: Callable[[UnitOfWork, str], dict | None],
+) -> str | bool:
+    user_by_id(u, run["owner_id"], lock=True)
     if u.one("active_slots", owner_id=run["owner_id"]):
         return False
-    edit = u.one("edit_sessions", run_id=run["id"], status="waiting_slot")
+    edit = waiting_edit_for_run(u, run["id"])
     if not edit:
         u.change("workflow_runs", {"id": run["id"]}, status="ended")
         return False
@@ -654,13 +809,13 @@ def start(
     q: dict,
     app: Runtime,
 ) -> dict:
-    u.get("users", a, lock=True)
+    user_by_id(u, a, lock=True)
     require(not u.one("active_slots", owner_id=a), "ACTIVE_SLOT_BUSY")
     require(not waiting_runs(u, a) and not queued_occurrences(u, a), "ACTIVE_SLOT_BUSY")
-    template = u.get("report_templates", b["template_id"])
+    template = template_by_id(u, b["template_id"])
     require(template["enabled"], "RESOURCE_NOT_FOUND", 404)
     for sid in b["source_ids"]:
-        source = u.owner("sources", sid, a, "user_id")
+        source = owned_source(u, a, sid)
         require(
             source["purpose"] == "input" and source["status"] == "active",
             "INVALID_STATE",
@@ -699,40 +854,11 @@ def start(
         from app.modules.workflow.pc import begin_collection
 
         begin_collection(u, r)
-    return {"workflow": workflow_dto(u, w), "run": run_dto(u, r)}
-
-
-def get_workflow(
-    u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime
-) -> dict:
-    return workflow_dto(u, access(u, p["workflow_id"], a))
-
-
-def list_workflows(
-    u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime
-) -> dict:
-    rows = u.rows("workflows", owner_id=a)
-    rows += [
-        u.get("workflows", r["workflow_id"])
-        for r in u.rows("review_assignments", reviewer_id=a)
-    ]
-    return page([workflow_dto(u, r) for r in rows], q)
-
-
-def get_run(u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime) -> dict:
-    return run_dto(u, run_access(u, p["run_id"], a))
-
-
-def list_runs(u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime) -> dict:
-    access(u, p["workflow_id"], a)
-    return page(
-        [run_dto(u, r) for r in u.rows("workflow_runs", workflow_id=p["workflow_id"])],
-        q,
-    )
+    return {"workflow": w, "run": r}
 
 
 def end_run(u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime) -> dict:
-    u.get("users", a, lock=True)
+    user_by_id(u, a, lock=True)
     r = run_access(u, p["run_id"], a, True)
     require(r["status"] not in {"approved", "ended"})
     u.change("workflow_runs", {"id": r["id"]}, status="ended")
@@ -748,7 +874,7 @@ def end_run(u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime) -> d
                     status="cancelled",
                     claim_token_digest=None,
                 )
-    return get_run(u, a, b, p, q, app)
+    return u.get("workflow_runs", r["id"])
 
 
 def job_dto(row: dict) -> dict:
@@ -759,18 +885,31 @@ def get_job(u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime) -> d
     return job_dto(u.owner("jobs", p["job_id"], a))
 
 
-def list_jobs(u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime) -> dict:
-    run_access(u, p["run_id"], a)
+def list_jobs(
+    u: UnitOfWork,
+    a: str,
+    b: dict,
+    p: dict,
+    q: dict,
+    app: Runtime,
+    *,
+    reviewer_assigned: bool = False,
+) -> dict:
+    run_access(u, p["run_id"], a, reviewer_assigned=reviewer_assigned)
     return page([job_dto(r) for r in u.rows("jobs", run_id=p["run_id"])], q)
 
 
 def retry_job(
-    u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime
+    u: UnitOfWork,
+    a: str,
+    b: dict,
+    p: dict,
+    q: dict,
+    app: Runtime,
+    *,
+    scope_reauthorized: bool = False,
 ) -> tuple[dict, str | None]:
     j = u.owner("jobs", p["job_id"], a, lock=True)
-    from app.modules.document.tracking import reauthorized
-
-    scope_reauthorized = reauthorized(u, j)
     explicit_limit_retry = j["kind"] in {"generate_report", "check_report"} and j[
         "error_code"
     ] in {"AI_COST_LIMIT", "AI_INPUT_LIMIT"}
@@ -871,8 +1010,6 @@ def schedule_values(b: dict) -> dict:
 
 
 def save_schedule_version(u: UnitOfWork, row: dict) -> None:
-    from app.modules.settings.service import record_schedule_version
-
     record_schedule_version(
         u,
         row["owner_id"],
@@ -894,7 +1031,7 @@ def update_schedule(
     u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime
 ) -> dict:
     u.owner("schedules", p["schedule_id"], a)
-    u.get("users", a, lock=True)
+    user_by_id(u, a, lock=True)
     r = u.owner("schedules", p["schedule_id"], a, lock=True)
     require(
         r["schedule_version"] == b["expected_schedule_version"],
@@ -948,19 +1085,20 @@ def cancel_occurrence(
 
 
 OPERATIONS = {
-    "startWorkflow": start,
-    "getWorkflow": get_workflow,
-    "listWorkflows": list_workflows,
-    "getRun": get_run,
-    "listRuns": list_runs,
     "getJob": get_job,
-    "listRunJobs": list_jobs,
     "createSchedule": create_schedule,
     "updateSchedule": update_schedule,
     "listSchedules": list_schedules,
     "listOccurrences": list_occurrences,
     "cancelOccurrence": cancel_occurrence,
 }
+
+
+def schedule_occurrences_for_schedule(
+    u: UnitOfWork, schedule_id: str, *, live: bool = False
+) -> list[dict]:
+    """예약 삭제 범위 계산을 위한 연결 회차를 반환한다."""
+    return u.rows("schedule_occurrences", schedule_id=schedule_id, live=live)
 
 
 def register_occurrences(u: UnitOfWork, *, owner_id: str | None = None) -> None:
@@ -1008,7 +1146,7 @@ def register_occurrences(u: UnitOfWork, *, owner_id: str | None = None) -> None:
     ]
     seq = queue_sequence(u) - 1
     for s in schedules:
-        owner = u.get("users", s["owner_id"], lock=True)
+        owner = user_by_id(u, s["owner_id"], lock=True)
         if not s["enabled"]:
             continue
         if owner["status"] != "active":
@@ -1082,21 +1220,13 @@ def activate_occurrences(
         if not s:
             continue
         a = s["owner_id"]
-        u.get("users", a, lock=True)
+        user_by_id(u, a, lock=True)
         if s["schedule_version"] != o["schedule_version"]:
-            histories = [
-                x["change_summary"]["config"]
-                for x in u.rows(
-                    "settings_change_records",
-                    user_id=a,
-                    affected_id=s["id"],
-                    kind="schedule_version",
-                )
-                if x["change_summary"].get("schedule_version") == o["schedule_version"]
-            ]
-            if not histories:
+            defaults = schedule_defaults_for_version(
+                u, a, s["id"], o["schedule_version"]
+            )
+            if defaults is None:
                 continue
-            defaults = histories[0]["defaults"]
         else:
             defaults = s["settings_ref"]
         if u.one("active_slots", owner_id=a):
@@ -1108,9 +1238,7 @@ def activate_occurrences(
         ):
             if activate_edit(u, waiting[0]):
                 continue
-        template = u.one(
-            "report_templates", id=defaults.get("template_id"), enabled=True
-        )
+        template = template_if_enabled(u, defaults.get("template_id"))
         if not template:
             continue
         w = u.add(
@@ -1146,9 +1274,12 @@ def activate_occurrences(
             status="started",
             started_at=u.timestamp,
         )
+        valid_sources = [source_for_user(u, a, x) for x in source_ids]
         valid_sources = [
-            u.one("sources", id=x, user_id=a, status="active", purpose="input")
-            for x in source_ids
+            source
+            if source and source["status"] == "active" and source["purpose"] == "input"
+            else None
+            for source in valid_sources
         ]
         if "automatic" in modes and all(valid_sources):
             begin_collection(u, run)

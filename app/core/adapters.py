@@ -56,7 +56,7 @@ class SpeechRecognizer(Protocol):
     ) -> list[JsonObject]: ...
 
 
-class PdfPlumberAdapter:
+class PdfPlumberAdapter(DocumentExtractor):
     def extract(self, data: bytes, name: str, media: str) -> ExtractedDocument:
         suffix = Path(name).suffix.lower()
         try:
@@ -73,7 +73,7 @@ class PdfPlumberAdapter:
         raise AppError("UNSUPPORTED_FORMAT", 422, stage="extraction")
 
 
-class FasterWhisperAdapter:
+class FasterWhisperAdapter(SpeechRecognizer):
     def __init__(self, model: str) -> None:
         self.model_id = model
         self.model = None
@@ -119,7 +119,7 @@ def strict_object(properties: JsonObject) -> JsonObject:
     }
 
 
-class OpenAIReportAdapter:
+class OpenAIReportAdapter(ReportGenerator, ReportInspector):
     def __init__(self, config: Config) -> None:
         self.config = config
 
@@ -380,7 +380,7 @@ class GoogleAdapter:
 
         import httpx2
 
-        from app.modules.auth.credentials import (
+        from app.modules.auth import (
             credential_guard,
             current_google,
             finish_refresh,
@@ -944,9 +944,9 @@ class RealAdapters:
         self.telemetry = telemetry
         self.channels = ChannelAdapter(config)
         self.google = GoogleAdapter(config, engine)
-        self.llm = OpenAIReportAdapter(config)
-        self.stt = FasterWhisperAdapter(config.stt_model)
-        self.extractor = PdfPlumberAdapter()
+        self.llm: OpenAIReportAdapter = OpenAIReportAdapter(config)
+        self.stt: SpeechRecognizer = FasterWhisperAdapter(config.stt_model)
+        self.extractor: DocumentExtractor = PdfPlumberAdapter()
 
     def _call(self, operation, function, *args):
         if self.telemetry is None:

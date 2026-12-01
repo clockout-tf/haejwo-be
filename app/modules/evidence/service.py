@@ -7,6 +7,12 @@ from urllib.parse import urlparse
 
 from app.core.contracts import dto, page
 from app.core.exceptions import require
+from app.modules.auth import active_user_by_id
+from app.modules.delivery import (
+    accepted_messages_for_approval,
+    receipt_for_recipient,
+    recipients_for_message,
+)
 from app.platform.database.store import UnitOfWork
 
 if TYPE_CHECKING:
@@ -27,15 +33,13 @@ def activate(u: UnitOfWork, approval: Row, revision: Row, message_id: str) -> li
             live=False,
         ):
             continue
-        assignee = u.one(
-            "users", id=followup["assignee_id"], status="active", lock=True
-        )
-        judge_id = followup["judge_id"]
-        judge = (
-            u.one("users", id=judge_id, status="active", lock=True)
-            if judge_id
+        assignee = (
+            active_user_by_id(u, followup["assignee_id"], lock=True)
+            if followup["assignee_id"]
             else None
         )
+        judge_id = followup["judge_id"]
+        judge = active_user_by_id(u, judge_id, lock=True) if judge_id else None
         status = (
             "cancelled"
             if not assignee
@@ -258,7 +262,7 @@ def submit(
             "승인된 전달 제출 조건 검사",
         )
     elif rule == "manual":
-        available = t["judge_id"] and u.one("users", id=t["judge_id"], status="active")
+        available = t["judge_id"] and active_user_by_id(u, t["judge_id"])
         u.change(
             "evidence_tasks",
             {"id": t["id"]},
@@ -309,7 +313,7 @@ OPERATIONS = {
 def evaluate_system(u: UnitOfWork, approval_id: str) -> list[str]:
     """승인 당시의 대상과 실제 접수/명시 확인만 근거로 판정한다."""
     completed = []
-    messages = u.rows("delivery_messages", approval_id=approval_id, status="accepted")
+    messages = accepted_messages_for_approval(u, approval_id)
     for t in u.rows("evidence_tasks", approval_id=approval_id):
         if t["status"] in {"satisfied", "cancelled"}:
             continue
@@ -319,7 +323,7 @@ def evaluate_system(u: UnitOfWork, approval_id: str) -> list[str]:
         if rule not in {"gmail_send", "receipt_confirmation"}:
             continue
         for msg in messages:
-            for recipient in u.rows("delivery_recipients", message_id=msg["id"]):
+            for recipient in recipients_for_message(u, msg["id"]):
                 if (
                     not recipient["email"]
                     or recipient["email"].casefold()
@@ -341,7 +345,7 @@ def evaluate_system(u: UnitOfWork, approval_id: str) -> list[str]:
                     rule == "receipt_confirmation"
                     and recipient["user_id_at_delivery"] == params["recipient_user_id"]
                 ):
-                    rec = u.one("receipts", recipient_id=recipient["id"])
+                    rec = receipt_for_recipient(u, recipient["id"])
                     if rec and rec["confirmed_at"]:
                         decide(
                             u,

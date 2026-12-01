@@ -1,10 +1,10 @@
 """서비스 관리자 전용 조회·팀 관리 유스케이스."""
 
 from datetime import datetime, timedelta, timezone
+from typing import Callable
 
 from app.core.exceptions import AppError, require
-from app.modules.auth import service as auth
-from app.modules.workflow import service as workflow
+from app.modules import auth, workflow
 from app.platform.database.store import UnitOfWork, uid
 from app.platform.storage.files import service_logical_usage
 
@@ -49,6 +49,69 @@ def audit(
         created_at=u.timestamp,
         expires_at=u.timestamp + timedelta(days=90),
     )
+
+
+def anonymize_team_audit(u: UnitOfWork, org_id: str) -> None:
+    """팀 삭제 시 운영 감사 기록에서 대상 식별자를 제거한다."""
+    for event in u.rows(
+        "service_operator_audit_events",
+        target_kind="team",
+        target_id=org_id,
+        live=False,
+        lock=True,
+    ):
+        u.change(
+            "service_operator_audit_events",
+            {"id": event["id"]},
+            target_kind=None,
+            target_id=None,
+        )
+
+
+def expire_audit_events(u: UnitOfWork) -> None:
+    """감사 기록 소유 모듈에서 만료 행을 삭제한다."""
+    for event in u.rows("service_operator_audit_events", live=False, lock=True):
+        if event["expires_at"] <= u.timestamp:
+            u.remove("service_operator_audit_events", id=event["id"])
+
+
+def record_team_backup_export(
+    u: UnitOfWork, actor: str, org_id: str, request_id: str
+) -> None:
+    """팀 백업 내보내기를 대상 식별자가 검증된 운영 감사로 기록한다."""
+    target_kind, target_id = auth.service_audit_target(u, "team", org_id)
+    u.add(
+        "service_operator_audit_events",
+        actor_id=actor,
+        actor_kind="user",
+        action="team_backup_export",
+        target_kind=target_kind,
+        target_id=target_id,
+        request_id=request_id,
+        outcome="succeeded",
+    )
+
+
+def anonymize_user_audit(u: UnitOfWork, actor: str) -> None:
+    """회원 탈퇴 시 운영 감사 기록의 행위자·대상 식별자를 제거한다."""
+    for event in u.rows(
+        "service_operator_audit_events", actor_id=actor, live=False, lock=True
+    ):
+        u.remove("service_operator_audit_events", id=event["id"])
+    for target_kind in ("user", "grant"):
+        for event in u.rows(
+            "service_operator_audit_events",
+            target_kind=target_kind,
+            target_id=actor,
+            live=False,
+            lock=True,
+        ):
+            u.change(
+                "service_operator_audit_events",
+                {"id": event["id"]},
+                target_kind=None,
+                target_id=None,
+            )
 
 
 def list_teams(
@@ -149,7 +212,14 @@ def create_team(
 
 
 def retire_team(
-    u: UnitOfWork, actor: str, body: dict, path: dict, query: dict, app: object
+    u: UnitOfWork,
+    actor: str,
+    body: dict,
+    path: dict,
+    query: dict,
+    app: object,
+    *,
+    schedule_purge: Callable[[UnitOfWork, str, datetime], None],
 ) -> dict:
     authorize(u, actor, lock=True)
     updated = auth.service_retire_team(
@@ -157,6 +227,7 @@ def retire_team(
         path["org_id"],
         body["expected_revision"],
         set(query.get("_locked_user_ids", [])),
+        schedule_purge=schedule_purge,
     )
     audit(
         u, actor, "retireOpsTeam", query, target_kind="team", target_id=path["org_id"]
@@ -307,7 +378,6 @@ OPERATIONS = {
     "listOpsTeamMembers": list_team_members,
     "lookupOpsUser": lookup_user,
     "createOpsTeam": create_team,
-    "retireOpsTeam": retire_team,
     "setOpsMembership": membership_set,
     "getOpsUserAiUsage": ai_usage,
     "getOpsUsage": storage_usage,

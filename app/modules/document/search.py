@@ -7,7 +7,8 @@ from time import monotonic
 from typing import TYPE_CHECKING
 
 from app.core.exceptions import AppError, require
-from app.modules.workflow.service import register_job
+from app.modules.auth import is_active_user
+from app.modules.workflow import register_job
 from app.platform.database.store import UnitOfWork
 from app.platform.storage.files import file_access
 
@@ -99,7 +100,7 @@ def projection(u: UnitOfWork, version: Row) -> Row | None:
     if (
         not doc
         or not version["file_ref_id"]
-        or not u.one("users", id=version["owner_id"], status="active")
+        or not is_active_user(u, version["owner_id"])
     ):
         return None
     try:
@@ -126,7 +127,7 @@ def queue_pending(u: UnitOfWork) -> None:
 
 
 def execute_index(runtime: Runtime, job: Row) -> None:
-    from app.modules.workflow.jobs import live_job, renewal, success
+    from app.modules.workflow import live_job, renewal, success
 
     with runtime.engine.begin() as conn:
         u = UnitOfWork(conn)

@@ -6,9 +6,18 @@ from datetime import timedelta
 from typing import TYPE_CHECKING
 
 from app.core.exceptions import AppError, require
-from app.modules.auth.service import SCOPES
+from app.modules.auth import SCOPES, active_google_integration, is_active_user
 from app.modules.document.service import parse_source_modified_at, persist_document
-from app.modules.workflow.service import register_job, requeue_job
+from app.modules.settings import device_for_user, owned_source, sources_for_user
+from app.modules.workflow import (
+    job_by_id,
+    mark_tracking_reauthorized,
+    register_job,
+    requeue_job,
+    set_job_error_info,
+    target_jobs,
+    update_job_input_ref,
+)
 from app.platform.database.store import UnitOfWork, uid
 from app.platform.storage.files import (
     PreparedObject,
@@ -16,6 +25,8 @@ from app.platform.storage.files import (
     prepare_object,
     queue_object_deletion,
     settle_reservation,
+    upload_reservation,
+    upload_reservation_for_owner,
 )
 from app.platform.storage.files import sha as sha
 
@@ -28,34 +39,27 @@ PreparedResult = tuple[Row, bytes, str, PreparedObject]
 
 def mark_reauthorized(u: UnitOfWork, user_id: str, integration_id: str) -> None:
     """Record successful OAuth consent only for currently blocked tracking jobs."""
-    for source in u.rows(
-        "sources", user_id=user_id, integration_id=integration_id, status="active"
+    for source in sources_for_user(
+        u, user_id, integration_id=integration_id, status="active"
     ):
         for doc in u.rows(
             "documents", owner_id=user_id, source_id=source["id"], tracked=True
         ):
-            for row in u.rows(
-                "jobs",
+            for row in target_jobs(
+                u,
+                doc["id"],
                 owner_id=user_id,
-                target_id=doc["id"],
                 kind="track_document",
                 status="blocked",
                 error_code="OAUTH_SCOPE_REQUIRED",
             ):
-                job = u.one("jobs", id=row["id"], lock=True)
+                job = job_by_id(u, row["id"], lock=True)
                 if (
                     job
                     and job["status"] == "blocked"
                     and job["error_code"] == "OAUTH_SCOPE_REQUIRED"
                 ):
-                    u.change(
-                        "jobs",
-                        {"id": job["id"]},
-                        input_ref={
-                            **job["input_ref"],
-                            "tracking_reauthorized_epoch": job["lease_epoch"],
-                        },
-                    )
+                    mark_tracking_reauthorized(u, job)
 
 
 def reauthorized(u: UnitOfWork, job: Row) -> bool:
@@ -69,26 +73,19 @@ def reauthorized(u: UnitOfWork, job: Row) -> bool:
     doc = u.one(
         "documents", id=job["target_id"], owner_id=job["owner_id"], tracked=True
     )
-    source = (
-        u.one(
-            "sources",
-            id=doc["source_id"],
-            user_id=job["owner_id"],
-            kind="drive",
-            status="active",
-            purpose="input",
-        )
-        if doc and doc["source_id"]
-        else None
+    source = next(
+        (
+            row
+            for row in sources_for_user(u, job["owner_id"], status="active")
+            if doc
+            and row["id"] == doc["source_id"]
+            and row["kind"] == "drive"
+            and row["purpose"] == "input"
+        ),
+        None,
     )
     integration = (
-        u.one(
-            "integrations",
-            id=source["integration_id"],
-            user_id=job["owner_id"],
-            provider="google",
-            status="active",
-        )
+        active_google_integration(u, job["owner_id"], source["integration_id"])
         if source and source["integration_id"]
         else None
     )
@@ -104,22 +101,29 @@ def reauthorized(u: UnitOfWork, job: Row) -> bool:
 def tick(u: UnitOfWork) -> None:
     for doc in u.rows("documents", tracked=True):
         source = (
-            u.one("sources", id=doc["source_id"], status="active", purpose="input")
+            next(
+                (
+                    row
+                    for row in sources_for_user(u, doc["owner_id"], status="active")
+                    if row["id"] == doc["source_id"] and row["purpose"] == "input"
+                ),
+                None,
+            )
             if doc["source_id"]
             else None
         )
         if not source or not doc["external_id"]:
             continue
-        if not u.one("users", id=doc["owner_id"], status="active"):
+        if not is_active_user(u, doc["owner_id"]):
             continue
         interval = 30 if source["kind"] == "pc" else 60
-        previous = u.rows("jobs", target_id=doc["id"], kind="track_document")
+        previous = target_jobs(u, doc["id"], kind="track_document")
         for row in previous:
             if (
                 row["status"] == "blocked"
                 and row["error_code"] == "OAUTH_SCOPE_REQUIRED"
             ):
-                job = u.one("jobs", id=row["id"], lock=True)
+                job = job_by_id(u, row["id"], lock=True)
                 if job and reauthorized(u, job):
                     requeue_job(u, job)
                     break
@@ -130,12 +134,9 @@ def tick(u: UnitOfWork) -> None:
         ):
             continue
         if source["kind"] == "pc":
-            device = u.one(
-                "devices",
-                id=source["device_id"],
-                user_id=doc["owner_id"],
-                revoked_at=None,
-            )
+            device = device_for_user(u, doc["owner_id"], source["device_id"])
+            if device and device["revoked_at"]:
+                device = None
             if (
                 not device
                 or device["last_seen_at"] + timedelta(seconds=90) <= u.timestamp
@@ -153,7 +154,7 @@ def tick(u: UnitOfWork) -> None:
 def current(u: UnitOfWork, j: Row, *, lock: bool = False) -> tuple[Row, Row]:
     doc = u.owner("documents", j["target_id"], j["owner_id"], lock=lock)
     require(doc["tracked"])
-    source = u.owner("sources", doc["source_id"], j["owner_id"], "user_id")
+    source = owned_source(u, j["owner_id"], doc["source_id"])
     require(
         source["status"] == "active" and source["purpose"] == "input",
         "SOURCE_ACCESS_FAILED",
@@ -163,23 +164,19 @@ def current(u: UnitOfWork, j: Row, *, lock: bool = False) -> tuple[Row, Row]:
 
 
 def execute(runtime: Runtime, j: Row) -> None:
-    from app.modules.workflow.jobs import live_job, renewal, success
+    from app.modules.workflow import live_job, renewal, success
 
     with runtime.engine.begin() as conn:
         u = UnitOfWork(conn)
         live_job(u, j)
         doc, source = current(u, j, lock=True)
         if source["kind"] == "pc":
-            from app.modules.workflow.pc import queue_external_command
-            from app.modules.workflow.service import handoff_to_pc
+            from app.modules.workflow import handoff_to_pc, queue_external_command
 
-            u.change(
-                "jobs",
-                {"id": j["id"]},
-                input_ref={
-                    **j["input_ref"],
-                    "tracking_expected_latest_version_id": doc["latest_version_id"],
-                },
+            update_job_input_ref(
+                u,
+                j,
+                {"tracking_expected_latest_version_id": doc["latest_version_id"]},
             )
             queue_external_command(
                 u,
@@ -192,13 +189,7 @@ def execute(runtime: Runtime, j: Row) -> None:
             handoff_to_pc(u, j)
             u.bump(j["owner_id"])
             return
-        it = u.one(
-            "integrations",
-            id=source["integration_id"],
-            user_id=j["owner_id"],
-            provider="google",
-            status="active",
-        )
+        it = active_google_integration(u, j["owner_id"], source["integration_id"])
         require(it is not None, "OAUTH_SCOPE_REQUIRED", 403)
         if (
             SCOPES["drive_read"] not in it["granted_scopes"]
@@ -221,12 +212,8 @@ def execute(runtime: Runtime, j: Row) -> None:
             "REVISION_CONFLICT",
             409,
         )
-        current_it = u.one(
-            "integrations",
-            id=source["integration_id"],
-            user_id=j["owner_id"],
-            provider="google",
-            status="active",
+        current_it = active_google_integration(
+            u, j["owner_id"], source["integration_id"]
         )
         require(current_it is not None, "OAUTH_SCOPE_REQUIRED", 403)
         require(current_it["id"] == it["id"], "OAUTH_SCOPE_REQUIRED", 403)
@@ -276,10 +263,10 @@ def pc_result(
             or doc["latest_version_id"] != expected_latest
         ):
             for upload_id in b.get("upload_ids", []):
-                upload = u.one(
-                    "upload_reservations",
-                    id=upload_id,
-                    owner_id=j["owner_id"],
+                upload = upload_reservation_for_owner(
+                    u,
+                    upload_id,
+                    j["owner_id"],
                     lock=True,
                     live=False,
                 )
@@ -293,8 +280,7 @@ def pc_result(
                     clear_staged_object(u, app.storage, upload)
             if prepared:
                 queue_object_deletion(u, prepared[3].key)
-            from app.modules.workflow.pc import finish_claim
-            from app.modules.workflow.service import finish_tracking
+            from app.modules.workflow import finish_claim, finish_tracking
 
             finish_claim(
                 u,
@@ -307,12 +293,12 @@ def pc_result(
             )
             conflict = AppError("PC_COMMAND_CONFLICT", 409, stage="input_collection")
             finish_tracking(u, j, "failed", None, "PC_COMMAND_CONFLICT")
-            u.change("jobs", {"id": j["id"]}, error_info=conflict.info)
+            set_job_error_info(u, j["id"], conflict.info)
             return
         ids = b.get("upload_ids", [])
         files = b.get("files", [])
         require(len(ids) == len(files) == 1, "VALIDATION_ERROR", 422)
-        upload = u.owner("upload_reservations", ids[0], j["owner_id"], lock=True)
+        upload = upload_reservation(u, ids[0], j["owner_id"], lock=True)
         require(
             upload["purpose"] == "pc_result"
             and upload["target_id"] == c["id"]
@@ -350,8 +336,7 @@ def pc_result(
             {"id": doc["id"]},
             last_successful_check_at=u.timestamp,
         )
-    from app.modules.workflow.pc import finish_claim
-    from app.modules.workflow.service import finish_tracking
+    from app.modules.workflow import finish_claim, finish_tracking
 
     finish_claim(u, c["id"], b)
     finish_tracking(u, j, outcome, result, b.get("error_code"))

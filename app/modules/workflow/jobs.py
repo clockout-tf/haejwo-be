@@ -9,6 +9,7 @@ from threading import Event, Thread
 from typing import TYPE_CHECKING, Generator
 
 from app.core.exceptions import AppError, require
+from app.modules.auth import is_active_user, user_by_id, user_if_exists
 from app.platform.database.store import UnitOfWork, utc
 
 if TYPE_CHECKING:
@@ -67,7 +68,7 @@ def renew_lease(u: UnitOfWork, j: dict) -> bool:
     att = u.one("job_attempts", id=j["attempt_id"])
     if not att or att["started_at"] + timedelta(seconds=limits(row)[0]) <= u.timestamp:
         return False
-    if not u.one("users", id=row["owner_id"], status="active"):
+    if not is_active_user(u, row["owner_id"]):
         return False
     u.change(
         "jobs",
@@ -149,7 +150,7 @@ def claim_job(u: UnitOfWork, job_id: str, worker: str) -> dict | None:
     j = u.one("jobs", id=job_id)
     if not j:
         return None
-    owner = u.one("users", id=j["owner_id"], lock=True)
+    owner = user_if_exists(u, j["owner_id"], lock=True)
     j = u.one("jobs", id=job_id, lock=True)
     if (
         not j
@@ -195,7 +196,7 @@ def claim_job(u: UnitOfWork, job_id: str, worker: str) -> dict | None:
 
 
 def live_job(u: UnitOfWork, j: dict) -> dict:
-    owner = u.get("users", j["owner_id"], lock=True)
+    owner = user_by_id(u, j["owner_id"], lock=True)
     row = u.get("jobs", j["id"], lock=True)
     require(row["owner_id"] == owner["id"] and owner["status"] == "active")
     require(

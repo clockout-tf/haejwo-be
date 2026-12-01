@@ -20,6 +20,8 @@ from app.platform.storage.files import (
     ref_snapshot,
 )
 from app.use_cases import review_flow
+from app.use_cases.document_flow import diff_document as diff_document_use_case
+from app.use_cases.report_flow import diff as diff_report_use_case
 from scripts.seed import seed
 
 
@@ -307,7 +309,7 @@ def history_case(postgres_database_url, tmp_path):
 def test_문서비교는문단순서숫자표셀및추출제한을반환한다(history_case):
     case = history_case
     with case["engine"].begin() as connection:
-        result = document.OPERATIONS["diffDocument"](
+        result = diff_document_use_case(
             UnitOfWork(connection),
             case["owner"],
             {},
@@ -396,6 +398,7 @@ def test_추적된원본은내용이바뀔때만새버전을만든다(history_ca
                 for version in case["doc_versions"]
             }
             | {changed["id"]: changed},
+            report.revisions_for_owner(u, case["owner"]),
         )
         assert {impact["report_id"] for impact in impacts} == {case["report_id"]}
         assert {impact["revision_id"] for impact in impacts} == set(
@@ -425,7 +428,7 @@ def test_정확한본문추출이없으면파일정보만비교하고제한사�
             extraction_metadata=None,
         )
     with case["engine"].begin() as connection:
-        result = document.OPERATIONS["diffDocument"](
+        result = diff_document_use_case(
             UnitOfWork(connection),
             case["owner"],
             {},
@@ -454,7 +457,7 @@ def test_문서비교는다른소유자의버전을숨긴다(history_case):
     case = history_case
     with case["engine"].begin() as connection:
         with pytest.raises(AppError) as error:
-            document.OPERATIONS["diffDocument"](
+            diff_document_use_case(
                 UnitOfWork(connection),
                 case["outsider"],
                 {},
@@ -619,7 +622,7 @@ def test_복원대상확인후최신문서가바뀌면파일복원을차단한�
 def test_보고서비교는숫자문장순서와표셀변경을표시한다(history_case):
     case = history_case
     with case["engine"].begin() as connection:
-        result = report.OPERATIONS["diffReport"](
+        result = diff_report_use_case(
             UnitOfWork(connection),
             case["owner"],
             {},
@@ -714,7 +717,7 @@ def test_다른사용자는보고서버전을비교하거나복원할수없다(h
     with case["engine"].begin() as connection:
         u = UnitOfWork(connection)
         with pytest.raises(AppError) as compare_error:
-            report.OPERATIONS["diffReport"](
+            diff_report_use_case(
                 u,
                 case["outsider"],
                 {},

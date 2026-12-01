@@ -9,9 +9,8 @@ from typing import Any
 from app.bootstrap import Runtime
 from app.core.contracts import digest
 from app.core.exceptions import require
-from app.modules.document.service import persist_document
-from app.modules.report import service as report
-from app.modules.transcription.service import (
+from app.modules import document, report
+from app.modules.transcription import (
     fixed_dictionary,
     transcribe_job,
     validate_recording_timeline,
@@ -124,7 +123,7 @@ def prepare_call(
                 transcript = u.get("transcripts", ref["version_id"])
                 rec = u.get("recordings", transcript["recording_id"])
                 require(rec["owner_id"] == j["owner_id"], "RESOURCE_NOT_FOUND", 404)
-                from app.modules.transcription.service import transcript_catalog
+                from app.modules.transcription import transcript_catalog
 
                 text = (
                     transcript["corrected_text"]
@@ -200,7 +199,7 @@ def prepare_call(
             "terms": terms,
         }
     if j["input_ref"].get("discover"):
-        from app.modules.auth.service import integration
+        from app.modules.auth import integration
 
         source = u.owner("sources", j["target_id"], run["owner_id"], "user_id")
         require(source["status"] == "active" and source["purpose"] == "input")
@@ -225,7 +224,7 @@ def prepare_call(
         }
     source = u.get("sources", item["source_id"])
     require(source["status"] == "active" and source["purpose"] == "input")
-    from app.modules.auth.service import integration
+    from app.modules.auth import integration
 
     integ = integration(u, run["owner_id"], "drive_read")
     require(integ["id"] == source["integration_id"], "OAUTH_SCOPE_REQUIRED", 403)
@@ -322,7 +321,7 @@ def finish_call(
         try_generation(u, run["id"], app)
         return result_id
     if j["input_ref"].get("discover"):
-        from app.modules.document.service import register_discovered_inputs
+        from app.modules.document import register_discovered_inputs
 
         fresh = prepare_call(u, j, app)
         require(
@@ -354,7 +353,7 @@ def finish_call(
             422,
         )
     data, name, media, text, prepared_object, modified_at = result
-    v = persist_document(
+    v = document.persist_document(
         u,
         app,
         item,
@@ -367,7 +366,7 @@ def finish_call(
         prepared_object=prepared_object,
         source_modified_at=modified_at,
     )
-    from app.modules.document.service import complete_document_input
+    from app.modules.document import complete_document_input
 
     complete_document_input(u, item["id"], v["id"])
     try_generation(u, run["id"], app)

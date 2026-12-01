@@ -1,0 +1,202 @@
+"""PostgreSQL-free checks for module ownership and API composition boundaries."""
+
+import ast
+import inspect
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+MODULE_ROOT = ROOT / "app" / "modules"
+
+
+def _module_dependencies() -> dict[str, set[str]]:
+    dependencies: dict[str, set[str]] = {}
+    for path in MODULE_ROOT.rglob("*.py"):
+        module = path.relative_to(MODULE_ROOT).parts[0]
+        dependencies.setdefault(module, set())
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            imported_modules = []
+            if isinstance(node, ast.ImportFrom) and node.module:
+                if node.module == "app.modules":
+                    imported_modules.extend(
+                        f"app.modules.{alias.name}" for alias in node.names
+                    )
+                else:
+                    imported_modules.append(node.module)
+            elif isinstance(node, ast.Import):
+                imported_modules.extend(alias.name for alias in node.names)
+            for imported in imported_modules:
+                parts = imported.split(".")
+                if (
+                    len(parts) > 2
+                    and parts[0:2] == ["app", "modules"]
+                    and parts[2] != module
+                ):
+                    dependencies[module].add(parts[2])
+    return dependencies
+
+
+def _has_cycle(graph: dict[str, set[str]]) -> bool:
+    visiting: set[str] = set()
+    visited: set[str] = set()
+
+    def visit(module: str) -> bool:
+        if module in visiting:
+            return True
+        if module in visited:
+            return False
+        visiting.add(module)
+        if any(visit(dependency) for dependency in graph.get(module, set())):
+            return True
+        visiting.remove(module)
+        visited.add(module)
+        return False
+
+    return any(visit(module) for module in graph)
+
+
+def test_업무모듈_의존성에_순환이_없다() -> None:
+    assert not _has_cycle(_module_dependencies())
+
+
+def test_다른_업무모듈의_구현_파일을_직접_가져오지_않는다() -> None:
+    violations = []
+    for path in MODULE_ROOT.rglob("*.py"):
+        owner = path.relative_to(MODULE_ROOT).parts[0]
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            imports = []
+            if isinstance(node, ast.ImportFrom) and node.module:
+                if node.module == "app.modules":
+                    continue
+                imports.append(node.module)
+                parts = node.module.split(".")
+                if (
+                    len(parts) == 3
+                    and parts[:2] == ["app", "modules"]
+                    and parts[2] != owner
+                ):
+                    for alias in node.names:
+                        if alias.name.casefold() == "retention":
+                            continue
+                        implementation = MODULE_ROOT / parts[2] / f"{alias.name}.py"
+                        if implementation.is_file():
+                            violations.append(
+                                f"{path.relative_to(ROOT)}:{node.lineno} "
+                                f"{node.module}.{alias.name}"
+                            )
+            elif isinstance(node, ast.Import):
+                imports.extend(alias.name for alias in node.names)
+            for imported in imports:
+                parts = imported.split(".")
+                if (
+                    len(parts) > 3
+                    and parts[:2] == ["app", "modules"]
+                    and parts[2] != owner
+                    and parts[-1].casefold() != "retention"
+                ):
+                    violations.append(
+                        f"{path.relative_to(ROOT)}:{node.lineno} {imported}"
+                    )
+    assert not violations, "\n".join(violations)
+
+
+def test_업무모듈은_다른_소유_테이블에_직접_접근하지_않는다() -> None:
+    """모든 owner 기준으로 literal UnitOfWork 접근을 검사한다.
+
+    동적 테이블명과 SQLAlchemy Core SQL은 AST literal 검사 범위에 포함되지 않는다.
+    """
+    owner_files = [
+        *MODULE_ROOT.rglob("retention.py"),
+        ROOT / "app/platform/database/retention_contract.py",
+        ROOT / "app/platform/storage/retention.py",
+    ]
+    owners = {}
+    for path in owner_files:
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if (
+                isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Name)
+                and node.func.id == "RetentionOwner"
+                and len(node.args) > 1
+            ):
+                owner = (
+                    node.args[0].value
+                    if isinstance(node.args[0], ast.Constant)
+                    else path.parent.name
+                )
+                owners.update(
+                    (value.value, owner)
+                    for value in ast.walk(node.args[1])
+                    if isinstance(value, ast.Constant) and isinstance(value.value, str)
+                )
+    from app.platform.database.schema import SPEC
+
+    assert set(owners) == set(SPEC)
+
+    violations = []
+    for path in MODULE_ROOT.rglob("*.py"):
+        module = path.relative_to(MODULE_ROOT).parts[0]
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.Call) or not node.args:
+                continue
+            method = node.func
+            if not (
+                isinstance(method, ast.Attribute)
+                and isinstance(method.value, ast.Name)
+                and method.value.id in {"u", "unit"}
+                and method.attr
+                in {"get", "one", "owner", "rows", "add", "change", "remove", "table"}
+                and isinstance(node.args[0], ast.Constant)
+                and isinstance(node.args[0].value, str)
+            ):
+                continue
+            table_owner = owners.get(node.args[0].value)
+            if table_owner and table_owner != module:
+                violations.append(
+                    f"{path.relative_to(ROOT)}:{node.lineno} "
+                    f"{module}->{table_owner} {node.args[0].value}"
+                )
+    assert not violations, "\n".join(violations)
+
+
+def test_OAuth_콜백은_재승인_추적_복구_계약을_생략할_수_없다() -> None:
+    from app.modules.auth.oauth import callback
+
+    parameter = inspect.signature(callback).parameters["mark_reauthorized"]
+    assert parameter.default is inspect.Parameter.empty
+
+
+def test_API_요청은_조율_유스케이스를_호출한다() -> None:
+    from app.main import OPERATIONS
+    from app.use_cases import (
+        auth_flow,
+        delivery_flow,
+        document_flow,
+        input_flow,
+        reminder_flow,
+        report_flow,
+        review_flow,
+        service_ops_flow,
+        settings_flow,
+        transcription_flow,
+        workflow_flow,
+    )
+
+    expected = {
+        **auth_flow.OPERATIONS,
+        **input_flow.OPERATIONS,
+        **workflow_flow.OPERATIONS,
+        **reminder_flow.OPERATIONS,
+        **report_flow.OPERATIONS,
+        **transcription_flow.OPERATIONS,
+        **delivery_flow.OPERATIONS,
+        **document_flow.OPERATIONS,
+        **settings_flow.OPERATIONS,
+        **review_flow.OPERATIONS,
+        **service_ops_flow.OPERATIONS,
+    }
+    for operation, handler in expected.items():
+        assert OPERATIONS[operation] is handler

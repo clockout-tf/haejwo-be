@@ -5,8 +5,16 @@ from pathlib import PurePosixPath
 from app.bootstrap import Runtime
 from app.core.contracts import dto
 from app.core.exceptions import AppError, require
-from app.modules.settings.service import time_value
-from app.modules.workflow import pc
+from app.modules.document import current
+from app.modules.document import pc_result as track_pc_result
+from app.modules.settings import time_value
+from app.modules.workflow import (
+    authorize_result,
+    fail_collection_command,
+    finish_collection_command,
+    queue,
+    safe_path,
+)
 from app.platform.database.store import UnitOfWork, utc
 from app.platform.storage.files import prepare_object, sha
 
@@ -14,13 +22,11 @@ from app.platform.storage.files import prepare_object, sha
 def read_context(
     u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime
 ) -> dict | None:
-    c, s, j = pc.authorize_result(u, a, b, p, q, app)
+    c, s, j = authorize_result(u, a, b, p, q, app)
     if c["action"] != "read" or b["outcome"] != "succeeded":
         return None
     require(s["purpose"] == "input", "PC_COMMAND_CONFLICT")
     if j["kind"] == "track_document":
-        from app.modules.document.tracking import current
-
         doc, source = current(u, j)
         require(
             c["source_id"] == source["id"] and c["target"]["document_id"] == doc["id"]
@@ -48,7 +54,7 @@ def read_context(
         upload["purpose"] == "pc_result"
         and upload["target_id"] == c["id"]
         and upload["status"] == "staged"
-        and pc.safe_path(locator)
+        and safe_path(locator)
         and files[0]["relative_locator"] == locator
         and files[0].get("sha256") == upload["sha256"]
         and files[0]["size_bytes"] == upload["actual_bytes"],
@@ -83,35 +89,33 @@ def result(
     *,
     prepared: tuple[dict, bytes, str, dict] | None = None,
 ) -> dict:
-    c, s, j = pc.authorize_result(u, a, b, p, q, app)
+    c, s, j = authorize_result(u, a, b, p, q, app)
     if c["action"] == "write":
         require(s["purpose"] == "output" and j["kind"] == "store_backup")
-        from app.modules.delivery.storage_jobs import pc_result
+        from app.modules.delivery import pc_result as delivery_pc_result
 
-        pc_result(u, j, c, b)
+        delivery_pc_result(u, j, c, b)
         return dto("PcCommand", u.get("pc_commands", c["id"]))
     if c["action"] == "check" and j["kind"] == "store_backup":
         require(s["purpose"] == "output")
-        from app.modules.delivery.storage_jobs import pc_reconcile_result
+        from app.modules.delivery import pc_reconcile_result
 
         pc_reconcile_result(u, j, c, b)
         return dto("PcCommand", u.get("pc_commands", c["id"]))
     if c["action"] == "check" and j["kind"] == "check_backup":
         require(s["purpose"] == "output")
-        from app.modules.delivery.storage_jobs import pc_check_result
+        from app.modules.delivery import pc_check_result
+        from app.modules.lifecycle import owned_backup_check, update_backup_check
 
-        check_id, facts = pc_check_result(u, j, c, b)
-        from app.modules.lifecycle.service import update_backup_check
-        from app.modules.workflow.service import finish_pc_backup_check
+        check_id, facts = pc_check_result(u, j, c, b, owned_backup_check)
+        from app.modules.workflow import finish_pc_backup_check
 
         update_backup_check(u, check_id, facts)
         finish_pc_backup_check(u, j["id"], check_id)
         u.bump(j["owner_id"])
         return dto("PcCommand", u.get("pc_commands", c["id"]))
     if c["action"] == "read" and j["kind"] == "track_document":
-        from app.modules.document.tracking import pc_result
-
-        pc_result(u, j, c, b, app, prepared=prepared)
+        track_pc_result(u, j, c, b, app, prepared=prepared)
         return dto("PcCommand", u.get("pc_commands", c["id"]))
     r = u.owner("workflow_runs", j["run_id"], a, lock=True)
     require(
@@ -120,7 +124,7 @@ def result(
     )
     files = b.get("files", [])
     require(
-        all(pc.safe_path(f["relative_locator"]) for f in files), "VALIDATION_ERROR", 422
+        all(safe_path(f["relative_locator"]) for f in files), "VALIDATION_ERROR", 422
     )
     outcome = b["outcome"]
     target = c["target"]
@@ -145,13 +149,11 @@ def result(
         require(count + len(matches) <= 20, "FILE_COUNT_LIMIT", 413)
         for f in matches:
             path = f["relative_locator"]
-            from app.modules.document.service import add_pc_input
+            from app.modules.document import add_pc_input
 
             i = add_pc_input(u, r["id"], s["id"], path, f["filename"])
             if i:
-                pc.queue(
-                    u, r, s, "read", {"relative_locator": path, "input_id": i["id"]}
-                )
+                queue(u, r, s, "read", {"relative_locator": path, "input_id": i["id"]})
     elif c["action"] == "read":
         i = u.get("input_items", target["input_id"], lock=True)
         require(
@@ -173,7 +175,7 @@ def result(
                 "INVALID_CONTENT",
                 422,
             )
-            from app.modules.document.service import (
+            from app.modules.document import (
                 complete_document_input,
                 parse_source_modified_at,
                 persist_document,
@@ -204,14 +206,14 @@ def result(
             )
             complete_document_input(u, i["id"], v["id"])
         else:
-            from app.modules.document.service import fail_input
+            from app.modules.document import fail_input
 
             fail_input(u, i["id"], code)
     elif outcome != "succeeded":
-        pc.fail_collection_command(u, r["id"])
+        fail_collection_command(u, r["id"])
     else:
         raise AppError("INVALID_STATE", 409)
-    pc.finish_collection_command(u, c, j, b, code)
+    finish_collection_command(u, c, j, b, code)
     from app.use_cases.input_flow import finalize_collection
 
     finalize_collection(u, r, app)

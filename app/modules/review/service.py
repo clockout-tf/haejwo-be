@@ -4,25 +4,44 @@ from typing import TYPE_CHECKING
 
 from app.core.contracts import SCHEMAS, digest, dto, page, validate
 from app.core.exceptions import require
-from app.modules.report.service import (
-    assignment,
+from app.modules.auth import (
+    active_user_by_id,
+    user_by_email,
+    user_by_id,
+    users_by_ids,
+)
+from app.modules.document import owned_version, version_by_id
+from app.modules.report import (
     audience,
+    checks_for_revision,
+    has_active_edit_session,
+    has_dirty_edit_session,
+    output_by_id,
     output_dto,
+    outputs_for_revision,
     report_access,
+    report_by_id,
+    revision_by_id,
     revision_dto,
+    revisions_for_report,
     validate_followup_keys,
 )
-from app.modules.workflow.service import (
+from app.modules.workflow import (
+    active_slot_for_run,
     await_review,
     mark_approved,
     release,
     resume_editing,
+    run_by_id,
 )
-from app.modules.workflow.service import register_job as register_job
-from app.platform.database.store import UnitOfWork, utc
+from app.modules.workflow import register_job as register_job
+from app.platform.database.store import UnitOfWork
 from app.platform.storage.files import (
     file_dto,
+    file_dto_for_id,
+    file_ref_by_id,
     grant,
+    owned_file_ref,
     read_ref,
     ref_snapshot,
     revoke_review_grants,
@@ -33,6 +52,57 @@ if TYPE_CHECKING:
 
 FileSnapshot = tuple[str, str, str, str, str, int]
 VerifiedFiles = dict[str, tuple[FileSnapshot, bytes]]
+
+
+def approval_by_id(u: UnitOfWork, approval_id: str) -> dict:
+    """승인 원본 행을 조회한다."""
+    return u.get("approvals", approval_id)
+
+
+def approval_for_revision(u: UnitOfWork, revision_id: str) -> dict | None:
+    """해당 보고서 버전의 승인 여부를 반환한다."""
+    return u.one("approvals", revision_id=revision_id)
+
+
+def assignments_for_reviewer(u: UnitOfWork, reviewer_id: str) -> list[dict]:
+    """검토자에게 지정된 업무를 반환한다."""
+    return u.rows("review_assignments", reviewer_id=reviewer_id)
+
+
+def can_review_workflow(u: UnitOfWork, workflow_id: str, reviewer_id: str) -> bool:
+    """검토자에게 업무가 현재 지정되어 있는지 확인한다."""
+    return (
+        u.one("review_assignments", workflow_id=workflow_id, reviewer_id=reviewer_id)
+        is not None
+    )
+
+
+def workflow_assignment(
+    u: UnitOfWork, workflow_id: str, report_id: str, revision_id: str | None
+) -> dict | None:
+    """보고서에 표시할 검토자와 대기 중 검토 요청을 반환한다."""
+    assignment = u.one("review_assignments", workflow_id=workflow_id)
+    if not assignment or not revision_id:
+        return None
+    pending = u.one("review_requests", revision_id=revision_id, status="pending")
+    return {
+        "report_id": report_id,
+        "reviewer_id": assignment["reviewer_id"],
+        "revision_id": revision_id,
+        "pending_review_id": pending["id"] if pending else None,
+    }
+
+
+def approval_files_for_audience(
+    u: UnitOfWork, approval_id: str, audience_key: str, *, include_expired: bool = False
+) -> list[dict]:
+    """승인본 수신자 범위의 첨부 행을 반환한다."""
+    return u.rows(
+        "approval_files",
+        approval_id=approval_id,
+        audience_key=audience_key,
+        live=not include_expired,
+    )
 
 
 def close_pending_reviews(
@@ -77,7 +147,7 @@ def set_reviewer(
     require(rep["latest_revision_id"] == b["expected_revision_id"], "REVISION_CONFLICT")
     reviewer = b["reviewer_id"]
     require(a != reviewer, "SELF_APPROVAL", 403)
-    require(u.get("users", reviewer)["status"] == "active")
+    require(user_by_id(u, reviewer)["status"] == "active")
     row = u.one("review_assignments", workflow_id=rep["workflow_id"], live=False)
     cancelled = []
     if row:
@@ -102,7 +172,9 @@ def set_reviewer(
             assigned_at=u.timestamp,
         )
     u.bump(reviewer)
-    return assignment(u, rep), cancelled
+    return workflow_assignment(
+        u, rep["workflow_id"], rep["id"], rep["latest_revision_id"]
+    ), cancelled
 
 
 def review_access(
@@ -110,15 +182,15 @@ def review_access(
 ) -> tuple[dict, dict, dict]:
     lock = decide if lock is None else lock
     r = u.get("review_requests", id)
-    v = u.get("report_revisions", r["revision_id"])
-    rep = u.get("reports", v["report_id"])
+    v = revision_by_id(u, r["revision_id"])
+    rep = report_by_id(u, v["report_id"])
     if lock:
-        u.get("users", v["owner_id"], lock=True)
-        rep = u.get("reports", v["report_id"], lock=True)
+        user_by_id(u, v["owner_id"], lock=True)
+        rep = report_by_id(u, v["report_id"], lock=True)
         r = u.get("review_requests", id, lock=True)
         require(r["revision_id"] == v["id"], "REVISION_CONFLICT")
     require(
-        u.one("users", id=v["owner_id"], status="active") is not None,
+        active_user_by_id(u, v["owner_id"]) is not None,
         "RESOURCE_NOT_FOUND",
         404,
     )
@@ -149,31 +221,18 @@ def review_access(
 
 def output_rows(u: UnitOfWork, r: dict) -> list[dict]:
     return [
-        u.get("report_outputs", link["output_id"])
+        output_by_id(u, link["output_id"])
         for link in u.rows("review_request_outputs", review_request_id=r["id"])
     ]
 
 
 def dirty(u: UnitOfWork, rep: dict) -> bool:
-    return any(
-        e["dirty"] and e["status"] == "editing"
-        for e in u.rows("edit_sessions", report_id=rep["id"])
-    )
+    return has_dirty_edit_session(u, rep["id"])
 
 
 def summary(u: UnitOfWork, r: dict) -> dict:
-    v = u.get("report_revisions", r["revision_id"])
-    editing = any(
-        e["status"] == "editing"
-        and (
-            e["dirty"]
-            or (
-                e["last_heartbeat_at"]
-                and (u.timestamp - utc(e["last_heartbeat_at"])).total_seconds() < 30
-            )
-        )
-        for e in u.rows("edit_sessions", report_id=v["report_id"])
-    )
+    v = revision_by_id(u, r["revision_id"])
+    editing = has_active_edit_session(u, v["report_id"])
     reason = r["decision_reason"] or {}
     return dto(
         "ReviewSummary",
@@ -216,13 +275,13 @@ def check_config(
     )
     total = 0
     for ref_id in attachments:
-        ref = u.owner("file_refs", ref_id, v["owner_id"])
+        ref = owned_file_ref(u, ref_id, v["owner_id"])
         require(ref["kind"] == "source", "ATTACHMENT_UNAVAILABLE")
         # 다른 업무 자료를 첨부할 수 없도록 실제 근거 원본에 한정한다.
         require(
             any(
                 s["kind"] == "document"
-                and u.get("document_versions", s["version_id"])["file_ref_id"] == ref_id
+                and version_by_id(u, s["version_id"])["file_ref_id"] == ref_id
                 for s in v["source_refs"]
             ),
             "ATTACHMENT_UNAVAILABLE",
@@ -242,14 +301,14 @@ def check_config(
     validate_followup_keys(v["body"])
     for f in v["body"]["followups"]:
         require(
-            u.one("users", id=f["assignee_id"], status="active"),
+            active_user_by_id(u, f["assignee_id"]) is not None,
             "REQUIRED_FIELDS_UNCONFIRMED",
             422,
         )
         if f["judge_id"]:
             require(f["judge_id"] != f["assignee_id"], "SELF_EVIDENCE_JUDGMENT", 403)
             require(
-                u.one("users", id=f["judge_id"], status="active"),
+                active_user_by_id(u, f["judge_id"]) is not None,
                 "REQUIRED_FIELDS_UNCONFIRMED",
                 422,
             )
@@ -261,7 +320,7 @@ def check_config(
             for r in recipients
         )
         or bool(v["body"]["followups"])
-        or any(u.one("users", email=r["email"]) for r in recipients),
+        or any(user_by_email(u, r["email"]) for r in recipients),
         "REQUIRED_FIELDS_UNCONFIRMED",
         422,
     )
@@ -281,7 +340,7 @@ def request_context(
     rep = report_access(u, p["report_id"], a, True, lock=lock)
     require(rep["latest_revision_id"] == b["expected_revision_id"], "REVISION_CONFLICT")
     require(not dirty(u, rep), "UNCOMMITTED_CHANGES")
-    v = u.get("report_revisions", rep["latest_revision_id"])
+    v = revision_by_id(u, rep["latest_revision_id"])
     check_config(u, v, app, verified=verified, metadata_only=metadata_only)
     ass = u.one("review_assignments", workflow_id=v["workflow_id"])
     require(ass is not None and ass["reviewer_id"] != a, "SELF_APPROVAL", 403)
@@ -290,14 +349,14 @@ def request_context(
         and not u.one("review_requests", revision_id=v["id"], status="pending")
     )
     dg = digest(v["delivery_config"])
-    outputs = u.rows("report_outputs", revision_id=v["id"], config_digest=dg)
+    outputs = outputs_for_revision(u, v["id"], config_digest=dg)
     require(
         {o["id"] for o in outputs} == set(b["output_ids"])
         and {o["audience_key"] for o in outputs}
         == {"full", *[audience(r) for r in v["delivery_config"]["recipients"]]},
         "APPROVAL_OUTPUT_MISMATCH",
     )
-    require(bool(u.one("active_slots", owner_id=a, run_id=v["run_id"])))
+    require(bool(active_slot_for_run(u, a, v["run_id"])))
     return v, ass, dg, outputs
 
 
@@ -306,9 +365,7 @@ def linked_files(u: UnitOfWork, v: dict) -> set[str]:
     for item in v["body"]["sections"] + v["body"]["followups"]:
         for source in item.get("source_refs", []):
             if source["kind"] == "document":
-                version = u.owner(
-                    "document_versions", source["version_id"], v["owner_id"]
-                )
+                version = owned_version(u, source["version_id"], v["owner_id"])
                 if version["file_ref_id"]:
                     linked.add(version["file_ref_id"])
     return linked
@@ -336,13 +393,13 @@ def request_review(
         config_digest=dg,
     )
     for o in outputs:
-        ref = u.get("file_refs", o["file_ref_id"])
+        ref = file_ref_by_id(u, o["file_ref_id"])
         read_ref(u, app.storage, ref, verified=verified)
         grant(u, ref, ass["reviewer_id"], f"review:{v['workflow_id']}")
         u.add("review_request_outputs", review_request_id=r["id"], output_id=o["id"])
     # A review grants only its actual evidence versions, never a folder.
     for ref_id in linked_files(u, v):
-        ref = u.owner("file_refs", ref_id, v["owner_id"])
+        ref = owned_file_ref(u, ref_id, v["owner_id"])
         read_ref(u, app.storage, ref, verified=verified)
         grant(u, ref, ass["reviewer_id"], f"review:{v['workflow_id']}")
     await_review(u, v["run_id"])
@@ -383,7 +440,7 @@ def get_review(u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime) -
     allowed = r["status"] == "pending" and a == r["reviewer_id"] and not blockers
     findings = [
         f
-        for c in u.rows("report_checks", revision_id=v["id"])
+        for c in checks_for_revision(u, v["id"])
         if c["edit_session_id"] is None
         for f in (c["findings"] or [])
     ]
@@ -392,8 +449,7 @@ def get_review(u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime) -
         "revision": revision_dto(u, v, a),
         "findings": findings,
         "permitted_attachments": [
-            file_dto(u, u.get("file_refs", id))
-            for id in v["delivery_config"]["attachment_ref_ids"]
+            file_dto_for_id(u, id) for id in v["delivery_config"]["attachment_ref_ids"]
         ],
         "outputs": [output_dto(u, o) for o in output_rows(u, r)],
         "can_approve": allowed,
@@ -437,11 +493,11 @@ def approval_context(
         "APPROVAL_OUTPUT_MISMATCH",
     )
     require(
-        u.one("active_slots", owner_id=v["owner_id"], run_id=v["run_id"]),
+        active_slot_for_run(u, v["owner_id"], v["run_id"]),
         "INVALID_STATE",
     )
     require(
-        u.get("workflow_runs", v["run_id"])["status"] == "review_pending",
+        run_by_id(u, v["run_id"])["status"] == "review_pending",
         "INVALID_STATE",
     )
     check_config(u, v, app, verified=verified, metadata_only=metadata_only)
@@ -463,7 +519,7 @@ def file_verification_context(
         ref_ids = linked_files(u, v)
     ref_ids.update(output["file_ref_id"] for output in outputs)
     return [
-        ref_snapshot(u, u.owner("file_refs", ref_id, v["owner_id"]))
+        ref_snapshot(u, owned_file_ref(u, ref_id, v["owner_id"]))
         for ref_id in sorted(ref_ids)
     ]
 
@@ -489,7 +545,7 @@ def freeze_approval(
         "revision_id": v["id"],
     }
     core_ids = {a, *(f["assignee_id"] for f in v["body"]["followups"])}
-    core_emails = {u.get("users", user_id)["email"].casefold() for user_id in core_ids}
+    core_emails = {user["email"].casefold() for user in users_by_ids(u, core_ids)}
     snap["core_recipient_emails"] = sorted(
         rec["email"].casefold()
         for rec in v["delivery_config"]["recipients"]
@@ -506,7 +562,7 @@ def freeze_approval(
         snapshot_sha256=digest(snap),
     )
     for o in outputs:
-        ref = u.get("file_refs", o["file_ref_id"])
+        ref = file_ref_by_id(u, o["file_ref_id"])
         f = file_dto(u, ref)
         read_ref(u, app.storage, ref, verified=verified)
         u.add(
@@ -523,7 +579,7 @@ def freeze_approval(
         key = audience(rec)
         o = output_map[key]
         for ref_id in rec["attachment_ref_ids"]:
-            ref = u.get("file_refs", ref_id)
+            ref = file_ref_by_id(u, ref_id)
             f = file_dto(u, ref)
             u.add(
                 "approval_files",
@@ -543,7 +599,7 @@ def finish_approval(u: UnitOfWork, approval: dict, v: dict, rep: dict, r: dict) 
         "review_requests", {"id": r["id"]}, status="approved", decided_at=u.timestamp
     )
     mark_approved(u, v["run_id"])
-    from app.modules.report.service import mark_approval_conflict
+    from app.modules.report import mark_approval_conflict
 
     mark_approval_conflict(u, rep["id"], approval["id"])
     release(u, v["owner_id"], v["run_id"])
@@ -585,7 +641,7 @@ def approval_records(u: UnitOfWork, a: str, report_id: str) -> list[dict]:
     rep = report_access(u, report_id, a)
     return [
         ap
-        for v in u.rows("report_revisions", report_id=rep["id"])
+        for v in revisions_for_report(u, rep["id"])
         for ap in u.rows("approvals", revision_id=v["id"])
     ]
 

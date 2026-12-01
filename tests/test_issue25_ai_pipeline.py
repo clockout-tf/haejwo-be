@@ -13,6 +13,7 @@ from app.platform.database.schema import metadata
 from app.platform.database.store import UnitOfWork
 from app.platform.storage.files import create_ref, prepare_object
 from app.use_cases.input_flow import try_generation
+from app.use_cases.report_flow import start_edit
 from app.workers.engine import execute
 from scripts.seed import seed
 
@@ -549,7 +550,7 @@ def test_postgresql_초안_재검수_한도실패는_유효버전에만_연결�
         with runtime.engine.begin() as connection:
             u = UnitOfWork(connection)
             revision = u.one("report_revisions", run_id=run_id)
-            edit = report.start_edit(
+            edit = start_edit(
                 u,
                 owner_id,
                 {

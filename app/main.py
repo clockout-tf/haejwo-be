@@ -23,29 +23,30 @@ from app.bootstrap import COMMAND_KEY, Runtime
 from app.core.config import Config
 from app.core.contracts import CONTRACT, digest, dto, resolve, validate
 from app.core.exceptions import AppError, require
-from app.modules.auth import oauth
-from app.modules.auth import service as auth
-from app.modules.auth.service import (
+from app.modules import (
+    auth,
+    delivery,
+    document,
+    evidence,
+    lifecycle,
+    reminder,
+    report,
+    review,
+    service_ops,
+    settings,
+    transcription,
+    workflow,
+)
+from app.modules.auth import (
     authenticate,
     csrf,
     issue_session,
+    oauth,
     revoke_session,
     touch_session,
 )
-from app.modules.auth.service import token_digest as token_digest
-from app.modules.delivery import service as delivery
-from app.modules.document import service as document
-from app.modules.evidence import service as evidence
 from app.modules.lifecycle import deletion
-from app.modules.lifecycle import service as lifecycle
-from app.modules.reminder import service as reminder
-from app.modules.report import service as report
-from app.modules.review import service as review
-from app.modules.service_ops import service as service_ops
-from app.modules.settings import service as settings
-from app.modules.transcription import service as transcription
 from app.modules.workflow import pc
-from app.modules.workflow import service as workflow
 from app.platform.database.commands import record_command, remove_expired_command
 from app.platform.database.store import UnitOfWork, now, run_db_transaction
 from app.platform.database.store import uid as uid
@@ -53,28 +54,38 @@ from app.platform.observability import AccessTelemetry, request_id, uuid_value
 from app.platform.storage.files import (
     fetch_refs,
     file_access,
-    prepare_object,
-    read_snapshot,
     ref_snapshot,
     sha,
-    validate_stage,
 )
 from app.use_cases import (
+    auth_flow,
     delivery_flow,
+    document_flow,
     input_flow,
     pc_flow,
+    reminder_flow,
+    report_flow,
+    request_flow,
     review_flow,
+    service_ops_flow,
     settings_flow,
+    transcription_flow,
     workflow_flow,
 )
 
 MODULES = [
+    auth_flow,
     pc_flow,
+    document_flow,
     input_flow,
     workflow_flow,
+    report_flow,
+    reminder_flow,
     delivery_flow,
     settings_flow,
     review_flow,
+    service_ops_flow,
+    transcription_flow,
     pc,
     deletion,
     auth,
@@ -188,7 +199,7 @@ def dashboard(
 ) -> dict[str, Any]:
     slot = u.one("active_slots", owner_id=a)
     return {
-        "active_run": workflow.run_dto(u, run)
+        "active_run": input_flow.run_dto(u, run)
         if (run := u.one("workflow_runs", id=slot["run_id"]) if slot else None)
         else None,
         "checklist": [
@@ -384,19 +395,13 @@ def create_app(config: Config | None = None) -> FastAPI:
             binding = secrets.token_urlsafe(32)
         try:
             if op == "completeGoogleLogin":
-                return oauth.callback(
+                return auth_flow.complete_google_login(
                     rt,
                     query,
                     cookie,
-                    settings.initialize,
                     request.cookies.get(binding_name),
                 )
-            verified_backup = None
-            verified_settings = None
-            prepared_upload = None
-            verified_review = None
-            prepared_pc = None
-            verified_document = None
+            prepared_request = request_flow.RequestPreparation()
             if op == "downloadFile":
                 with rt.engine.begin() as conn:
                     u = UnitOfWork(conn)
@@ -404,20 +409,10 @@ def create_app(config: Config | None = None) -> FastAPI:
                     snapshot = ref_snapshot(
                         u, file_access(u, owner, path["file_ref_id"])
                     )
-                verified_document = fetch_refs(rt.storage, [snapshot])
-            if (
-                op
-                in {
-                    "importBackup",
-                    "uploadContent",
-                    "putAudioChunk",
-                    "requestReview",
-                    "approveReport",
-                    "restoreDocument",
-                    "submitPcResult",
-                }
-                or op in settings_flow.REMOTE_OPERATIONS
-            ):
+                prepared_request = request_flow.RequestPreparation(
+                    document=fetch_refs(rt.storage, [snapshot])
+                )
+            if request_flow.needs_verification(op):
                 # Authenticate before IO and reauthenticate before the commit.
                 # Do not retain a business transaction during provider verification.
                 with rt.engine.begin() as conn:
@@ -440,58 +435,14 @@ def create_app(config: Config | None = None) -> FastAPI:
                             == command_digest(body, path, query),
                             "IDEMPOTENCY_CONFLICT",
                         )
-                    context = None
                     if not prior:
-                        if op == "uploadContent":
-                            validate_stage(u, owner, path["upload_id"], body)
-                        elif op == "putAudioChunk":
-                            _, old_chunk = transcription.chunk_context(
-                                u, owner, body, path
-                            )
-                            context = old_chunk is None
-                        elif op == "restoreDocument":
-                            context = document.restore_context(u, owner, body, path)[-1]
-                        elif op == "submitPcResult":
-                            context = pc_flow.read_context(
-                                u, owner, body, path, query, rt
-                            )
-                        elif op in {"requestReview", "approveReport"}:
-                            context = review.file_verification_context(
-                                u, owner, body, path, rt, op
-                            )
-                        else:
-                            context = (
-                                lifecycle.backup_uploads(u, owner, body)
-                                if op == "importBackup"
-                                else settings_flow.verification_context(
-                                    u, op, owner, body
-                                )
-                            )
+                        context = request_flow.verification_context(
+                            u, op, owner, body, path, query, rt
+                        )
                 if not prior:
-                    if op == "importBackup":
-                        verified_backup = lifecycle.verify_backup_uploads(
-                            rt, owner, context
-                        )
-                    elif op == "uploadContent":
-                        prepared_upload = prepare_object(rt.storage, body)
-                    elif op == "putAudioChunk":
-                        if context:
-                            prepared_upload = prepare_object(rt.storage, body["file"])
-                    elif op == "restoreDocument":
-                        raw = read_snapshot(rt.storage, context)
-                        verified_document = (
-                            context,
-                            raw,
-                            prepare_object(rt.storage, raw),
-                        )
-                    elif op == "submitPcResult":
-                        prepared_pc = pc_flow.perform_read(rt, context)
-                    elif op in {"requestReview", "approveReport"}:
-                        verified_review = fetch_refs(rt.storage, context)
-                    else:
-                        verified_settings = settings_flow.verify_remote(
-                            rt, op, owner, body, context
-                        )
+                    prepared_request = request_flow.verify_request(
+                        rt, op, owner, body, context
+                    )
 
             def commit_request(conn):
                 if (
@@ -592,74 +543,20 @@ def create_app(config: Config | None = None) -> FastAPI:
                             value = oauth.start(
                                 u, actor, body, path, query, rt, browser_binding=binding
                             )
-                        elif op == "importBackup":
-                            value = lifecycle.import_backup(
-                                u,
-                                actor,
-                                body,
-                                path,
-                                query,
-                                rt,
-                                verified=verified_backup,
-                            )
-                        elif op == "uploadContent":
-                            require(prepared_upload is not None)
-                            value = document.upload_content(
-                                u,
-                                actor,
-                                body,
-                                path,
-                                query,
-                                rt,
-                                prepared=prepared_upload,
-                            )
-                        elif op == "putAudioChunk":
-                            value = transcription.chunk(
-                                u,
-                                actor,
-                                body,
-                                path,
-                                query,
-                                rt,
-                                prepared=prepared_upload,
-                            )
-                        elif op in {"restoreDocument", "downloadFile"}:
-                            value = OPERATIONS[op](
-                                u,
-                                actor,
-                                body,
-                                path,
-                                query,
-                                rt,
-                                verified=verified_document,
-                            )
-                        elif op == "submitPcResult":
-                            value = pc_flow.result(
-                                u, actor, body, path, query, rt, prepared=prepared_pc
-                            )
-                        elif op in {"requestReview", "approveReport"}:
-                            require(verified_review is not None)
-                            value = OPERATIONS[op](
-                                u,
-                                actor,
-                                body,
-                                path,
-                                query,
-                                rt,
-                                verified=verified_review,
-                            )
-                        elif op in settings_flow.REMOTE_OPERATIONS:
-                            value = OPERATIONS[op](
-                                u,
-                                actor,
-                                body,
-                                path,
-                                query,
-                                rt,
-                                verified=verified_settings,
-                            )
                         else:
-                            value = OPERATIONS[op](u, actor, body, path, query, rt)
+                            handled, value = request_flow.execute_prepared(
+                                u,
+                                rt,
+                                op,
+                                actor,
+                                body,
+                                path,
+                                query,
+                                OPERATIONS[op],
+                                prepared_request,
+                            )
+                            if not handled:
+                                value = OPERATIONS[op](u, actor, body, path, query, rt)
                     finally:
                         COMMAND_KEY.reset(token)
                     if is_mutation and actor:
