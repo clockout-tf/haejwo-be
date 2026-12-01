@@ -256,7 +256,7 @@ class Telemetry:
     def event(self, category: str, event: str, outcome: str, **fields: object) -> None:
         # All free strings are forbidden, except the fixed catalogs below.
         from app.core.contracts import CONTRACT
-        from app.modules.workflow.jobs import JOB_LIMITS
+        from app.modules.workflow import JOB_LIMITS
 
         operations = {
             op["operationId"]

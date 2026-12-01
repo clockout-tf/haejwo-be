@@ -28,10 +28,8 @@ class UserStore:
         return []
 
     def one(self, table, **filters):
-        if table == "service_operator_grants":
-            return None
-        assert table == "user_settings"
-        return {"timezone": "Asia/Seoul"}
+        assert table == "service_operator_grants"
+        return None
 
 
 def test_최신_api_계약의_서비스_운영_경로를_모두_구현한다():
@@ -149,7 +147,7 @@ def test_user_response_satisfies_current_contract():
         "state_version": 0,
     }
 
-    result = me(UserStore(user), user["id"])
+    result = me(UserStore(user), user["id"], "Asia/Seoul")
 
     assert result["is_service_admin"] is False
     validate(SCHEMAS["User"], result)

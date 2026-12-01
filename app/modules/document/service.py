@@ -8,23 +8,31 @@ from fastapi.responses import Response
 
 from app.core.contracts import dto, page
 from app.core.exceptions import AppError, require
-from app.modules.auth.service import SCOPES
-from app.modules.workflow.service import (
+from app.modules.auth import SCOPES
+from app.modules.auth import active_google_integration as auth_active_google_integration
+from app.modules.settings import device_for_user, owned_source, source_for_user
+from app.modules.workflow import (
     block_collection,
     close_input_selection,
     finalize_selection,
+    pc_commands_for_owner,
     register_job,
     reopen_collection,
     reopen_selection,
     run_access,
+    run_by_id,
+    run_jobs,
+    target_jobs,
 )
-from app.modules.workflow.service import run_dto as run_dto
+from app.modules.workflow import run_dto as run_dto
 from app.platform.database.store import uid
 from app.platform.storage.files import (
+    blob_for_ref,
     clear_staged_object,
     create_ref,
     file_access,
     file_dto,
+    owned_file_ref,
     read_ref,
     ref_snapshot,
     reserve,
@@ -32,6 +40,7 @@ from app.platform.storage.files import (
     sha,
     stage,
     upload_dto,
+    upload_reservation,
 )
 
 if TYPE_CHECKING:
@@ -63,7 +72,7 @@ def upload_content(
 def release_upload(
     u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime
 ) -> dict:
-    row = u.owner("upload_reservations", p["upload_id"], a, lock=True)
+    row = upload_reservation(u, p["upload_id"], a, lock=True)
     require(row["status"] in {"reserved", "staged", "released"})
     settle_reservation(u, row, "released")
     clear_staged_object(u, app.storage, row)
@@ -109,6 +118,31 @@ def complete_document_input(u: UnitOfWork, input_id: str, version_id: str) -> No
         error_code=None,
         error_info=None,
     )
+
+
+def input_item_by_id(u: UnitOfWork, input_id: str) -> dict:
+    """문서 모듈 소유 입력을 조회한다."""
+    return u.get("input_items", input_id)
+
+
+def version_by_id(u: UnitOfWork, version_id: str) -> dict:
+    """문서 버전을 소유 모듈에서 조회한다."""
+    return u.get("document_versions", version_id)
+
+
+def version_if_exists(u: UnitOfWork, version_id: str) -> dict | None:
+    """현재 유효한 문서 버전이 있으면 반환한다."""
+    return u.one("document_versions", id=version_id)
+
+
+def owned_version(u: UnitOfWork, version_id: str, owner_id: str) -> dict:
+    """사용자 소유 문서 버전만 반환한다."""
+    return u.owner("document_versions", version_id, owner_id)
+
+
+def inputs_for_run(u: UnitOfWork, run_id: str) -> list[dict]:
+    """실행에 등록된 입력을 반환한다."""
+    return u.rows("input_items", run_id=run_id)
 
 
 def complete_recording_input(
@@ -173,7 +207,14 @@ def input_access(u: UnitOfWork, id: str, a: str) -> tuple[dict, dict]:
 
 
 def select_input(
-    u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime
+    u: UnitOfWork,
+    a: str,
+    b: dict,
+    p: dict,
+    q: dict,
+    app: Runtime,
+    *,
+    recording: dict | None = None,
 ) -> dict:
     r = run_access(u, p["run_id"], a, True)
     require(
@@ -202,14 +243,15 @@ def select_input(
             "VALIDATION_ERROR",
             422,
         )
-        source = u.owner("sources", b["source_id"], a, "user_id")
+        source = owned_source(u, a, b["source_id"])
         require(
             source["kind"] == kind
             and source["status"] == "active"
             and source["purpose"] == "input"
         )
     else:
-        rec = u.owner("recordings", b.get("recording_id"), a)
+        rec = recording
+        require(rec is not None and rec["owner_id"] == a, "RESOURCE_NOT_FOUND", 404)
         require(rec["run_id"] == r["id"])
         existing = u.one("input_items", run_id=r["id"], recording_id=rec["id"])
         if existing:
@@ -235,7 +277,7 @@ def attach_input(
     u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime
 ) -> dict:
     item, run = input_access(u, p["input_id"], a)
-    upload = u.owner("upload_reservations", b["upload_id"], a, lock=True)
+    upload = upload_reservation(u, b["upload_id"], a, lock=True)
     require(
         upload["status"] == "staged"
         and upload["input_id"] == item["id"]
@@ -258,14 +300,24 @@ def attach_input(
     return input_dto(u.get("input_items", item["id"]))
 
 
-def list_inputs(u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime) -> dict:
-    run_access(u, p["run_id"], a)
+def list_inputs(
+    u: UnitOfWork,
+    a: str,
+    b: dict,
+    p: dict,
+    q: dict,
+    app: Runtime,
+    *,
+    authorized_run: dict | None = None,
+) -> dict:
+    run = authorized_run or run_access(u, p["run_id"], a)
+    require(run["id"] == p["run_id"], "RESOURCE_NOT_FOUND", 404)
     return page([input_dto(i) for i in u.rows("input_items", run_id=p["run_id"])], q)
 
 
 def collection_pending(u: UnitOfWork, run: dict, ignore_job: str | None = None) -> bool:
     """실제 탐색과 PC 읽기 완료 판정. 명시 제외된 입력은 대기하지 않는다."""
-    jobs = u.rows("jobs", run_id=run["id"])
+    jobs = run_jobs(u, run["id"])
     if any(
         job["id"] != ignore_job
         and job["kind"] == "collect_document"
@@ -279,7 +331,7 @@ def collection_pending(u: UnitOfWork, run: dict, ignore_job: str | None = None) 
         item["id"]
         for item in u.rows("input_items", run_id=run["id"], status="excluded")
     }
-    for command in u.rows("pc_commands", owner_id=run["owner_id"]):
+    for command in pc_commands_for_owner(u, run["owner_id"]):
         if command["job_id"] not in job_ids:
             continue
         if (
@@ -301,7 +353,7 @@ def finalize_collection(
     if run["input_selection_closed_at"] and not collection_pending(u, run, ignore_job):
         if not run["selection_finalized_at"]:
             finalize_selection(u, run["id"])
-        current = u.get("workflow_runs", run["id"])
+        current = run_by_id(u, run["id"])
         if "automatic" in current["settings_snapshot"]["input_modes"] and not any(
             i["source_kind"] in {"drive", "pc"} and i["status"] != "excluded"
             for i in u.rows("input_items", run_id=run["id"])
@@ -358,7 +410,7 @@ def resolve_input(
             error_info=None,
         )
         if item["source_kind"] == "drive":
-            source = u.owner("sources", item["source_id"], a, "user_id")
+            source = owned_source(u, a, item["source_id"])
             require(source["status"] == "active", "SOURCE_ACCESS_FAILED", 422)
             u.change("input_items", {"id": item["id"]}, status="acquiring")
             register_job(
@@ -371,13 +423,13 @@ def resolve_input(
                 effect_key=f"collect_document:{item['id']}:{app.command_key}",
             )
         elif item["source_kind"] == "pc":
-            from app.modules.workflow.pc import (
+            from app.modules.workflow import (
                 active_device,
                 cancel_failed_reads,
                 queue,
             )
 
-            source = u.owner("sources", item["source_id"], a, "user_id")
+            source = owned_source(u, a, item["source_id"])
             require(
                 source["status"] == "active" and source["purpose"] == "input",
                 "SOURCE_ACCESS_FAILED",
@@ -459,7 +511,7 @@ def persist_document(
         else None
     )
     if latest and latest["file_ref_id"]:
-        old = file_dto(u, u.get("file_refs", latest["file_ref_id"]))
+        old = file_dto(u, owned_file_ref(u, latest["file_ref_id"], owner))
         if old["sha256"] == sha(data):
             # 같은 원본 버전 재사용 시 새 논리 참조를 만들지 않는다.
             if upload:
@@ -514,21 +566,26 @@ def doc_version_dto(u: UnitOfWork, r: dict) -> dict:
     return dto(
         "DocumentVersion",
         r,
-        file=file_dto(u, u.one("file_refs", id=r["file_ref_id"]))
+        file=file_dto(u, owned_file_ref(u, r["file_ref_id"], r["owner_id"]))
         if r["file_ref_id"]
         else None,
     )
 
 
-def visible_document_versions(u: UnitOfWork, actor: str) -> dict[str, dict]:
+def visible_document_versions(
+    u: UnitOfWork,
+    actor: str,
+    *,
+    reviewer_assignments: list[dict] = (),
+    grants_by_role: dict[str, list[dict]] | None = None,
+) -> dict[str, dict]:
     """Owned versions plus individual live review evidence, never folder access."""
     versions = {v["id"]: v for v in u.rows("document_versions", owner_id=actor)}
-    for assignment in u.rows("review_assignments", reviewer_id=actor):
+    grants_by_role = grants_by_role or {}
+    for assignment in reviewer_assignments:
         workflow_id = assignment["workflow_id"]
         role = f"review:{workflow_id}"
-        for grant in u.rows(
-            "resource_grants", user_id=actor, role=role, resource_kind="file_ref"
-        ):
+        for grant in grants_by_role.get(role, []):
             try:
                 ref = file_access(u, actor, grant["resource_id"], required_role=role)
             except AppError as error:
@@ -545,8 +602,30 @@ def visible_document_versions(u: UnitOfWork, actor: str) -> dict[str, dict]:
     return versions
 
 
+def deletion_version_ids(u: UnitOfWork, document_id: str) -> set[str]:
+    """문서 삭제 영향 계산에 필요한 소유 버전 ID를 반환한다."""
+    return {
+        row["id"]
+        for row in u.rows("document_versions", document_id=document_id, live=False)
+    }
+
+
+def documents_for_source(u: UnitOfWork, actor: str, source_id: str) -> list[dict]:
+    """사용자가 보유한 자료 연결의 문서를 반환한다."""
+    return u.rows("documents", source_id=source_id, owner_id=actor)
+
+
+def owned_document(u: UnitOfWork, document_id: str, actor: str) -> dict:
+    """사용자가 소유한 문서를 기본 live 조건으로 반환한다."""
+    return u.owner("documents", document_id, actor)
+
+
 def change_impacts(
-    u: UnitOfWork, doc: dict, actor: str, versions: dict[str, dict]
+    u: UnitOfWork,
+    doc: dict,
+    actor: str,
+    versions: dict[str, dict],
+    revisions: list[dict],
 ) -> list[dict]:
     """Latest document version against actual frozen references, not title matching."""
     latest = doc["latest_version_id"]
@@ -561,7 +640,7 @@ def change_impacts(
     if not previous:
         return []
     impacts = []
-    for revision in u.rows("report_revisions", owner_id=actor):
+    for revision in revisions:
 
         def referenced(item):
             return {
@@ -599,9 +678,20 @@ def change_impacts(
 
 
 def list_documents(
-    u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime
+    u: UnitOfWork,
+    a: str,
+    b: dict,
+    p: dict,
+    q: dict,
+    app: Runtime,
+    *,
+    reviewer_assignments: list[dict] = (),
+    grants_by_role: dict[str, list[dict]] | None = None,
+    report_revisions: list[dict] = (),
 ) -> dict:
-    versions = visible_document_versions(u, a)
+    versions = visible_document_versions(
+        u, a, reviewer_assignments=reviewer_assignments, grants_by_role=grants_by_role
+    )
     ids = {v["document_id"] for v in versions.values()}
     rows = []
     term = q.get("q", "")
@@ -644,7 +734,7 @@ def list_documents(
                 "Document",
                 d,
                 **document_tracking_fields(u, d, shared=shared),
-                change_impacts=change_impacts(u, d, a, versions),
+                change_impacts=change_impacts(u, d, a, versions, report_revisions),
             )
         )
     # Stable ID cursor; ranking must not change as indexing catches up.
@@ -670,7 +760,7 @@ def document_tracking_fields(
         return {"tracking_reason": None, "last_successful_check_at": last_success}
 
     source = (
-        u.one("sources", id=doc["source_id"], user_id=doc["owner_id"])
+        source_for_user(u, doc["owner_id"], doc["source_id"])
         if doc["source_id"]
         else None
     )
@@ -690,11 +780,7 @@ def document_tracking_fields(
         }
 
     if source["kind"] == "pc":
-        device = u.one(
-            "devices",
-            id=source["device_id"],
-            user_id=doc["owner_id"],
-        )
+        device = device_for_user(u, doc["owner_id"], source["device_id"])
         if device and device["revoked_at"]:
             return {
                 "tracking_reason": "permission_required",
@@ -707,13 +793,7 @@ def document_tracking_fields(
             }
     elif source["kind"] == "drive":
         it = (
-            u.one(
-                "integrations",
-                id=source["integration_id"],
-                user_id=doc["owner_id"],
-                provider="google",
-                status="active",
-            )
+            auth_active_google_integration(u, doc["owner_id"], source["integration_id"])
             if source["integration_id"]
             else None
         )
@@ -736,7 +816,7 @@ def document_tracking_fields(
             "last_successful_check_at": last_success,
         }
 
-    jobs = u.rows("jobs", target_id=doc["id"], kind="track_document")
+    jobs = target_jobs(u, doc["id"], kind="track_document")
     latest = max(jobs, key=lambda job: (job["created_at"], job["id"]), default=None)
     reason = None
     if latest and (
@@ -752,13 +832,26 @@ def document_tracking_fields(
 
 
 def list_versions(
-    u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime
+    u: UnitOfWork,
+    a: str,
+    b: dict,
+    p: dict,
+    q: dict,
+    app: Runtime,
+    *,
+    reviewer_assignments: list[dict] = (),
+    grants_by_role: dict[str, list[dict]] | None = None,
 ) -> dict:
     document_id = p["document_id"]
     doc = u.one("documents", id=document_id)
     versions = [
         v
-        for v in visible_document_versions(u, a).values()
+        for v in visible_document_versions(
+            u,
+            a,
+            reviewer_assignments=reviewer_assignments,
+            grants_by_role=grants_by_role,
+        ).values()
         if v["document_id"] == document_id
     ]
     # The independent version is the permission authority after the parent
@@ -853,9 +946,19 @@ def diff_blocks(left: list[dict], right: list[dict]) -> list[dict[str, str]]:
 
 
 def diff_document(
-    u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime
+    u: UnitOfWork,
+    a: str,
+    b: dict,
+    p: dict,
+    q: dict,
+    app: Runtime,
+    *,
+    reviewer_assignments: list[dict] = (),
+    grants_by_role: dict[str, list[dict]] | None = None,
 ) -> dict:
-    versions = visible_document_versions(u, a)
+    versions = visible_document_versions(
+        u, a, reviewer_assignments=reviewer_assignments, grants_by_role=grants_by_role
+    )
     left_version, r = versions.get(q["left_id"]), versions.get(q["right_id"])
     require(
         left_version
@@ -869,7 +972,7 @@ def diff_document(
 
         def facts(v):
             ref = file_access(u, a, v["file_ref_id"]) if v["file_ref_id"] else None
-            blob = u.get("file_blobs", ref["blob_id"]) if ref else None
+            blob = blob_for_ref(u, ref) if ref else None
             if not ref or not blob:
                 return "파일 정보 없음"
             modified_at = (
@@ -934,7 +1037,7 @@ def restore_context(
     require(d["latest_version_id"] == b["expected_latest_id"], "REVISION_CONFLICT")
     v = u.owner("document_versions", b["source_version_id"], a)
     require(v["document_id"] == d["id"], "RESOURCE_NOT_FOUND", 404)
-    ref = u.owner("file_refs", v["file_ref_id"], a)
+    ref = owned_file_ref(u, v["file_ref_id"], a)
     return d, v, ref, ref_snapshot(u, ref)
 
 
@@ -1016,14 +1119,9 @@ OPERATIONS = {
     "reserveUpload": reserve_upload,
     "uploadContent": upload_content,
     "releaseUpload": release_upload,
-    "selectInput": select_input,
     "attachInputUpload": attach_input,
-    "listInputs": list_inputs,
     "reportInputFailure": report_failure,
-    "listDocuments": list_documents,
     "setTracking": track,
-    "listDocumentVersions": list_versions,
-    "diffDocument": diff_document,
     "restoreDocument": restore_document,
     "downloadFile": download,
 }

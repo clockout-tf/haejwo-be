@@ -1,1 +1,27 @@
-"""서비스 운영 API."""
+"""서비스 운영 모듈의 공개 기능."""
+
+from app.modules.service_ops.retention import RETENTION
+from app.modules.service_ops.service import (
+    AUDIT_ACTIONS,
+    MUTATIONS,
+    OPERATIONS,
+    anonymize_team_audit,
+    anonymize_user_audit,
+    expire_audit_events,
+    record_team_backup_export,
+    replay_mutation,
+    retire_team,
+)
+
+__all__ = [
+    "RETENTION",
+    "AUDIT_ACTIONS",
+    "MUTATIONS",
+    "OPERATIONS",
+    "anonymize_team_audit",
+    "anonymize_user_audit",
+    "expire_audit_events",
+    "record_team_backup_export",
+    "replay_mutation",
+    "retire_team",
+]

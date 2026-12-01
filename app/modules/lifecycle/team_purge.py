@@ -1,6 +1,6 @@
 """팀 삭제를 계정 수명과 독립적으로 실행한다."""
 
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import TYPE_CHECKING
 
 from app.platform.database.maintenance import record_minimum_audit
@@ -10,12 +10,29 @@ if TYPE_CHECKING:
     from app.bootstrap import Runtime
 
 
+def schedule_team_purge(u: UnitOfWork, org_id: str, purge_due_at: datetime) -> None:
+    """삭제 대기 팀의 수명주기 정리 작업을 같은 트랜잭션에 예약한다."""
+    u.add(
+        "team_purge_tasks",
+        org_id=org_id,
+        status="pending",
+        purge_due_at=purge_due_at,
+        lease_owner=None,
+        lease_until=None,
+        lease_epoch=0,
+        attempt_count=0,
+        last_error_code=None,
+        expires_at=None,
+        completed_at=None,
+    )
+
+
 def process_due(runtime: Runtime) -> None:
+    from app.modules.service_ops import expire_audit_events
+
     with runtime.engine.begin() as connection:
         u = UnitOfWork(connection)
-        for event in u.rows("service_operator_audit_events", live=False, lock=True):
-            if event["expires_at"] <= u.timestamp:
-                u.remove("service_operator_audit_events", id=event["id"])
+        expire_audit_events(u)
         for task in u.rows("team_purge_tasks", live=False, lock=True):
             if (
                 task["status"] == "succeeded"
@@ -76,36 +93,21 @@ def process_due(runtime: Runtime) -> None:
                     or task["lease_until"] <= u.timestamp
                 ):
                     continue
-                org = u.one("organizations", id=task["org_id"], lock=True)
-                if org:
-                    if org["retired_at"] is None or org["purge_due_at"] > u.timestamp:
-                        raise RuntimeError("team purge state mismatch")
-                    for dictionary in u.rows(
-                        "dictionaries", org_id=org["id"], lock=True
-                    ):
-                        u.change(
-                            "dictionaries",
-                            {"id": dictionary["id"]},
-                            active_version_id=None,
-                        )
-                        for version in u.rows(
-                            "dictionary_versions",
-                            dictionary_id=dictionary["id"],
-                            lock=True,
-                        ):
-                            u.remove("dictionary_versions", id=version["id"])
-                        u.remove("dictionaries", id=dictionary["id"])
-                    for member in u.rows(
-                        "org_memberships", org_id=org["id"], lock=True
-                    ):
-                        u.remove("org_memberships", id=member["id"])
-                    u.change(
-                        "service_operator_audit_events",
-                        {"target_kind": "team", "target_id": org["id"]},
-                        target_kind=None,
-                        target_id=None,
-                    )
-                    u.remove("organizations", id=org["id"])
+                from app.modules.auth import (
+                    finish_team_purge,
+                    lock_team_for_purge,
+                    purge_team_memberships,
+                )
+
+                if task["org_id"] and lock_team_for_purge(u, task["org_id"]):
+                    from app.modules.service_ops import anonymize_team_audit
+                    from app.modules.transcription import purge_team_dictionaries
+
+                    org_id = task["org_id"]
+                    purge_team_dictionaries(u, org_id)
+                    purge_team_memberships(u, org_id)
+                    anonymize_team_audit(u, org_id)
+                    finish_team_purge(u, org_id)
                 u.change(
                     "team_purge_tasks",
                     {"id": task_id},

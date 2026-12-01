@@ -9,6 +9,7 @@ from app.modules.reminder import service as reminder
 from app.platform.database.schema import metadata
 from app.platform.database.store import UnitOfWork, run_db_transaction
 from app.use_cases import settings_flow
+from app.use_cases.reminder_flow import tick as reminder_tick
 from scripts.seed import seed
 
 
@@ -86,14 +87,14 @@ def test_부재_종료시_다음_알림을_기다리지_않고_새_확인_기회
             "requests", {"id": request["id"]}, next_notify_at=start + timedelta(hours=5)
         )
         u.timestamp = start + timedelta(hours=1)
-        reminder.tick(u)
+        reminder_tick(u)
         assert (
             u.get("confirmation_records", confirmation["id"])["classification"]
             == "excluded"
         )
         assert not u.rows("notification_deliveries", request_id=request["id"])
         u.timestamp = start + timedelta(hours=2)
-        reminder.tick(u)
+        reminder_tick(u)
         current = u.get("confirmation_records", confirmation["id"])
         assert current["classification"] == "unavailable"
         assert current["opportunity_at"] is None
@@ -135,7 +136,7 @@ def test_확인_기회가_없던_사용자도_부재가_끝나면_즉시_새_알
             "requests", {"id": request["id"]}, next_notify_at=start + timedelta(hours=5)
         )
         u.timestamp = start + timedelta(hours=1)
-        reminder.tick(u)
+        reminder_tick(u)
         assert (
             u.get("confirmation_records", confirmation["id"])["classification"]
             == "excluded"
@@ -143,7 +144,7 @@ def test_확인_기회가_없던_사용자도_부재가_끝나면_즉시_새_알
         assert not u.rows("notification_deliveries", request_id=request["id"])
 
         u.timestamp = start + timedelta(hours=2)
-        reminder.tick(u)
+        reminder_tick(u)
 
         current = u.get("confirmation_records", confirmation["id"])
         assert current["classification"] == "unavailable"
@@ -187,7 +188,7 @@ def test_부재가_알림_사이_끝나면_다음_알림_시각을_기다리지_
 
         # 부재 시작·종료 구간에는 tick이나 설정 변경이 실행되지 않았다.
         u.timestamp = start + timedelta(hours=3)
-        reminder.tick(u)
+        reminder_tick(u)
 
         current = u.get("confirmation_records", confirmation["id"])
         assert current["classification"] == "unavailable"
@@ -199,7 +200,7 @@ def test_부재가_알림_사이_끝나면_다음_알림_시각을_기다리지_
         assert max(row["planned_at"] for row in deliveries) == u.timestamp
 
         u.timestamp += timedelta(minutes=1)
-        reminder.tick(u)
+        reminder_tick(u)
         deliveries = u.rows(
             "notification_deliveries", request_id=request["id"], channel="web"
         )
@@ -225,7 +226,7 @@ def test_요청_생성_전에_끝난_부재는_즉시_재알림_사유가_되지
             "requests", {"id": request["id"]}, next_notify_at=start + timedelta(hours=5)
         )
 
-        reminder.tick(u)
+        reminder_tick(u)
 
         assert not u.rows(
             "notification_deliveries", request_id=request["id"], channel="web"
@@ -261,7 +262,7 @@ def test_부재_복귀_자동_재알림은_관리자_수동_정정을_유지한�
         )
         u.timestamp = start + timedelta(hours=3)
 
-        reminder.tick(u)
+        reminder_tick(u)
 
         current = u.get("confirmation_records", confirmation["id"])
         assert current["classification"] == classification
@@ -307,7 +308,7 @@ def test_부재_복귀시_관리자_수동_정정을_유지하며_재알림을_�
         )
 
         u.timestamp = start + timedelta(hours=1)
-        reminder.tick(u)
+        reminder_tick(u)
         current = u.get("confirmation_records", confirmation["id"])
         assert current["classification"] == classification
         assert current["exclusion_reason"] == "manual_correction"
@@ -339,7 +340,7 @@ def test_부재_복귀시_관리자_수동_정정을_유지하며_재알림을_�
         assert current["exclusion_reason"] == "manual_correction"
         assert u.get("requests", request["id"])["next_notify_at"] <= u.timestamp
 
-        reminder.tick(u)
+        reminder_tick(u)
         deliveries = u.rows(
             "notification_deliveries",
             request_id=request["id"],
@@ -350,7 +351,7 @@ def test_부재_복귀시_관리자_수동_정정을_유지하며_재알림을_�
         assert deliveries[0]["planned_at"] == u.timestamp
 
         u.timestamp += timedelta(minutes=1)
-        reminder.tick(u)
+        reminder_tick(u)
         assert (
             len(
                 u.rows(
@@ -392,7 +393,7 @@ def test_부재_복귀_자동_재알림보다_전체_알림_제외가_우선한�
         )
         u.timestamp = start + timedelta(hours=3)
 
-        reminder.tick(u)
+        reminder_tick(u)
 
         current = u.get("confirmation_records", confirmation["id"])
         assert current["classification"] == "excluded"
@@ -477,7 +478,7 @@ def test_전체_알림_제외는_예약을_차단하고_해제시_새_확인_기
             {},
             None,
         )
-        reminder.tick(u)
+        reminder_tick(u)
         assert (
             u.get("confirmation_records", confirmation["id"])["classification"]
             == "excluded"
@@ -493,7 +494,7 @@ def test_전체_알림_제외는_예약을_차단하고_해제시_새_확인_기
             {},
             None,
         )
-        reminder.tick(u)
+        reminder_tick(u)
         current = u.get("confirmation_records", confirmation["id"])
         assert current["classification"] == "unavailable"
         assert current["opportunity_at"] is None
@@ -547,7 +548,7 @@ def test_관리자_확인_정정은_제외_중에도_자동_재분류로_덮어�
             None,
         )
 
-        reminder.tick(u)
+        reminder_tick(u)
 
         current = u.get("confirmation_records", confirmation["id"])
         assert current["classification"] == classification
@@ -681,7 +682,7 @@ def test_수동_정정된_요청은_부재_복귀와_전체_제외_해제_후_�
                 {},
                 None,
             )
-        reminder.tick(u)
+        reminder_tick(u)
         notices = u.rows("notification_deliveries", request_id=request["id"])
         assert len(notices) == 1 and notices[0]["status"] == "suppressed"
 
@@ -706,7 +707,7 @@ def test_수동_정정된_요청은_부재_복귀와_전체_제외_해제_후_�
             )
         if with_exclusion:
             if with_absence:
-                reminder.tick(u)
+                reminder_tick(u)
                 assert (
                     len(u.rows("notification_deliveries", request_id=request["id"]))
                     == 1
@@ -731,7 +732,7 @@ def test_수동_정정된_요청은_부재_복귀와_전체_제외_해제_후_�
         assert current_request["deadline_at"] == deadline
         assert current_request["next_notify_at"] <= u.timestamp
 
-        reminder.tick(u)
+        reminder_tick(u)
         pending = u.rows(
             "notification_deliveries",
             request_id=request["id"],
@@ -750,7 +751,7 @@ def test_수동_정정된_요청은_부재_복귀와_전체_제외_해제_후_�
         ) == correction
 
         u.timestamp += timedelta(minutes=1)
-        reminder.tick(u)
+        reminder_tick(u)
         pending = u.rows(
             "notification_deliveries",
             request_id=request["id"],
@@ -823,7 +824,7 @@ def test_같은_시각의_전체_제외_설정과_해제도_수동_정정_재알
         assert current["exclusion_reason"] == "manual_correction"
         assert u.get("requests", request["id"])["next_notify_at"] == u.timestamp
 
-        reminder.tick(u)
+        reminder_tick(u)
         pending = u.rows(
             "notification_deliveries",
             request_id=request["id"],
@@ -842,7 +843,7 @@ def test_같은_시각의_전체_제외_설정과_해제도_수동_정정_재알
             None,
         )
         assert u.get("requests", request["id"])["next_notify_at"] == next_notify_at
-        reminder.tick(u)
+        reminder_tick(u)
         assert (
             len(
                 u.rows(

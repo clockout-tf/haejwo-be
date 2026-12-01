@@ -8,18 +8,31 @@ from uuid import uuid4
 
 import pytest
 import sqlalchemy as sa
+from fastapi.testclient import TestClient
 
 from app.bootstrap import COMMAND_KEY, Runtime
 from app.core.config import Config
 from app.core.contracts import digest
 from app.core.exceptions import AppError
+from app.main import create_app
+from app.modules.auth.service import csrf, issue_session
+from app.modules.delivery.service import owned_effect_job
 from app.modules.report import service as report
 from app.modules.review import service as review
 from app.modules.settings.service import initialize
+from app.modules.workflow import register_job
 from app.platform.database.schema import metadata
 from app.platform.database.store import UnitOfWork
+from app.platform.observability import Telemetry
 from app.platform.storage.files import LocalStorage
-from app.use_cases import review_flow
+from app.use_cases import (
+    input_flow,
+    reminder_flow,
+    report_flow,
+    review_flow,
+    transcription_flow,
+    workflow_flow,
+)
 from app.use_cases.review_flow import commit_edit
 from app.workers.engine import execute
 from tests.fixtures.pdf_fonts import nanum_font_paths
@@ -144,7 +157,7 @@ def _seed_report(engine, *, create_review=True):
             if create_review
             else None
         )
-        edit = report.start_edit(
+        edit = report_flow.start_edit(
             u,
             owner_id,
             {"expected_revision_id": revision_id, "observed_review_id": None},
@@ -277,6 +290,365 @@ def test_postgresql_오래된_임시_저장은_최신_초안을_덮어쓰지_않
         latest["draft_body"]["body"]["sections"][0]["text"]
         == "작성자가 편집한 최신 내용"
     )
+
+
+def test_postgresql_지정된검토자읽기는유지하고_미지정사용자는차단한다(
+    postgres_database_url,
+    tmp_path,
+):
+    engine = sa.create_engine(postgres_database_url)
+    metadata.create_all(engine)
+    seeded = _seed_report(engine)
+    app = SimpleNamespace()
+    unassigned = str(uuid4())
+    with engine.begin() as connection:
+        u = UnitOfWork(connection)
+        expired_recording = u.add(
+            "recordings",
+            run_id=seeded["run_id"],
+            owner_id=seeded["owner_id"],
+            mode="manual",
+            codec="pcm_s16le",
+            container="wav",
+            status="transcribed",
+            duration_ms=5000,
+            missing_ranges=[],
+            expires_at=u.timestamp - timedelta(seconds=1),
+        )
+        expired_transcript = u.add(
+            "transcripts",
+            recording_id=expired_recording["id"],
+            status="ready",
+            model_id="test-model",
+            raw_text="만료된 전사",
+            corrected_text="만료된 전사",
+            segments=[],
+            codec_info={},
+        )
+        recording = u.add(
+            "recordings",
+            run_id=seeded["run_id"],
+            owner_id=seeded["owner_id"],
+            mode="manual",
+            codec="pcm_s16le",
+            container="wav",
+            status="transcribed",
+            duration_ms=5000,
+            missing_ranges=[],
+        )
+        transcript = u.add(
+            "transcripts",
+            recording_id=recording["id"],
+            status="ready",
+            model_id="test-model",
+            raw_text="검토자가 확인할 전사",
+            corrected_text="검토자가 확인할 전사",
+            segments=[],
+            codec_info={},
+        )
+        revision = u.get("report_revisions", seeded["revision_id"])
+        body = dict(revision["body"])
+        body["sections"] = [
+            {
+                **body["sections"][0],
+                "source_refs": [
+                    {
+                        "kind": "document",
+                        "version_id": str(uuid4()),
+                        "locator": "만료된 문서",
+                    },
+                    {
+                        "kind": "transcript",
+                        "version_id": str(uuid4()),
+                        "locator": "삭제된 전사",
+                    },
+                    {
+                        "kind": "transcript",
+                        "version_id": expired_transcript["id"],
+                        "locator": "만료된 녹음의 전사",
+                    },
+                    {
+                        "kind": "transcript",
+                        "version_id": transcript["id"],
+                        "locator": "전사 구간",
+                    },
+                ],
+            }
+        ]
+        u.change("report_revisions", {"id": revision["id"]}, body=body)
+        app.command_key = "reviewer-read"
+        workflow = workflow_flow.get_workflow(
+            u,
+            seeded["reviewer_id"],
+            {},
+            {"workflow_id": seeded["workflow_id"]},
+            {},
+            app,
+        )
+        run = workflow_flow.get_run(
+            u,
+            seeded["reviewer_id"],
+            {},
+            {"run_id": seeded["run_id"]},
+            {},
+            app,
+        )
+        report_data = report_flow.get_report(
+            u,
+            seeded["reviewer_id"],
+            {},
+            {"report_id": seeded["report_id"]},
+            {},
+            app,
+        )
+        revision_data = report_flow.get_revision(
+            u,
+            seeded["reviewer_id"],
+            {},
+            {"revision_id": seeded["revision_id"]},
+            {},
+            app,
+        )
+        inputs = input_flow.list_inputs(
+            u,
+            seeded["reviewer_id"],
+            {},
+            {"run_id": seeded["run_id"]},
+            {},
+            app,
+        )
+        jobs = workflow_flow.list_jobs(
+            u,
+            seeded["reviewer_id"],
+            {},
+            {"run_id": seeded["run_id"]},
+            {},
+            app,
+        )
+        transcript_data = transcription_flow.get_transcript(
+            u,
+            seeded["reviewer_id"],
+            {},
+            {"transcript_id": transcript["id"]},
+            {},
+            app,
+        )
+        preference = reminder_flow.get_preference(
+            u,
+            seeded["reviewer_id"],
+            {},
+            {"workflow_id": seeded["workflow_id"]},
+            {},
+            app,
+        )
+        with pytest.raises(AppError) as workflow_denied:
+            workflow_flow.get_workflow(
+                u,
+                unassigned,
+                {},
+                {"workflow_id": seeded["workflow_id"]},
+                {},
+                app,
+            )
+        with pytest.raises(AppError) as inputs_denied:
+            input_flow.list_inputs(
+                u,
+                unassigned,
+                {},
+                {"run_id": seeded["run_id"]},
+                {},
+                app,
+            )
+        with pytest.raises(AppError) as jobs_denied:
+            workflow_flow.list_jobs(
+                u,
+                unassigned,
+                {},
+                {"run_id": seeded["run_id"]},
+                {},
+                app,
+            )
+        with pytest.raises(AppError) as transcript_denied:
+            transcription_flow.get_transcript(
+                u,
+                unassigned,
+                {},
+                {"transcript_id": transcript["id"]},
+                {},
+                app,
+            )
+        with pytest.raises(AppError) as input_write_denied:
+            input_flow.select_input(
+                u,
+                seeded["reviewer_id"],
+                {"source_kind": "direct", "client_filename": "review.txt"},
+                {"run_id": seeded["run_id"]},
+                {},
+                app,
+            )
+        with pytest.raises(AppError) as report_denied:
+            report_flow.get_report(
+                u,
+                unassigned,
+                {},
+                {"report_id": seeded["report_id"]},
+                {},
+                app,
+            )
+    config = Config(
+        _env_file=None,
+        app_env="test",
+        use_test_adapters=True,
+        cookie_secure=False,
+        database_url=postgres_database_url,
+        document_index_backend="memory",
+        storage_dir=tmp_path,
+        session_secret="test-secret",
+        google_client_id="fixture-client",
+        origin="http://testserver",
+    )
+    runtime = SimpleNamespace(config=config, engine=engine, telemetry=Telemetry(config))
+    with engine.begin() as connection:
+        u = UnitOfWork(connection)
+        reviewer_token = issue_session(u, seeded["reviewer_id"])
+        unassigned_user = u.add(
+            "users",
+            google_sub=f"unassigned-{unassigned}",
+            email=f"{unassigned}@example.test",
+            display_name="미지정 검토자",
+            status="active",
+            state_version=0,
+        )
+        initialize(u, unassigned_user["id"])
+        unassigned_token = issue_session(u, unassigned_user["id"])
+    api_app = create_app(config)
+    api_app.state.runtime = runtime
+    with TestClient(api_app) as client:
+        client.cookies.set("haejwo_session", reviewer_token)
+        reviewer_responses = {
+            "workflow": client.get(f"/api/v1/workflows/{seeded['workflow_id']}"),
+            "inputs": client.get(f"/api/v1/runs/{seeded['run_id']}/inputs"),
+            "jobs": client.get(f"/api/v1/runs/{seeded['run_id']}/jobs"),
+            "transcript": client.get(f"/api/v1/transcripts/{transcript['id']}"),
+            "report": client.get(f"/api/v1/reports/{seeded['report_id']}"),
+            "preference": client.get(
+                f"/api/v1/workflows/{seeded['workflow_id']}/notification-preferences"
+            ),
+        }
+        write_response = client.post(
+            f"/api/v1/runs/{seeded['run_id']}/inputs",
+            json={"source_kind": "direct", "client_filename": "review.txt"},
+            headers={
+                "Origin": runtime.config.origin,
+                "X-CSRF-Token": csrf(runtime.config.session_secret, reviewer_token),
+                "Idempotency-Key": "reviewer-write-check",
+            },
+        )
+        client.cookies.set("haejwo_session", unassigned_token)
+        outsider_responses = [
+            client.get(f"/api/v1/workflows/{seeded['workflow_id']}"),
+            client.get(f"/api/v1/runs/{seeded['run_id']}/inputs"),
+            client.get(f"/api/v1/runs/{seeded['run_id']}/jobs"),
+            client.get(f"/api/v1/transcripts/{transcript['id']}"),
+            client.get(f"/api/v1/reports/{seeded['report_id']}"),
+            client.get(
+                f"/api/v1/workflows/{seeded['workflow_id']}/notification-preferences"
+            ),
+        ]
+    runtime.engine.dispose()
+    engine.dispose()
+    assert workflow["id"] == seeded["workflow_id"]
+    assert run["id"] == seeded["run_id"]
+    assert report_data["reviewer_assignment"]["reviewer_id"] == seeded["reviewer_id"]
+    assert revision_data["body"]["sections"][0]["source_refs"] == [
+        {
+            "kind": "transcript",
+            "version_id": transcript["id"],
+            "locator": "전사 구간",
+        }
+    ]
+    assert inputs["items"] == []
+    assert jobs["items"] == []
+    assert transcript_data["id"] == transcript["id"]
+    assert preference["workflow_id"] == seeded["workflow_id"]
+    assert workflow_denied.value.info["code"] == "RESOURCE_NOT_FOUND"
+    assert report_denied.value.info["code"] == "RESOURCE_NOT_FOUND"
+    assert inputs_denied.value.info["code"] == "RESOURCE_NOT_FOUND"
+    assert jobs_denied.value.info["code"] == "RESOURCE_NOT_FOUND"
+    assert transcript_denied.value.info["code"] == "RESOURCE_NOT_FOUND"
+    assert input_write_denied.value.info["code"] == "RESOURCE_NOT_FOUND"
+    assert {
+        key: response.status_code for key, response in reviewer_responses.items()
+    } == {
+        "workflow": 200,
+        "inputs": 200,
+        "jobs": 200,
+        "transcript": 200,
+        "report": 200,
+        "preference": 200,
+    }
+    assert all(response.status_code == 404 for response in outsider_responses)
+    assert write_response.status_code == 404
+    report_sections = reviewer_responses["report"].json()["data"]["current_revision"][
+        "body"
+    ]["sections"]
+    assert report_sections[0]["source_refs"] == [
+        {
+            "kind": "transcript",
+            "version_id": transcript["id"],
+            "locator": "전사 구간",
+        }
+    ]
+
+
+def test_postgresql_workflow_조회는_만료된_보고서를_숨기고_복원은_조회한다(
+    postgres_database_url,
+):
+    engine = sa.create_engine(postgres_database_url)
+    metadata.create_all(engine)
+    seeded = _seed_report(engine)
+    with engine.begin() as connection:
+        u = UnitOfWork(connection)
+        u.change(
+            "reports",
+            {"id": seeded["report_id"]},
+            expires_at=u.timestamp - timedelta(seconds=1),
+        )
+        assert report.report_for_workflow(u, seeded["workflow_id"]) is None
+        assert (
+            report.report_for_workflow(u, seeded["workflow_id"], live=False)["id"]
+            == seeded["report_id"]
+        )
+    engine.dispose()
+
+
+def test_postgresql_효과_조회는_만료된_작업을_숨긴다(postgres_database_url):
+    engine = sa.create_engine(postgres_database_url)
+    metadata.create_all(engine)
+    seeded = _seed_report(engine)
+    target_id = str(uuid4())
+    with engine.begin() as connection:
+        u = UnitOfWork(connection)
+        job = register_job(
+            u,
+            "send_message",
+            target_id,
+            seeded["owner_id"],
+            effect_key=f"issue9:live-filter:{uuid4()}",
+        )
+        assert (
+            owned_effect_job(u, seeded["owner_id"], "send_message", target_id)
+            == job["id"]
+        )
+        u.change(
+            "jobs",
+            {"id": job["id"]},
+            expires_at=u.timestamp - timedelta(seconds=1),
+        )
+        assert (
+            owned_effect_job(u, seeded["owner_id"], "send_message", target_id) is None
+        )
+    engine.dispose()
 
 
 def test_postgresql_정식_수정은_이전_검토를_대체하고_새_버전을_보존한다(

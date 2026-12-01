@@ -1,9 +1,7 @@
 """Delivery/receipt/evidence completion; effects are committed atomically."""
 
 from app.bootstrap import Runtime
-from app.modules.delivery import service as delivery
-from app.modules.evidence import service as evidence
-from app.modules.reminder import service as reminder
+from app.modules import delivery, evidence, reminder
 from app.platform.database.store import UnitOfWork
 
 

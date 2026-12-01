@@ -12,7 +12,6 @@ RETENTION = RetentionOwner(
             "deletion_items",
             "deletion_tasks",
             "team_purge_tasks",
-            "service_operator_audit_events",
         }
     ),
 )

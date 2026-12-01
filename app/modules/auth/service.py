@@ -1,7 +1,8 @@
 import hashlib
 import hmac
 import secrets
-from datetime import timedelta
+from datetime import datetime, timedelta
+from typing import Callable
 
 import sqlalchemy as sa
 
@@ -36,6 +37,11 @@ def disconnect_integration(
 def begin_withdrawal(u: UnitOfWork, actor: str) -> None:
     u.change("users", {"id": actor}, status="withdrawing")
     u.change("sessions", {"user_id": actor}, revoked_at=u.timestamp)
+
+
+def deletion_root(u: UnitOfWork, actor: str, *, lock: bool = False) -> dict | None:
+    """탈퇴 범위 조율에 필요한 사용자 소유 기준 행을 반환한다."""
+    return u.one("users", id=actor, live=False, lock=lock)
 
 
 def expire_sessions(u: UnitOfWork) -> None:
@@ -120,17 +126,16 @@ def authenticate(u: UnitOfWork, token: str | None) -> dict:
     return user
 
 
-def me(u: UnitOfWork, actor: str) -> dict:
+def me(u: UnitOfWork, actor: str, timezone: str) -> dict:
     user = u.get("users", actor)
     orgs = [
         m["org_id"]
         for m in u.rows("org_memberships", user_id=actor, active=True, is_admin=True)
     ]
-    settings = u.one("user_settings", user_id=actor)
     return dto(
         "User",
         user,
-        timezone=settings["timezone"],
+        timezone=timezone,
         is_org_admin=bool(orgs),
         admin_org_ids=orgs,
         is_service_admin=is_service_admin(u, actor),
@@ -172,6 +177,157 @@ def service_team(u: UnitOfWork, org_id: str, *, lock: bool = False) -> dict:
 
 def service_team_if_exists(u: UnitOfWork, org_id: str) -> dict | None:
     return u.one("organizations", id=org_id, live=False)
+
+
+def last_admin_teams(u: UnitOfWork, actor: str, *, lock: bool = False) -> list[dict]:
+    """탈퇴 시 사용자가 유일한 활성 팀 관리자인 팀을 반환한다."""
+    teams = []
+    memberships = u.rows("org_memberships", user_id=actor, active=True, is_admin=True)
+    for member in sorted(memberships, key=lambda item: item["org_id"]):
+        org = u.get("organizations", member["org_id"], lock=lock)
+        if org["retired_at"] is not None:
+            continue
+        admins = [
+            other
+            for other in u.rows(
+                "org_memberships", org_id=org["id"], active=True, is_admin=True
+            )
+            if u.one("users", id=other["user_id"], status="active")
+        ]
+        if len(admins) == 1 and admins[0]["user_id"] == actor:
+            teams.append(
+                {"org_id": org["id"], "name": org["name"], "revision": org["revision"]}
+            )
+    return teams
+
+
+def lock_account_teams_for_withdrawal(u: UnitOfWork, actor: str) -> list[dict]:
+    """탈퇴 확인의 사용자·팀 잠금 순서를 유지하고 활성 소속을 반환한다."""
+    u.get("users", actor, lock=True)
+    memberships = u.rows("org_memberships", user_id=actor, active=True)
+    for org_id in sorted({member["org_id"] for member in memberships}):
+        u.get("organizations", org_id, lock=True)
+    return memberships
+
+
+def retire_team_for_withdrawal(
+    u: UnitOfWork,
+    actor: str,
+    org_id: str,
+    expected_revision: int,
+    purge_due_at: datetime,
+) -> list[str]:
+    """탈퇴 선택에 따라 팀 접근을 차단하고 팀원 상태를 갱신한다."""
+    team = u.get("organizations", org_id, lock=True)
+    require(team["retired_at"] is None, "DELETE_IMPACT_CHANGED")
+    require(team["revision"] == expected_revision, "DELETE_IMPACT_CHANGED")
+    members = u.rows("org_memberships", org_id=org_id, active=True, lock=True)
+    admins = [
+        member
+        for member in members
+        if member["is_admin"] and u.one("users", id=member["user_id"], status="active")
+    ]
+    require(
+        len(admins) == 1
+        and admins[0]["user_id"] == actor
+        and any(member["user_id"] == actor for member in members),
+        "DELETE_IMPACT_CHANGED",
+    )
+    u.change(
+        "organizations",
+        {"id": org_id},
+        retired_at=u.timestamp,
+        purge_due_at=purge_due_at,
+        revision=team["revision"] + 1,
+    )
+    for member in members:
+        u.change(
+            "org_memberships",
+            {"id": member["id"]},
+            active=False,
+            is_admin=False,
+        )
+    affected = [member["user_id"] for member in members if member["user_id"] != actor]
+    u.bump(*affected)
+    return affected
+
+
+def detach_account_membership(u: UnitOfWork, actor: str, org_id: str) -> None:
+    """탈퇴하는 사용자를 보존 대상이 아닌 팀에서 분리한다."""
+    team = u.get("organizations", org_id, lock=True)
+    membership = u.one(
+        "org_memberships", org_id=org_id, user_id=actor, active=True, lock=True
+    )
+    if not membership:
+        return
+    require(team["retired_at"] is None, "DELETE_IMPACT_CHANGED")
+    u.change(
+        "org_memberships",
+        {"id": membership["id"]},
+        active=False,
+        is_admin=False,
+    )
+    u.change("organizations", {"id": org_id}, revision=team["revision"] + 1)
+
+
+def user_integration_ids(u: UnitOfWork, actor: str) -> list[str]:
+    """사용자 연동 ID를 auth 소유 기능으로 조회한다."""
+    return [row["id"] for row in u.rows("integrations", user_id=actor, lock=True)]
+
+
+def owned_integration(u: UnitOfWork, actor: str, integration_id: str) -> dict:
+    """사용자가 소유한 연동을 반환한다."""
+    return u.owner("integrations", integration_id, actor, "user_id")
+
+
+def team_backup_summary(u: UnitOfWork, org_id: str) -> dict[str, int]:
+    """팀 백업에 넣을 활성 구성원·관리자 수를 반환한다."""
+    active_members = [
+        member
+        for member in u.rows("org_memberships", org_id=org_id, active=True)
+        if u.one("users", id=member["user_id"], status="active")
+    ]
+    return {
+        "active_member_count": len(active_members),
+        "active_admin_count": sum(member["is_admin"] for member in active_members),
+    }
+
+
+def lock_team_for_purge(u: UnitOfWork, org_id: str) -> bool:
+    """삭제 기한이 지난 팀을 잠가 팀 변경과 삭제를 직렬화한다."""
+    team = u.one("organizations", id=org_id, live=False, lock=True)
+    if not team:
+        return False
+    require(
+        team["retired_at"] is not None
+        and team["purge_due_at"] is not None
+        and team["purge_due_at"] <= u.timestamp,
+        "INVALID_STATE",
+        409,
+    )
+    return True
+
+
+def purge_team_memberships(u: UnitOfWork, org_id: str) -> None:
+    """삭제 대상 팀에 남은 소속을 auth 소유 데이터에서 제거한다."""
+    for membership in u.rows("org_memberships", org_id=org_id, live=False, lock=True):
+        u.remove("org_memberships", id=membership["id"])
+
+
+def finish_team_purge(u: UnitOfWork, org_id: str) -> None:
+    """연관 모듈 정리가 끝난 삭제 대상 팀을 제거한다."""
+    team = u.one("organizations", id=org_id, live=False, lock=True)
+    if not team:
+        return
+    require(
+        team["retired_at"] is not None
+        and team["purge_due_at"] is not None
+        and team["purge_due_at"] <= u.timestamp,
+        "INVALID_STATE",
+        409,
+    )
+    require(not u.rows("org_memberships", org_id=org_id, live=False))
+    u.remove("organizations", id=org_id)
 
 
 def service_team_members(u: UnitOfWork, org_id: str) -> list[dict]:
@@ -329,6 +485,8 @@ def service_retire_team(
     org_id: str,
     expected_revision: int,
     locked_user_ids: set[str],
+    *,
+    schedule_purge: Callable[[UnitOfWork, str, datetime], None],
 ) -> dict:
     team = service_team(u, org_id, lock=True)
     require(team["retired_at"] is None, "INVALID_STATE", 409)
@@ -350,19 +508,7 @@ def service_retire_team(
         active=False,
         is_admin=False,
     )
-    u.add(
-        "team_purge_tasks",
-        org_id=team["id"],
-        status="pending",
-        purge_due_at=due,
-        lease_owner=None,
-        lease_until=None,
-        lease_epoch=0,
-        attempt_count=0,
-        last_error_code=None,
-        expires_at=None,
-        completed_at=None,
-    )
+    schedule_purge(u, team["id"], due)
     u.bump(*affected)
     return service_team_dto(u, service_team(u, team["id"]))
 
@@ -502,6 +648,112 @@ def integration(u: UnitOfWork, actor: str, scope: str) -> dict:
     raise AppError("OAUTH_SCOPE_REQUIRED", 403, "필요한 권한을 다시 승인하세요.")
 
 
+def active_google_integration(
+    u: UnitOfWork, actor: str, integration_id: str | None = None
+) -> dict | None:
+    """사용자의 활성 Google 연동을 반환한다. 범위 검사는 호출 유스케이스가 맡는다."""
+    filters = {"user_id": actor, "provider": "google", "status": "active"}
+    if integration_id is not None:
+        filters["id"] = integration_id
+    return u.one("integrations", **filters)
+
+
+def is_active_user(u: UnitOfWork, user_id: str) -> bool:
+    return u.one("users", id=user_id, status="active") is not None
+
+
+def user_by_id(u: UnitOfWork, user_id: str, *, lock: bool = False) -> dict:
+    """사용자 원본 행을 읽는 모듈 공개 계약."""
+    return u.get("users", user_id, lock=lock)
+
+
+def user_if_exists(u: UnitOfWork, user_id: str, *, lock: bool = False) -> dict | None:
+    """활성 여부와 무관하게 사용자 행을 선택적으로 조회한다."""
+    return u.one("users", id=user_id, lock=lock)
+
+
+def active_user_by_email(u: UnitOfWork, email: str) -> dict | None:
+    """활성 계정을 이메일로 선택적으로 조회한다."""
+    return u.one("users", email=email, status="active")
+
+
+def active_user_by_id(
+    u: UnitOfWork, user_id: str, *, lock: bool = False
+) -> dict | None:
+    return u.one("users", id=user_id, status="active", lock=lock)
+
+
+def user_by_email(u: UnitOfWork, email: str) -> dict | None:
+    return u.one("users", email=email)
+
+
+def active_users(u: UnitOfWork) -> list[dict]:
+    """활성 계정 목록을 반환한다."""
+    return u.rows("users", status="active")
+
+
+def users_by_ids(u: UnitOfWork, user_ids: set[str]) -> list[dict]:
+    """이메일 비교에 필요한 지정 사용자 행을 반환한다."""
+    return [u.get("users", user_id) for user_id in user_ids]
+
+
+def active_member_user_ids(u: UnitOfWork, organization_id: str) -> set[str]:
+    """조직의 활성 구성원 사용자 ID를 반환한다."""
+    return {
+        row["user_id"]
+        for row in u.rows("org_memberships", org_id=organization_id, active=True)
+    }
+
+
+def active_memberships_for_user(u: UnitOfWork, user_id: str) -> list[dict]:
+    return u.rows("org_memberships", user_id=user_id, active=True)
+
+
+def membership_for_user_org(
+    u: UnitOfWork, user_id: str, organization_id: str
+) -> dict | None:
+    return u.one(
+        "org_memberships", user_id=user_id, org_id=organization_id, active=True
+    )
+
+
+def lock_organization(u: UnitOfWork, organization_id: str) -> dict:
+    """조직 설정 변경을 위해 조직 행을 잠근다."""
+    return u.get("organizations", organization_id, lock=True)
+
+
+def advance_organization_revision(
+    u: UnitOfWork, organization_id: str, expected_revision: int
+) -> int:
+    """잠긴 조직의 변경 순번을 하나 올린다."""
+    organization = u.get("organizations", organization_id, lock=True)
+    require(organization["revision"] == expected_revision, "REVISION_CONFLICT", 409)
+    revision = expected_revision + 1
+    u.change("organizations", {"id": organization_id}, revision=revision)
+    return revision
+
+
+def provider_integrations_by_account(
+    u: UnitOfWork, provider: str, account_ref: str
+) -> list[dict]:
+    """연동 제공자 계정에 연결된 모든 상태의 연동을 반환한다."""
+    return u.rows("integrations", provider=provider, account_ref=account_ref)
+
+
+def integration_by_id(
+    u: UnitOfWork, integration_id: str, *, lock: bool = False
+) -> dict:
+    """연동 원본 행을 조회하고 필요한 경우 잠근다."""
+    return u.get("integrations", integration_id, lock=lock)
+
+
+def active_integration_for_user(
+    u: UnitOfWork, user_id: str, integration_id: str
+) -> dict | None:
+    """사용자가 소유한 활성 연동을 조회한다."""
+    return u.one("integrations", id=integration_id, user_id=user_id, status="active")
+
+
 def list_integrations(
     u: UnitOfWork, actor: str, body: dict, path: dict, query: dict, app: object
 ) -> dict:
@@ -512,13 +764,7 @@ def list_integrations(
     )
 
 
-def get_me(
-    u: UnitOfWork, actor: str, body: dict, path: dict, query: dict, app: object
-) -> dict:
-    return me(u, actor)
-
-
-OPERATIONS = {"getMe": get_me, "listIntegrations": list_integrations}
+OPERATIONS = {"listIntegrations": list_integrations}
 
 
 def touch_session(u: UnitOfWork, token: str) -> None:
