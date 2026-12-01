@@ -33,7 +33,7 @@ def validate_tables(tables: list[dict]) -> None:
 
 
 class PdfRenderer:
-    def __init__(self, regular: str, bold: str):
+    def __init__(self, regular: str, bold: str) -> None:
         regular_font = self._load_font("PDF_FONT_REGULAR", "HaejwoRegular", regular)
         bold_font = self._load_font("PDF_FONT_BOLD", "HaejwoBold", bold)
         pdfmetrics.registerFont(regular_font)

@@ -1,10 +1,11 @@
 """실제 나눔고딕 PDF 테스트용 글꼴을 검증한다."""
 
 import os
+import struct
 from pathlib import Path
 
 import pytest
-from reportlab.pdfbase.ttfonts import TTFont
+from reportlab.pdfbase.ttfonts import TTFError, TTFont
 
 
 def nanum_font_paths() -> tuple[str, str]:
@@ -22,7 +23,7 @@ def nanum_font_paths() -> tuple[str, str]:
             pytest.fail(f"{setting}에 나눔고딕 글꼴 파일 경로를 지정하세요.")
         try:
             font = TTFont(f"Test{style.decode()}", path)
-        except Exception:
+        except OSError, TTFError, struct.error:
             pytest.fail(f"{setting}에서 나눔고딕 글꼴 파일을 읽을 수 없습니다.")
         if font.face.familyName != b"NanumGothic" or font.face.styleName != style:
             pytest.fail(
