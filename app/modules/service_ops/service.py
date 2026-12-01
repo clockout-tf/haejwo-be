@@ -36,6 +36,7 @@ def audit(
     target_id: str | None = None,
 ) -> None:
     """민감한 입력을 포함하지 않는 운영 감사 행을 기록한다."""
+    target_kind, target_id = auth.service_audit_target(u, target_kind, target_id)
     u.add(
         "service_operator_audit_events",
         actor_id=actor,
@@ -48,10 +49,6 @@ def audit(
         created_at=u.timestamp,
         expires_at=u.timestamp + timedelta(days=90),
     )
-
-
-def team_dto(u: UnitOfWork, team: dict) -> dict:
-    return auth.service_team_dto(u, team)
 
 
 def list_teams(

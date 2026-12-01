@@ -149,6 +149,18 @@ def service_operator_grant(
     return u.one("service_operator_grants", user_id=actor, lock=lock, live=False)
 
 
+def service_audit_target(
+    u: UnitOfWork, target_kind: str | None, target_id: str | None
+) -> tuple[str | None, str | None]:
+    """삭제와 감사가 경합해도 삭제된 대상의 식별자를 다시 남기지 않는다."""
+    if target_kind is None or target_id is None:
+        return None, None
+    table = "organizations" if target_kind == "team" else "users"
+    if u.one(table, id=target_id, lock=True, live=False) is None:
+        return None, None
+    return target_kind, target_id
+
+
 def require_service_admin(u: UnitOfWork, actor: str, *, lock: bool = False) -> None:
     grant = service_operator_grant(u, actor, lock=lock)
     require(grant is not None and grant["revoked_at"] is None, "ACCESS_DENIED", 403)

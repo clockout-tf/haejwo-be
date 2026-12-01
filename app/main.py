@@ -271,18 +271,21 @@ def create_app(config: Config | None = None) -> FastAPI:
             if actor and not u.one("users", id=actor):
                 actor = None
             org_id = uuid_value(request.path_params.get("org_id"))
+            target_kind, org_id = auth.service_audit_target(
+                u, "team" if org_id else None, org_id
+            )
             u.add(
                 "service_operator_audit_events",
                 actor_id=actor,
                 actor_kind="user" if actor else "unauthenticated",
                 action="team_backup_export",
-                target_kind="team" if org_id else None,
+                target_kind=target_kind,
                 target_id=org_id,
                 request_id=request_id(),
                 outcome="failed" if status >= 500 else "denied",
             )
 
-    def audit_ops_failure(request, status):
+    def audit_ops_failure(request: Request, status: int) -> None:
         operation = request.scope.get("haejwo_operation")
         if operation not in service_ops.AUDIT_ACTIONS:
             return
@@ -307,8 +310,9 @@ def create_app(config: Config | None = None) -> FastAPI:
                 if parsed:
                     target_kind, target_id = kind, parsed
                     break
-            if target_kind is None or target_id is None:
-                target_kind, target_id = None, None
+            target_kind, target_id = auth.service_audit_target(
+                u, target_kind, target_id
+            )
             u.add(
                 "service_operator_audit_events",
                 actor_id=actor,
