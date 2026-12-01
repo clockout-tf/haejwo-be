@@ -19,6 +19,7 @@ from app.platform.database.schema import metadata
 from app.platform.database.store import UnitOfWork
 from app.workers.engine import recover
 from scripts.seed import seed
+from tests.fixtures.pdf_fonts import nanum_font_paths
 
 
 def _wait_for(path: Path, worker: subprocess.Popen, timeout: float = 15) -> None:
@@ -121,15 +122,6 @@ def _effect_files(storage_root: Path) -> list[Path]:
     return list((storage_root.parent / "mailbox").glob("notification-*.txt"))
 
 
-def _font_path(environment_key: str, linux_path: str) -> str:
-    candidates = (
-        os.environ.get(environment_key, ""),
-        linux_path,
-        "/System/Library/Fonts/Supplemental/AppleGothic.ttf",
-    )
-    return next(path for path in candidates if path and Path(path).exists())
-
-
 def test_worker_startup_timeout_terminates_created_process(monkeypatch, tmp_path):
     process = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
 
@@ -186,6 +178,7 @@ def celery_runtime(
     control = tmp_path / "celery-control"
     storage_root = tmp_path / "storage"
     control.mkdir()
+    regular, bold = nanum_font_paths()
     runtime_config = Config(
         app_env="test",
         database_url=str(postgres_database_url),
@@ -193,12 +186,8 @@ def celery_runtime(
         storage_dir=storage_root,
         document_index_backend="memory",
         use_test_adapters=True,
-        pdf_font_regular=_font_path(
-            "PDF_FONT_REGULAR", "/usr/share/fonts/truetype/nanum/NanumGothic.ttf"
-        ),
-        pdf_font_bold=_font_path(
-            "PDF_FONT_BOLD", "/usr/share/fonts/truetype/nanum/NanumGothicBold.ttf"
-        ),
+        pdf_font_regular=regular,
+        pdf_font_bold=bold,
     )
     from app.bootstrap import Runtime
 

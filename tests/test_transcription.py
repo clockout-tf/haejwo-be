@@ -19,6 +19,7 @@ from app.platform.database.store import UnitOfWork
 from app.platform.storage.files import LocalStorage, prepare_object, sha
 from app.workers.engine import execute
 from tests.fixtures.adapters import TestAdapters as FixtureAdapters
+from tests.fixtures.pdf_fonts import nanum_font_paths
 
 
 @pytest.fixture
@@ -415,6 +416,7 @@ def test_합성_wav_청크는_실제_worker와_고정_단어집_버전으로_전
     database, postgres_database_url, tmp_path
 ):
     pytest.importorskip("av", reason="`uv sync --locked --extra models`가 필요합니다")
+    regular, bold = nanum_font_paths()
     config = Config(
         _env_file=None,
         app_env="test",
@@ -425,6 +427,8 @@ def test_합성_wav_청크는_실제_worker와_고정_단어집_버전으로_전
         storage_dir=tmp_path / "storage",
         session_secret="test-session-secret",
         stt_model="test-adapter",
+        pdf_font_regular=regular,
+        pdf_font_bold=bold,
     )
     runtime = Runtime(config)
     try:

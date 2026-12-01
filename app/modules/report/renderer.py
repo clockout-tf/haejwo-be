@@ -1,4 +1,6 @@
+import struct
 from io import BytesIO
+from pathlib import Path
 from xml.sax.saxutils import escape
 
 from reportlab.lib import colors
@@ -7,7 +9,7 @@ from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import mm
 from reportlab.pdfbase import pdfmetrics
-from reportlab.pdfbase.ttfonts import TTFont
+from reportlab.pdfbase.ttfonts import TTFError, TTFont
 from reportlab.platypus import (
     LongTable,
     Paragraph,
@@ -31,9 +33,31 @@ def validate_tables(tables: list[dict]) -> None:
 
 
 class PdfRenderer:
-    def __init__(self, regular: str, bold: str):
-        pdfmetrics.registerFont(TTFont("HaejwoRegular", regular))
-        pdfmetrics.registerFont(TTFont("HaejwoBold", bold))
+    def __init__(self, regular: str, bold: str) -> None:
+        regular_font = self._load_font("PDF_FONT_REGULAR", "HaejwoRegular", regular)
+        bold_font = self._load_font("PDF_FONT_BOLD", "HaejwoBold", bold)
+        pdfmetrics.registerFont(regular_font)
+        pdfmetrics.registerFont(bold_font)
+
+    @staticmethod
+    def _load_font(setting: str, name: str, path: str) -> TTFont:
+        try:
+            if not Path(path).is_file():
+                raise OSError
+            font = TTFont(name, path)
+        except OSError, TTFError, struct.error:
+            raise ValueError(
+                f"{setting} 설정의 글꼴 파일을 읽을 수 없습니다."
+            ) from None
+
+        for codepoint in range(0xAC00, 0xD7A4):
+            if codepoint not in font.face.charWidths:
+                raise ValueError(
+                    f"{setting} 설정의 글꼴이 한글 음절 범위 "
+                    f"U+AC00–U+D7A3을 지원하지 않습니다 "
+                    f"(누락: U+{codepoint:04X})."
+                )
+        return font
 
     @staticmethod
     def paragraph(text: str, style: ParagraphStyle) -> Paragraph:

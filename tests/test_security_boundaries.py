@@ -14,10 +14,12 @@ from app.modules.auth.service import csrf, issue_session
 from app.platform.database.schema import metadata
 from app.platform.database.store import UnitOfWork
 from scripts.seed import seed
+from tests.fixtures.pdf_fonts import nanum_font_paths
 
 
 @pytest.fixture
 def clients(tmp_path, postgres_database_url):
+    regular, bold = nanum_font_paths()
     config = Config(
         app_env="test",
         use_test_adapters=True,
@@ -28,6 +30,8 @@ def clients(tmp_path, postgres_database_url):
         session_secret="local-test-only",
         google_client_id="fixture-client",
         origin="http://testserver",
+        pdf_font_regular=regular,
+        pdf_font_bold=bold,
     )
     runtime = Runtime(config)
     metadata.create_all(runtime.engine)
