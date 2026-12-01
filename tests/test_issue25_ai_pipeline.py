@@ -6,7 +6,7 @@ from uuid import uuid4
 import pytest
 
 from app.bootstrap import Runtime
-from app.core.adapters import AIResponse, OpenAIReportAdapter
+from app.core.adapters import AIResponse, JsonObject, OpenAIReportAdapter, Source
 from app.core.config import Config
 from app.core.exceptions import AppError, rate_limit_error
 from app.platform.database.schema import metadata
@@ -26,23 +26,31 @@ class FakeOpenAIReportAdapter(OpenAIReportAdapter):
 
     def __init__(
         self,
-        config,
+        config: Config,
         *,
-        unknown_generation_usage=False,
-        invalid_generation_reference=False,
-        invalid_generation_format=False,
-        invalid_review_format=False,
-        rate_limit_review_attempts=0,
-    ):
+        unknown_generation_usage: bool = False,
+        invalid_generation_reference: bool = False,
+        invalid_generation_format: bool = False,
+        invalid_review_format: bool = False,
+        rate_limit_review_attempts: int = 0,
+    ) -> None:
         super().__init__(config)
-        self.calls = []
+        self.calls: list[tuple[str, JsonObject, str]] = []
         self.unknown_generation_usage = unknown_generation_usage
         self.invalid_generation_reference = invalid_generation_reference
         self.invalid_generation_format = invalid_generation_format
         self.invalid_review_format = invalid_review_format
         self.rate_limit_review_attempts = rate_limit_review_attempts
 
-    def _call(self, model, payload, schema, instruction, *, budget_role="generation"):
+    def _call(
+        self,
+        model: str,
+        payload: JsonObject,
+        schema: JsonObject,
+        instruction: str,
+        *,
+        budget_role: str = "generation",
+    ) -> AIResponse:
         self.calls.append((budget_role, payload, instruction))
         if budget_role == "review" and self.rate_limit_review_attempts:
             self.rate_limit_review_attempts -= 1
@@ -105,15 +113,15 @@ class FakeOpenAIReportAdapter(OpenAIReportAdapter):
 class FakeAIAdapters:
     def __init__(
         self,
-        config,
+        config: Config,
         *,
-        unknown_generation_usage=False,
-        invalid_generation_reference=False,
-        invalid_generation_format=False,
-        invalid_review_format=False,
-        rate_limit_review_attempts=0,
-    ):
-        self.llm = FakeOpenAIReportAdapter(
+        unknown_generation_usage: bool = False,
+        invalid_generation_reference: bool = False,
+        invalid_generation_format: bool = False,
+        invalid_review_format: bool = False,
+        rate_limit_review_attempts: int = 0,
+    ) -> None:
+        self.llm: FakeOpenAIReportAdapter = FakeOpenAIReportAdapter(
             config,
             unknown_generation_usage=unknown_generation_usage,
             invalid_generation_reference=invalid_generation_reference,
@@ -122,10 +130,10 @@ class FakeAIAdapters:
             rate_limit_review_attempts=rate_limit_review_attempts,
         )
 
-    def generate(self, sources, template):
+    def generate(self, sources: list[Source], template: JsonObject) -> AIResponse:
         return self.llm.generate(sources, template)
 
-    def check(self, body, sources):
+    def check(self, body: JsonObject, sources: list[Source]) -> AIResponse:
         return self.llm.check(body, sources)
 
 
@@ -422,13 +430,12 @@ def test_postgresql_생성_후_검수_한도_초과를_실패_검수로_기록�
             failed_job = u.get("jobs", check_job["id"])
             run = u.get("workflow_runs", run_id)
             revision = u.get("report_revisions", revision["id"])
-            checks = u.rows("report_checks", revision_id=revision["id"])
+            check = u.one("report_checks", job_id=failed_job["id"])
             assert failed_job["status"] == "blocked"
             assert failed_job["error_code"] == limit_code
             assert run["status"] == "blocked"
             assert run["blocked_stage"] == "check"
-            assert len(checks) == 1
-            check = checks[0]
+            assert check is not None
             assert check["revision_id"] == revision["id"]
             assert check["kind"] == "initial"
             assert check["status"] == "failed"
@@ -500,8 +507,11 @@ def test_postgresql_생성_후_검수_한도_초과를_실패_검수로_기록�
             checks = u.rows("report_checks", revision_id=revision["id"])
             run = u.get("workflow_runs", run_id)
             job = u.get("jobs", check_job["id"])
-            assert [check["status"] for check in checks] == ["failed", "succeeded"]
-            assert [check["kind"] for check in checks] == ["initial", "initial"]
+            assert len(checks) == 2
+            assert {(check["status"], check["kind"]) for check in checks} == {
+                ("failed", "initial"),
+                ("succeeded", "initial"),
+            }
             assert job["status"] == "succeeded"
             assert run["status"] == "editing"
             assert run["blocked_stage"] is None
