@@ -39,10 +39,10 @@ def replay(
         row = u.owner("workflows", id, a)
         run = u.one("workflow_runs", workflow_id=row["id"], kind="initial")
         require(run is not None, "RESOURCE_NOT_FOUND", 404)
+        from app.use_cases.workflow_flow import get_workflow
+
         return {
-            "workflow": workflow.workflow_dto(
-                u, row, latest_report_id=report.report_for_workflow(u, row["id"])
-            ),
+            "workflow": get_workflow(u, a, {}, {"workflow_id": row["id"]}, {}, app),
             "run": _run_dto(u, run),
         }
     if op == "approveReport" and id:
@@ -146,7 +146,9 @@ def replay(
     if op == "acknowledgeDeletion":
         return reminder.get_request(u, a, b, p, q, app)
     if op == "updateWorkflowNotificationPreference":
-        return reminder.preference(u, a, b, p, q, app)
+        from app.use_cases.reminder_flow import get_preference
+
+        return get_preference(u, a, b, p, q, app)
     if op in {"createDictionary", "updateDictionary"}:
         auth.admin(u, a, p["org_id"])
         row = u.get("dictionaries", id)
