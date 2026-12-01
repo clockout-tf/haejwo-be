@@ -48,6 +48,7 @@ for name, spec in SPEC.items():
         )
     sa.Table(name, metadata, *cols, *(sa.UniqueConstraint(*u) for u in spec["unique"]))
 CHECKS = {
+    "service_operator_grants": ["revoked_at IS NULL OR revoked_at >= granted_at"],
     "organizations": [
         "revision >= 1",
         "(retired_at IS NULL AND purge_due_at IS NULL) OR "

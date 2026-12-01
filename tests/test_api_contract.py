@@ -28,11 +28,13 @@ class UserStore:
         return []
 
     def one(self, table, **filters):
+        if table == "service_operator_grants":
+            return None
         assert table == "user_settings"
         return {"timezone": "Asia/Seoul"}
 
 
-def test_최신_api_계약에서_미구현_운영_경로는_공개하지_않는다():
+def test_최신_api_계약의_서비스_운영_경로를_모두_구현한다():
     spec = create_app(Config(_env_file=None)).openapi()
     operation_ids = {
         operation["operationId"]
@@ -41,13 +43,13 @@ def test_최신_api_계약에서_미구현_운영_경로는_공개하지_않는�
         if "operationId" in operation
     }
 
-    assert spec["info"]["version"] == "1.12.0"
+    assert spec["info"]["version"] == "1.12.1"
     assert (
         "getOpsUserAiUsage"
         == CONTRACT["paths"]["/ops/users/{user_id}/ai-usage"]["get"]["operationId"]
     )
     assert operation_ids <= OPERATIONS.keys() | {"logout", "streamEvents"}
-    assert not operation_ids & {
+    assert {
         "createOpsTeam",
         "getOpsUsage",
         "getOpsUserAiUsage",
@@ -56,7 +58,7 @@ def test_최신_api_계약에서_미구현_운영_경로는_공개하지_않는�
         "setOpsMembership",
         "listOpsTeamMembers",
         "lookupOpsUser",
-    }
+    } <= operation_ids
 
 
 def test_실제_api_경로와_http_메서드는_공개된_openapi와_일치한다():

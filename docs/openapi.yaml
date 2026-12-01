@@ -1,13 +1,13 @@
 openapi: 3.1.0
 info:
   title: 해줘 API 계약
-  version: 1.12.0
+  version: 1.12.1
   description: 개인별 AI 사용량과 서비스·개인 저장량 및 팀 필터를 구분한 HTTP 설계 계약. 총 133 operation. 운영 API의 구현·런타임 인수 검증은 미완료다.
   x-document-info:
-    current_version: 1.12.0
+    current_version: 1.12.1
     updated_at: '2026-12-01'
     responsibility: HTTP 기계 판독 계약
-    basis: 상세 기능 · 유스케이스 · 시스템 구조도 · API v1.14 · ADR-018/019
+    basis: 상세 기능 · 유스케이스 · 시스템 구조도 · API v1.15 · ADR-018/019
     status: 현행 설계 기준
 servers:
 - url: /api/v1
@@ -9826,7 +9826,7 @@ paths:
       tags:
       - 서비스 운영 관리
       summary: 정확한 이메일로 가입 사용자 조회
-      description: '권한: 활성 세션과 독립 서비스 관리자 grant. UC-07-02, AT-38. 이메일 완전 일치만 허용하며 전체 목록·부분 검색은 제공하지 않는다. 요청 본문은 애플리케이션·접근 로그에 남기지 않고 감사 이벤트에도 이메일을 기록하지 않는다. org_id가 있으면 해당 팀의 현재 소속 상태를 반환한다. user_lookup으로 감사한다.'
+      description: '권한: 활성 세션과 독립 서비스 관리자 grant. UC-07-02, AT-38. 이메일은 대소문자를 구분하지 않고 완전 일치로 조회하며 전체 목록·부분 검색은 제공하지 않는다. 같은 이메일의 활성 계정이 여러 개면 계정을 임의로 선택하지 않고 422 VALIDATION_ERROR와 중복 안내를 반환한다. 요청 본문은 애플리케이션·접근 로그에 남기지 않고 감사 이벤트에도 이메일을 기록하지 않는다. org_id가 있으면 해당 팀의 현재 소속 상태를 반환한다. user_lookup으로 감사한다.'
       operationId: lookupOpsUser
       parameters:
       - $ref: '#/components/parameters/HeaderExpectedUser'

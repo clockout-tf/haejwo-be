@@ -13,6 +13,7 @@ from app.modules.lifecycle import deletion
 from app.modules.reminder import service as reminder
 from app.modules.report import service as report
 from app.modules.review import service as review
+from app.modules.service_ops import service as service_ops
 from app.modules.settings import service as settings
 from app.modules.transcription import service as transcription
 from app.modules.workflow import service as workflow
@@ -150,6 +151,8 @@ def replay(
         )
         require(choice is not None, "RESOURCE_NOT_FOUND", 404)
         return dto("BackupPreservationChoice", choice)
+    if op in {"createOpsTeam", "retireOpsTeam", "setOpsMembership"} and id:
+        return service_ops.replay_mutation(u, a, op, id, p, q)
     if op in {"confirmDeletion", "disconnectIntegration", "disconnectSource"}:
         return deletion.deletion_dto(u, u.owner("deletion_tasks", id, a))
     if op == "previewDeletion":

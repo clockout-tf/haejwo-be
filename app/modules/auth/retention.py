@@ -11,6 +11,7 @@ RETENTION = RetentionOwner(
             "org_memberships",
             "organizations",
             "sessions",
+            "service_operator_grants",
             "users",
         }
     ),

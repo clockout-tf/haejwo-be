@@ -1515,6 +1515,17 @@
         "pk": false,
         "unique": false,
         "nullable": true
+      },
+      "usage_user_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": true,
+        "fk": [
+          "users",
+          "id",
+          "RESTRICT"
+        ]
       }
     },
     "unique": [
@@ -5524,6 +5535,34 @@
         "pk": false,
         "unique": false,
         "nullable": false
+      }
+    },
+    "unique": []
+  },
+  "service_operator_grants": {
+    "columns": {
+      "user_id": {
+        "type": "uuid",
+        "pk": true,
+        "unique": false,
+        "nullable": false,
+        "fk": [
+          "users",
+          "id",
+          "CASCADE"
+        ]
+      },
+      "granted_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "revoked_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": true
       }
     },
     "unique": []
