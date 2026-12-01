@@ -124,9 +124,15 @@ def confirmation_deadline(request: dict[str, Any], opportunity: datetime) -> dat
 
 
 def recompute_confirmation(
-    u: UnitOfWork, c: dict[str, Any], request: dict[str, Any]
+    u: UnitOfWork,
+    c: dict[str, Any],
+    request: dict[str, Any],
+    *,
+    explicit_correction: bool = False,
 ) -> None:
     if c["confirmed_at"]:
+        return
+    if c["exclusion_reason"] == "manual_correction" and not explicit_correction:
         return
     a = c["user_id"]
     opportunity = c["opportunity_at"]
@@ -177,7 +183,12 @@ def recompute_confirmation(
 
 
 def reopen_after_absence(
-    u: UnitOfWork, c: dict[str, Any], request: dict[str, Any]
+    u: UnitOfWork,
+    c: dict[str, Any],
+    request: dict[str, Any],
+    *,
+    previous: dict[str, Any] | None = None,
+    alert_exclusion_released: bool = False,
 ) -> None:
     """Give an open request a fresh view opportunity after an absence ends.
 
@@ -186,6 +197,40 @@ def reopen_after_absence(
     A retroactive deletion/edit is handled by recompute_confirmation first; if
     that removes the overlap, its corrected classification is preserved.
     """
+    if (
+        previous
+        and request["status"] == "open"
+        and not c["confirmed_at"]
+        and previous["classification"] == "excluded"
+        and previous["exclusion_reason"] == "absence"
+        and previous["opportunity_at"] is None
+        and not excluded(u, c["user_id"])
+    ):
+        u.change("requests", {"id": request["id"]}, next_notify_at=u.timestamp)
+        u.bump(c["user_id"])
+        return
+    if (
+        request["status"] == "open"
+        and not c["confirmed_at"]
+        and (
+            c["opportunity_at"] is None or c["exclusion_reason"] == "manual_correction"
+        )
+        and not excluded(u, c["user_id"])
+        and (
+            ended_absence_since_last_notice(u, c["user_id"], request)
+            or (
+                c["exclusion_reason"] == "manual_correction"
+                and alert_exclusion_released
+            )
+        )
+    ):
+        if (
+            request["next_notify_at"] is None
+            or utc(request["next_notify_at"]) > u.timestamp
+        ):
+            u.change("requests", {"id": request["id"]}, next_notify_at=u.timestamp)
+            u.bump(c["user_id"])
+        return
     if (
         request["status"] != "open"
         or c["confirmed_at"]
@@ -216,7 +261,23 @@ def reopen_after_absence(
     u.bump(c["user_id"])
 
 
-def refresh_confirmations(u: UnitOfWork, actor: str) -> None:
+def ended_absence_since_last_notice(
+    u: UnitOfWork, user_id: str, request: dict[str, Any]
+) -> bool:
+    notices = u.rows("notification_deliveries", request_id=request["id"], channel="web")
+    baseline = max(
+        (utc(notice["planned_at"]) for notice in notices),
+        default=utc(request["created_at"]),
+    )
+    return any(
+        baseline < utc(absence["end_at"]) <= u.timestamp
+        for absence in u.rows("absence_periods", user_id=user_id)
+    )
+
+
+def refresh_confirmations(
+    u: UnitOfWork, actor: str, *, alert_exclusion_released: bool = False
+) -> None:
     for c in u.rows("confirmation_records", user_id=actor):
         request = u.one("requests", id=c["request_id"])
         if not request:
@@ -239,7 +300,13 @@ def refresh_confirmations(u: UnitOfWork, actor: str) -> None:
                 u.change("requests", {"id": request["id"]}, next_notify_at=u.timestamp)
                 c = u.get("confirmation_records", c["id"])
         recompute_confirmation(u, c, request)
-        reopen_after_absence(u, u.get("confirmation_records", c["id"]), request)
+        reopen_after_absence(
+            u,
+            u.get("confirmation_records", c["id"]),
+            request,
+            previous=c,
+            alert_exclusion_released=alert_exclusion_released,
+        )
 
 
 def get_request(
@@ -256,7 +323,11 @@ def get_request(
         if (
             c
             and not c["confirmed_at"]
-            and (c["opportunity_at"] is None or c["classification"] == "excluded")
+            and (
+                c["opportunity_at"] is None
+                or c["classification"] == "excluded"
+                or c["exclusion_reason"] == "manual_correction"
+            )
         ):
             u.change(
                 "confirmation_records",
@@ -363,7 +434,7 @@ def correct(
         require(c["confirmed_at"] is not None, "INVALID_STATE")
     if b["classification"] == "unconfirmed":
         request = u.get("requests", c["request_id"])
-        recompute_confirmation(u, c, request)
+        recompute_confirmation(u, c, request, explicit_correction=True)
         require(
             u.get("confirmation_records", c["id"])["classification"] == "unconfirmed",
             "INVALID_STATE",
@@ -372,6 +443,11 @@ def correct(
         "confirmation_records",
         {"id": c["id"]},
         classification=b["classification"],
+        exclusion_reason=(
+            "manual_correction"
+            if b["classification"] in {"excluded", "unavailable"}
+            else None
+        ),
         correction_reason=b["reason"],
         corrected_by=a,
         corrected_at=u.timestamp,
@@ -576,6 +652,7 @@ def tick(u: UnitOfWork) -> None:
             if (
                 c
                 and not c["confirmed_at"]
+                and c["exclusion_reason"] != "manual_correction"
                 and (
                     c["classification"] != "excluded"
                     or c["exclusion_reason"] != exclusion_reason
@@ -608,7 +685,10 @@ def tick(u: UnitOfWork) -> None:
         if c:
             current = u.get("confirmation_records", c["id"])
             recompute_confirmation(u, current, r)
-            reopen_after_absence(u, u.get("confirmation_records", c["id"]), r)
+            reopen_after_absence(
+                u, u.get("confirmation_records", c["id"]), r, previous=current
+            )
+            r = u.get("requests", r["id"])
         if r["next_notify_at"] is None or utc(r["next_notify_at"]) > u.timestamp:
             continue
         pref = (

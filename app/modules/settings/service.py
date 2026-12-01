@@ -359,7 +359,9 @@ def admin_exclude(
 ) -> dict:
     admin(u, a, p["org_id"], b["user_id"])
     target = b["user_id"]
-    row = settings(u, target)
+    settings(u, target)
+    row = u.one("user_settings", user_id=target, lock=True)
+    previously_excluded = row["all_alerts_excluded"]
     u.change(
         "user_settings",
         {"user_id": target},
@@ -375,7 +377,7 @@ def admin_exclude(
         reason=b["reason"],
     )
     u.bump(target)
-    return {}
+    return {"_alert_exclusion_released": previously_excluded and not b["excluded"]}
 
 
 OPERATIONS = {
