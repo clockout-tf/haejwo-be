@@ -185,11 +185,10 @@ def test_파일_삭제가_일부_실패하면_재시작_후_남은_파일만_삭
 
     delete = runtime.storage.delete
     calls = []
-    fail = True
 
     def fail_first_once(key):
         calls.append(key)
-        if key == first_blob["object_key"] and fail:
+        if key == first_blob["object_key"]:
             raise OSError("injected storage failure")
         delete(key)
 
