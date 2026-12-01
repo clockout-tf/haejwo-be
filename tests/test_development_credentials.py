@@ -1,4 +1,5 @@
 import pytest
+from cryptography.exceptions import InvalidTag
 
 from app import bootstrap
 from app.core.adapters import GoogleAdapter
@@ -58,7 +59,7 @@ def test_개발_키가_바뀌거나_암호문이_손상되면_복호화하지_�
         )
     )
     protected = one.protect_credentials({"access_token": "synthetic-provider-token"})
-    with pytest.raises(Exception):
+    with pytest.raises(InvalidTag):
         two.credentials({"encrypted_credentials": protected})
 
 

@@ -147,7 +147,7 @@ class ChannelAdapter:
             )
         return body
 
-    def verify(self, provider: str, token: str) -> tuple[str, dict[str, str]]:
+    def verify_identity(self, provider: str, token: str) -> str:
         require(
             provider in {"slack", "discord"} and 0 < len(token) <= 4096,
             "VALIDATION_ERROR",
@@ -165,13 +165,21 @@ class ChannelAdapter:
             "SOURCE_ACCESS_FAILED",
             422,
         )
-        return str(body.get("team_id", "")) + ":" + str(
-            body.get("user_id", body.get("id"))
-        ), self.protect(token)
+        return (
+            str(body.get("team_id", ""))
+            + ":"
+            + str(body.get("user_id", body.get("id")))
+        )
+
+    def verify(self, provider: str, token: str) -> tuple[str, dict[str, str]]:
+        return self.verify_identity(provider, token), self.protect(token)
 
     def verify_destination(self, integration: dict, target: str) -> None:
         provider = integration["provider"]
         token = self.token(integration)
+        self.verify_destination_token(provider, token, target)
+
+    def verify_destination_token(self, provider: str, token: str, target: str) -> None:
         if provider == "slack":
             require(
                 bool(re.fullmatch(r"[CGD][A-Z0-9]{2,40}", target)),
