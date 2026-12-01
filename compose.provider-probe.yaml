@@ -1,0 +1,26 @@
+# AWS 없이 Slack·Discord의 인증과 대상 접근만 확인한다. 메시지는 발송하지 않는다.
+services:
+  probe:
+    image: haejwo-provider-probe:local
+    build:
+      context: .
+      target: runtime
+      args:
+        INSTALL_DEV: 0
+        INSTALL_MODELS: 1
+    entrypoint: [python, -m, scripts.probe_channels]
+    secrets:
+      - slack_bot_token
+      - slack_target_id
+      - discord_bot_token
+      - discord_target_id
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+
+secrets:
+  slack_bot_token: {file: "${INTEGRATION_SECRETS_DIR:?Set the secret directory}/slack_bot_token"}
+  slack_target_id: {file: "${INTEGRATION_SECRETS_DIR:?Set the secret directory}/slack_target_id"}
+  discord_bot_token: {file: "${INTEGRATION_SECRETS_DIR:?Set the secret directory}/discord_bot_token"}
+  discord_target_id: {file: "${INTEGRATION_SECRETS_DIR:?Set the secret directory}/discord_target_id"}

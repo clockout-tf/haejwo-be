@@ -15,7 +15,7 @@ COPY --from=lock-resolve /app/uv.lock /uv.lock
 
 FROM lock-tools AS runtime
 ENV UV_PROJECT_ENVIRONMENT=/opt/venv PATH=/opt/venv/bin:$PATH PYTHONPATH=/app
-RUN apt-get update && apt-get install -y --no-install-recommends fonts-nanum ca-certificates curl && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends fonts-nanum ca-certificates && rm -rf /var/lib/apt/lists/*
 COPY pyproject.toml .python-version uv.lock ./
 ARG INSTALL_MODELS=0
 ARG INSTALL_OBSERVABILITY=0

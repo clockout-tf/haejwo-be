@@ -15,6 +15,48 @@ sh scripts/run_integrated.sh
 
 백엔드 의존성은 Python 3.14.10과 `uv.lock`을 기준으로 합니다. 마이그레이션은 `alembic upgrade head`로 적용합니다. 테스트 외 환경에서는 실제 데이터베이스, 저장소, 인증 및 외부 서비스 설정이 필요하며 기본 테스트 Compose를 운영 환경으로 사용하지 않습니다.
 
+## 실제 연동 테스트 환경
+
+AWS가 없어도 개발 환경에서 실제 Google 로그인, Drive 읽기, 첨부 메일 발송과 Slack·Discord 알림을 시험할 수 있습니다. PostgreSQL·Redis·Elasticsearch는 로컬 Docker를 사용하고, 연결 정보는 개발 전용 키로 암호화하며 파일은 로컬 볼륨에 저장합니다. 이 구성에서는 AWS S3·KMS 동작을 검증하지 않습니다.
+
+기존 `.env`의 `GOOGLE_OAUTH_JSON_PATH`, `SLACK_CLIENT_ID`, `SLACK_CLIENT_SECRET`을 확인합니다. `INTEGRATION_ORIGIN`은 프런트엔드의 로컬 주소를 HTTPS로 제공하는 `https://localhost:3000`으로 지정합니다. 개발 Compose는 이 주소에서 프런트엔드를 제공하고 `/api/v1/` 요청을 개발 백엔드로 전달합니다. 기존 프런트엔드 Compose와 3000번 포트를 동시에 사용할 수 없습니다.
+
+Google Cloud에는 `https://localhost:3000/api/v1/auth/google/callback`을 등록합니다. Slack OAuth의 Redirect URL은 `https://localhost:3000/mypage`입니다. Slack에서 로컬 주소 등록과 실제 승인이 가능한지는 별도 확인해야 합니다. Discord는 봇 토큰을 직접 연결하므로 Redirect URL이 필요하지 않습니다. 실제 Google 계정의 승인 및 Drive·Gmail 권한, 테스트 수신자와 알림 목적지도 필요합니다.
+
+```sh
+uv run python scripts/integration_environment.py local-up
+uv run python scripts/integration_environment.py local-down
+```
+
+프런트엔드는 `https://localhost:3000`, 백엔드 API는 `127.0.0.1:8011`에서 열립니다. 로컬에서 자체 생성한 인증서를 사용하므로 처음 열 때 브라우저에 신뢰 경고가 표시됩니다. 테스트할 주소가 `localhost`인지 확인한 뒤에만 브라우저에서 접속합니다. 앱에서 각 계정을 연결한 뒤 테스트 자료와 수신자를 지정해 기능을 실행합니다. Slack·Discord 봇 토큰과 대상 ID는 앱의 연결 과정에 별도로 입력합니다. 환경 변수를 채우는 것만으로 발송되지는 않습니다. 개발 암호화 키와 HTTPS 키는 `.local/`에 보관합니다. 암호화 키를 잃으면 기존 개발 DB의 연결 정보를 복호화할 수 없습니다. `local-down`은 임시 비밀 파일을 정리하며 개발 키와 데이터 볼륨은 유지합니다. `local-up`을 다시 실행하면 세션 키가 바뀌어 기존 CSRF 토큰이 무효화됩니다. DB에 저장된 유효한 로그인 세션은 유지되며 화면을 새로고침하면 새 CSRF 토큰을 받습니다.
+
+AWS가 준비되기 전에는 아래 명령으로 Google OAuth JSON 파일 형식과 Slack·Discord 봇 인증 및 허용된 목적지 접근을 확인할 수 있습니다. Slack·Discord에는 메시지를 보내지 않습니다. Google은 파일 형식만 확인하므로 실제 로그인·Drive·Gmail 검증을 대신하지 않습니다.
+
+```sh
+uv run python scripts/integration_environment.py probe
+```
+
+이 검사는 제공자에게 직접 연결하며, 앱의 연동 저장·암호화·발송 전체 흐름은 실행하지 않습니다. Slack·Discord 실제 인증값은 `.env`에 넣고 결과에는 성공·실패만 표시합니다.
+
+AWS가 준비된 후에는 별도 테스트 자원으로 다음 구성을 사용할 수 있습니다. 실제 S3 버킷과 KMS 키는 **테스트 전용**으로 준비하고 `INTEGRATION_S3_BUCKET`, `INTEGRATION_KMS_KEY_ID`에 지정합니다. `INTEGRATION_AWS_CREDENTIALS_FILE`은 해당 자원만 사용할 수 있는 AWS 공유 자격증명 파일의 경로입니다. 파일의 기본 프로필이 사용됩니다. 운영 계정이나 운영 데이터를 연결하지 않습니다.
+
+테스트 AWS 리전은 `INTEGRATION_AWS_REGION`으로 지정하며 비워두면 `ap-northeast-2`를 사용합니다. 이미 작성한 `.env`는 예제 파일을 다시 복사해 덮어쓰지 말고 필요한 항목만 추가합니다.
+
+AWS를 사용하는 별도 테스트 구성에는 `INTEGRATION_ORIGIN`을 테스트용 HTTPS 서비스 주소로 변경해야 합니다. Google OAuth의 콜백 주소는 이 주소에 `/api/v1/auth/google/callback`, Slack OAuth의 콜백 주소는 `/mypage`를 붙인 값입니다. 각 제공자에 일치하는 주소를 등록하고 테스트 프런트엔드와 HTTPS 연결을 별도로 준비합니다.
+
+```sh
+uv run python scripts/integration_environment.py up
+uv run python scripts/integration_environment.py down
+```
+
+이 구성은 운영 이미지와 별도의 PostgreSQL·Redis·Elasticsearch 데이터를 사용합니다. 로컬 의존성은 TLS가 없으므로 앱은 `development` 모드로 실행합니다. API는 `127.0.0.1:8010`에만 열립니다. 운영 Compose는 `production` 모드로 실행하며 두 환경 모두 읽기 전용 컨테이너를 사용합니다.
+
+스크립트는 Google과 AWS 파일을 읽어 `.local/integration-secrets`의 사용자 전용 디렉터리에 필요한 비밀 파일을 만들고 Docker secret으로 전달합니다. 비밀 파일과 `.env`는 Git과 이미지 빌드에서 제외합니다. `down`은 해당 컨테이너와 네트워크를 중지하고 이 비밀 파일을 삭제하며 테스트 볼륨은 보존합니다. 실행 중단이나 Docker 오류로 정리가 완료되지 않으면 비밀 파일이 남을 수 있습니다. 다시 시작할 때 세션 키가 바뀌어 기존 CSRF 토큰은 무효화되지만, DB에 저장된 유효한 로그인 세션은 유지됩니다. 화면을 새로고침하면 새 CSRF 토큰을 받습니다. Slack·Discord 봇 토큰과 목적지 ID는 후속 실제 연동 검증에 쓰는 입력값으로, 앱이 환경 변수만으로 사용자 연결이나 메시지 발송을 자동 수행하지 않습니다.
+
+`docker compose config --environment`처럼 `.env` 값을 출력하는 명령은 실제 설정 파일에 실행하지 않습니다.
+
+실제 Google 계정의 OAuth·Drive·Gmail 검증은 #35에서 진행합니다. 설정 파일 준비나 컨테이너 시작만으로 실제 연동이 검증된 것은 아닙니다.
+
 ## PDF 글꼴
 
 PDF 기본 글꼴은 나눔고딕 일반·굵은 글꼴입니다. Linux와 Docker의 기본 경로는 `/usr/share/fonts/truetype/nanum/NanumGothic.ttf`와 `/usr/share/fonts/truetype/nanum/NanumGothicBold.ttf`입니다. Dockerfile은 `fonts-nanum` 패키지를 설치합니다.
@@ -44,6 +86,14 @@ export PDF_FONT_BOLD="$HOME/.local/share/haejwo-fonts/NanumGothicBold.ttf"
 PDF 테스트는 두 경로가 실제 NanumGothic 일반·굵은 파일인지 확인합니다. 글꼴 파일이 없거나 다른 글꼴이면 테스트가 이유를 표시하고 실패합니다. 자동 대체나 건너뛰기는 하지 않습니다.
 
 ## 테스트
+
+개발 Docker 이미지에는 테스트 도구와 기존 음성·관측 선택 패키지가 포함됩니다. 전체 회귀는 별도의 PostgreSQL과 Redis를 사용하는 아래 명령으로 실행할 수 있습니다.
+
+```sh
+python3 scripts/run_isolated_tests.py
+```
+
+이 명령은 각 실행마다 독립된 Docker 프로젝트와 임시 데이터베이스·Redis를 만들고 종료 시 정리합니다. 기존 개발 환경과 `.env`의 자격증명은 사용하지 않습니다. 테스트 결과에 건너뛴 항목이 있으면 원인을 확인하세요. 음성 모델 패키지 설치와 실제 모델의 품질 검증은 별개입니다.
 
 DB가 필요한 테스트는 격리된 PostgreSQL을 사용합니다. 예를 들어 다음 명령으로 테스트 전용 DB를 실행하고 전체 테스트를 수행할 수 있습니다.
 

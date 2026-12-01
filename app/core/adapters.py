@@ -323,6 +323,10 @@ class GoogleAdapter:
         self.engine = engine
 
     def credentials(self, integration: JsonObject) -> JsonObject:
+        if self.config.local_integration_key:
+            from app.core.local_credentials import decrypt
+
+            return decrypt(self.config, integration["encrypted_credentials"])
         import boto3
 
         value = integration["encrypted_credentials"]["ciphertext"]
@@ -332,6 +336,10 @@ class GoogleAdapter:
         return json.loads(response["Plaintext"])
 
     def protect_credentials(self, values: JsonObject) -> JsonObject:
+        if self.config.local_integration_key:
+            from app.core.local_credentials import encrypt
+
+            return encrypt(self.config, values)
         import boto3
 
         result = boto3.client("kms", region_name=self.config.aws_region).encrypt(

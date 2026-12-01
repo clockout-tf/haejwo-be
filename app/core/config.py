@@ -24,6 +24,7 @@ class Config(BaseSettings):
     storage_dir: Path = Path(".local/storage")
     s3_bucket: str = ""
     kms_key_id: str = ""
+    local_integration_key: str = Field(default="", repr=False)
     backup_signing_key_id: str = ""
     backup_verify_key_ids: str = ""
     legacy_backup_verify_key: str = Field(default="", repr=False)
@@ -83,6 +84,13 @@ class Config(BaseSettings):
         return self
 
     def validate_runtime(self) -> None:
+        if self.local_integration_key and (
+            self.app_env != "development"
+            or len(self.local_integration_key.encode()) < 32
+            or self.s3_bucket
+            or self.kms_key_id
+        ):
+            raise RuntimeError("로컬 연동 키는 별도 개발 환경에서만 사용할 수 있습니다")
         if self.document_index_backend == "memory" and self.app_env != "test":
             raise RuntimeError("메모리 검색 대역은 test 환경에서만 허용")
         if self.use_test_adapters and self.app_env != "test":

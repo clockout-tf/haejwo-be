@@ -40,6 +40,10 @@ class ChannelAdapter:
         self.config = config
 
     def protect(self, token: str) -> dict[str, str]:
+        if self.config.local_integration_key:
+            from app.core.local_credentials import encrypt
+
+            return encrypt(self.config, {"token": token})
         import boto3
 
         result = boto3.client("kms", region_name=self.config.aws_region).encrypt(
@@ -49,6 +53,10 @@ class ChannelAdapter:
         return {"ciphertext": base64.b64encode(result["CiphertextBlob"]).decode()}
 
     def token(self, integration: dict) -> str:
+        if self.config.local_integration_key:
+            from app.core.local_credentials import decrypt
+
+            return decrypt(self.config, integration["encrypted_credentials"])["token"]
         import boto3
 
         raw = boto3.client("kms", region_name=self.config.aws_region).decrypt(
@@ -139,7 +147,7 @@ class ChannelAdapter:
             )
         return body
 
-    def verify(self, provider: str, token: str) -> tuple[str, dict[str, str]]:
+    def verify_identity(self, provider: str, token: str) -> str:
         require(
             provider in {"slack", "discord"} and 0 < len(token) <= 4096,
             "VALIDATION_ERROR",
@@ -157,13 +165,21 @@ class ChannelAdapter:
             "SOURCE_ACCESS_FAILED",
             422,
         )
-        return str(body.get("team_id", "")) + ":" + str(
-            body.get("user_id", body.get("id"))
-        ), self.protect(token)
+        return (
+            str(body.get("team_id", ""))
+            + ":"
+            + str(body.get("user_id", body.get("id")))
+        )
+
+    def verify(self, provider: str, token: str) -> tuple[str, dict[str, str]]:
+        return self.verify_identity(provider, token), self.protect(token)
 
     def verify_destination(self, integration: dict, target: str) -> None:
         provider = integration["provider"]
         token = self.token(integration)
+        self.verify_destination_token(provider, token, target)
+
+    def verify_destination_token(self, provider: str, token: str, target: str) -> None:
         if provider == "slack":
             require(
                 bool(re.fullmatch(r"[CGD][A-Z0-9]{2,40}", target)),
