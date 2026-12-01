@@ -1,0 +1,154 @@
+"""Coordinate request-specific verification before the business transaction."""
+
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import Any
+
+from app.bootstrap import Runtime
+from app.core.exceptions import require
+from app.modules import document, lifecycle, transcription
+from app.platform.database.store import UnitOfWork
+from app.platform.storage.files import (
+    PreparedObject,
+    fetch_refs,
+    prepare_object,
+    read_snapshot,
+    validate_stage,
+)
+from app.use_cases import pc_flow, review_flow, settings_flow
+
+VERIFICATION_OPERATIONS = {
+    "importBackup",
+    "uploadContent",
+    "putAudioChunk",
+    "requestReview",
+    "approveReport",
+    "restoreDocument",
+    "submitPcResult",
+}
+
+
+def needs_verification(op: str) -> bool:
+    return op in VERIFICATION_OPERATIONS or op in settings_flow.REMOTE_OPERATIONS
+
+
+@dataclass(frozen=True)
+class RequestPreparation:
+    backup: dict | None = None
+    settings: dict | None = None
+    upload: PreparedObject | None = None
+    review: dict | None = None
+    pc: dict | None = None
+    document: tuple | None = None
+
+
+def verification_context(
+    u: UnitOfWork,
+    op: str,
+    actor: str,
+    body: Any,
+    path: dict,
+    query: dict,
+    app: Runtime,
+) -> Any:
+    """Read and validate database-owned context before remote file work."""
+    if op == "uploadContent":
+        validate_stage(u, actor, path["upload_id"], body)
+        return None
+    if op == "putAudioChunk":
+        _, old_chunk = transcription.chunk_context(u, actor, body, path)
+        return old_chunk is None
+    if op == "restoreDocument":
+        return document.restore_context(u, actor, body, path)[-1]
+    if op == "submitPcResult":
+        return pc_flow.read_context(u, actor, body, path, query, app)
+    if op in {"requestReview", "approveReport"}:
+        return review_flow.file_verification_context(u, actor, body, path, app, op)
+    if op == "importBackup":
+        return lifecycle.backup_uploads(u, actor, body)
+    return settings_flow.verification_context(u, op, actor, body)
+
+
+def verify_request(
+    app: Runtime,
+    op: str,
+    actor: str,
+    body: Any,
+    context: Any,
+) -> RequestPreparation:
+    """Perform external file verification without holding a DB transaction."""
+    if op == "importBackup":
+        return RequestPreparation(
+            backup=lifecycle.verify_backup_uploads(app, actor, context)
+        )
+    if op == "uploadContent":
+        return RequestPreparation(upload=prepare_object(app.storage, body))
+    if op == "putAudioChunk":
+        return RequestPreparation(
+            upload=prepare_object(app.storage, body["file"]) if context else None
+        )
+    if op == "restoreDocument":
+        raw = read_snapshot(app.storage, context)
+        return RequestPreparation(
+            document=(context, raw, prepare_object(app.storage, raw))
+        )
+    if op == "submitPcResult":
+        return RequestPreparation(pc=pc_flow.perform_read(app, context))
+    if op in {"requestReview", "approveReport"}:
+        return RequestPreparation(review=fetch_refs(app.storage, context))
+    if op in settings_flow.REMOTE_OPERATIONS:
+        return RequestPreparation(
+            settings=settings_flow.verify_remote(app, op, actor, body, context)
+        )
+    require(False, "INVALID_STATE")
+
+
+def execute_prepared(
+    u: UnitOfWork,
+    app: Runtime,
+    op: str,
+    actor: str,
+    body: Any,
+    path: dict,
+    query: dict,
+    operation: Callable[..., Any],
+    prepared: RequestPreparation,
+) -> tuple[bool, Any]:
+    """Run operations that need verified external files or PC results."""
+    if op == "importBackup":
+        return True, lifecycle.import_backup(
+            u,
+            actor,
+            body,
+            path,
+            query,
+            app,
+            verified=prepared.backup,
+        )
+    if op == "uploadContent":
+        require(prepared.upload is not None)
+        return True, document.upload_content(
+            u, actor, body, path, query, app, prepared=prepared.upload
+        )
+    if op == "putAudioChunk":
+        return True, transcription.chunk(
+            u, actor, body, path, query, app, prepared=prepared.upload
+        )
+    if op in {"restoreDocument", "downloadFile"}:
+        return True, operation(
+            u, actor, body, path, query, app, verified=prepared.document
+        )
+    if op == "submitPcResult":
+        return True, pc_flow.result(
+            u, actor, body, path, query, app, prepared=prepared.pc
+        )
+    if op in {"requestReview", "approveReport"}:
+        require(prepared.review is not None)
+        return True, operation(
+            u, actor, body, path, query, app, verified=prepared.review
+        )
+    if op in settings_flow.REMOTE_OPERATIONS:
+        return True, operation(
+            u, actor, body, path, query, app, verified=prepared.settings
+        )
+    return False, None

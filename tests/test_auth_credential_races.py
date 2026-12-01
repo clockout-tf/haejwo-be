@@ -23,6 +23,7 @@ from app.modules.auth.credentials import (
 )
 from app.modules.auth.revocation import ensure_reconnect_allowed, process_due
 from app.modules.auth.service import disconnect_integration
+from app.modules.document import mark_reauthorized
 from app.platform.database.schema import metadata
 from app.platform.database.store import UnitOfWork
 from scripts.seed import seed
@@ -382,6 +383,7 @@ def test_폐기_대기_중_OAuth_재연결은_새_토큰을_활성화하지_않�
             None,
             lambda *_: None,
             "fixture-browser",
+            mark_reauthorized=mark_reauthorized,
         )
     assert error.value.info["code"] == "OAUTH_SCOPE_REQUIRED"
     assert error.value.status == 403
@@ -446,6 +448,7 @@ def test_OAuth_토큰_교환_중_구_토큰_폐기_완료되어도_새_연동은
             None,
             lambda *_: None,
             "fixture-browser",
+            mark_reauthorized=mark_reauthorized,
         )
         assert entered_exchange.wait(5)
         with runtime.engine.begin() as connection:
@@ -680,6 +683,7 @@ def test_기존_토큰_폐기_완료_후_새로_시작한_oauth_재연결을_허
         None,
         lambda *_: None,
         "fixture-browser",
+        mark_reauthorized=mark_reauthorized,
     )
 
     assert response.status_code == 303
@@ -735,6 +739,7 @@ def test_작은_connection_pool에서도_oauth_callback이_같은_연결로_잠�
         None,
         lambda *_: None,
         "fixture-browser",
+        mark_reauthorized=mark_reauthorized,
     )
 
     assert response.status_code == 303
@@ -790,6 +795,7 @@ def test_폐기_대기_중_시작한_oauth는_교환_중_폐기가_끝나도_활
             None,
             lambda *_: None,
             "fixture-browser",
+            mark_reauthorized=mark_reauthorized,
         )
         assert entered_exchange.wait(5)
         process_due(runtime)
@@ -873,6 +879,7 @@ def test_제공자_폐기_중에는_oauth_교환이_시작되지_않는다(auth_
             None,
             lambda *_: None,
             "fixture-browser",
+            mark_reauthorized=mark_reauthorized,
         )
         assert not exchange_entered.wait(0.1)
         release_revoke.set()
@@ -935,6 +942,7 @@ def test_만료된_OAuth_state의_늦은_교환_결과는_활성화하지_않고
             None,
             lambda *_: None,
             "fixture-browser",
+            mark_reauthorized=mark_reauthorized,
         )
     assert error.value.info["code"] == "OAUTH_STATE_INVALID"
     assert error.value.status == 400
@@ -1000,6 +1008,7 @@ def test_이전_OAuth_결과는_최신_활성_자격증명을_덮거나_폐기�
             None,
             lambda *_: None,
             "fixture-browser",
+            mark_reauthorized=mark_reauthorized,
         )
     assert error.value.info["code"] == "OAUTH_SCOPE_REQUIRED"
 

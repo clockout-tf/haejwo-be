@@ -1,12 +1,21 @@
 from __future__ import annotations
 
 from datetime import datetime, timedelta
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Callable
 
 from app.core.contracts import dto, page
 from app.core.exceptions import require
-from app.modules.auth.service import admin
-from app.modules.settings.service import current_exclusion_reason, excluded, settings
+from app.modules.auth import active_member_user_ids, admin
+from app.modules.report import all_revisions, has_output
+from app.modules.settings import (
+    absences_for_user,
+    current_exclusion_reason,
+    enabled_channel_destinations,
+    excluded,
+    exclusion_changes_for_user,
+    settings,
+    sources_for_user,
+)
 from app.platform.database.store import UnitOfWork, utc
 
 if TYPE_CHECKING:
@@ -50,13 +59,20 @@ def create_request(
     return r
 
 
+def requests_for_subject(
+    u: UnitOfWork, subject_id: str, *, live: bool = False
+) -> list[dict]:
+    """삭제 영향 관계 확장에 필요한 요청을 반환한다."""
+    return u.rows("requests", subject_id=subject_id, live=live)
+
+
 def cancel_notifications(
     u: UnitOfWork, request_id: str, status: str = "cancelled"
 ) -> None:
     for row in u.rows("notification_deliveries", request_id=request_id):
         if row["status"] in {"pending", "retry_wait"}:
             u.change("notification_deliveries", {"id": row["id"]}, status=status)
-            from app.modules.workflow.service import cancel_unstarted_notification
+            from app.modules.workflow import cancel_unstarted_notification
 
             cancel_unstarted_notification(u, row["id"])
 
@@ -147,11 +163,11 @@ def recompute_confirmation(
         deadline = confirmation_deadline(request, opportunity)
         overlap = any(
             r["start_at"] < deadline and r["end_at"] > opportunity
-            for r in u.rows("absence_periods", user_id=a)
+            for r in absences_for_user(u, a)
         )
         # Reconstruct the policy applicable over this particular opportunity.
         history = sorted(
-            u.rows("settings_change_records", user_id=a, kind="alert_exclusion"),
+            exclusion_changes_for_user(u, a),
             key=lambda r: r["created_at"],
         )
         active = False
@@ -246,7 +262,7 @@ def reopen_after_absence(
         utc(absence["start_at"]) < deadline
         and utc(absence["end_at"]) > opportunity
         and utc(absence["end_at"]) <= u.timestamp
-        for absence in u.rows("absence_periods", user_id=c["user_id"])
+        for absence in absences_for_user(u, c["user_id"])
     )
     if not ended_absence:
         return
@@ -271,7 +287,7 @@ def ended_absence_since_last_notice(
     )
     return any(
         baseline < utc(absence["end_at"]) <= u.timestamp
-        for absence in u.rows("absence_periods", user_id=user_id)
+        for absence in absences_for_user(u, user_id)
     )
 
 
@@ -384,9 +400,7 @@ def admin_confirmations(
     app: Runtime,
 ) -> dict[str, Any]:
     admin(u, a, p["org_id"])
-    users = [
-        m["user_id"] for m in u.rows("org_memberships", org_id=p["org_id"], active=True)
-    ]
+    users = active_member_user_ids(u, p["org_id"])
     return page(
         [
             dto("Confirmation", c)
@@ -467,12 +481,14 @@ def correct(
     return dto("Confirmation", u.get("confirmation_records", c["id"]))
 
 
-def workflow_allowed(u: UnitOfWork, a: str, w: str) -> None:
-    from app.modules.workflow.service import access
+def workflow_allowed(
+    u: UnitOfWork, a: str, w: str, *, reviewer_assigned: bool = False
+) -> None:
+    from app.modules.workflow import access
 
     if u.one("requests", workflow_id=w, target_user_id=a):
         return
-    access(u, w, a)
+    access(u, w, a, reviewer_assigned=reviewer_assigned)
 
 
 def preference(
@@ -482,9 +498,11 @@ def preference(
     p: dict[str, Any],
     q: dict[str, Any],
     app: Runtime,
+    *,
+    reviewer_assigned: bool = False,
 ) -> dict[str, Any]:
     w = p["workflow_id"]
-    workflow_allowed(u, a, w)
+    workflow_allowed(u, a, w, reviewer_assigned=reviewer_assigned)
     row = u.one("workflow_notification_preferences", user_id=a, workflow_id=w)
     default = settings(u, a)["alarm_interval_min"]
     return {
@@ -503,9 +521,11 @@ def set_preference(
     p: dict[str, Any],
     q: dict[str, Any],
     app: Runtime,
+    *,
+    reviewer_assigned: bool = False,
 ) -> dict[str, Any]:
     w = p["workflow_id"]
-    workflow_allowed(u, a, w)
+    workflow_allowed(u, a, w, reviewer_assigned=reviewer_assigned)
     key = {"user_id": a, "workflow_id": w}
     row = u.one("workflow_notification_preferences", **key, live=False)
     if b["interval_min"] is None:
@@ -519,7 +539,7 @@ def set_preference(
         u.add(
             "workflow_notification_preferences", **key, interval_min=b["interval_min"]
         )
-    return preference(u, a, b, p, q, app)
+    return preference(u, a, b, p, q, app, reviewer_assigned=reviewer_assigned)
 
 
 def interval_seconds(deadline: datetime | None, now: datetime, minutes: int) -> int:
@@ -531,10 +551,13 @@ def interval_seconds(deadline: datetime | None, now: datetime, minutes: int) -> 
     return minutes * 60
 
 
-def retention_warnings(u: UnitOfWork) -> None:
-    from app.modules.workflow.service import register_job
+def retention_warnings(
+    u: UnitOfWork,
+    backup_retention_state: Callable[[UnitOfWork, str, str], tuple[list[dict], bool]],
+) -> None:
+    from app.modules.workflow import register_job
 
-    for v in u.rows("report_revisions"):
+    for v in all_revisions(u):
         remaining = v["expires_at"] - u.timestamp
         if remaining > timedelta(days=7):
             continue
@@ -552,9 +575,8 @@ def retention_warnings(u: UnitOfWork) -> None:
         boundary = v["expires_at"] - stage
         sources = [
             r["id"]
-            for r in u.rows(
-                "sources", user_id=v["owner_id"], purpose="output", status="active"
-            )
+            for r in sources_for_user(u, v["owner_id"], status="active")
+            if r["purpose"] == "output"
         ]
         old_warnings = {
             r["warning_kind"]: r
@@ -569,9 +591,7 @@ def retention_warnings(u: UnitOfWork) -> None:
             r["close_reason"] == "deletion_acknowledged" for r in old_warnings.values()
         ):
             continue
-        if sources and u.one(
-            "report_outputs", revision_id=v["id"], audience_key="full"
-        ):
+        if sources and has_output(u, v["id"], "full"):
             register_job(
                 u,
                 "check_backup",
@@ -581,9 +601,10 @@ def retention_warnings(u: UnitOfWork) -> None:
                 input_ref={"source_ids": sources},
                 effect_key=f"retention:{v['id']}:{int(stage.total_seconds())}",
             )
+        checks, pdf_only = backup_retention_state(u, v["id"], v["owner_id"])
         latest = {}
         for row in sorted(
-            u.rows("backup_checks", revision_id=v["id"], owner_id=v["owner_id"]),
+            checks,
             key=lambda x: x["checked_at"],
         ):
             if row["source_id"] in sources and row["checked_at"] >= boundary:
@@ -593,13 +614,6 @@ def retention_warnings(u: UnitOfWork) -> None:
             for c in latest.values()
         )
         full = any(c["restorability"] == "restorable" for c in latest.values())
-        pdf_only = bool(
-            u.one(
-                "backup_preservation_choices",
-                revision_id=v["id"],
-                owner_id=v["owner_id"],
-            )
-        )
         for warning, done in [("pdf", pdf), ("recovery", full or (pdf and pdf_only))]:
             old = old_warnings.get(warning)
             if done:
@@ -641,8 +655,11 @@ def retention_warnings(u: UnitOfWork) -> None:
                 u.change("requests", {"id": old["id"]}, next_notify_at=u.timestamp)
 
 
-def tick(u: UnitOfWork) -> None:
-    retention_warnings(u)
+def tick(
+    u: UnitOfWork,
+    backup_retention_state: Callable[[UnitOfWork, str, str], tuple[list[dict], bool]],
+) -> None:
+    retention_warnings(u, backup_retention_state)
     for r in u.rows("requests", status="open"):
         a = r["target_user_id"]
         c = u.one("confirmation_records", request_id=r["id"], user_id=a)
@@ -713,9 +730,9 @@ def tick(u: UnitOfWork) -> None:
             status="pending",
             planned_at=u.timestamp,
         )
-        from app.modules.workflow.service import register_job
+        from app.modules.workflow import register_job
 
-        for dest in u.rows("channel_destinations", user_id=a, enabled=True):
+        for dest in enabled_channel_destinations(u, a):
             existing = u.rows(
                 "notification_deliveries", request_id=r["id"], destination_id=dest["id"]
             )
@@ -786,8 +803,6 @@ OPERATIONS = {
     "adminConfirmations": admin_confirmations,
     "requestCorrection": correction,
     "adminCorrectConfirmation": correct,
-    "getWorkflowNotificationPreference": preference,
-    "updateWorkflowNotificationPreference": set_preference,
 }
 
 

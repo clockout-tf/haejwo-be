@@ -4,13 +4,25 @@ from typing import TYPE_CHECKING
 
 from app.core.contracts import dto, page
 from app.core.exceptions import AppError, require
-from app.modules.auth.service import integration
-from app.modules.workflow.service import access
+from app.modules.auth import (
+    active_user_by_email,
+    active_user_by_id,
+    integration,
+    integration_by_id,
+    provider_integrations_by_account,
+    user_by_id,
+    users_by_ids,
+)
+from app.modules.document import version_by_id
+from app.modules.report import revision_by_id
+from app.modules.review import approval_by_id, approval_files_for_audience
+from app.modules.workflow import access, job_attempts_for_jobs, target_jobs
 from app.platform.database.store import UnitOfWork, utc
 from app.platform.storage.files import (
     ObjectStorage,
     file_access,
     file_dto,
+    file_ref_by_id,
     grant,
     read_snapshot,
     ref_snapshot,
@@ -33,7 +45,7 @@ def register_approved_delivery(
     audience_key: str,
     integration_id: str | None,
 ) -> None:
-    from app.modules.workflow.service import register_job
+    from app.modules.workflow import register_job
 
     message = u.add(
         "delivery_messages",
@@ -66,9 +78,10 @@ def register_approved_delivery(
 def register_approved_storage(
     u: UnitOfWork, approval_id: str, revision: Row, source_id: str
 ) -> None:
-    from app.modules.workflow.service import register_job
+    from app.modules.settings import owned_source
+    from app.modules.workflow import register_job
 
-    source = u.owner("sources", source_id, revision["owner_id"], "user_id")
+    source = owned_source(u, revision["owner_id"], source_id)
     require(source["purpose"] == "output" and source["status"] == "active")
     task = u.add(
         "storage_tasks",
@@ -102,8 +115,8 @@ def withdraw_recipient(u: UnitOfWork, actor: str) -> None:
 
 
 def approval_access(u: UnitOfWork, id: str, a: str) -> tuple[Row, Row]:
-    ap = u.get("approvals", id)
-    v = u.get("report_revisions", ap["revision_id"])
+    ap = approval_by_id(u, id)
+    v = revision_by_id(u, ap["revision_id"])
     access(u, v["workflow_id"], a)
     return ap, v
 
@@ -133,8 +146,23 @@ def message_dto(u: UnitOfWork, m: Row) -> Row:
 
 
 def owned_effect_job(u: UnitOfWork, actor: str, kind: str, target: str) -> str | None:
-    job = u.one("jobs", owner_id=actor, kind=kind, target_id=target)
+    job = next(
+        (row for row in target_jobs(u, target, kind=kind, owner_id=actor, live=True)),
+        None,
+    )
     return job["id"] if job else None
+
+
+def accepted_messages_for_approval(u: UnitOfWork, approval_id: str) -> list[Row]:
+    return u.rows("delivery_messages", approval_id=approval_id, status="accepted")
+
+
+def recipients_for_message(u: UnitOfWork, message_id: str) -> list[Row]:
+    return u.rows("delivery_recipients", message_id=message_id)
+
+
+def receipt_for_recipient(u: UnitOfWork, recipient_id: str) -> Row | None:
+    return u.one("receipts", recipient_id=recipient_id)
 
 
 def delivery(
@@ -196,16 +224,14 @@ def frozen_file_refs(
 ) -> list[tuple[Row, Row, FileSnapshot]]:
     """Return current metadata for the approved immutable references, not bytes."""
     files: list[tuple[Row, Row, FileSnapshot]] = []
-    rows = u.rows(
-        "approval_files", approval_id=approval_id, audience_key=key, live=not strict
-    )
+    rows = approval_files_for_audience(u, approval_id, key, include_expired=strict)
     for row in rows:
         try:
             require(
                 row["access_state"] == "active" and row["expires_at"] > u.timestamp,
                 "ATTACHMENT_UNAVAILABLE",
             )
-            ref = u.get("file_refs", row["file_ref_id"])
+            ref = file_ref_by_id(u, row["file_ref_id"])
             snapshot = ref_snapshot(u, ref)
             require(
                 snapshot[4] == row["frozen_sha256"]
@@ -213,7 +239,7 @@ def frozen_file_refs(
                 "ATTACHMENT_UNAVAILABLE",
             )
             if row["role"] == "attachment":
-                source = u.get("document_versions", row["source_version_id"])
+                source = version_by_id(u, row["source_version_id"])
                 require(
                     source["file_ref_id"] == ref["id"]
                     and source["owner_id"] == ref["owner_id"],
@@ -235,11 +261,11 @@ def frozen_file_refs(
 def send_snapshot(u: UnitOfWork, job: Row) -> Row:
     message = u.get("delivery_messages", job["target_id"])
     require(message["status"] in {"pending", "retry_wait", "sending"})
-    approval = u.get("approvals", message["approval_id"])
-    revision = u.get("report_revisions", approval["revision_id"])
+    approval = approval_by_id(u, message["approval_id"])
+    revision = revision_by_id(u, approval["revision_id"])
     owner = revision["owner_id"]
     require(owner == job["owner_id"], "ACCESS_DENIED", 403)
-    sender = u.get("users", owner)
+    sender = user_by_id(u, owner)
     require(sender["status"] == "active", "ACCESS_DENIED", 403)
     it = integration(u, owner, "gmail_send")
     require(
@@ -252,7 +278,7 @@ def send_snapshot(u: UnitOfWork, job: Row) -> Row:
     require(recipients and all(r["email"] for r in recipients), "INVALID_STATE")
     files = frozen_file_refs(u, approval["id"], message["audience_key"])
     # A deleted approval_file row is not permission to omit an attachment.
-    from app.modules.report.service import audience
+    from app.modules.report import audience
 
     expected = {
         ref_id
@@ -308,11 +334,11 @@ def reserve_send_capacity(u: UnitOfWork, integration_row: Row, message_id: str) 
     window. Missing attempt evidence never creates a free send reservation.
     The caller persists sending + effect_started_at in the same transaction.
     """
-    account_rows = u.rows(
-        "integrations", provider="google", account_ref=integration_row["account_ref"]
+    account_rows = provider_integrations_by_account(
+        u, "google", integration_row["account_ref"]
     )
     locked = [
-        u.one("integrations", id=row["id"], lock=True)
+        integration_by_id(u, row["id"], lock=True)
         for row in sorted(account_rows, key=lambda r: r["id"])
     ]
     current = next((r for r in locked if r and r["id"] == integration_row["id"]), None)
@@ -340,10 +366,8 @@ def reserve_send_capacity(u: UnitOfWork, integration_row: Row, message_id: str) 
                 continue
             attempts = [
                 attempt
-                for job in u.rows(
-                    "jobs", kind="send_message", target_id=msg["id"], live=False
-                )
-                for attempt in u.rows("job_attempts", job_id=job["id"], live=False)
+                for job in target_jobs(u, msg["id"], kind="send_message", live=False)
+                for attempt in job_attempts_for_jobs(u, {job["id"]}, live=False)
                 if attempt["effect_started_at"]
             ]
             if not attempts or any(
@@ -372,7 +396,7 @@ def prepare_send(
         mime = render_send(app.storage, current)
     members = {}
     for recipient in current["recipients"]:
-        user = u.one("users", email=recipient["email"], status="active")
+        user = active_user_by_email(u, recipient["email"])
         members[recipient["id"]] = user["id"] if user else None
     u.change(
         "delivery_messages",
@@ -392,8 +416,8 @@ def finalize_send(
     members: dict[str, str | None],
 ) -> tuple[str, Row, Row, bool, list[tuple[str, str]]]:
     m = u.get("delivery_messages", job["target_id"], lock=True)
-    ap = u.get("approvals", m["approval_id"])
-    v = u.get("report_revisions", ap["revision_id"])
+    ap = approval_by_id(u, m["approval_id"])
+    v = revision_by_id(u, ap["revision_id"])
     u.change(
         "delivery_messages",
         {"id": m["id"]},
@@ -410,7 +434,7 @@ def finalize_send(
     if "core_recipient_emails" not in ap["snapshot"]:
         emails = {
             user["email"].casefold()
-            for user in u.rows("users")
+            for user in users_by_ids(u, core_ids)
             if user["id"] in core_ids
         }
         core_emails = {
@@ -427,7 +451,7 @@ def finalize_send(
         user = members.get(r["id"])
         # The send-time membership snapshot may be stale after a provider
         # call. Do not grant access to a withdrawn account or a later signup.
-        if user and not u.one("users", id=user, status="active"):
+        if user and active_user_by_id(u, user) is None:
             user = None
         u.change(
             "delivery_recipients",
@@ -454,10 +478,10 @@ def received_access(u: UnitOfWork, a: str, id: str) -> tuple[Row, Row, Row, Row]
     r = u.owner("delivery_recipients", id, a, "user_id_at_delivery")
     m = u.get("delivery_messages", r["message_id"])
     require(m["status"] == "accepted", "RESOURCE_NOT_FOUND", 404)
-    ap = u.get("approvals", m["approval_id"])
-    v = u.get("report_revisions", ap["revision_id"])
+    ap = approval_by_id(u, m["approval_id"])
+    v = revision_by_id(u, ap["revision_id"])
     require(
-        u.one("users", id=v["owner_id"], status="active") is not None,
+        active_user_by_id(u, v["owner_id"]) is not None,
         "RESOURCE_NOT_FOUND",
         404,
     )
@@ -467,9 +491,7 @@ def received_access(u: UnitOfWork, a: str, id: str) -> tuple[Row, Row, Row, Row]
 def received(u: UnitOfWork, a: str, id: str) -> Row:
     r, m, ap, v = received_access(u, a, id)
     rec = u.one("receipts", recipient_id=id)
-    files = u.rows(
-        "approval_files", approval_id=ap["id"], audience_key=m["audience_key"]
-    )
+    files = approval_files_for_audience(u, ap["id"], m["audience_key"])
     pdf = None
     attachments = []
     for f in files:

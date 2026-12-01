@@ -248,6 +248,7 @@ def _callback_locked(
     q: dict,
     old_cookie: str | None,
     initialize_settings: Callable[[UnitOfWork, str], None],
+    mark_reauthorized: Callable[[UnitOfWork, str, str], None],
     browser_binding: str | None,
     connection,
 ) -> RedirectResponse:
@@ -340,8 +341,6 @@ def _callback_locked(
                 if current:
                     u.change("integrations", {"id": current["id"]}, **credential)
                     if SCOPES["drive_read"] in credential["granted_scopes"]:
-                        from app.modules.document.tracking import mark_reauthorized
-
                         mark_reauthorized(u, current_user["id"], current["id"])
                 else:
                     u.add(
@@ -380,6 +379,8 @@ def callback(
     old_cookie: str | None,
     initialize_settings: Callable[[UnitOfWork, str], None],
     browser_binding: str | None,
+    *,
+    mark_reauthorized: Callable[[UnitOfWork, str, str], None],
 ) -> RedirectResponse:
     """Hold the shared provider lock for exchange, validation, and final save."""
     with oauth_revocation_guard(app.engine, exclusive=False) as connection:
@@ -389,6 +390,7 @@ def callback(
             q,
             old_cookie,
             initialize_settings,
+            mark_reauthorized,
             browser_binding,
             connection,
         )

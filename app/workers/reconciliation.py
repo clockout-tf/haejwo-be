@@ -5,13 +5,12 @@ from typing import Any
 
 from app.bootstrap import Runtime
 from app.core.exceptions import AppError, require
-from app.modules.auth.service import integration
-from app.modules.delivery.storage_jobs import name_for
-from app.modules.workflow.jobs import (
+from app.modules.auth import integration
+from app.modules.delivery import name_for
+from app.modules.workflow import (
     RECONCILE_DELAYS as DELAYS,
 )
-from app.modules.workflow.jobs import first_check as first_check
-from app.modules.workflow.jobs import (
+from app.modules.workflow import (
     record_reconciled_job,
     resume_reconciled_job,
     schedule_reconciliation,
@@ -124,7 +123,7 @@ def finish(
     runtime: Runtime,
 ) -> None:
     if proof[0] == "drive":
-        from app.modules.delivery.storage_jobs import reconcile_drive_items
+        from app.modules.delivery import reconcile_drive_items
 
         status = reconcile_drive_items(u, job, observed)
         if status == "unknown":
@@ -139,7 +138,7 @@ def finish(
         require(members is not None)
         finalize_send(u, job, runtime, provider, members)
     elif proof[0] == "notify":
-        from app.modules.reminder.service import record_reconciled_notification
+        from app.modules.reminder import record_reconciled_notification
 
         record_reconciled_notification(u, job["target_id"], observed)
     record_reconciled_job(u, job)
@@ -170,7 +169,7 @@ def reconcile_due(runtime: Runtime) -> None:
                 task = u.one("storage_tasks", id=job["target_id"])
                 source = u.one("sources", id=task["source_id"]) if task else None
                 if source and source["kind"] == "pc":
-                    from app.modules.delivery.storage_jobs import (
+                    from app.modules.delivery import (
                         queue_pc_reconciliation,
                     )
 

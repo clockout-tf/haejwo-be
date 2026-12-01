@@ -4,15 +4,19 @@ from datetime import timedelta
 from uuid import uuid4
 
 import pytest
+from fastapi.testclient import TestClient
 
 from app.bootstrap import Runtime
 from app.core.adapters import AIResponse, JsonObject, OpenAIReportAdapter, Source
 from app.core.config import Config
 from app.core.exceptions import AppError, rate_limit_error
+from app.main import create_app
+from app.modules.auth.service import csrf, issue_session
 from app.platform.database.schema import metadata
 from app.platform.database.store import UnitOfWork
 from app.platform.storage.files import create_ref, prepare_object
 from app.use_cases.input_flow import try_generation
+from app.use_cases.report_flow import start_edit
 from app.workers.engine import execute
 from scripts.seed import seed
 
@@ -549,7 +553,7 @@ def test_postgresql_초안_재검수_한도실패는_유효버전에만_연결�
         with runtime.engine.begin() as connection:
             u = UnitOfWork(connection)
             revision = u.one("report_revisions", run_id=run_id)
-            edit = report.start_edit(
+            edit = start_edit(
                 u,
                 owner_id,
                 {
@@ -1148,6 +1152,158 @@ def test_postgresql_구조가_잘못된_ai_응답은_해당_단계만_실패로_
                 assert (
                     u.one("report_checks", revision_id=failed_job["target_id"]) is None
                 )
+    finally:
+        runtime.telemetry.shutdown()
+        runtime.engine.dispose()
+
+
+def test_postgresql_생성완료후_같은_업무시작키를_재전송해도_기존업무를_반환한다(
+    postgres_database_url, tmp_path
+):
+    config = Config(
+        _env_file=None,
+        app_env="test",
+        use_test_adapters=True,
+        cookie_secure=False,
+        database_url=postgres_database_url,
+        document_index_backend="memory",
+        storage_dir=tmp_path / "storage",
+        session_secret="test-secret",
+        google_client_id="fixture-client",
+    )
+    runtime = Runtime(config)
+    config.use_test_adapters = False
+    config.openai_api_key = "fixture-no-network"
+    config.ai_context_limit = 100_000
+    config.review_ai_context_limit = 100_000
+    config.ai_input_price_microusd_per_million = 1_000
+    config.ai_output_price_microusd_per_million = 1_000
+    config.review_ai_input_price_microusd_per_million = 1_000
+    config.review_ai_output_price_microusd_per_million = 1_000
+    runtime.adapters = FakeAIAdapters(config)
+    metadata.create_all(runtime.engine)
+    seeded = seed(runtime.engine)
+    actor = seeded["author"]
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        token = issue_session(u, actor)
+
+    api_app = create_app(runtime.config)
+    api_app.state.runtime = runtime
+    body = {
+        "template_id": seeded["template"],
+        "input_modes": ["direct"],
+        "source_ids": [],
+    }
+    headers = {
+        "Origin": runtime.config.origin,
+        "X-CSRF-Token": csrf(runtime.config.session_secret, token),
+        "Idempotency-Key": "start-workflow-after-generation",
+    }
+    try:
+        with TestClient(api_app) as client:
+            client.cookies.set("haejwo_session", token)
+            initial = client.post("/api/v1/workflows", json=body, headers=headers)
+            assert initial.status_code == 201, initial.text
+            initial_data = initial.json()["data"]
+            workflow_id = initial_data["workflow"]["id"]
+            run_id = initial_data["run"]["id"]
+
+            content = b"Decision: verify the original meeting note."
+            with runtime.engine.begin() as connection:
+                u = UnitOfWork(connection)
+                u.change(
+                    "workflow_runs",
+                    {"id": run_id},
+                    input_selection_closed_at=u.timestamp,
+                    selection_finalized_at=u.timestamp,
+                )
+                document = u.add(
+                    "documents",
+                    owner_id=actor,
+                    title="meeting.txt",
+                    latest_version_id=None,
+                    tracked=False,
+                )
+                version_id = str(uuid4())
+                ref = create_ref(
+                    u,
+                    runtime.storage,
+                    actor,
+                    "source",
+                    version_id,
+                    "meeting.txt",
+                    "text/plain",
+                    content,
+                    prepared=prepare_object(runtime.storage, content),
+                )
+                version = u.add(
+                    "document_versions",
+                    id=version_id,
+                    owner_id=actor,
+                    document_id=document["id"],
+                    version_no=1,
+                    parent_version_id=None,
+                    file_ref_id=ref["id"],
+                    extraction_version="v2",
+                    extracted_text=content.decode(),
+                    extraction_metadata={
+                        "format": "text/plain",
+                        "blocks": [
+                            {
+                                "kind": "paragraph",
+                                "locator": "paragraph:1",
+                                "text": content.decode(),
+                            }
+                        ],
+                    },
+                    source_modified_at=None,
+                )
+                u.change(
+                    "documents", {"id": document["id"]}, latest_version_id=version["id"]
+                )
+                u.add(
+                    "input_items",
+                    run_id=run_id,
+                    input_key="direct:1",
+                    source_kind="direct",
+                    source_id=None,
+                    external_id=None,
+                    client_filename="meeting.txt",
+                    status="valid",
+                    document_version_id=version["id"],
+                    transcript_id=None,
+                    excluded_at=None,
+                    excluded_by=None,
+                )
+                try_generation(u, run_id, runtime)
+                generation = u.one("jobs", run_id=run_id, kind="generate_report")
+                assert generation is not None
+                generation_id = generation["id"]
+
+            assert execute(runtime, generation_id) is True
+            with runtime.engine.begin() as connection:
+                u = UnitOfWork(connection)
+                report_row = u.one("reports", workflow_id=workflow_id)
+                assert report_row is not None
+                assert report_row["latest_revision_id"] is not None
+                assert len(u.rows("workflows", owner_id=actor)) == 1
+                assert len(u.rows("report_revisions", report_id=report_row["id"])) == 1
+                assert len(u.rows("jobs", run_id=run_id, kind="generate_report")) == 1
+
+            replayed = client.post("/api/v1/workflows", json=body, headers=headers)
+            assert replayed.status_code == 201, replayed.text
+            replayed_workflow_id = replayed.json()["data"]["workflow"]["id"]
+            assert replayed_workflow_id == workflow_id
+            assert (
+                replayed.json()["data"]["workflow"]["latest_report_id"]
+                == report_row["id"]
+            )
+            with runtime.engine.begin() as connection:
+                u = UnitOfWork(connection)
+                assert len(u.rows("workflows", owner_id=actor)) == 1
+                assert len(u.rows("reports", workflow_id=workflow_id)) == 1
+                assert len(u.rows("jobs", run_id=run_id, kind="generate_report")) == 1
     finally:
         runtime.telemetry.shutdown()
         runtime.engine.dispose()

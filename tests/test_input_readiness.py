@@ -288,7 +288,9 @@ def test_선택입력하나라도확보중이면생성준비가되지않는다(i
             case["app"],
         )
 
-        assert workflow.generation_context(u, run_id) is None
+        assert not input_flow.input_ready(
+            u.get("workflow_runs", run_id), document.inputs_for_run(u, run_id)
+        )
 
 
 def test_실패입력은제외처리한뒤유효입력으로생성준비된다(input_case):
@@ -307,7 +309,9 @@ def test_실패입력은제외처리한뒤유효입력으로생성준비된다(i
             case["app"],
         )
 
-        assert workflow.generation_context(u, run_id) is None
+        assert not input_flow.input_ready(
+            u.get("workflow_runs", run_id), document.inputs_for_run(u, run_id)
+        )
         result = input_flow.resolve_input(
             u,
             case["ids"]["author"],
@@ -347,7 +351,9 @@ def test_모든입력을제외하면준비상태가되지않는다(input_case):
 
         assert result["status"] == "excluded"
         assert u.rows("jobs", run_id=run_id, kind="generate_report") == []
-        assert workflow.readiness(u, u.get("workflow_runs", run_id)) is False
+        assert not input_flow.input_ready(
+            u.get("workflow_runs", run_id), document.inputs_for_run(u, run_id)
+        )
 
 
 def test_다른사용자는실행입력에접근할수없다(input_case):
@@ -616,7 +622,7 @@ def test_Drive_PC_직접파일을모두확보하면생성준비와_Job_1건에�
         items = u.rows("input_items", run_id=run_id)
         generation_jobs = u.rows("jobs", run_id=run_id, kind="generate_report")
         assert run["status"] == "generating"
-        assert workflow.readiness(u, run)
+        assert input_flow.input_ready(run, items)
         assert {item["source_kind"] for item in items} == {"drive", "pc", "direct"}
         assert all(item["status"] == "valid" for item in items)
         assert len(generation_jobs) == 1
@@ -765,7 +771,7 @@ def test_실패한_Drive_입력을resolve로재확보하면새_Job이등록된�
         run = u.get("workflow_runs", case["run"]["id"])
         assert u.get("input_items", item["id"])["status"] == "valid"
         assert run["status"] == "generating"
-        assert workflow.readiness(u, run)
+        assert input_flow.input_ready(run, document.inputs_for_run(u, run["id"]))
         assert len(u.rows("jobs", run_id=run["id"], kind="generate_report")) == 1
 
 

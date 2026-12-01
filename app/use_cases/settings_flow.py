@@ -1,8 +1,8 @@
 """Settings mutations and their reminder projection share the request transaction."""
 
 from app.bootstrap import Runtime
-from app.modules.reminder.service import refresh_confirmations
-from app.modules.settings import service as settings
+from app.modules import settings
+from app.modules.reminder import refresh_confirmations
 from app.platform.database.store import UnitOfWork
 
 

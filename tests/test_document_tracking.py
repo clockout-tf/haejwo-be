@@ -22,6 +22,7 @@ from app.platform.storage.files import (
     reserve,
     stage,
 )
+from app.use_cases.document_flow import list_documents as list_documents_use_case
 from app.workers.engine import claim as claim_job
 from scripts.seed import seed
 
@@ -233,7 +234,7 @@ def test_문서접근권한이있는공유사용자에게추적정보를노출�
         )
         grant(u, ref, reviewer, f"review:{workflow['id']}")
 
-        result = document.list_documents(u, reviewer, {}, {}, {}, SimpleNamespace())
+        result = list_documents_use_case(u, reviewer, {}, {}, {}, SimpleNamespace())
 
         assert result["items"][0]["tracking_reason"] is None
         assert result["items"][0]["last_successful_check_at"] is None

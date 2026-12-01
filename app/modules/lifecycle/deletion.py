@@ -55,56 +55,64 @@ def document_impact(
     u: UnitOfWork, actor: str, doc: Row, scope: str
 ) -> set[tuple[str, str]]:
     resources = {("document", doc["id"])}
-    version_ids = {
-        v["id"] for v in u.rows("document_versions", document_id=doc["id"], live=False)
-    }
-    for revision in u.rows("report_revisions", owner_id=actor):
-        if any(
-            ref.get("kind") == "document" and ref.get("version_id") in version_ids
-            for ref in revision["source_refs"] or []
-        ):
-            effect = (
-                "report_revision" if scope == "include_derived" else "affected_revision"
-            )
-            resources.add((effect, revision["id"]))
+    from app.modules.document import deletion_version_ids
+    from app.modules.report import deletion_impact
+
+    version_ids = deletion_version_ids(u, doc["id"])
+    effect = "report_revision" if scope == "include_derived" else "affected_revision"
+    resources.update(
+        (effect, revision_id) for revision_id in deletion_impact(u, actor, version_ids)
+    )
     return resources
 
 
 def impact(u: UnitOfWork, actor: str, kind: str, target: str, scope: str) -> list[Row]:
     resources: set[tuple[str, str]] = set()
     if kind == "document":
-        doc = u.owner("documents", target, actor)
+        from app.modules.document import owned_document
+
+        doc = owned_document(u, target, actor)
         require(scope in {"source_only", "include_derived"}, "VALIDATION_ERROR", 422)
         resources.update(document_impact(u, actor, doc, scope))
     elif kind == "report":
-        u.owner("reports", target, actor)
+        from app.modules.report import owned_report
+
+        owned_report(u, target, actor)
         require(scope in {"source_only", "include_derived"}, "VALIDATION_ERROR", 422)
         resources.add((kind, target))
     elif kind == "file_ref":
-        u.owner("file_refs", target, actor)
+        from app.platform.storage.files import owned_file_ref
+
+        owned_file_ref(u, target, actor)
         require(scope == "source_only", "VALIDATION_ERROR", 422)
         resources.add((kind, target))
     elif kind in {"source", "integration"}:
-        table = "sources" if kind == "source" else "integrations"
-        u.owner(table, target, actor, "user_id")
         require(
             scope in {"connection_only", "source_only", "include_derived"},
             "VALIDATION_ERROR",
             422,
         )
+        if kind == "source":
+            from app.modules.settings import owned_source
+
+            owned_source(u, actor, target)
+        else:
+            from app.modules.auth import owned_integration
+
+            owned_integration(u, actor, target)
         resources.add((kind, target))
-        source_ids = (
-            [target]
-            if kind == "source"
-            else [
-                row["id"]
-                for row in u.rows("sources", integration_id=target, user_id=actor)
-            ]
-        )
+        if kind == "source":
+            source_ids = [target]
+        else:
+            from app.modules.settings import user_source_ids
+
+            source_ids = user_source_ids(u, actor, integration_id=target)
         resources.update(("source", sid) for sid in source_ids)
         if scope != "connection_only":
+            from app.modules.document import documents_for_source
+
             for sid in source_ids:
-                for doc in u.rows("documents", source_id=sid, owner_id=actor):
+                for doc in documents_for_source(u, actor, sid):
                     resources.update(document_impact(u, actor, doc, scope))
     else:
         require(
@@ -113,27 +121,29 @@ def impact(u: UnitOfWork, actor: str, kind: str, target: str, scope: str) -> lis
             404,
         )
         resources.add(("account", actor))
-        for table, key, label in (
-            ("documents", "owner_id", "document"),
-            ("reports", "owner_id", "report"),
-            ("file_refs", "owner_id", "file_ref"),
-            ("sources", "user_id", "source"),
-            ("integrations", "user_id", "integration"),
-        ):
-            resources.update(
-                (label, row["id"]) for row in u.rows(table, **{key: actor})
-            )
         # Include every owned business record, not just already created
         # documents/reports. Internal command keys, sessions and the preview
         # itself are covered by account scope, not individual UI resources.
         labels = {table: label for label, table in KINDS.items()}
-        for (table, _), row in expand(u, [("users", u.get("users", actor))]).items():
+        from app.modules.auth import deletion_root, user_integration_ids
+        from app.modules.settings import user_source_ids
+
+        root = deletion_root(u, actor)
+        require(root is not None, "RESOURCE_NOT_FOUND", 404)
+        for (table, _), row in expand(u, [("users", root)]).items():
             if (
                 table in labels
                 and table not in {"deletion_tasks", "deletion_items"}
                 and row.get("id")
             ):
                 resources.add((labels[table], row["id"]))
+        resources.update(
+            ("integration", integration_id)
+            for integration_id in user_integration_ids(u, actor)
+        )
+        resources.update(
+            ("source", source_id) for source_id in user_source_ids(u, actor)
+        )
         return serialize_resources(resources)
 
     roots = selected_rows(u, serialize_resources(resources))
@@ -172,33 +182,14 @@ def preview_response(u: UnitOfWork, row: Row) -> Row:
     }
 
 
-def last_admin_teams(u: UnitOfWork, actor: str, *, lock: bool = False) -> list[Row]:
-    teams = []
-    memberships = u.rows("org_memberships", user_id=actor, active=True, is_admin=True)
-    for member in sorted(memberships, key=lambda item: item["org_id"]):
-        org = u.get("organizations", member["org_id"], lock=lock)
-        if org["retired_at"] is not None:
-            continue
-        admins = [
-            other
-            for other in u.rows(
-                "org_memberships", org_id=org["id"], active=True, is_admin=True
-            )
-            if u.one("users", id=other["user_id"], status="active")
-        ]
-        if len(admins) == 1 and admins[0]["user_id"] == actor:
-            teams.append(
-                {"org_id": org["id"], "name": org["name"], "revision": org["revision"]}
-            )
-    return teams
-
-
 def preview(
     u: UnitOfWork, actor: str, body: Row, path: Row, query: Row, app: Runtime
 ) -> Row:
     items = impact(u, actor, body["target_kind"], body["target_id"], body["scope"])
     spec = dict(body)
     if body["target_kind"] == "account":
+        from app.modules.auth import last_admin_teams
+
         spec["last_admin_teams"] = last_admin_teams(u, actor, lock=True)
     row = u.add(
         "deletion_tasks",
@@ -224,18 +215,16 @@ def disconnect_rows(
     u: UnitOfWork, kind: str, id: str, a: str, deletion_id: str | None = None
 ) -> None:
     if kind == "integration":
-        from app.modules.auth.service import disconnect_integration
+        from app.modules.auth import disconnect_integration
+        from app.modules.settings import disable_integration_channels
 
         disconnect_integration(u, id, a, deletion_id)
-        from app.modules.settings.service import disable_integration_channels
-
         disable_integration_channels(u, id)
     else:
-        from app.modules.settings.service import disconnect_source
+        from app.modules.settings import disconnect_source
+        from app.modules.workflow import disconnect_source_commands
 
         disconnect_source(u, id, a)
-        from app.modules.workflow.pc import disconnect_source_commands
-
         disconnect_source_commands(u, id)
 
 
@@ -245,16 +234,17 @@ def confirm(u: UnitOfWork, a: str, b: Row, p: Row, q: Row, app: Runtime) -> Row:
     spec = json.loads(r["reason"])
     memberships = []
     if spec["target_kind"] == "account":
-        u.get("users", a, lock=True)
-        memberships = u.rows("org_memberships", user_id=a, active=True)
-        for member in sorted(memberships, key=lambda item: item["org_id"]):
-            u.get("organizations", member["org_id"], lock=True)
+        from app.modules.auth import lock_account_teams_for_withdrawal
+
+        memberships = lock_account_teams_for_withdrawal(u, a)
     items = impact(u, a, spec["target_kind"], spec["target_id"], spec["scope"])
     require(
         digest(items) == r["impact_digest"] == b["impact_digest"],
         "DELETE_IMPACT_CHANGED",
     )
     if spec["target_kind"] == "account":
+        from app.modules.auth import last_admin_teams
+
         teams = last_admin_teams(u, a, lock=True)
         require(
             "last_admin_teams" in spec and teams == spec["last_admin_teams"],
@@ -288,24 +278,15 @@ def confirm(u: UnitOfWork, a: str, b: Row, p: Row, q: Row, app: Runtime) -> Row:
             due = u.timestamp + timedelta(
                 days=90 if choice["retention"] == "retain_90d" else 0
             )
-            u.change(
-                "organizations",
-                {"id": team["org_id"]},
-                retired_at=u.timestamp,
-                purge_due_at=due,
-                revision=team["revision"] + 1,
+            from app.modules.auth import retire_team_for_withdrawal
+
+            retire_team_for_withdrawal(
+                u,
+                a,
+                team["org_id"],
+                team["revision"],
+                due,
             )
-            members = u.rows(
-                "org_memberships", org_id=team["org_id"], active=True, lock=True
-            )
-            for member in members:
-                u.change(
-                    "org_memberships",
-                    {"id": member["id"]},
-                    active=False,
-                    is_admin=False,
-                )
-            u.bump(*(member["user_id"] for member in members if member["user_id"] != a))
             u.add(
                 "team_purge_tasks",
                 org_id=team["org_id"],
@@ -318,32 +299,30 @@ def confirm(u: UnitOfWork, a: str, b: Row, p: Row, q: Row, app: Runtime) -> Row:
         for member in memberships:
             if member["org_id"] in by_id:
                 continue
-            org = u.get("organizations", member["org_id"], lock=True)
-            u.change(
-                "org_memberships", {"id": member["id"]}, active=False, is_admin=False
-            )
-            u.change("organizations", {"id": org["id"]}, revision=org["revision"] + 1)
+            from app.modules.auth import detach_account_membership
+
+            detach_account_membership(u, a, member["org_id"])
     else:
         require(not b.get("team_dispositions"), "VALIDATION_ERROR", 422)
     if b["remember_scope"] and spec["target_kind"] == "document":
-        from app.modules.settings.service import remember_deletion_scope
+        from app.modules.settings import remember_deletion_scope
 
         remember_deletion_scope(u, a, r["scope"])
     if spec["target_kind"] == "account":
-        for integration in u.rows("integrations", user_id=a, lock=True):
-            disconnect_rows(u, "integration", integration["id"], a)
-        for source in u.rows("sources", user_id=a):
-            disconnect_rows(u, "source", source["id"], a)
-        from app.modules.auth.service import begin_withdrawal
+        from app.modules.auth import begin_withdrawal, user_integration_ids
+        from app.modules.settings import user_source_ids
 
+        for integration_id in user_integration_ids(u, a):
+            disconnect_rows(u, "integration", integration_id, a)
+        for source_id in user_source_ids(u, a):
+            disconnect_rows(u, "source", source_id, a)
         begin_withdrawal(u, a)
         from app.modules.lifecycle.purge import detach_account_participation
 
         detach_account_participation(u, a)
-        from app.modules.workflow.service import invalidate_job
+        from app.modules.workflow import invalidate_user_jobs
 
-        for job in u.rows("jobs", owner_id=a, lock=True):
-            invalidate_job(u, job)
+        invalidate_user_jobs(u, a)
         from app.platform.storage.files import block_owner_refs
 
         block_owner_refs(u, a)
@@ -355,7 +334,7 @@ def confirm(u: UnitOfWork, a: str, b: Row, p: Row, q: Row, app: Runtime) -> Row:
     u.change(
         "deletion_tasks", {"id": r["id"]}, confirmed_at=u.timestamp, status="pending"
     )
-    from app.modules.workflow.service import register_job
+    from app.modules.workflow import register_job
 
     if spec["target_kind"] != "account":
         register_job(u, "purge_data", r["id"], a)
@@ -363,7 +342,7 @@ def confirm(u: UnitOfWork, a: str, b: Row, p: Row, q: Row, app: Runtime) -> Row:
 
 
 def deletion_dto(u: UnitOfWork, row: Row) -> Row:
-    from app.modules.auth.revocation import status_for
+    from app.modules.auth import status_for
 
     return dto("Deletion", row, provider_revocation=status_for(u, row["id"]))
 
@@ -381,6 +360,10 @@ def export_team_backup(
     require(task["confirmed_at"] is None, "INVALID_STATE")
     spec = json.loads(task["reason"])
     require(spec["target_kind"] == "account", "RESOURCE_NOT_FOUND", 404)
+    from app.modules.auth import last_admin_teams, team_backup_summary
+    from app.modules.service_ops import record_team_backup_export
+    from app.modules.transcription import team_backup_dictionaries
+
     teams = last_admin_teams(u, a, lock=True)
     require(
         "last_admin_teams" in spec and teams == spec["last_admin_teams"],
@@ -395,30 +378,8 @@ def export_team_backup(
     team = next((item for item in teams if item["org_id"] == p["org_id"]), None)
     require(team is not None, "RESOURCE_NOT_FOUND", 404)
     require(team["revision"] == b["expected_revision"], "DELETE_IMPACT_CHANGED")
-    members = [
-        member
-        for member in u.rows("org_memberships", org_id=team["org_id"], active=True)
-        if u.one("users", id=member["user_id"], status="active")
-    ]
-    dictionaries = []
-    for dictionary in u.rows("dictionaries", org_id=team["org_id"]):
-        versions = u.rows("dictionary_versions", dictionary_id=dictionary["id"])
-        dictionaries.append(
-            {
-                "id": dictionary["id"],
-                "scope": dictionary["scope"],
-                "active_version_id": dictionary["active_version_id"],
-                "versions": [
-                    {
-                        "id": v["id"],
-                        "version_no": v["version_no"],
-                        "entries": v["entries"],
-                        "active": v["active"],
-                    }
-                    for v in versions
-                ],
-            }
-        )
+    summary = team_backup_summary(u, team["org_id"])
+    dictionaries = team_backup_dictionaries(u, team["org_id"])
     output = BytesIO()
     with ZipFile(output, "w", compression=ZIP_DEFLATED) as archive:
         archive.writestr(
@@ -428,23 +389,13 @@ def export_team_backup(
                     "id": team["org_id"],
                     "name": team["name"],
                     "revision": team["revision"],
-                    "active_member_count": len(members),
-                    "active_admin_count": sum(member["is_admin"] for member in members),
+                    **summary,
                     "dictionaries": dictionaries,
                 },
                 ensure_ascii=False,
             ),
         )
-    u.add(
-        "service_operator_audit_events",
-        actor_id=a,
-        actor_kind="user",
-        action="team_backup_export",
-        target_kind="team",
-        target_id=team["org_id"],
-        request_id=request_id(),
-        outcome="succeeded",
-    )
+    record_team_backup_export(u, a, team["org_id"], request_id())
     return Response(
         output.getvalue(),
         media_type="application/zip",
@@ -473,7 +424,7 @@ def purge_job(u: UnitOfWork, j: Row, app: Runtime) -> tuple[set[str], set[str]]:
     )
     pending = purge_rows(u, app, selected, independent=False)
     pending.update(j["input_ref"].get("purge_blob_ids", []))
-    from app.modules.workflow.service import record_purge_targets
+    from app.modules.workflow import record_purge_targets
 
     record_purge_targets(u, j, pending, staged_keys)
     return pending, staged_keys
@@ -482,7 +433,7 @@ def purge_job(u: UnitOfWork, j: Row, app: Runtime) -> tuple[set[str], set[str]]:
 def execute_purge(runtime: Runtime, job: Row) -> None:
     from app.core.exceptions import AppError
     from app.modules.lifecycle.purge import purge_pending_blobs
-    from app.modules.workflow.jobs import live_job, success
+    from app.modules.workflow import live_job, success
     from app.platform.database.store import UnitOfWork
     from app.platform.storage.files import purge_staged_objects
 
@@ -500,7 +451,7 @@ def execute_purge(runtime: Runtime, job: Row) -> None:
             external_result="confirmed_failure",
             stage="deletion",
         )
-    from app.modules.auth.revocation import process_due, status_for
+    from app.modules.auth import process_due, status_for
 
     process_due(runtime, job["target_id"])
     with runtime.engine.begin() as conn:

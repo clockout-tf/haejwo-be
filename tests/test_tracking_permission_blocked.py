@@ -19,6 +19,7 @@ from app.platform.database.schema import metadata
 from app.platform.database.store import UnitOfWork, create_engine
 from app.platform.observability import Telemetry
 from app.platform.storage.files import LocalStorage
+from app.use_cases.auth_flow import complete_google_login
 from app.workers.engine import due, execute, recover, reserve_dispatch
 from scripts.seed import seed
 from tests.fixtures.adapters import TestDocumentIndex as MemoryDocumentIndex
@@ -226,11 +227,10 @@ def test_권한재승인후_추적_스케줄러가_차단된_작업을_재개한
             state = parse_qs(urlsplit(authorization["authorization_url"]).query)[
                 "state"
             ][0]
-            response = oauth.callback(
+            response = complete_google_login(
                 runtime,
                 {"state": state, "code": "synthetic-authorization-code"},
                 None,
-                lambda *_args: None,
                 "synthetic-browser",
             )
             assert response.status_code == 303

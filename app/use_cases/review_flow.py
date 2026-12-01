@@ -3,11 +3,8 @@
 from app.bootstrap import Runtime
 from app.core.contracts import page
 from app.core.exceptions import AppError, require
-from app.modules.auth.service import integration
-from app.modules.delivery import service as delivery
-from app.modules.reminder import service as reminder
-from app.modules.report import service as report
-from app.modules.review import service as review
+from app.modules import delivery, reminder, report, review
+from app.modules.auth import integration
 from app.platform.database.store import UnitOfWork
 from app.platform.storage.files import ref_snapshot, sha
 

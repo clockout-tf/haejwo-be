@@ -6,7 +6,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from app.core.contracts import dto, page
 from app.core.exceptions import AppError, require
-from app.modules.auth.service import admin, integration
+from app.modules.auth import admin, integration, owned_integration
 from app.platform.database.store import UnitOfWork
 
 if TYPE_CHECKING:
@@ -52,6 +52,27 @@ def remember_deletion_scope(u: UnitOfWork, actor: str, scope: str) -> None:
     )
 
 
+def schedule_defaults_for_version(
+    u: UnitOfWork, user_id: str, schedule_id: str, version: int
+) -> dict | None:
+    """예약 버전에 저장된 당시 입력 설정을 반환한다."""
+    histories = u.rows(
+        "settings_change_records",
+        user_id=user_id,
+        affected_id=schedule_id,
+        kind="schedule_version",
+    )
+    match = next(
+        (
+            row
+            for row in histories
+            if row["change_summary"].get("schedule_version") == version
+        ),
+        None,
+    )
+    return match["change_summary"]["config"]["defaults"] if match else None
+
+
 def disable_integration_channels(u: UnitOfWork, integration_id: str) -> None:
     for channel in u.rows("channel_destinations", integration_id=integration_id):
         u.change("channel_destinations", {"id": channel["id"]}, enabled=False)
@@ -60,6 +81,70 @@ def disable_integration_channels(u: UnitOfWork, integration_id: str) -> None:
 def disconnect_source(u: UnitOfWork, source_id: str, actor: str) -> None:
     u.owner("sources", source_id, actor, "user_id")
     u.change("sources", {"id": source_id}, status="disconnected")
+
+
+def owned_source(u: UnitOfWork, actor: str, source_id: str) -> dict:
+    """사용자가 소유한 자료 출처를 반환한다."""
+    return u.owner("sources", source_id, actor, "user_id")
+
+
+def source_for_user(u: UnitOfWork, actor: str, source_id: str) -> dict | None:
+    """사용자 소유 자료 출처를 선택적으로 조회한다."""
+    return u.one("sources", id=source_id, user_id=actor)
+
+
+def device_for_user(u: UnitOfWork, actor: str, device_id: str) -> dict | None:
+    """사용자 소유 PC 기기를 선택적으로 조회한다."""
+    return u.one("devices", id=device_id, user_id=actor)
+
+
+def user_source_ids(
+    u: UnitOfWork, actor: str, integration_id: str | None = None
+) -> list[str]:
+    """사용자 자료 출처 ID를 반환하며 연동 기준으로 좁힐 수 있다."""
+    filters = {"user_id": actor}
+    if integration_id:
+        filters["integration_id"] = integration_id
+    return [row["id"] for row in u.rows("sources", **filters)]
+
+
+def sources_for_user(
+    u: UnitOfWork,
+    actor: str,
+    *,
+    integration_id: str | None = None,
+    status: str | None = None,
+) -> list[dict]:
+    """사용자 소유 출처 목록을 연동·상태 조건으로 조회한다."""
+    filters = {"user_id": actor}
+    if integration_id is not None:
+        filters["integration_id"] = integration_id
+    if status is not None:
+        filters["status"] = status
+    return u.rows("sources", **filters)
+
+
+def absences_for_user(u: UnitOfWork, user_id: str) -> list[dict]:
+    return u.rows("absence_periods", user_id=user_id)
+
+
+def exclusion_changes_for_user(u: UnitOfWork, user_id: str) -> list[dict]:
+    return u.rows("settings_change_records", user_id=user_id, kind="alert_exclusion")
+
+
+def enabled_channel_destinations(u: UnitOfWork, user_id: str) -> list[dict]:
+    return u.rows("channel_destinations", user_id=user_id, enabled=True)
+
+
+def enabled_channel_destination(
+    u: UnitOfWork, user_id: str, destination_id: str
+) -> dict | None:
+    return u.one(
+        "channel_destinations",
+        id=destination_id,
+        user_id=user_id,
+        enabled=True,
+    )
 
 
 def expire_absences(u: UnitOfWork) -> None:
@@ -99,6 +184,16 @@ def tz(value: str) -> ZoneInfo:
 
 def time_value(s: str) -> datetime:
     return datetime.fromisoformat(s.replace("Z", "+00:00"))
+
+
+def template_if_enabled(u: UnitOfWork, template_id: str) -> dict | None:
+    """활성 상태인 보고서 양식을 반환한다."""
+    return u.one("report_templates", id=template_id, enabled=True)
+
+
+def template_by_id(u: UnitOfWork, template_id: str) -> dict:
+    """보고서 양식 원본 행을 조회한다."""
+    return u.get("report_templates", template_id)
 
 
 def get_settings(
@@ -418,7 +513,7 @@ def verify_connection(
     """Provider exchange and credential protection; no business DB transaction."""
     import json
 
-    from app.modules.auth.oauth import redis_client
+    from app.modules.auth import oauth_redis_client as redis_client
 
     provider = body["provider"]
     credential = body.get("credential")
@@ -512,7 +607,7 @@ def finish_connection(
     require(verified is not None, "INVALID_STATE", 409)
     if "status" in verified:
         return verified
-    from app.modules.auth.service import save_channel_integration
+    from app.modules.auth import save_channel_integration
 
     id = save_channel_integration(
         u, a, b["provider"], verified["account"], verified["protected"]
@@ -521,7 +616,7 @@ def finish_connection(
 
 
 def channel_integration(u: UnitOfWork, actor: str, body: dict) -> dict:
-    row = u.owner("integrations", body["integration_id"], actor, "user_id")
+    row = owned_integration(u, actor, body["integration_id"])
     require(
         row["provider"] == body["provider"] and row["status"] == "active",
         "SOURCE_ACCESS_FAILED",
@@ -541,7 +636,7 @@ def connect_channel(
     verified: dict | None = None,
 ) -> dict:
     it = channel_integration(u, a, b)
-    from app.modules.auth.credentials import same_credential
+    from app.modules.auth import same_credential
 
     require(verified and same_credential(it, verified), "SOURCE_ACCESS_FAILED", 422)
     row = u.one(
