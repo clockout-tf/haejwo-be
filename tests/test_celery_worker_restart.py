@@ -7,17 +7,36 @@ import signal
 import subprocess
 import sys
 import time
+from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
+from datetime import timedelta
 from pathlib import Path
+from threading import Barrier
 from uuid import uuid4
 
 import pytest
 from sqlalchemy.engine import make_url
 
 from app.core.config import Config
+from app.core.exceptions import AppError
+from app.modules.delivery.service import reserve_send_capacity
+from app.modules.workflow.jobs import (
+    claim_job,
+    limits,
+    live_job,
+    record_send_start,
+    recover_expired_jobs,
+    success,
+)
 from app.modules.workflow.service import register_job
 from app.platform.database.schema import metadata
 from app.platform.database.store import UnitOfWork
-from app.workers.engine import recover
+from app.workers.engine import (
+    dispatch_options,
+    mark_published,
+    recover,
+    reserve_dispatch,
+)
 from scripts.seed import seed
 from tests.fixtures.pdf_fonts import nanum_font_paths
 
@@ -152,6 +171,255 @@ def test_early_exception_still_stops_every_started_worker():
         assert all(worker.poll() is not None for worker in workers)
     finally:
         _stop_workers(workers)
+
+
+def test_대기열_배치에_다른_사용자의_작업을_포함한다(celery_runtime):
+    runtime, ids, *_ = celery_runtime
+
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        for number in range(40):
+            register_job(
+                u,
+                "notify",
+                str(uuid4()),
+                ids["author"],
+                effect_key=f"issue6:busy:{number}",
+            )
+        waiting = register_job(
+            u,
+            "notify",
+            str(uuid4()),
+            ids["reviewer"],
+            effect_key="issue6:other-owner",
+        )
+        waiting_id = waiting["id"]
+
+    reserved = reserve_dispatch(runtime)
+
+    assert len(reserved) == 32
+    assert waiting_id in reserved
+
+
+def test_오래된_사용자_작업이_먼저_등록돼도_반복_배치마다_공정하게_전달한다(
+    celery_runtime,
+):
+    runtime, ids, *_ = celery_runtime
+    jobs_by_owner = {ids["author"]: [], ids["reviewer"]: []}
+
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        registration_times = {
+            ids["author"]: u.timestamp - timedelta(days=2),
+            ids["reviewer"]: u.timestamp - timedelta(days=1),
+        }
+        for owner_id, job_ids in jobs_by_owner.items():
+            for number in range(80):
+                job = register_job(
+                    u,
+                    "notify",
+                    str(uuid4()),
+                    owner_id,
+                    effect_key=f"issue6:fair:{owner_id}:{number}",
+                )
+                u.change(
+                    "jobs",
+                    {"id": job["id"]},
+                    created_at=registration_times[owner_id],
+                )
+                job_ids.append(job["id"])
+
+    selected_ids = set()
+    for _ in range(5):
+        reserved = reserve_dispatch(runtime)
+        assert len(reserved) == 32
+        assert selected_ids.isdisjoint(reserved)
+        selected_ids.update(reserved)
+        with runtime.engine.begin() as connection:
+            u = UnitOfWork(connection)
+            counts = Counter(u.get("jobs", job_id)["owner_id"] for job_id in reserved)
+            assert counts == Counter({ids["author"]: 16, ids["reviewer"]: 16})
+        for job_id in reserved:
+            mark_published(runtime, job_id)
+
+    assert selected_ids == set(
+        jobs_by_owner[ids["author"]] + jobs_by_owner[ids["reviewer"]]
+    )
+
+
+def test_발송량_한도_만료후_재개한다(celery_runtime):
+    runtime, ids, *_ = celery_runtime
+
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        integration = u.one("integrations", user_id=ids["author"], provider="google")
+        messages = [
+            u.add(
+                "delivery_messages",
+                sender_integration_id=integration["id"],
+                status="accepted",
+                accepted_at=u.timestamp,
+                access_state="inaccessible",
+            )
+            for _ in range(100)
+        ]
+        with pytest.raises(AppError, match="PROVIDER_RATE_LIMIT"):
+            reserve_send_capacity(u, integration, str(uuid4()))
+
+        u.change(
+            "delivery_messages",
+            {"id": messages[0]["id"]},
+            accepted_at=u.timestamp - timedelta(hours=24, seconds=1),
+        )
+        reserve_send_capacity(u, integration, str(uuid4()))
+
+
+@pytest.mark.parametrize("uncertain_status", ("sending", "unknown"))
+def test_동시_발송은_sending_unknown_예약을_포함해_계정_한도를_넘지_않는다(
+    celery_runtime, uncertain_status
+):
+    runtime, ids, *_ = celery_runtime
+    barrier = Barrier(2)
+    sends = []
+
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        integration = u.one("integrations", user_id=ids["author"], provider="google")
+        for _ in range(98):
+            u.add(
+                "delivery_messages",
+                sender_integration_id=integration["id"],
+                status="accepted",
+                accepted_at=u.timestamp,
+                access_state="inaccessible",
+            )
+
+        existing = u.add(
+            "delivery_messages",
+            sender_integration_id=integration["id"],
+            status=uncertain_status,
+            access_state="inaccessible",
+        )
+        existing_job = register_job(
+            u,
+            "send_message",
+            existing["id"],
+            ids["author"],
+            effect_key=f"issue6:reserved:{uncertain_status}:{uuid4()}",
+        )
+        existing_job = claim_job(u, existing_job["id"], "prior-worker")
+        record_send_start(u, existing_job["attempt_id"], {})
+
+        for _ in range(2):
+            message = u.add(
+                "delivery_messages",
+                sender_integration_id=integration["id"],
+                status="pending",
+                access_state="inaccessible",
+            )
+            job = register_job(
+                u,
+                "send_message",
+                message["id"],
+                ids["author"],
+                effect_key=f"issue6:concurrent:{uuid4()}",
+            )
+            job = claim_job(u, job["id"], "concurrent-worker")
+            sends.append((message["id"], job["attempt_id"]))
+
+    def send(message_id: str, attempt_id: str) -> str:
+        with runtime.engine.begin() as connection:
+            u = UnitOfWork(connection)
+            current = u.get("integrations", integration["id"])
+            barrier.wait(timeout=10)
+            try:
+                reserved = reserve_send_capacity(u, current, message_id)
+            except AppError as error:
+                assert error.info["code"] == "PROVIDER_RATE_LIMIT"
+                return "limited"
+            u.change(
+                "delivery_messages",
+                {"id": message_id},
+                status="sending",
+                sender_integration_id=reserved["id"],
+            )
+            record_send_start(u, attempt_id, {})
+            return "reserved"
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        outcomes = [pool.submit(send, *item) for item in sends]
+        results = [future.result(timeout=20) for future in outcomes]
+
+    assert Counter(results) == Counter({"reserved": 1, "limited": 1})
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        current = u.get("integrations", integration["id"])
+        with pytest.raises(AppError) as error:
+            reserve_send_capacity(u, current, str(uuid4()))
+        assert error.value.info["code"] == "PROVIDER_RATE_LIMIT"
+
+
+def test_작업_종류별_시간_제한과_큐_분리를_검증한다():
+    assert limits({"kind": "send_message"}) == (90, 120, 30)
+    assert limits({"kind": "transcribe"}) == (9000, 180, 45)
+    assert limits({"kind": "extract_document"}) == (600, 180, 45)
+    assert dispatch_options({"kind": "transcribe"}) == {
+        "queue": "long",
+        "time_limit": 9005,
+    }
+    assert dispatch_options({"kind": "notify"}) == {
+        "queue": "short",
+        "time_limit": 65,
+    }
+
+
+@pytest.mark.parametrize(
+    "kind",
+    (
+        "notify",
+        "send_message",
+        "collect_document",
+        "extract_document",
+        "generate_report",
+        "transcribe",
+        "purge_data",
+    ),
+)
+def test_작업_종류별_시도_기한_초과_결과를_차단하고_미실행_작업을_복구한다(
+    celery_runtime, kind
+):
+    runtime, ids, *_ = celery_runtime
+
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        registered = register_job(
+            u,
+            kind,
+            str(uuid4()),
+            ids["author"],
+            effect_key=f"issue6:expired:{kind}:{uuid4()}",
+        )
+        job_id = registered["id"]
+        job = claim_job(u, job_id, "expired-worker")
+        attempt = u.get("job_attempts", job["attempt_id"])
+        u.change(
+            "job_attempts",
+            {"id": attempt["id"]},
+            started_at=u.timestamp - timedelta(seconds=limits(job)[0] + 1),
+        )
+
+        with pytest.raises(AppError) as error:
+            success(u, job, {"result": str(uuid4())})
+        assert error.value.info["code"] == "JOB_TIMEOUT"
+        assert u.get("jobs", job_id)["status"] == "running"
+        assert attempt["effect_started_at"] is None
+        assert recover_expired_jobs(u, use_test_adapters=True)
+        assert u.get("jobs", job_id)["status"] == "pending"
+        assert u.get("job_attempts", attempt["id"])["outcome"] == "failed"
+
+        with pytest.raises(AppError) as stale_error:
+            live_job(u, job)
+        assert stale_error.value.info["code"] != "JOB_TIMEOUT"
 
 
 @pytest.fixture
