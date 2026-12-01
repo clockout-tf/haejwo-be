@@ -233,9 +233,7 @@ def test_요청_생성_전에_끝난_부재는_즉시_재알림_사유가_되지
 
 
 @pytest.mark.parametrize("classification", ["unavailable", "excluded"])
-def test_부재_복귀_자동_재알림은_관리자_수동_정정을_덮어쓰지_않는다(
-    case, classification
-):
+def test_부재_복귀_자동_재알림은_관리자_수동_정정을_유지한다(case, classification):
     engine, ids = case
     with engine.begin() as connection:
         u = UnitOfWork(connection)
@@ -268,8 +266,101 @@ def test_부재_복귀_자동_재알림은_관리자_수동_정정을_덮어쓰�
         current = u.get("confirmation_records", confirmation["id"])
         assert current["classification"] == classification
         assert current["exclusion_reason"] == "manual_correction"
+        deliveries = u.rows(
+            "notification_deliveries",
+            request_id=request["id"],
+            channel="web",
+            status="pending",
+        )
+        assert len(deliveries) == 1
+
+
+@pytest.mark.parametrize("classification", ["unavailable", "excluded"])
+def test_부재_복귀시_관리자_수동_정정을_유지하며_재알림을_한번_예약한다(
+    case, classification
+):
+    engine, ids = case
+    with engine.begin() as connection:
+        u = UnitOfWork(connection)
+        start = u.timestamp
+        request, confirmation = request_for(u, ids["recipient"])
+        absence = settings_flow.create_absence(
+            u,
+            ids["recipient"],
+            {
+                "start_at": (start + timedelta(minutes=30)).isoformat(),
+                "end_at": (start + timedelta(hours=2)).isoformat(),
+                "timezone": "UTC",
+                "absence_type": "half_day",
+            },
+            {},
+            {},
+            None,
+        )
+        reminder.correct(
+            u,
+            ids["admin"],
+            {"classification": classification, "reason": "관리자 확인"},
+            {"org_id": ids["org"], "confirmation_id": confirmation["id"]},
+            {},
+            None,
+        )
+
+        u.timestamp = start + timedelta(hours=1)
+        reminder.tick(u)
+        current = u.get("confirmation_records", confirmation["id"])
+        assert current["classification"] == classification
+        assert current["exclusion_reason"] == "manual_correction"
         assert not u.rows(
             "notification_deliveries", request_id=request["id"], channel="web"
+        )
+
+        u.timestamp = start + timedelta(hours=3)
+        settings_flow.update_absence(
+            u,
+            ids["admin"],
+            {
+                "start_at": (start + timedelta(minutes=30)).isoformat(),
+                "end_at": (start + timedelta(hours=2)).isoformat(),
+                "timezone": "UTC",
+                "absence_type": "half_day",
+            },
+            {
+                "org_id": ids["org"],
+                "user_id": ids["recipient"],
+                "absence_id": absence["id"],
+            },
+            {},
+            None,
+        )
+
+        current = u.get("confirmation_records", confirmation["id"])
+        assert current["classification"] == classification
+        assert current["exclusion_reason"] == "manual_correction"
+        assert u.get("requests", request["id"])["next_notify_at"] <= u.timestamp
+
+        reminder.tick(u)
+        deliveries = u.rows(
+            "notification_deliveries",
+            request_id=request["id"],
+            channel="web",
+            status="pending",
+        )
+        assert len(deliveries) == 1
+        assert deliveries[0]["planned_at"] == u.timestamp
+
+        u.timestamp += timedelta(minutes=1)
+        reminder.tick(u)
+        assert (
+            len(
+                u.rows(
+                    "notification_deliveries",
+                    request_id=request["id"],
+                    channel="web",
+                    status="pending",
+                )
+            )
+            == 1
         )
 
 

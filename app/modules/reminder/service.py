@@ -212,7 +212,6 @@ def reopen_after_absence(
         request["status"] == "open"
         and not c["confirmed_at"]
         and c["opportunity_at"] is None
-        and c["exclusion_reason"] != "manual_correction"
         and not excluded(u, c["user_id"])
         and ended_absence_since_last_notice(u, c["user_id"], request)
     ):
