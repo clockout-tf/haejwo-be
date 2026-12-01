@@ -8,6 +8,7 @@ import pytest
 from app.bootstrap import Runtime
 from app.core.adapters import AIResponse, OpenAIReportAdapter
 from app.core.config import Config
+from app.core.exceptions import AppError, rate_limit_error
 from app.platform.database.schema import metadata
 from app.platform.database.store import UnitOfWork
 from app.platform.storage.files import create_ref, prepare_object
@@ -31,6 +32,7 @@ class FakeOpenAIReportAdapter(OpenAIReportAdapter):
         invalid_generation_reference=False,
         invalid_generation_format=False,
         invalid_review_format=False,
+        rate_limit_review_attempts=0,
     ):
         super().__init__(config)
         self.calls = []
@@ -38,9 +40,13 @@ class FakeOpenAIReportAdapter(OpenAIReportAdapter):
         self.invalid_generation_reference = invalid_generation_reference
         self.invalid_generation_format = invalid_generation_format
         self.invalid_review_format = invalid_review_format
+        self.rate_limit_review_attempts = rate_limit_review_attempts
 
     def _call(self, model, payload, schema, instruction, *, budget_role="generation"):
         self.calls.append((budget_role, payload, instruction))
+        if budget_role == "review" and self.rate_limit_review_attempts:
+            self.rate_limit_review_attempts -= 1
+            raise rate_limit_error({"Retry-After": "0"})
         if budget_role == "generation":
             source = payload["sources"][0]
             ref = {key: source[key] for key in ("kind", "version_id", "locator")}
@@ -105,6 +111,7 @@ class FakeAIAdapters:
         invalid_generation_reference=False,
         invalid_generation_format=False,
         invalid_review_format=False,
+        rate_limit_review_attempts=0,
     ):
         self.llm = FakeOpenAIReportAdapter(
             config,
@@ -112,6 +119,7 @@ class FakeAIAdapters:
             invalid_generation_reference=invalid_generation_reference,
             invalid_generation_format=invalid_generation_format,
             invalid_review_format=invalid_review_format,
+            rate_limit_review_attempts=rate_limit_review_attempts,
         )
 
     def generate(self, sources, template):
@@ -126,10 +134,13 @@ def _runtime(
     database_url,
     *,
     output_price=1_000,
+    review_output_price=1_000,
+    review_context=100_000,
     unknown_usage=True,
     invalid_generation_reference=False,
     invalid_generation_format=False,
     invalid_review_format=False,
+    rate_limit_review_attempts=0,
 ):
     config = Config(
         _env_file=None,
@@ -148,17 +159,18 @@ def _runtime(
     config.use_test_adapters = False
     config.openai_api_key = "fixture-no-network"
     config.ai_context_limit = 100_000
-    config.review_ai_context_limit = 100_000
+    config.review_ai_context_limit = review_context
     config.ai_input_price_microusd_per_million = 1_000
     config.ai_output_price_microusd_per_million = output_price
     config.review_ai_input_price_microusd_per_million = 1_000
-    config.review_ai_output_price_microusd_per_million = 1_000
+    config.review_ai_output_price_microusd_per_million = review_output_price
     runtime.adapters = FakeAIAdapters(
         config,
         unknown_generation_usage=unknown_usage,
         invalid_generation_reference=invalid_generation_reference,
         invalid_generation_format=invalid_generation_format,
         invalid_review_format=invalid_review_format,
+        rate_limit_review_attempts=rate_limit_review_attempts,
     )
     return runtime
 
@@ -365,6 +377,668 @@ def test_postgresql_비용_한도를_넘으면_모델을_호출하지_않는다(
             attempt = u.one("job_attempts", job_id=generation["id"])
             assert attempt["usage_state"] == "not_started"
             assert attempt["reserved_cost_microusd"] is None
+    finally:
+        runtime.telemetry.shutdown()
+        runtime.engine.dispose()
+
+
+@pytest.mark.parametrize(
+    ("limit_code", "initial_review_config"),
+    [
+        ("AI_COST_LIMIT", {"review_output_price": 50_000_000}),
+        ("AI_INPUT_LIMIT", {"review_context": 8_001}),
+    ],
+)
+def test_postgresql_생성_후_검수_한도_초과를_실패_검수로_기록하고_조정후_초기검수를_재개한다(
+    postgres_database_url, tmp_path, limit_code, initial_review_config
+):
+    runtime = _runtime(
+        tmp_path,
+        postgres_database_url,
+        unknown_usage=False,
+        **initial_review_config,
+    )
+    metadata.create_all(runtime.engine)
+    try:
+        run_id, _owner_id = _prepared_run(runtime)
+        with runtime.engine.begin() as connection:
+            u = UnitOfWork(connection)
+            generation = u.one("jobs", run_id=run_id, kind="generate_report")
+            assert generation is not None
+            generation_id = generation["id"]
+
+        assert execute(runtime, generation_id) is True
+        with runtime.engine.begin() as connection:
+            u = UnitOfWork(connection)
+            revision = u.one("report_revisions", run_id=run_id)
+            check_job = u.one("jobs", run_id=run_id, kind="check_report")
+            assert revision is not None and check_job is not None
+            assert u.one("report_checks", revision_id=revision["id"]) is None
+
+        assert execute(runtime, check_job["id"]) is False
+        assert [role for role, _, _ in runtime.adapters.llm.calls] == ["generation"]
+        with runtime.engine.begin() as connection:
+            u = UnitOfWork(connection)
+            failed_job = u.get("jobs", check_job["id"])
+            run = u.get("workflow_runs", run_id)
+            revision = u.get("report_revisions", revision["id"])
+            checks = u.rows("report_checks", revision_id=revision["id"])
+            assert failed_job["status"] == "blocked"
+            assert failed_job["error_code"] == limit_code
+            assert run["status"] == "blocked"
+            assert run["blocked_stage"] == "check"
+            assert len(checks) == 1
+            check = checks[0]
+            assert check["revision_id"] == revision["id"]
+            assert check["kind"] == "initial"
+            assert check["status"] == "failed"
+            assert check["findings"] == []
+            assert check["job_id"] == failed_job["id"]
+            assert check["model_meta"] == {
+                "model": runtime.config.review_model,
+                "error_code": limit_code,
+            }
+            assert u.one("report_revisions", id=revision["id"]) is not None
+
+        from app.modules.workflow.service import retry_job
+
+        calls_before_retry = len(runtime.adapters.llm.calls)
+        with runtime.engine.begin() as connection:
+            u = UnitOfWork(connection)
+            u.change("workflow_runs", {"id": run_id}, blocked_stage="input_collection")
+        with pytest.raises(AppError, match="JOB_NOT_RETRYABLE"):
+            with runtime.engine.begin() as connection:
+                retry_job(
+                    UnitOfWork(connection),
+                    generation["owner_id"],
+                    {},
+                    {"job_id": check_job["id"]},
+                    {},
+                    runtime,
+                )
+        with runtime.engine.begin() as connection:
+            u = UnitOfWork(connection)
+            run = u.get("workflow_runs", run_id)
+            assert run["status"] == "blocked"
+            assert run["blocked_stage"] == "input_collection"
+            u.change("workflow_runs", {"id": run_id}, blocked_stage="check")
+
+        with runtime.engine.begin() as connection:
+            u = UnitOfWork(connection)
+            retry_job(
+                u,
+                generation["owner_id"],
+                {},
+                {"job_id": check_job["id"]},
+                {},
+                runtime,
+            )
+        assert execute(runtime, check_job["id"]) is False
+        assert len(runtime.adapters.llm.calls) == calls_before_retry
+        with runtime.engine.begin() as connection:
+            u = UnitOfWork(connection)
+            assert u.get("jobs", check_job["id"])["error_code"] == limit_code
+            assert u.get("workflow_runs", run_id)["status"] == "blocked"
+
+        runtime.config.review_ai_output_price_microusd_per_million = 1_000
+        runtime.config.review_ai_context_limit = 100_000
+        with runtime.engine.begin() as connection:
+            u = UnitOfWork(connection)
+            retry_job(
+                u,
+                generation["owner_id"],
+                {},
+                {"job_id": check_job["id"]},
+                {},
+                runtime,
+            )
+            assert u.get("workflow_runs", run_id)["status"] == "checking"
+
+        assert execute(runtime, check_job["id"]) is True
+        with runtime.engine.begin() as connection:
+            u = UnitOfWork(connection)
+            checks = u.rows("report_checks", revision_id=revision["id"])
+            run = u.get("workflow_runs", run_id)
+            job = u.get("jobs", check_job["id"])
+            assert [check["status"] for check in checks] == ["failed", "succeeded"]
+            assert [check["kind"] for check in checks] == ["initial", "initial"]
+            assert job["status"] == "succeeded"
+            assert run["status"] == "editing"
+            assert run["blocked_stage"] is None
+    finally:
+        runtime.telemetry.shutdown()
+        runtime.engine.dispose()
+
+
+@pytest.mark.parametrize("limit_code", ["AI_COST_LIMIT", "AI_INPUT_LIMIT"])
+def test_postgresql_초안_재검수_한도실패는_유효버전에만_연결하고_오래된_작업은_분리한다(
+    postgres_database_url, tmp_path, limit_code
+):
+    from app.bootstrap import COMMAND_KEY
+    from app.modules.report import service as report
+    from app.modules.workflow.service import retry_job
+
+    runtime = _runtime(tmp_path, postgres_database_url, unknown_usage=False)
+    metadata.create_all(runtime.engine)
+    try:
+        run_id, owner_id = _prepared_run(runtime)
+        with runtime.engine.begin() as connection:
+            u = UnitOfWork(connection)
+            generation = u.one("jobs", run_id=run_id, kind="generate_report")
+            assert generation is not None
+            generation_id = generation["id"]
+        assert execute(runtime, generation_id) is True
+
+        with runtime.engine.begin() as connection:
+            u = UnitOfWork(connection)
+            initial = u.one("jobs", run_id=run_id, kind="check_report")
+            assert initial is not None
+            initial_id = initial["id"]
+        assert execute(runtime, initial_id) is True
+
+        with runtime.engine.begin() as connection:
+            u = UnitOfWork(connection)
+            revision = u.one("report_revisions", run_id=run_id)
+            edit = report.start_edit(
+                u,
+                owner_id,
+                {
+                    "expected_revision_id": revision["id"],
+                    "observed_review_id": None,
+                },
+                {"report_id": revision["report_id"]},
+                {},
+                runtime,
+            )
+            draft = {
+                "title": revision["title"],
+                "body": {
+                    **revision["body"],
+                    "sections": [
+                        {
+                            **revision["body"]["sections"][0],
+                            "text": "초안 버전 1",
+                        }
+                    ],
+                },
+                "delivery_config": revision["delivery_config"],
+            }
+            saved = report.save_draft(
+                u,
+                owner_id,
+                {
+                    "expected_revision_id": revision["id"],
+                    "expected_draft_version": edit["draft_version"],
+                    "draft": draft,
+                },
+                {"edit_id": edit["id"]},
+                {},
+                runtime,
+            )
+            token = COMMAND_KEY.set("recheck-version-1")
+            try:
+                first_recheck = report.request_recheck(
+                    u,
+                    owner_id,
+                    {
+                        "revision_id": revision["id"],
+                        "section_ids": ["summary"],
+                        "edit_session_id": edit["id"],
+                        "expected_draft_version": saved["draft_version"],
+                    },
+                    {"report_id": revision["report_id"]},
+                    {},
+                    runtime,
+                )
+            finally:
+                COMMAND_KEY.reset(token)
+
+        if limit_code == "AI_COST_LIMIT":
+            runtime.config.review_ai_output_price_microusd_per_million = 50_000_000
+        else:
+            runtime.config.review_ai_context_limit = 8_001
+        assert execute(runtime, first_recheck["job_id"]) is False
+        with runtime.engine.begin() as connection:
+            u = UnitOfWork(connection)
+            first_job = u.get("jobs", first_recheck["job_id"])
+            failed_check = u.one("report_checks", job_id=first_job["id"])
+            run_after_limit = u.get("workflow_runs", run_id)
+            assert first_job["error_code"] == limit_code
+            assert run_after_limit["status"] == "editing"
+            assert failed_check["kind"] == "recheck"
+            assert failed_check["status"] == "failed"
+            assert failed_check["edit_session_id"] == edit["id"]
+            assert failed_check["draft_version"] == 1
+            assert failed_check["job_id"] == first_job["id"]
+
+        calls_before_unadjusted_retry = len(runtime.adapters.llm.calls)
+        if limit_code == "AI_INPUT_LIMIT":
+            with runtime.engine.begin() as connection:
+                retry_job(
+                    UnitOfWork(connection),
+                    owner_id,
+                    {},
+                    {"job_id": first_job["id"]},
+                    {},
+                    runtime,
+                )
+            assert execute(runtime, first_job["id"]) is False
+            assert len(runtime.adapters.llm.calls) == calls_before_unadjusted_retry
+            with runtime.engine.begin() as connection:
+                u = UnitOfWork(connection)
+                assert u.get("jobs", first_job["id"])["error_code"] == "AI_INPUT_LIMIT"
+                assert (
+                    u.one("report_checks", job_id=first_job["id"])["draft_version"] == 1
+                )
+
+        runtime.config.review_ai_output_price_microusd_per_million = 1_000
+        runtime.config.review_ai_context_limit = 100_000
+        with runtime.engine.begin() as connection:
+            u = UnitOfWork(connection)
+            edit_row = u.get("edit_sessions", edit["id"])
+            newer_draft = {
+                **edit_row["draft_body"],
+                "body": {
+                    **edit_row["draft_body"]["body"],
+                    "sections": [
+                        {
+                            **edit_row["draft_body"]["body"]["sections"][0],
+                            "text": "초안 버전 2",
+                        }
+                    ],
+                },
+            }
+            saved_v2 = report.save_draft(
+                u,
+                owner_id,
+                {
+                    "expected_revision_id": revision["id"],
+                    "expected_draft_version": 1,
+                    "draft": newer_draft,
+                },
+                {"edit_id": edit["id"]},
+                {},
+                runtime,
+            )
+            retry_job(
+                u,
+                owner_id,
+                {},
+                {"job_id": first_job["id"]},
+                {},
+                runtime,
+            )
+
+        calls_before_stale = len(runtime.adapters.llm.calls)
+        assert execute(runtime, first_job["id"]) is False
+        assert len(runtime.adapters.llm.calls) == calls_before_stale
+        with runtime.engine.begin() as connection:
+            u = UnitOfWork(connection)
+            old_job = u.get("jobs", first_job["id"])
+            old_record = u.one("report_checks", job_id=first_job["id"])
+            current_edit = u.get("edit_sessions", edit["id"])
+            run_after_stale_result = u.get("workflow_runs", run_id)
+            assert old_job["error_code"] == "DRAFT_VERSION_CONFLICT"
+            assert run_after_stale_result["status"] == "editing"
+            assert old_record["draft_version"] == 1
+            assert old_record["status"] == "failed"
+            assert current_edit["draft_version"] == saved_v2["draft_version"] == 2
+            token = COMMAND_KEY.set("recheck-version-2")
+            try:
+                second_recheck = report.request_recheck(
+                    u,
+                    owner_id,
+                    {
+                        "revision_id": revision["id"],
+                        "section_ids": ["summary"],
+                        "edit_session_id": edit["id"],
+                        "expected_draft_version": 2,
+                    },
+                    {"report_id": revision["report_id"]},
+                    {},
+                    runtime,
+                )
+            finally:
+                COMMAND_KEY.reset(token)
+
+        assert execute(runtime, second_recheck["job_id"]) is True
+        with runtime.engine.begin() as connection:
+            u = UnitOfWork(connection)
+            checks = u.rows("report_checks", revision_id=revision["id"])
+            assert any(
+                check["draft_version"] == 1 and check["status"] == "failed"
+                for check in checks
+            )
+            assert any(
+                check["draft_version"] == 2 and check["status"] == "succeeded"
+                for check in checks
+            )
+            assert all(
+                check["kind"] == "recheck"
+                for check in checks
+                if check["edit_session_id"]
+            )
+    finally:
+        runtime.telemetry.shutdown()
+        runtime.engine.dispose()
+
+
+@pytest.mark.parametrize("run_status", ["editing", "review_pending"])
+def test_postgresql_정식버전_부분재검수_한도초과는_run_상태를_유지한다(
+    postgres_database_url, tmp_path, run_status
+):
+    from app.bootstrap import COMMAND_KEY
+    from app.modules.report import service as report
+    from app.modules.workflow.service import await_review
+
+    runtime = _runtime(
+        tmp_path,
+        postgres_database_url,
+        unknown_usage=False,
+    )
+    metadata.create_all(runtime.engine)
+    try:
+        run_id, owner_id = _prepared_run(runtime)
+        with runtime.engine.begin() as connection:
+            u = UnitOfWork(connection)
+            generation = u.one("jobs", run_id=run_id, kind="generate_report")
+            assert generation is not None
+        assert execute(runtime, generation["id"]) is True
+        with runtime.engine.begin() as connection:
+            u = UnitOfWork(connection)
+            initial = u.one("jobs", run_id=run_id, kind="check_report")
+            assert initial is not None
+        assert execute(runtime, initial["id"]) is True
+        runtime.config.review_ai_output_price_microusd_per_million = 50_000_000
+
+        with runtime.engine.begin() as connection:
+            u = UnitOfWork(connection)
+            revision = u.one("report_revisions", run_id=run_id)
+            if run_status == "review_pending":
+                await_review(u, run_id)
+            run_before = u.get("workflow_runs", run_id)
+            token = COMMAND_KEY.set("official-version-recheck")
+            try:
+                recheck = report.request_recheck(
+                    u,
+                    owner_id,
+                    {"revision_id": revision["id"], "section_ids": ["summary"]},
+                    {"report_id": revision["report_id"]},
+                    {},
+                    runtime,
+                )
+            finally:
+                COMMAND_KEY.reset(token)
+            assert run_before["status"] == run_status
+
+        assert execute(runtime, recheck["job_id"]) is False
+        with runtime.engine.begin() as connection:
+            u = UnitOfWork(connection)
+            job = u.get("jobs", recheck["job_id"])
+            run_after = u.get("workflow_runs", run_id)
+            failed_check = u.one("report_checks", job_id=job["id"])
+            assert job["error_code"] == "AI_COST_LIMIT"
+            assert failed_check["kind"] == "recheck"
+            assert failed_check["status"] == "failed"
+            assert failed_check["edit_session_id"] is None
+            assert failed_check["draft_version"] is None
+            assert failed_check["job_id"] == job["id"]
+            assert run_after["status"] == run_before["status"] == run_status
+            assert run_after["blocked_stage"] is None
+    finally:
+        runtime.telemetry.shutdown()
+        runtime.engine.dispose()
+
+
+def test_postgresql_부분재검수_선행후_최초검수_재시도는_initial_완료로_복구한다(
+    postgres_database_url, tmp_path
+):
+    from app.bootstrap import COMMAND_KEY
+    from app.modules.report import service as report
+    from app.modules.workflow.service import retry_job
+
+    runtime = _runtime(tmp_path, postgres_database_url, unknown_usage=False)
+    metadata.create_all(runtime.engine)
+    try:
+        run_id, owner_id = _prepared_run(runtime)
+        with runtime.engine.begin() as connection:
+            u = UnitOfWork(connection)
+            generation = u.one("jobs", run_id=run_id, kind="generate_report")
+            assert generation is not None
+        assert execute(runtime, generation["id"]) is True
+
+        with runtime.engine.begin() as connection:
+            u = UnitOfWork(connection)
+            initial_job = u.one("jobs", run_id=run_id, kind="check_report")
+            revision = u.one("report_revisions", run_id=run_id)
+            assert initial_job is not None and revision is not None
+            token = COMMAND_KEY.set("recheck-before-initial")
+            try:
+                recheck = report.request_recheck(
+                    u,
+                    owner_id,
+                    {"revision_id": revision["id"], "section_ids": ["summary"]},
+                    {"report_id": revision["report_id"]},
+                    {},
+                    runtime,
+                )
+            finally:
+                COMMAND_KEY.reset(token)
+
+        assert execute(runtime, recheck["job_id"]) is True
+        with runtime.engine.begin() as connection:
+            u = UnitOfWork(connection)
+            partial_check = u.one("report_checks", job_id=recheck["job_id"])
+            run = u.get("workflow_runs", run_id)
+            assert partial_check["kind"] == "recheck"
+            assert partial_check["status"] == "succeeded"
+            assert run["status"] == "checking"
+
+        runtime.adapters.llm.rate_limit_review_attempts = 3
+        for attempt_no in range(1, 4):
+            assert execute(runtime, initial_job["id"]) is False
+            with runtime.engine.begin() as connection:
+                u = UnitOfWork(connection)
+                current = u.get("jobs", initial_job["id"])
+                assert current["status"] == (
+                    "retry_wait" if attempt_no < 3 else "failed"
+                )
+                if attempt_no < 3:
+                    u.change(
+                        "jobs", {"id": initial_job["id"]}, next_attempt_at=u.timestamp
+                    )
+
+        with runtime.engine.begin() as connection:
+            u = UnitOfWork(connection)
+            retry_job(
+                u,
+                owner_id,
+                {},
+                {"job_id": initial_job["id"]},
+                {},
+                runtime,
+            )
+            assert u.get("workflow_runs", run_id)["status"] == "checking"
+
+        assert execute(runtime, initial_job["id"]) is True
+        with runtime.engine.begin() as connection:
+            u = UnitOfWork(connection)
+            checks = u.rows("report_checks", revision_id=revision["id"])
+            initial_check = u.one("report_checks", job_id=initial_job["id"])
+            run = u.get("workflow_runs", run_id)
+            assert initial_check["kind"] == "initial"
+            assert initial_check["status"] == "succeeded"
+            assert any(check["kind"] == "recheck" for check in checks)
+            assert run["status"] == "editing"
+            assert run["blocked_stage"] is None
+    finally:
+        runtime.telemetry.shutdown()
+        runtime.engine.dispose()
+
+
+def test_postgresql_막힌_최초검수를_부분재검수_재시도가_해제하지_않는다(
+    postgres_database_url, tmp_path
+):
+    from app.bootstrap import COMMAND_KEY
+    from app.modules.report import service as report
+    from app.modules.workflow.service import retry_job
+
+    runtime = _runtime(tmp_path, postgres_database_url, unknown_usage=False)
+    metadata.create_all(runtime.engine)
+    try:
+        run_id, owner_id = _prepared_run(runtime)
+        with runtime.engine.begin() as connection:
+            u = UnitOfWork(connection)
+            generation = u.one("jobs", run_id=run_id, kind="generate_report")
+            assert generation is not None
+        assert execute(runtime, generation["id"]) is True
+
+        with runtime.engine.begin() as connection:
+            u = UnitOfWork(connection)
+            initial_job = u.one("jobs", run_id=run_id, kind="check_report")
+            revision = u.one("report_revisions", run_id=run_id)
+            assert initial_job is not None and revision is not None
+            token = COMMAND_KEY.set("partial-before-initial-block")
+            try:
+                recheck = report.request_recheck(
+                    u,
+                    owner_id,
+                    {"revision_id": revision["id"], "section_ids": ["summary"]},
+                    {"report_id": revision["report_id"]},
+                    {},
+                    runtime,
+                )
+            finally:
+                COMMAND_KEY.reset(token)
+
+        runtime.adapters.llm.rate_limit_review_attempts = 3
+        for attempt_no in range(1, 4):
+            assert execute(runtime, initial_job["id"]) is False
+            with runtime.engine.begin() as connection:
+                u = UnitOfWork(connection)
+                job = u.get("jobs", initial_job["id"])
+                assert job["status"] == ("retry_wait" if attempt_no < 3 else "failed")
+                if attempt_no < 3:
+                    u.change(
+                        "jobs", {"id": initial_job["id"]}, next_attempt_at=u.timestamp
+                    )
+        with runtime.engine.begin() as connection:
+            run = UnitOfWork(connection).get("workflow_runs", run_id)
+            assert run["status"] == "blocked"
+            assert run["blocked_stage"] == "check"
+
+        runtime.config.review_ai_output_price_microusd_per_million = 50_000_000
+        assert execute(runtime, recheck["job_id"]) is False
+        with runtime.engine.begin() as connection:
+            u = UnitOfWork(connection)
+            recheck_job = u.get("jobs", recheck["job_id"])
+            assert recheck_job["status"] == "blocked"
+            assert recheck_job["error_code"] == "AI_COST_LIMIT"
+            assert u.get("workflow_runs", run_id)["blocked_stage"] == "check"
+
+        with pytest.raises(AppError, match="JOB_NOT_RETRYABLE"):
+            with runtime.engine.begin() as connection:
+                retry_job(
+                    UnitOfWork(connection),
+                    owner_id,
+                    {},
+                    {"job_id": recheck["job_id"]},
+                    {},
+                    runtime,
+                )
+        with runtime.engine.begin() as connection:
+            run = UnitOfWork(connection).get("workflow_runs", run_id)
+            assert run["status"] == "blocked"
+            assert run["blocked_stage"] == "check"
+
+        runtime.config.review_ai_output_price_microusd_per_million = 1_000
+        with runtime.engine.begin() as connection:
+            retry_job(
+                UnitOfWork(connection),
+                owner_id,
+                {},
+                {"job_id": initial_job["id"]},
+                {},
+                runtime,
+            )
+        assert execute(runtime, initial_job["id"]) is True
+        with runtime.engine.begin() as connection:
+            u = UnitOfWork(connection)
+            assert u.one("report_checks", job_id=initial_job["id"])["kind"] == "initial"
+            assert u.get("jobs", recheck["job_id"])["status"] == "blocked"
+            assert u.get("workflow_runs", run_id)["status"] == "editing"
+    finally:
+        runtime.telemetry.shutdown()
+        runtime.engine.dispose()
+
+
+def test_postgresql_unknown_비용을_포함해_동일_검수_job_재시도_한도를_계산한다(
+    postgres_database_url, tmp_path
+):
+    runtime = _runtime(
+        tmp_path,
+        postgres_database_url,
+        unknown_usage=False,
+        review_output_price=10_000_000,
+        rate_limit_review_attempts=3,
+    )
+    metadata.create_all(runtime.engine)
+    try:
+        run_id, _owner_id = _prepared_run(runtime)
+        with runtime.engine.begin() as connection:
+            generation = UnitOfWork(connection).one(
+                "jobs", run_id=run_id, kind="generate_report"
+            )
+        assert generation is not None and execute(runtime, generation["id"]) is True
+        with runtime.engine.begin() as connection:
+            u = UnitOfWork(connection)
+            check_job = u.one("jobs", run_id=run_id, kind="check_report")
+            assert check_job is not None
+            check_job_id = check_job["id"]
+
+        for attempt_no in range(1, 4):
+            assert execute(runtime, check_job_id) is False
+            with runtime.engine.begin() as connection:
+                u = UnitOfWork(connection)
+                job = u.get("jobs", check_job_id)
+                attempt = u.one(
+                    "job_attempts", job_id=check_job_id, attempt_no=attempt_no
+                )
+                assert job["status"] == ("retry_wait" if attempt_no < 3 else "failed")
+                assert attempt["usage_state"] == "unknown"
+                assert attempt["reserved_cost_microusd"] > 0
+                if attempt_no < 3:
+                    u.change("jobs", {"id": check_job_id}, next_attempt_at=u.timestamp)
+
+        from app.modules.workflow.service import retry_job
+
+        with runtime.engine.begin() as connection:
+            u = UnitOfWork(connection)
+            retry_job(
+                u,
+                generation["owner_id"],
+                {},
+                {"job_id": check_job_id},
+                {},
+                runtime,
+            )
+        calls_after_unknown = len(runtime.adapters.llm.calls)
+        assert execute(runtime, check_job_id) is False
+        assert len(runtime.adapters.llm.calls) == calls_after_unknown
+        with runtime.engine.begin() as connection:
+            u = UnitOfWork(connection)
+            job = u.get("jobs", check_job_id)
+            attempts = u.rows("job_attempts", job_id=check_job_id)
+            assert job["status"] == "blocked"
+            assert job["error_code"] == "AI_COST_LIMIT"
+            assert job["recovery_round"] == 1
+            assert len(attempts) == 4
+            attempts.sort(
+                key=lambda attempt: (attempt["recovery_round"], attempt["attempt_no"])
+            )
+            assert all(attempt["usage_state"] == "unknown" for attempt in attempts[:3])
+            assert attempts[3]["usage_state"] == "not_started"
+            assert attempts[3]["reserved_cost_microusd"] is None
     finally:
         runtime.telemetry.shutdown()
         runtime.engine.dispose()
