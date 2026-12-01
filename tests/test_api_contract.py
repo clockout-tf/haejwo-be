@@ -32,7 +32,7 @@ class UserStore:
         return {"timezone": "Asia/Seoul"}
 
 
-def test_runtime_contract_is_openapi_v1_10_and_hides_unimplemented_ops():
+def test_최신_api_계약에서_미구현_운영_경로는_공개하지_않는다():
     spec = create_app(Config(_env_file=None)).openapi()
     operation_ids = {
         operation["operationId"]
@@ -41,11 +41,16 @@ def test_runtime_contract_is_openapi_v1_10_and_hides_unimplemented_ops():
         if "operationId" in operation
     }
 
-    assert spec["info"]["version"] == "1.10.0"
+    assert spec["info"]["version"] == "1.11.1"
+    assert (
+        "getOpsUserAiUsage"
+        == CONTRACT["paths"]["/ops/users/{user_id}/ai-usage"]["get"]["operationId"]
+    )
     assert operation_ids <= OPERATIONS.keys() | {"logout", "streamEvents"}
     assert not operation_ids & {
         "createOpsTeam",
         "getOpsUsage",
+        "getOpsUserAiUsage",
         "listOpsTeams",
         "retireOpsTeam",
         "setOpsMembership",
