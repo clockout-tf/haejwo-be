@@ -7,8 +7,10 @@ import sqlalchemy as sa
 
 from app.core.exceptions import AppError
 from app.modules.evidence import service as evidence
+from app.modules.reminder import service as reminder
 from app.platform.database.schema import metadata
 from app.platform.database.store import UnitOfWork
+from app.use_cases.delivery_flow import judge as judge_evidence
 
 
 @pytest.fixture
@@ -506,7 +508,6 @@ def test_담당자는자기제출물을_독립판정할수없다(evidence_case):
             {},
             None,
         )
-
         with pytest.raises(AppError) as error:
             evidence.judge(
                 u,
@@ -525,3 +526,235 @@ def test_담당자는자기제출물을_독립판정할수없다(evidence_case):
         assert error.value.status == 403
         assert u.get("evidence_tasks", case["task"])["status"] == "in_review"
         assert u.rows("evidence_decisions", task_id=case["task"]) == []
+
+
+def test_미충족_규칙증빙은독립검토자가충족으로바꿀수없다(evidence_case):
+    engine, case = evidence_case
+    with engine.begin() as connection:
+        u = UnitOfWork(connection)
+        submission, _ = evidence.submit(
+            u,
+            case["assignee"],
+            {
+                "approval_id": case["approval"],
+                "links": [],
+                "description": None,
+                "values": {},
+            },
+            {"task_id": case["task"]},
+            {},
+            None,
+        )
+
+        with pytest.raises(AppError) as error:
+            judge_evidence(
+                u,
+                case["outsider"],
+                {
+                    "submission_id": submission["id"],
+                    "outcome": "satisfied",
+                    "reason": "조건 부족 자료를 임의 승인",
+                },
+                {"task_id": case["task"]},
+                {},
+                None,
+            )
+
+        assert error.value.info["code"] == "INVALID_STATE"
+        assert error.value.status == 409
+        assert u.get("evidence_tasks", case["task"])["status"] == "unsatisfied"
+        decisions = u.rows("evidence_decisions", task_id=case["task"])
+        assert len(decisions) == 1
+        assert decisions[0]["outcome"] == "unsatisfied"
+
+
+@pytest.mark.parametrize(
+    "new_approval_version",
+    [False, True],
+    ids=["같은승인버전의다른업무", "같은업무의다른승인버전"],
+)
+def test_다른업무또는다른승인버전의제출물을현재업무판정에재사용할수없다(
+    evidence_case, new_approval_version
+):
+    engine, case = evidence_case
+    with engine.begin() as connection:
+        u = UnitOfWork(connection)
+        conditions = {
+            "description": "내용 판단",
+            "required_information": [],
+            "allow_links": False,
+            "rule_key": "manual",
+            "rule_parameters": {},
+        }
+        if new_approval_version:
+            original_revision = u.get("report_revisions", case["revision"])
+            other_revision = u.add(
+                "report_revisions",
+                owner_id=case["owner"],
+                workflow_id=case["workflow"],
+                report_id=case["report"],
+                run_id=original_revision["run_id"],
+                version_no=2,
+                title="검증 보고서 v2",
+                body={"sections": [], "followups": []},
+                source_refs=[],
+                delivery_config={"recipients": []},
+            )
+            other_review = u.add(
+                "review_requests",
+                revision_id=other_revision["id"],
+                workflow_id=case["workflow"],
+                reviewer_id=case["outsider"],
+                status="approved",
+                assigned_at=u.timestamp,
+                requested_at=u.timestamp,
+                decided_at=u.timestamp,
+                config_digest="test-digest-v2",
+            )
+            other_approval = u.add(
+                "approvals",
+                review_request_id=other_review["id"],
+                revision_id=other_revision["id"],
+                reviewer_id=case["outsider"],
+                approved_at=u.timestamp,
+                snapshot={
+                    "body": {"followups": []},
+                    "delivery_config": {"recipients": []},
+                },
+                snapshot_sha256="test-sha256-v2",
+            )
+            other_message = u.add(
+                "delivery_messages",
+                approval_id=other_approval["id"],
+                audience_key="full",
+                message_key="full",
+                status="accepted",
+                provider_message_id="provider-message-v2",
+            )
+            other_approval_id = other_approval["id"]
+            other_revision_id = other_revision["id"]
+            other_message_id = other_message["id"]
+            other_action_key = "followup-1"
+        else:
+            other_approval_id = case["approval"]
+            other_revision_id = case["revision"]
+            other_message_id = case["message"]
+            other_action_key = "followup-2"
+        other_task = u.add(
+            "evidence_tasks",
+            approval_id=other_approval_id,
+            action_key=other_action_key,
+            assignee_id=case["assignee"],
+            judge_id=case["outsider"],
+            conditions=conditions,
+            status="waiting",
+            revision_id=other_revision_id,
+            activated_by_message_id=other_message_id,
+            activated_at=u.timestamp,
+        )
+        u.change("evidence_tasks", {"id": case["task"]}, conditions=conditions)
+        submission, _ = evidence.submit(
+            u,
+            case["assignee"],
+            {
+                "approval_id": other_approval_id,
+                "links": [],
+                "description": "다른 후속 업무 결과",
+                "values": {},
+            },
+            {"task_id": other_task["id"]},
+            {},
+            None,
+        )
+        evidence.submit(
+            u,
+            case["assignee"],
+            {
+                "approval_id": case["approval"],
+                "links": [],
+                "description": "현재 후속 업무 자료",
+                "values": {},
+            },
+            {"task_id": case["task"]},
+            {},
+            None,
+        )
+
+        with pytest.raises(AppError) as error:
+            evidence.judge(
+                u,
+                case["outsider"],
+                {
+                    "submission_id": submission["id"],
+                    "outcome": "satisfied",
+                    "reason": "다른 승인 버전의 제출물로 판정 시도",
+                },
+                {"task_id": case["task"]},
+                {},
+                None,
+            )
+
+        assert error.value.info["code"] == "RESOURCE_NOT_FOUND"
+        assert u.get("evidence_tasks", case["task"])["status"] == "in_review"
+        assert u.rows("evidence_decisions", task_id=case["task"]) == []
+
+
+def test_수동증빙_충족시요청종료와예약알림취소가함께반영된다(evidence_case):
+    engine, case = evidence_case
+    with engine.begin() as connection:
+        u = UnitOfWork(connection)
+        u.change(
+            "evidence_tasks",
+            {"id": case["task"]},
+            conditions={
+                "description": "내용 판단",
+                "required_information": [],
+                "allow_links": False,
+                "rule_key": "manual",
+                "rule_parameters": {},
+            },
+        )
+        request = reminder.create_request(
+            u, case["assignee"], case["workflow"], "evidence", case["task"]
+        )
+        notification = u.add(
+            "notification_deliveries",
+            request_id=request["id"],
+            channel="in_app",
+            notification_key=f"evidence-test:{uuid4()}",
+            status="pending",
+            planned_at=u.timestamp,
+        )
+        submission, _ = evidence.submit(
+            u,
+            case["assignee"],
+            {
+                "approval_id": case["approval"],
+                "links": [],
+                "description": "검토 대상 자료",
+                "values": {},
+            },
+            {"task_id": case["task"]},
+            {},
+            None,
+        )
+
+        judge_evidence(
+            u,
+            case["outsider"],
+            {
+                "submission_id": submission["id"],
+                "outcome": "satisfied",
+                "reason": "자료를 검토해 조건 충족 확인",
+            },
+            {"task_id": case["task"]},
+            {},
+            None,
+        )
+
+        assert u.get("evidence_tasks", case["task"])["status"] == "satisfied"
+        assert u.get("requests", request["id"])["status"] == "completed"
+        assert (
+            u.get("notification_deliveries", notification["id"])["status"]
+            == "cancelled"
+        )

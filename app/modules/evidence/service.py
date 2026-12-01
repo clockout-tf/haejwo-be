@@ -262,7 +262,7 @@ def judge(
     t = access(u, p["task_id"], a)
     require(t["assignee_id"] != a, "SELF_EVIDENCE_JUDGMENT", 403)
     require(t["judge_id"] == a, "ACCESS_DENIED", 403)
-    require(t["status"] not in {"satisfied", "cancelled"} and b["reason"].strip())
+    require(t["status"] == "in_review" and b["reason"].strip())
     sub = u.get("evidence_submissions", b["submission_id"])
     require(
         sub["task_id"] == t["id"] and sub["submitted_by"] != a,
