@@ -28,7 +28,7 @@ uv run python scripts/integration_environment.py local-up
 uv run python scripts/integration_environment.py local-down
 ```
 
-프런트엔드는 `https://localhost:3000`, 백엔드 API는 `127.0.0.1:8011`에서 열립니다. 로컬에서 자체 생성한 인증서를 사용하므로 처음 열 때 브라우저에 신뢰 경고가 표시됩니다. 테스트할 주소가 `localhost`인지 확인한 뒤에만 브라우저에서 접속합니다. 앱에서 각 계정을 연결한 뒤 테스트 자료와 수신자를 지정해 기능을 실행합니다. Slack·Discord 봇 토큰과 대상 ID는 앱의 연결 과정에 별도로 입력합니다. 환경 변수를 채우는 것만으로 발송되지는 않습니다. 개발 암호화 키와 HTTPS 키는 `.local/`에 보관합니다. 암호화 키를 잃으면 기존 개발 DB의 연결 정보를 복호화할 수 없습니다. `local-down`은 임시 비밀 파일을 정리하며 개발 키와 데이터 볼륨은 유지합니다. `local-up`을 다시 실행하면 세션 키가 새로 만들어져 기존 로그인 세션은 만료됩니다.
+프런트엔드는 `https://localhost:3000`, 백엔드 API는 `127.0.0.1:8011`에서 열립니다. 로컬에서 자체 생성한 인증서를 사용하므로 처음 열 때 브라우저에 신뢰 경고가 표시됩니다. 테스트할 주소가 `localhost`인지 확인한 뒤에만 브라우저에서 접속합니다. 앱에서 각 계정을 연결한 뒤 테스트 자료와 수신자를 지정해 기능을 실행합니다. Slack·Discord 봇 토큰과 대상 ID는 앱의 연결 과정에 별도로 입력합니다. 환경 변수를 채우는 것만으로 발송되지는 않습니다. 개발 암호화 키와 HTTPS 키는 `.local/`에 보관합니다. 암호화 키를 잃으면 기존 개발 DB의 연결 정보를 복호화할 수 없습니다. `local-down`은 임시 비밀 파일을 정리하며 개발 키와 데이터 볼륨은 유지합니다. `local-up`을 다시 실행하면 세션 키가 바뀌어 기존 CSRF 토큰이 무효화됩니다. DB에 저장된 유효한 로그인 세션은 유지되며 화면을 새로고침하면 새 CSRF 토큰을 받습니다.
 
 AWS가 준비되기 전에는 아래 명령으로 Google OAuth JSON 파일 형식과 Slack·Discord 봇 인증 및 허용된 목적지 접근을 확인할 수 있습니다. Slack·Discord에는 메시지를 보내지 않습니다. Google은 파일 형식만 확인하므로 실제 로그인·Drive·Gmail 검증을 대신하지 않습니다.
 
@@ -51,7 +51,7 @@ uv run python scripts/integration_environment.py down
 
 이 구성은 운영 이미지와 별도의 PostgreSQL·Redis·Elasticsearch 데이터를 사용합니다. 로컬 의존성은 TLS가 없으므로 앱은 `development` 모드로 실행합니다. API는 `127.0.0.1:8010`에만 열립니다. 운영 Compose는 `production` 모드로 실행하며 두 환경 모두 읽기 전용 컨테이너를 사용합니다.
 
-스크립트는 Google과 AWS 파일을 읽어 `.local/integration-secrets`의 사용자 전용 디렉터리에 필요한 비밀 파일을 만들고 Docker secret으로 전달합니다. 비밀 파일과 `.env`는 Git과 이미지 빌드에서 제외합니다. `down`은 해당 컨테이너와 네트워크를 중지하고 이 비밀 파일을 삭제하며 테스트 볼륨은 보존합니다. 실행 중단이나 Docker 오류로 정리가 완료되지 않으면 비밀 파일이 남을 수 있습니다. 매번 시작 시 세션 키를 새로 만들기 때문에 기존 테스트 세션이 만료됩니다. Slack·Discord 봇 토큰과 목적지 ID는 후속 실제 연동 검증에 쓰는 입력값으로, 앱이 환경 변수만으로 사용자 연결이나 메시지 발송을 자동 수행하지 않습니다.
+스크립트는 Google과 AWS 파일을 읽어 `.local/integration-secrets`의 사용자 전용 디렉터리에 필요한 비밀 파일을 만들고 Docker secret으로 전달합니다. 비밀 파일과 `.env`는 Git과 이미지 빌드에서 제외합니다. `down`은 해당 컨테이너와 네트워크를 중지하고 이 비밀 파일을 삭제하며 테스트 볼륨은 보존합니다. 실행 중단이나 Docker 오류로 정리가 완료되지 않으면 비밀 파일이 남을 수 있습니다. 다시 시작할 때 세션 키가 바뀌어 기존 CSRF 토큰은 무효화되지만, DB에 저장된 유효한 로그인 세션은 유지됩니다. 화면을 새로고침하면 새 CSRF 토큰을 받습니다. Slack·Discord 봇 토큰과 목적지 ID는 후속 실제 연동 검증에 쓰는 입력값으로, 앱이 환경 변수만으로 사용자 연결이나 메시지 발송을 자동 수행하지 않습니다.
 
 `docker compose config --environment`처럼 `.env` 값을 출력하는 명령은 실제 설정 파일에 실행하지 않습니다.
 
