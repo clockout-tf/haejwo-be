@@ -60,7 +60,7 @@ def input_case(postgres_database_url, tmp_path):
 
 
 class CollectionAdapter:
-    def __init__(self):
+    def __init__(self) -> None:
         self.files: list[JsonObject] = []
         self.collection_error: AppError | None = None
         self.extraction_error: AppError | None = None
