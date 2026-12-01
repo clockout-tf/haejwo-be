@@ -183,6 +183,38 @@ def valid_evidence_value(value: object, kind: str) -> bool:
     return isinstance(value, str) and bool(value.strip())
 
 
+def valid_required_information(fields: list[Row], values: Row) -> bool:
+    required = {field["key"]: field for field in fields}
+    if set(values) - set(required):
+        return False
+    for key, field in required.items():
+        if key not in values:
+            if field["required"]:
+                return False
+        elif not valid_evidence_value(values[key], field["type"]):
+            return False
+    return True
+
+
+def valid_submission(t: Row, sub: Row) -> bool:
+    conditions = t["conditions"]
+    links = sub["links"]
+    values = sub["values"]
+    if (not conditions["allow_links"] and links) or not all(
+        valid_url(link) for link in links
+    ):
+        return False
+    if not valid_required_information(conditions["required_information"], values):
+        return False
+    if conditions["rule_key"] == "delivery":
+        parameters = conditions["rule_parameters"]
+        if parameters["require_link"] and not links:
+            return False
+        if parameters["require_description"] and not (sub["description"] or "").strip():
+            return False
+    return True
+
+
 def submit(
     u: UnitOfWork, a: str, b: Row, p: Row, q: Row, app: Runtime
 ) -> tuple[Row, list[str]]:
@@ -195,17 +227,10 @@ def submit(
     cond = t["conditions"]
     require(cond["allow_links"] or not b["links"], "VALIDATION_ERROR", 422)
     require(all(valid_url(x) for x in b["links"]), "VALIDATION_ERROR", 422)
-    required = {f["key"]: f for f in cond["required_information"]}
     vals = b["values"]
-    require(set(vals) <= set(required), "VALIDATION_ERROR", 422)
-    valid = True
-    for key, field in required.items():
-        if key not in vals:
-            if field["required"]:
-                valid = False
-            continue
-        if not valid_evidence_value(vals[key], field["type"]):
-            valid = False
+    required_keys = {field["key"] for field in cond["required_information"]}
+    require(set(vals) <= required_keys, "VALIDATION_ERROR", 422)
+    valid = valid_required_information(cond["required_information"], vals)
     row = u.add(
         "evidence_submissions",
         task_id=t["id"],
@@ -269,6 +294,7 @@ def judge(
         "RESOURCE_NOT_FOUND",
         404,
     )
+    require(valid_submission(t, sub), "INVALID_STATE")
     result = decide(u, t, sub["id"], b["outcome"], "human", b["reason"], a)
     return result, [t["id"]] if b["outcome"] == "satisfied" else []
 

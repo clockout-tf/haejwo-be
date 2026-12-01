@@ -10,7 +10,9 @@ from app.modules.evidence import service as evidence
 from app.modules.reminder import service as reminder
 from app.platform.database.schema import metadata
 from app.platform.database.store import UnitOfWork
+from app.use_cases.delivery_flow import confirm as confirm_delivery
 from app.use_cases.delivery_flow import judge as judge_evidence
+from app.use_cases.delivery_flow import submit as submit_evidence
 
 
 @pytest.fixture
@@ -758,3 +760,240 @@ def test_수동증빙_충족시요청종료와예약알림취소가함께반영�
             u.get("notification_deliveries", notification["id"])["status"]
             == "cancelled"
         )
+
+
+def test_미충족_이전제출물은보완제출뒤독립판정에재사용할수없다(evidence_case):
+    engine, case = evidence_case
+    conditions = {
+        "description": "담당자가 제출한 확인 자료 검토",
+        "required_information": [
+            {"key": "completion_ref", "required": True, "type": "string"}
+        ],
+        "allow_links": False,
+        "rule_key": "manual",
+        "rule_parameters": {},
+    }
+    with engine.begin() as connection:
+        u = UnitOfWork(connection)
+        u.change("evidence_tasks", {"id": case["task"]}, conditions=conditions)
+        failed = submit_evidence(
+            u,
+            case["assignee"],
+            {
+                "approval_id": case["approval"],
+                "links": [],
+                "description": "확인 자료 제출",
+                "values": {},
+            },
+            {"task_id": case["task"]},
+            {},
+            None,
+        )
+        failed_id = failed["id"]
+        assert u.get("evidence_tasks", case["task"])["status"] == "unsatisfied"
+
+    with engine.begin() as connection:
+        u = UnitOfWork(connection)
+        valid = submit_evidence(
+            u,
+            case["assignee"],
+            {
+                "approval_id": case["approval"],
+                "links": [],
+                "description": "보완된 확인 자료 제출",
+                "values": {"completion_ref": "업무 결과를 확인했습니다"},
+            },
+            {"task_id": case["task"]},
+            {},
+            None,
+        )
+        assert u.get("evidence_tasks", case["task"])["status"] == "in_review"
+
+    with engine.begin() as connection:
+        u = UnitOfWork(connection)
+        with pytest.raises(AppError) as error:
+            judge_evidence(
+                u,
+                case["outsider"],
+                {
+                    "submission_id": failed_id,
+                    "outcome": "satisfied",
+                    "reason": "미충족 이전 제출물 판정 시도",
+                },
+                {"task_id": case["task"]},
+                {},
+                None,
+            )
+
+        assert error.value.info["code"] == "INVALID_STATE"
+        assert error.value.status == 409
+        assert u.get("evidence_tasks", case["task"])["status"] == "in_review"
+        decisions = u.rows("evidence_decisions", task_id=case["task"])
+        assert len(decisions) == 1
+        assert decisions[0]["submission_id"] == failed_id
+        assert decisions[0]["outcome"] == "unsatisfied"
+
+        judge_evidence(
+            u,
+            case["outsider"],
+            {
+                "submission_id": valid["id"],
+                "outcome": "satisfied",
+                "reason": "보완 자료 검토 완료",
+            },
+            {"task_id": case["task"]},
+            {},
+            None,
+        )
+        assert u.get("evidence_tasks", case["task"])["status"] == "satisfied"
+
+
+def test_담당자제출의승인ID가현재업무와다르면거부한다(evidence_case):
+    engine, case = evidence_case
+    with engine.begin() as connection:
+        u = UnitOfWork(connection)
+        with pytest.raises(AppError) as error:
+            submit_evidence(
+                u,
+                case["assignee"],
+                {
+                    "approval_id": str(uuid4()),
+                    "links": [],
+                    "description": "다른 승인 ID 사용 시도",
+                    "values": {},
+                },
+                {"task_id": case["task"]},
+                {},
+                None,
+            )
+
+        assert error.value.info["code"] == "INVALID_STATE"
+        assert error.value.status == 409
+        assert u.rows("evidence_submissions", task_id=case["task"]) == []
+        assert u.get("evidence_tasks", case["task"])["status"] == "waiting"
+
+
+def _pending_notification(u, case, kind, subject):
+    request = reminder.create_request(
+        u, case["assignee"], case["workflow"], kind, subject
+    )
+    notification = u.add(
+        "notification_deliveries",
+        request_id=request["id"],
+        channel="in_app",
+        notification_key=f"evidence-flow-test:{uuid4()}",
+        status="pending",
+        planned_at=u.timestamp,
+    )
+    return request, notification
+
+
+def test_Gmail증빙충족시요청완료와예약알림취소가반영된다(evidence_case):
+    engine, case = evidence_case
+    with engine.begin() as connection:
+        u = UnitOfWork(connection)
+        u.change(
+            "evidence_tasks",
+            {"id": case["task"]},
+            conditions={
+                **u.get("evidence_tasks", case["task"])["conditions"],
+                "required_information": [],
+                "rule_key": "gmail_send",
+                "rule_parameters": {"recipient_email": "target@example.test"},
+            },
+        )
+        request, notification = _pending_notification(u, case, "evidence", case["task"])
+
+        submit_evidence(
+            u,
+            case["assignee"],
+            {
+                "approval_id": case["approval"],
+                "links": [],
+                "description": None,
+                "values": {},
+            },
+            {"task_id": case["task"]},
+            {},
+            None,
+        )
+
+        assert u.get("evidence_tasks", case["task"])["status"] == "satisfied"
+        assert u.get("requests", request["id"])["status"] == "completed"
+        assert (
+            u.get("notification_deliveries", notification["id"])["status"]
+            == "cancelled"
+        )
+
+
+def test_수신확인증빙충족시요청완료와예약알림취소가반영된다(evidence_case):
+    from app.platform.storage.files import grant
+
+    engine, case = evidence_case
+    with engine.begin() as connection:
+        u = UnitOfWork(connection)
+        u.change(
+            "evidence_tasks",
+            {"id": case["task"]},
+            conditions={
+                **u.get("evidence_tasks", case["task"])["conditions"],
+                "required_information": [],
+                "rule_key": "receipt_confirmation",
+                "rule_parameters": {
+                    "recipient_email": "target@example.test",
+                    "recipient_user_id": case["assignee"],
+                },
+            },
+        )
+        request, notification = _pending_notification(u, case, "evidence", case["task"])
+        second_request, second_notification = _pending_notification(
+            u, case, "receipt", case["recipient"]
+        )
+        blob = u.add(
+            "file_blobs",
+            sha256="a" * 64,
+            size_bytes=1,
+            object_key=f"test/{uuid4()}.pdf",
+            state="available",
+        )
+        ref = u.add(
+            "file_refs",
+            blob_id=blob["id"],
+            owner_id=case["owner"],
+            kind="report_output",
+            resource_id=case["revision"],
+            filename="approved.pdf",
+            media_type="application/pdf",
+            access_state="active",
+        )
+        u.add(
+            "approval_files",
+            approval_id=case["approval"],
+            file_ref_id=ref["id"],
+            audience_key="full",
+            role="pdf",
+            frozen_sha256=blob["sha256"],
+            frozen_size=blob["size_bytes"],
+        )
+        grant(u, ref, case["assignee"], f"recipient:{case['recipient']}")
+        u.add("receipts", recipient_id=case["recipient"])
+
+        confirm_delivery(
+            u,
+            case["assignee"],
+            {},
+            {"recipient_id": case["recipient"]},
+            {},
+            None,
+        )
+
+        assert u.get("evidence_tasks", case["task"])["status"] == "satisfied"
+        for completed_request, cancelled_notification in (
+            (request, notification),
+            (second_request, second_notification),
+        ):
+            assert u.get("requests", completed_request["id"])["status"] == "completed"
+            assert (
+                u.get("notification_deliveries", cancelled_notification["id"])["status"]
+                == "cancelled"
+            )
