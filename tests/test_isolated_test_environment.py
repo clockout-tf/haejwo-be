@@ -16,7 +16,7 @@ def test_테스트_실패시에도_격리_자원을_정리하고_비밀값을_�
     monkeypatch.setattr(run_isolated_tests.subprocess, "run", run)
 
     assert run_isolated_tests.main() == 1
-    assert len(calls) == 2
+    assert len(calls) == 4
     assert "up" in calls[0][0] and "down" in calls[1][0]
     assert "--env-file" in calls[0][0] and "/dev/null" in calls[0][0]
     assert "SYNTHETIC_SECRET" not in calls[0][1]["env"]
@@ -29,3 +29,20 @@ def test_테스트_종료후_격리_자원_정리가_실패하면_실패로_보�
 
     monkeypatch.setattr(run_isolated_tests.subprocess, "run", run)
     assert run_isolated_tests.main() == 1
+
+
+def test_테스트_이미지는_생성한_이름만_삭제하고_다른_태그를_유지한다(monkeypatch):
+    calls = []
+
+    def run(command, **kwargs):
+        calls.append(command)
+        return SimpleNamespace(returncode=0)
+
+    monkeypatch.setattr(run_isolated_tests.secrets, "token_hex", lambda _: "abc123")
+    monkeypatch.setattr(run_isolated_tests.subprocess, "run", run)
+
+    assert run_isolated_tests.main() == 0
+    down = next(command for command in calls if "down" in command)
+    assert "--rmi" not in down
+    removal = next(command for command in calls if command[1:3] == ["image", "rm"])
+    assert removal == ["docker", "image", "rm", "haejwo-test-abc123-tests:latest"]

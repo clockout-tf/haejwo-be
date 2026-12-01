@@ -18,11 +18,13 @@ def main() -> int:
         "DOCKER_CONFIG",
     )
     env = {key: os.environ[key] for key in allowed if key in os.environ}
+    project = "haejwo-test-" + secrets.token_hex(6)
+    image = project + "-tests:latest"
     command = [
         "docker",
         "compose",
         "--project-name",
-        "haejwo-test-" + secrets.token_hex(6),
+        project,
         "--env-file",
         "/dev/null",
         "-f",
@@ -48,7 +50,7 @@ def main() -> int:
     finally:
         try:
             cleanup = subprocess.run(
-                command + ["down", "--remove-orphans", "--rmi", "local"],
+                command + ["down", "--remove-orphans"],
                 cwd=root,
                 env=env,
                 check=False,
@@ -56,6 +58,24 @@ def main() -> int:
             if cleanup.returncode:
                 print("격리 테스트 Docker 자원을 정리하지 못했습니다.")
                 status = 1
+            found = subprocess.run(
+                ["docker", "image", "inspect", image],
+                env=env,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                check=False,
+            )
+            if found.returncode == 0:
+                removed = subprocess.run(
+                    ["docker", "image", "rm", image],
+                    env=env,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    check=False,
+                )
+                if removed.returncode:
+                    print("격리 테스트 이미지 태그를 정리하지 못했습니다.")
+                    status = 1
         except OSError:
             print("격리 테스트 Docker 자원을 정리하지 못했습니다.")
             status = 1
