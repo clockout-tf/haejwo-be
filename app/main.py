@@ -48,7 +48,7 @@ from app.modules.auth import (
 from app.modules.lifecycle import deletion
 from app.modules.workflow import pc
 from app.platform.database.commands import record_command, remove_expired_command
-from app.platform.database.store import UnitOfWork, now, run_db_transaction
+from app.platform.database.store import UnitOfWork, now, run_uow_transaction
 from app.platform.database.store import uid as uid
 from app.platform.observability import AccessTelemetry, request_id, uuid_value
 from app.platform.storage.files import (
@@ -444,15 +444,7 @@ def create_app(config: Config | None = None) -> FastAPI:
                         rt, op, owner, body, context
                     )
 
-            def commit_request(conn):
-                if (
-                    op in service_ops.AUDIT_ACTIONS
-                    and conn.dialect.name == "postgresql"
-                ):
-                    conn.exec_driver_sql(
-                        "SET TRANSACTION ISOLATION LEVEL REPEATABLE READ"
-                    )
-                u = UnitOfWork(conn)
+            def commit_request(u: UnitOfWork):
                 actor = None
                 if op not in PUBLIC:
                     user = authenticate_request(u, cookie, expected_user)
@@ -643,7 +635,12 @@ def create_app(config: Config | None = None) -> FastAPI:
                     response.delete_cookie("haejwo_session", path="/")
                 return response
 
-            return run_db_transaction(rt.engine, commit_request, retry=op not in PUBLIC)
+            return run_uow_transaction(
+                rt.engine,
+                commit_request,
+                retry=op not in PUBLIC,
+                repeatable_read=op in service_ops.AUDIT_ACTIONS,
+            )
         except SQLAlchemyError as error:
             if op == "exportTeamBackup":
                 raise AppError("INTERNAL_ERROR", 500, owner="backend") from None
