@@ -181,7 +181,7 @@ def test_early_exception_still_stops_every_started_worker():
         _stop_workers(workers)
 
 
-def test_dispatch_batch_includes_waiting_jobs_from_other_owners(celery_runtime):
+def test_대기열_배치에_다른_사용자의_작업을_포함한다(celery_runtime):
     runtime, ids, *_ = celery_runtime
 
     with runtime.engine.begin() as connection:
@@ -255,7 +255,7 @@ def test_오래된_사용자_작업이_먼저_등록돼도_반복_배치마다_�
     )
 
 
-def test_gmail_capacity_reopens_after_the_24_hour_window(celery_runtime):
+def test_발송량_한도_만료후_재개한다(celery_runtime):
     runtime, ids, *_ = celery_runtime
 
     with runtime.engine.begin() as connection:
@@ -367,7 +367,7 @@ def test_동시_발송은_sending_unknown_예약을_포함해_계정_한도를_�
         assert error.value.info["code"] == "PROVIDER_RATE_LIMIT"
 
 
-def test_job_kind_limits_and_worker_queue_match_the_contract():
+def test_작업_종류별_시간_제한과_큐_분리를_검증한다():
     assert limits({"kind": "send_message"}) == (90, 120, 30)
     assert limits({"kind": "transcribe"}) == (9000, 180, 45)
     assert limits({"kind": "extract_document"}) == (600, 180, 45)
