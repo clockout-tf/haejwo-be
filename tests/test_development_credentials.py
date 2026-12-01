@@ -71,6 +71,8 @@ def test_AWS_없이_개발_환경은_실제_연동과_로컬_저장소를_사용
         local_integration_key="a" * 32,
         session_secret="s" * 40,
         storage_dir=tmp_path,
+        document_index_backend="elasticsearch",
+        use_test_adapters=False,
     )
     runtime = bootstrap.Runtime(config)
     try:

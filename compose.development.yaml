@@ -5,8 +5,9 @@ x-app: &app
     context: .
     target: runtime
     args:
-      INSTALL_DEV: 0
+      INSTALL_DEV: 1
       INSTALL_MODELS: 1
+      INSTALL_OBSERVABILITY: 1
   environment:
     APP_ENV: development
     USE_TEST_ADAPTERS: "false"
