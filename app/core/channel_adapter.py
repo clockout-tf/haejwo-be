@@ -40,6 +40,10 @@ class ChannelAdapter:
         self.config = config
 
     def protect(self, token: str) -> dict[str, str]:
+        if self.config.local_integration_key:
+            from app.core.local_credentials import encrypt
+
+            return encrypt(self.config, {"token": token})
         import boto3
 
         result = boto3.client("kms", region_name=self.config.aws_region).encrypt(
@@ -49,6 +53,10 @@ class ChannelAdapter:
         return {"ciphertext": base64.b64encode(result["CiphertextBlob"]).decode()}
 
     def token(self, integration: dict) -> str:
+        if self.config.local_integration_key:
+            from app.core.local_credentials import decrypt
+
+            return decrypt(self.config, integration["encrypted_credentials"])["token"]
         import boto3
 
         raw = boto3.client("kms", region_name=self.config.aws_region).decrypt(

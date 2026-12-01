@@ -24,11 +24,14 @@ class Runtime:
             self.storage = LocalStorage(config.storage_dir)
         else:
             self.adapters = RealAdapters(config, self.engine, telemetry=self.telemetry)
-            if not config.s3_bucket or not config.kms_key_id:
-                raise RuntimeError("S3_BUCKET/KMS_KEY_ID 설정 필요")
-            self.storage = S3Storage(
-                config.s3_bucket, config.kms_key_id, config.aws_region
-            )
+            if config.local_integration_key:
+                self.storage = LocalStorage(config.storage_dir)
+            else:
+                if not config.s3_bucket or not config.kms_key_id:
+                    raise RuntimeError("S3_BUCKET/KMS_KEY_ID 설정 필요")
+                self.storage = S3Storage(
+                    config.s3_bucket, config.kms_key_id, config.aws_region
+                )
         use_memory_index = config.document_index_backend == "memory" or (
             config.document_index_backend == "auto"
             and config.use_test_adapters
