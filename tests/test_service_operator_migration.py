@@ -1,6 +1,10 @@
 """서비스 운영 권한과 개인 AI 사용량의 PostgreSQL 계약."""
 
+import importlib.util
+import subprocess
+import sys
 from datetime import timedelta
+from pathlib import Path
 from types import SimpleNamespace
 from uuid import uuid4
 
@@ -14,9 +18,55 @@ from app.modules.lifecycle.team_purge import process_due
 from app.modules.workflow.jobs import claim_job
 from app.modules.workflow.retention import RETENTION
 from app.modules.workflow.service import register_job
+from app.platform.database import store
 from app.platform.database.schema import metadata
 from app.platform.database.store import UnitOfWork, create_engine
 from scripts.seed import seed
+
+
+def _assert_postgres_constraints_and_indexes(engine) -> None:
+    """같은 PostgreSQL에서 생성한 기대 스키마와 실제 정의를 비교한다."""
+    schema_path = Path(__file__).parents[1] / "app/platform/database/schema.py"
+    schema_spec = importlib.util.spec_from_file_location(
+        "fresh_expected_schema", schema_path
+    )
+    expected = importlib.util.module_from_spec(schema_spec)
+    schema_spec.loader.exec_module(expected)
+    expected_schema = "haejwo_expected_" + uuid4().hex
+    with engine.begin() as connection:
+        actual_schema = connection.execute(
+            sa.text("SELECT current_schema()")
+        ).scalar_one()
+        connection.execute(sa.text(f'CREATE SCHEMA "{expected_schema}"'))
+        try:
+            connection.execute(sa.text(f'SET LOCAL search_path TO "{expected_schema}"'))
+            expected.metadata.create_all(connection)
+            inspector = sa.inspect(connection)
+            for name in expected.metadata.tables:
+                assert inspector.has_table(name, schema=expected_schema), name
+
+                def checks(schema):
+                    return {
+                        item["name"]: item["sqltext"]
+                        for item in inspector.get_check_constraints(name, schema=schema)
+                    }
+
+                assert checks(actual_schema) == checks(expected_schema), name
+
+                def indexes(schema):
+                    return {
+                        item["name"]: (
+                            item["column_names"],
+                            item["unique"],
+                            item.get("expressions"),
+                            item.get("dialect_options"),
+                        )
+                        for item in inspector.get_indexes(name, schema=schema)
+                    }
+
+                assert indexes(actual_schema) == indexes(expected_schema), name
+        finally:
+            connection.execute(sa.text(f'DROP SCHEMA "{expected_schema}" CASCADE'))
 
 
 def test_서비스_운영_권한과_개인_사용량_귀속의_DB_계약():
@@ -40,72 +90,91 @@ def test_기존_시도의_확인된_소유자만_귀속하고_권한_제약을_�
     postgres_database_url, monkeypatch
 ):
     engine = create_engine(postgres_database_url)
-    metadata.create_all(engine)
-    ids = seed(engine)
-    with engine.begin() as connection:
-        u = UnitOfWork(connection)
-        job = register_job(u, "generate_report", ids["author"], ids["author"])
-        attempt = u.add(
-            "job_attempts",
-            job_id=job["id"],
-            recovery_round=0,
-            attempt_no=1,
-            lease_epoch=1,
-            started_at=u.timestamp,
-            usage_state="not_started",
-        )
-        no_reservation = u.add(
-            "job_attempts",
-            job_id=job["id"],
-            recovery_round=0,
-            attempt_no=2,
-            lease_epoch=2,
-            started_at=u.timestamp,
-        )
-        old_job = register_job(u, "check_report", ids["author"], ids["author"])
-        unknown = u.add(
-            "job_attempts",
-            job_id=old_job["id"],
-            recovery_round=0,
-            attempt_no=1,
-            lease_epoch=1,
-            started_at=u.timestamp,
-            usage_state="not_started",
-        )
-        u.change(
-            "jobs", {"id": old_job["id"]}, expires_at=u.timestamp - timedelta(seconds=1)
-        )
-        RETENTION.minimize(u, "jobs", {"id": old_job["id"]}, independent=True)
-        ordinary_job = register_job(u, "track_document", ids["author"], ids["author"])
-        ordinary = u.add(
-            "job_attempts",
-            job_id=ordinary_job["id"],
-            recovery_round=0,
-            attempt_no=1,
-            lease_epoch=1,
-            started_at=u.timestamp,
-        )
-        connection.execute(sa.text("DROP TABLE service_operator_grants"))
-        connection.execute(
-            sa.text("ALTER TABLE job_attempts DROP COLUMN usage_user_id")
-        )
-        connection.execute(
-            sa.text(
-                "CREATE TABLE alembic_version (version_num VARCHAR(32) PRIMARY KEY)"
-            )
-        )
-        connection.execute(
-            sa.text(
-                "INSERT INTO alembic_version VALUES ('0012_document_tracking_success')"
-            )
-        )
-
+    # 기존 0001은 실행 시점의 metadata를 사용한다. dev 6881669의 스키마를
+    # 고정해 실제 0012까지의 마이그레이션을 실행한다.
+    snapshot_path = Path(__file__).parent / "fixtures/migration_0012/schema.py"
+    spec = importlib.util.spec_from_file_location(
+        "historical_schema_0012", snapshot_path
+    )
+    historical_schema = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(historical_schema)
     monkeypatch.setenv("DATABASE_URL", postgres_database_url)
+    with monkeypatch.context() as historical:
+        historical.setitem(
+            sys.modules, "app.platform.database.schema", historical_schema
+        )
+        historical.setattr(store, "metadata", historical_schema.metadata)
+        command.upgrade(AlembicConfig("alembic.ini"), "0012_document_tracking_success")
+        inspector = sa.inspect(engine)
+        assert not inspector.has_table("service_operator_grants")
+        assert "usage_user_id" not in {
+            column["name"] for column in inspector.get_columns("job_attempts")
+        }
+        ids = seed(engine)
+        with engine.begin() as connection:
+            u = UnitOfWork(connection)
+            job = register_job(u, "generate_report", ids["author"], ids["author"])
+            attempt = u.add(
+                "job_attempts",
+                job_id=job["id"],
+                recovery_round=0,
+                attempt_no=1,
+                lease_epoch=1,
+                started_at=u.timestamp,
+                usage_state="not_started",
+            )
+            no_reservation = u.add(
+                "job_attempts",
+                job_id=job["id"],
+                recovery_round=0,
+                attempt_no=2,
+                lease_epoch=2,
+                started_at=u.timestamp,
+            )
+            old_job = register_job(u, "check_report", ids["author"], ids["author"])
+            unknown = u.add(
+                "job_attempts",
+                job_id=old_job["id"],
+                recovery_round=0,
+                attempt_no=1,
+                lease_epoch=1,
+                started_at=u.timestamp,
+                usage_state="not_started",
+            )
+            u.change(
+                "jobs",
+                {"id": old_job["id"]},
+                expires_at=u.timestamp - timedelta(seconds=1),
+            )
+            RETENTION.minimize(u, "jobs", {"id": old_job["id"]}, independent=True)
+            ordinary_job = register_job(
+                u, "track_document", ids["author"], ids["author"]
+            )
+            ordinary = u.add(
+                "job_attempts",
+                job_id=ordinary_job["id"],
+                recovery_round=0,
+                attempt_no=1,
+                lease_epoch=1,
+                started_at=u.timestamp,
+            )
+            original_user = u.get("users", ids["author"])
+            original_job = u.get("jobs", job["id"])
+            original_attempt = u.get("job_attempts", attempt["id"])
+
     command.upgrade(AlembicConfig("alembic.ini"), "0013_service_operator_grants")
+    _assert_postgres_constraints_and_indexes(engine)
     assert "ix_job_attempts_usage_user_id" in {
         index["name"] for index in sa.inspect(engine).get_indexes("job_attempts")
     }
     with engine.begin() as connection:
+        u = UnitOfWork(connection)
+        assert u.get("users", ids["author"]) == original_user
+        assert u.get("jobs", job["id"]) == original_job
+        preserved_attempt = u.get("job_attempts", attempt["id"])
+        assert {
+            key: preserved_attempt[key] for key in original_attempt
+        } == original_attempt
         for owned in (attempt, no_reservation):
             owner = connection.execute(
                 sa.text("SELECT usage_user_id FROM job_attempts WHERE id = :id"),
@@ -155,8 +224,11 @@ def test_빈_DB_마이그레이션_결과가_현재_스키마와_일치한다(
     postgres_database_url, monkeypatch
 ):
     monkeypatch.setenv("DATABASE_URL", postgres_database_url)
-    command.upgrade(AlembicConfig("alembic.ini"), "head")
+    # 기존 마이그레이션의 DDL 컴파일이 프로세스 전역 metadata를 바꾸므로
+    # 빈 DB 이력은 별도 프로세스에서 실행해 다른 테스트에 영향을 주지 않는다.
+    subprocess.run([sys.executable, "-m", "alembic", "upgrade", "head"], check=True)
     engine = create_engine(postgres_database_url)
+    _assert_postgres_constraints_and_indexes(engine)
     inspector = sa.inspect(engine)
     assert set(inspector.get_table_names()) - {"alembic_version"} == set(
         metadata.tables

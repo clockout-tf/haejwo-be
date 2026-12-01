@@ -2,11 +2,13 @@
 
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
+from threading import Event
 from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
 
+from app import main as app_main
 from app.bootstrap import Runtime
 from app.core.config import Config
 from app.main import create_app
@@ -625,3 +627,225 @@ def test_감사기록을저장하지못하면_팀생성도롤백한다(ops_case,
             if row["name"] == "감사 실패"
         ]
         assert u.one("org_memberships", user_id=ids["one"], live=False) is None
+
+
+def test_감사기록실패시_민감조회응답을반환하지않는다(ops_case, monkeypatch):
+    client, runtime, config, ids, sessions = ops_case
+    _login(client, config, sessions["operator"])
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        u.change("users", {"id": ids["one"]}, email="private-audit@example.test")
+        u.add(
+            "storage_usage",
+            owner_id=ids["one"],
+            used_bytes=7654321,
+            reserved_bytes=123,
+        )
+        end = u.timestamp - timedelta(seconds=1)
+        start = end - timedelta(hours=1)
+        _usage_attempt(
+            u,
+            owner_id=ids["one"],
+            user_id=ids["one"],
+            started_at=start + timedelta(minutes=1),
+            usage_state="confirmed",
+            input_tokens=765432,
+            output_tokens=123456,
+            actual_cost=987654,
+        )
+
+    def fail_audit(*args, **kwargs):
+        raise RuntimeError("audit unavailable")
+
+    monkeypatch.setattr(service_ops, "audit", fail_audit)
+    responses = [
+        client.get(
+            f"/api/v1/ops/users/{ids['one']}/ai-usage",
+            params={"period_start": start.isoformat(), "period_end": end.isoformat()},
+        ),
+        client.get(
+            "/api/v1/ops/usage",
+            params={"scope": "user", "user_id": ids["one"]},
+        ),
+        client.post(
+            "/api/v1/ops/users/lookup",
+            json={"email": "private-audit@example.test"},
+            headers=_headers(config, sessions["operator"], mutation=True),
+        ),
+    ]
+
+    assert [response.status_code for response in responses] == [500, 500, 500]
+    assert all(
+        response.json()["error"]["code"] == "INTERNAL_ERROR" for response in responses
+    )
+    assert all(
+        marker not in response.text
+        for response in responses
+        for marker in (
+            ids["one"],
+            "private-audit@example.test",
+            "7654321",
+            "765432",
+            "987654",
+        )
+    )
+
+
+def test_서비스관리자는_자기팀소속을변경할수없다(ops_case):
+    client, runtime, config, ids, sessions = ops_case
+    _login(client, config, sessions["operator"])
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        team = u.add(
+            "organizations",
+            name="운영자 소속",
+            retired_at=None,
+            purge_due_at=None,
+            revision=1,
+        )
+        u.add(
+            "org_memberships",
+            org_id=team["id"],
+            user_id=ids["operator"],
+            active=True,
+            is_admin=True,
+        )
+
+    response = client.put(
+        f"/api/v1/ops/teams/{team['id']}/members/{ids['operator']}",
+        json={
+            "expected_revision": 1,
+            "expected_state": "admin",
+            "state": "inactive",
+        },
+        headers={
+            **_headers(config, sessions["operator"], mutation=True),
+            "idempotency-key": str(uuid4()),
+        },
+    )
+
+    assert response.status_code == 409
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        membership = u.one(
+            "org_memberships", org_id=team["id"], user_id=ids["operator"]
+        )
+        assert membership["active"] is True
+        assert membership["is_admin"] is True
+        assert u.get("organizations", team["id"])["revision"] == 1
+
+
+@pytest.mark.parametrize("desired", ["member", "inactive"])
+def test_마지막활성팀관리자는_제거하거나강등할수없다(ops_case, desired):
+    client, runtime, config, ids, sessions = ops_case
+    _login(client, config, sessions["operator"])
+    created = client.post(
+        "/api/v1/ops/teams",
+        json={"name": "마지막 관리자", "initial_admin_user_id": ids["one"]},
+        headers={
+            **_headers(config, sessions["operator"], mutation=True),
+            "idempotency-key": str(uuid4()),
+        },
+    )
+    assert created.status_code == 201, created.text
+    team = created.json()["data"]
+
+    response = client.put(
+        f"/api/v1/ops/teams/{team['id']}/members/{ids['one']}",
+        json={
+            "expected_revision": team["revision"],
+            "expected_state": "admin",
+            "state": desired,
+        },
+        headers={
+            **_headers(config, sessions["operator"], mutation=True),
+            "idempotency-key": str(uuid4()),
+        },
+    )
+
+    assert response.status_code == 409
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        membership = u.one("org_memberships", org_id=team["id"], user_id=ids["one"])
+        assert membership["active"] is True
+        assert membership["is_admin"] is True
+        assert u.get("organizations", team["id"])["revision"] == team["revision"]
+
+
+def test_팀관리자만으로는_서비스운영API를호출할수없다(ops_case):
+    client, runtime, config, ids, sessions = ops_case
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        team = u.add(
+            "organizations",
+            name="팀 관리자 권한만",
+            retired_at=None,
+            purge_due_at=None,
+            revision=1,
+        )
+        u.add(
+            "org_memberships",
+            org_id=team["id"],
+            user_id=ids["outsider"],
+            active=True,
+            is_admin=True,
+        )
+    _login(client, config, sessions["outsider"])
+
+    response = client.get("/api/v1/ops/teams")
+
+    assert response.status_code == 403
+    assert response.json()["error"]["code"] == "ACCESS_DENIED"
+    with runtime.engine.begin() as connection:
+        assert (
+            UnitOfWork(connection).get("organizations", team["id"])["retired_at"]
+            is None
+        )
+
+
+def test_권한회수와_운영변경이경합하면_회수후변경을확정하지않는다(
+    ops_case, monkeypatch
+):
+    client, runtime, config, ids, sessions = ops_case
+    monkeypatch.setenv("DATABASE_URL", str(runtime.config.database_url))
+    _login(client, config, sessions["operator"])
+    authenticated = Event()
+    continue_request = Event()
+    original_authenticate = app_main.authenticate_request
+    auth_calls = 0
+
+    def pause_after_initial_auth(u, cookie, expected_user):
+        nonlocal auth_calls
+        user = original_authenticate(u, cookie, expected_user)
+        auth_calls += 1
+        if auth_calls == 1:
+            authenticated.set()
+            assert continue_request.wait(timeout=10)
+        return user
+
+    monkeypatch.setattr(app_main, "authenticate_request", pause_after_initial_auth)
+    with ThreadPoolExecutor(max_workers=1) as executor:
+        future = executor.submit(
+            client.post,
+            "/api/v1/ops/teams",
+            json={"name": "회수 경합 대상", "initial_admin_user_id": ids["one"]},
+            headers={
+                **_headers(config, sessions["operator"], mutation=True),
+                "idempotency-key": str(uuid4()),
+            },
+        )
+        assert authenticated.wait(timeout=10)
+        change_grant("revoke", ids["operator"])
+        continue_request.set()
+        response = future.result(timeout=10)
+
+    assert response.status_code == 403
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        assert not [
+            team
+            for team in u.rows("organizations", live=False)
+            if team["name"] == "회수 경합 대상"
+        ]
+        grant = u.one("service_operator_grants", user_id=ids["operator"], live=False)
+        assert grant["revoked_at"] is not None

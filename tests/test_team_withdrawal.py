@@ -1137,10 +1137,11 @@ def test_인증되지_않은_팀_백업_요청은_차단하고_감사한다(data
         audit = u.one(
             "service_operator_audit_events",
             action="team_backup_export",
-            target_id=org_id,
         )
         assert audit["outcome"] == "denied"
         assert audit["actor_kind"] == "unauthenticated"
+        assert audit["target_kind"] is None
+        assert audit["target_id"] is None
 
 
 def test_기존_postgresql_팀_데이터를_보존하며_마이그레이션한다(database):
