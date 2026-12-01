@@ -43,7 +43,7 @@ from app.modules.workflow import (
     reserve_dispatch_jobs,
     success,
 )
-from app.platform.database.store import UnitOfWork, run_db_transaction, utc
+from app.platform.database.store import UnitOfWork, run_uow_transaction, utc
 from app.use_cases.delivery_flow import finalize_send
 from app.use_cases.review_flow import finish_outputs, output_review_inputs
 from app.workers.reconciliation import reconcile_due
@@ -64,21 +64,15 @@ def ai_budget_role(job_kind: str) -> Literal["review", "generation"]:
 
 
 def reserve_dispatch(runtime: Runtime) -> list[str]:
-    return run_db_transaction(
-        runtime.engine, lambda conn: reserve_dispatch_jobs(UnitOfWork(conn))
-    )
+    return run_uow_transaction(runtime.engine, reserve_dispatch_jobs)
 
 
 def mark_published(runtime: Runtime, job_id: str) -> None:
-    return run_db_transaction(
-        runtime.engine, lambda conn: mark_job_published(UnitOfWork(conn), job_id)
-    )
+    return run_uow_transaction(runtime.engine, lambda u: mark_job_published(u, job_id))
 
 
 def claim(runtime: Runtime, job_id: str, worker: str) -> dict[str, Any] | None:
-    return run_db_transaction(
-        runtime.engine, lambda conn: claim_job(UnitOfWork(conn), job_id, worker)
-    )
+    return run_uow_transaction(runtime.engine, lambda u: claim_job(u, job_id, worker))
 
 
 def update_failure_target(
@@ -126,15 +120,14 @@ def update_failure_target(
 
 
 def fail(runtime: Runtime, j: dict[str, Any], error: AppError) -> None:
-    def commit_failure(conn):
-        u = UnitOfWork(conn)
+    def commit_failure(u: UnitOfWork):
         failure = fail_job(
             u, j, error, use_test_adapters=runtime.config.use_test_adapters
         )
         if failure:
             update_failure_target(u, *failure)
 
-    return run_db_transaction(runtime.engine, commit_failure)
+    return run_uow_transaction(runtime.engine, commit_failure)
 
 
 def execute(
@@ -363,8 +356,7 @@ def recover(runtime: Runtime) -> None:
 
     process_due_team_purges(runtime)
 
-    def maintain(conn):
-        u = UnitOfWork(conn)
+    def maintain(u: UnitOfWork):
         # A single bounded internal sweep can touch many owners. Lock users
         # in ID order before jobs, reports, references or state bumps.
         u.lock_users(*(row["id"] for row in u.rows("users", live=False)))
@@ -391,7 +383,7 @@ def recover(runtime: Runtime) -> None:
 
         queue_pending(u)
 
-    run_db_transaction(runtime.engine, maintain)
+    run_uow_transaction(runtime.engine, maintain)
     from app.modules.lifecycle.purge import purge_pending_blobs
 
     purge_pending_blobs(runtime)

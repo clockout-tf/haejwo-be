@@ -107,6 +107,60 @@ def database(postgres_database_url):
         engine.dispose()
 
 
+def test_업무_트랜잭션은_격리_수준과_변경을_함께_관리한다(database):
+    from app.platform.database.store import run_uow_transaction
+
+    def action(u):
+        isolation = u.connection.exec_driver_sql(
+            "SHOW transaction_isolation"
+        ).scalar_one()
+        u.connection.exec_driver_sql(
+            "UPDATE issue10_rows SET value = value + 1 WHERE id = 1"
+        )
+        return isolation
+
+    assert (
+        run_uow_transaction(database, action, repeatable_read=True) == "repeatable read"
+    )
+    with database.connect() as connection:
+        assert (
+            connection.exec_driver_sql(
+                "SELECT value FROM issue10_rows WHERE id = 1"
+            ).scalar_one()
+            == 1
+        )
+
+
+def test_업무_트랜잭션_재시도는_변경을_되돌리고_격리_수준을_유지한다(database):
+    from app.platform.database.store import run_uow_transaction
+
+    isolations = []
+
+    def action(u):
+        isolations.append(
+            u.connection.exec_driver_sql("SHOW transaction_isolation").scalar_one()
+        )
+        u.connection.exec_driver_sql(
+            "UPDATE issue10_rows SET value = value + 1 WHERE id = 1"
+        )
+        if len(isolations) == 1:
+            u.connection.exec_driver_sql(
+                "DO $$ BEGIN RAISE EXCEPTION '재시도 검증' "
+                "USING ERRCODE = '40001'; END $$"
+            )
+
+    run_uow_transaction(database, action, repeatable_read=True)
+
+    assert isolations == ["repeatable read", "repeatable read"]
+    with database.connect() as connection:
+        assert (
+            connection.exec_driver_sql(
+                "SELECT value FROM issue10_rows WHERE id = 1"
+            ).scalar_one()
+            == 1
+        )
+
+
 @pytest.mark.parametrize("sqlstate", ["40P01", "40001"])
 def test_허용된_postgresql_오류는_실패한_트랜잭션을_롤백하고_재시도한다(
     database, sqlstate

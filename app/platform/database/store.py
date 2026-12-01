@@ -1,6 +1,6 @@
 from collections.abc import Callable
 from datetime import datetime, timedelta, timezone
-from typing import Any
+from typing import Any, TypeVar
 from uuid import uuid4
 
 import sqlalchemy as sa
@@ -9,6 +9,8 @@ from sqlalchemy.engine import Connection, Engine
 
 from app.core.exceptions import require
 from app.platform.database.schema import metadata
+
+T = TypeVar("T")
 
 
 def now() -> datetime:
@@ -62,6 +64,28 @@ def run_db_transaction(
             ):
                 raise
             sleep(0.025 * (attempt + 1))
+
+
+def run_uow_transaction(
+    engine: Engine,
+    action: Callable[["UnitOfWork"], T],
+    *,
+    retry: bool = True,
+    repeatable_read: bool = False,
+) -> T:
+    """업무 작업을 하나의 DB 트랜잭션에서 실행한다.
+
+    재시도할 수 있으므로 콜백에는 외부 효과를 포함하지 않는다.
+    """
+
+    def execute(connection: Connection) -> T:
+        if repeatable_read and connection.dialect.name == "postgresql":
+            connection.exec_driver_sql(
+                "SET TRANSACTION ISOLATION LEVEL REPEATABLE READ"
+            )
+        return action(UnitOfWork(connection))
+
+    return run_db_transaction(engine, execute, retry=retry)
 
 
 class UnitOfWork:
