@@ -187,6 +187,9 @@ def claim_job(u: UnitOfWork, job_id: str, worker: str) -> dict | None:
         attempt_no=attempt,
         lease_epoch=epoch,
         started_at=u.timestamp,
+        usage_user_id=j["owner_id"]
+        if j["kind"] in {"generate_report", "check_report"}
+        else None,
     )
     return {**u.get("jobs", job_id), "attempt_id": att["id"]}
 

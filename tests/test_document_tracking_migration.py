@@ -285,7 +285,7 @@ def test_0012는_현재문서에연결된최종성공시도만_마지막성공�
         )
 
     monkeypatch.setenv("DATABASE_URL", postgres_database_url)
-    command.upgrade(AlembicConfig("alembic.ini"), "head")
+    command.upgrade(AlembicConfig("alembic.ini"), "0012_document_tracking_success")
 
     with engine.begin() as connection:
         u = UnitOfWork(connection)

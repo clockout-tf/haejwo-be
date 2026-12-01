@@ -335,6 +335,13 @@ def withdraw(u: UnitOfWork, runtime: Any, actor: str) -> None:
         "service_operator_audit_events", actor_id=actor, live=False, lock=True
     ):
         u.remove("service_operator_audit_events", id=event["id"])
+    for target_kind in ("user", "grant"):
+        u.change(
+            "service_operator_audit_events",
+            {"target_kind": target_kind, "target_id": actor},
+            target_kind=None,
+            target_id=None,
+        )
     selected = expand(u, [("users", user)])
     purge_rows(u, runtime, selected, independent=False)
     record_minimum_audit(u, "account_withdrawal", "succeeded")
