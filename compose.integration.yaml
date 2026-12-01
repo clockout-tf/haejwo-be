@@ -1,0 +1,125 @@
+# 실제 연동 검증 전용. 운영 이미지와 별도 테스트 DB·저장소를 사용한다.
+x-app: &app
+  image: haejwo-integration-runtime:local
+  build:
+    context: .
+    target: runtime
+    args:
+      INSTALL_DEV: 0
+      INSTALL_MODELS: 1
+  environment:
+    APP_ENV: development
+    USE_TEST_ADAPTERS: "false"
+    COOKIE_SECURE: "true"
+    DATABASE_URL: postgresql+psycopg://integration:integration-only@postgres:5432/integration
+    REDIS_URL: redis://redis:6379/0
+    ELASTICSEARCH_URL: http://elasticsearch:9200
+    ORIGIN: ${INTEGRATION_ORIGIN:?Set the test HTTPS origin}
+    S3_BUCKET: ${INTEGRATION_S3_BUCKET:?Set the test S3 bucket}
+    KMS_KEY_ID: ${INTEGRATION_KMS_KEY_ID:?Set the test KMS key}
+    AWS_REGION: ${INTEGRATION_AWS_REGION:-ap-northeast-2}
+    AWS_SHARED_CREDENTIALS_FILE: /run/secrets/aws_credentials
+    AWS_EC2_METADATA_DISABLED: "true"
+    HF_HOME: /var/cache/haejwo/huggingface
+    XDG_CACHE_HOME: /var/cache/haejwo
+    TORCH_HOME: /var/cache/haejwo/torch
+  secrets:
+    - google_client_id
+    - google_client_secret
+    - slack_client_id
+    - slack_client_secret
+    - session_secret
+    - aws_credentials
+  volumes:
+    - model-cache:/var/cache/haejwo
+  depends_on:
+    postgres:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+    elasticsearch:
+      condition: service_healthy
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+
+services:
+  postgres:
+    image: postgres:18.7
+    environment:
+      POSTGRES_DB: integration
+      POSTGRES_USER: integration
+      POSTGRES_PASSWORD: integration-only
+    volumes: [postgres-data:/var/lib/postgresql]
+    healthcheck:
+      test: [CMD-SHELL, "pg_isready -U integration -d integration"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+  redis:
+    image: redis:8.2.11
+    healthcheck:
+      test: [CMD, redis-cli, ping]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+  elasticsearch:
+    build:
+      context: .
+      dockerfile: docker/elasticsearch.Dockerfile
+    environment:
+      discovery.type: single-node
+      xpack.security.enabled: "false"
+      ES_JAVA_OPTS: -Xms512m -Xmx512m
+    volumes: [search-data:/usr/share/elasticsearch/data]
+    healthcheck:
+      test: [CMD-SHELL, "curl -fsS 'http://localhost:9200/_cluster/health?wait_for_status=yellow&timeout=5s' >/dev/null && curl -fsS http://localhost:9200/_cat/plugins | grep analysis-nori"]
+      interval: 10s
+      timeout: 8s
+      retries: 30
+  migrate:
+    <<: *app
+    command: [alembic, upgrade, head]
+  api:
+    <<: *app
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    ports: ["127.0.0.1:8010:8000"]
+  worker:
+    <<: *app
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    command: [celery, -A, "app.workers.celery_app:celery_app", worker, --loglevel=INFO, --queues, "control,short", --concurrency=2]
+  worker-long:
+    <<: *app
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    command: [celery, -A, "app.workers.celery_app:celery_app", worker, --loglevel=INFO, --queues, long, --concurrency=1]
+  worker-control:
+    <<: *app
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    command: [celery, -A, "app.workers.celery_app:celery_app", worker, --loglevel=INFO, --queues, control, --concurrency=1]
+  beat:
+    <<: *app
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    command: [celery, -A, "app.workers.celery_app:celery_app", beat, --loglevel=INFO, --schedule=/tmp/celerybeat-schedule]
+
+secrets:
+  google_client_id: {file: "${INTEGRATION_SECRETS_DIR:?Set the secret directory}/google_client_id"}
+  google_client_secret: {file: "${INTEGRATION_SECRETS_DIR:?Set the secret directory}/google_client_secret"}
+  slack_client_id: {file: "${INTEGRATION_SECRETS_DIR:?Set the secret directory}/slack_client_id"}
+  slack_client_secret: {file: "${INTEGRATION_SECRETS_DIR:?Set the secret directory}/slack_client_secret"}
+  session_secret: {file: "${INTEGRATION_SECRETS_DIR:?Set the secret directory}/session_secret"}
+  aws_credentials: {file: "${INTEGRATION_SECRETS_DIR:?Set the secret directory}/aws_credentials"}
+volumes:
+  postgres-data: {}
+  search-data: {}
+  model-cache: {}
