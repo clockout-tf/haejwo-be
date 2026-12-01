@@ -1,13 +1,15 @@
 """입력 선택 종료와 전체 준비 게이트를 PostgreSQL에서 검증한다."""
 
-from datetime import timedelta
+from datetime import datetime, timedelta
 from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
 
+from app.core.adapters import JsonObject
 from app.core.exceptions import AppError
 from app.modules.document import service as document
+from app.modules.document.extraction import ExtractedDocument
 from app.modules.workflow import service as workflow
 from app.modules.workflow.pc import claim as claim_pc
 from app.platform.database.schema import metadata
@@ -59,19 +61,28 @@ def input_case(postgres_database_url, tmp_path):
 
 class CollectionAdapter:
     def __init__(self):
-        self.files = []
-        self.collection_error = None
-        self.extraction_error = None
+        self.files: list[JsonObject] = []
+        self.collection_error: AppError | None = None
+        self.extraction_error: AppError | None = None
 
-    def discover(self, *_args):
+    def discover(
+        self,
+        integration: JsonObject,
+        folder: str,
+        start: datetime,
+        end: datetime,
+        title_query: str = "",
+    ) -> list[JsonObject]:
         return self.files
 
-    def collect(self, *_args):
+    def collect(
+        self, integration: JsonObject, folder: str, file_id: str
+    ) -> tuple[bytes, str, str, datetime | None]:
         if self.collection_error:
             raise self.collection_error
         return b"collected input", "source.txt", "text/plain", None
 
-    def extract(self, data, _name, _media):
+    def extract(self, data: bytes, name: str, media: str) -> ExtractedDocument:
         if self.extraction_error:
             raise self.extraction_error
         from app.modules.document.extraction import txt_extract
@@ -82,74 +93,85 @@ class CollectionAdapter:
 @pytest.fixture
 def collection_case(postgres_database_url, tmp_path):
     engine = create_engine(postgres_database_url)
-    metadata.create_all(engine)
-    ids = seed(engine)
-    storage = LocalStorage(tmp_path / "objects")
-    adapter = CollectionAdapter()
-    runtime = SimpleNamespace(
-        engine=engine,
-        adapters=adapter,
-        storage=storage,
-        config=SimpleNamespace(
-            use_test_adapters=True,
-            generation_model="test-generation",
-            review_model="test-review",
-        ),
-        telemetry=Telemetry(
-            SimpleNamespace(app_env="test", otel_exporter_otlp_endpoint="")
-        ),
-        search=SimpleNamespace(),
-        command_key="start",
+    telemetry = Telemetry(
+        SimpleNamespace(app_env="test", otel_exporter_otlp_endpoint="")
     )
-    with engine.begin() as connection:
-        u = UnitOfWork(connection)
-        integration = u.one("integrations", user_id=ids["author"], provider="google")
-        device = u.add(
-            "devices", user_id=ids["author"], last_seen_at=u.timestamp, revoked_at=None
+    try:
+        metadata.create_all(engine)
+        ids = seed(engine)
+        storage = LocalStorage(tmp_path / "objects")
+        adapter = CollectionAdapter()
+        runtime = SimpleNamespace(
+            engine=engine,
+            adapters=adapter,
+            storage=storage,
+            config=SimpleNamespace(
+                use_test_adapters=True,
+                generation_model="test-generation",
+                review_model="test-review",
+            ),
+            telemetry=telemetry,
+            search=SimpleNamespace(),
+            command_key="start",
         )
-        drive_source = u.add(
-            "sources",
-            user_id=ids["author"],
-            kind="drive",
-            purpose="input",
-            integration_id=integration["id"],
-            device_id=None,
-            locator="fixture-folder",
-            status="active",
-        )
-        pc_source = u.add(
-            "sources",
-            user_id=ids["author"],
-            kind="pc",
-            purpose="input",
-            integration_id=None,
-            device_id=device["id"],
-            locator="fixture-pc",
-            status="active",
-        )
-        created = workflow.start(
-            u,
-            ids["author"],
-            {
-                "template_id": ids["template"],
-                "input_modes": ["automatic", "direct"],
-                "source_ids": [drive_source["id"], pc_source["id"]],
-            },
-            {},
-            {},
-            runtime,
-        )
-    yield {
-        "engine": engine,
-        "ids": ids,
-        "runtime": runtime,
-        "integration": integration,
-        "device": device,
-        "drive_source": drive_source,
-        "pc_source": pc_source,
-        **created,
-    }
-    engine.dispose()
+        with engine.begin() as connection:
+            u = UnitOfWork(connection)
+            integration = u.one(
+                "integrations", user_id=ids["author"], provider="google"
+            )
+            device = u.add(
+                "devices",
+                user_id=ids["author"],
+                last_seen_at=u.timestamp,
+                revoked_at=None,
+            )
+            drive_source = u.add(
+                "sources",
+                user_id=ids["author"],
+                kind="drive",
+                purpose="input",
+                integration_id=integration["id"],
+                device_id=None,
+                locator="fixture-folder",
+                status="active",
+            )
+            pc_source = u.add(
+                "sources",
+                user_id=ids["author"],
+                kind="pc",
+                purpose="input",
+                integration_id=None,
+                device_id=device["id"],
+                locator="fixture-pc",
+                status="active",
+            )
+            created = workflow.start(
+                u,
+                ids["author"],
+                {
+                    "template_id": ids["template"],
+                    "input_modes": ["automatic", "direct"],
+                    "source_ids": [drive_source["id"], pc_source["id"]],
+                },
+                {},
+                {},
+                runtime,
+            )
+        yield {
+            "engine": engine,
+            "ids": ids,
+            "runtime": runtime,
+            "integration": integration,
+            "device": device,
+            "drive_source": drive_source,
+            "pc_source": pc_source,
+            **created,
+        }
+    finally:
+        try:
+            telemetry.shutdown()
+        finally:
+            engine.dispose()
 
 
 def _add_input(u, run_id, key, status, version_id=None):
