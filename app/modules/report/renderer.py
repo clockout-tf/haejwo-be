@@ -1,3 +1,4 @@
+import struct
 from io import BytesIO
 from pathlib import Path
 from xml.sax.saxutils import escape
@@ -8,7 +9,7 @@ from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import mm
 from reportlab.pdfbase import pdfmetrics
-from reportlab.pdfbase.ttfonts import TTFont
+from reportlab.pdfbase.ttfonts import TTFError, TTFont
 from reportlab.platypus import (
     LongTable,
     Paragraph,
@@ -44,7 +45,7 @@ class PdfRenderer:
             if not Path(path).is_file():
                 raise OSError
             font = TTFont(name, path)
-        except Exception:
+        except OSError, TTFError, struct.error:
             raise ValueError(
                 f"{setting} 설정의 글꼴 파일을 읽을 수 없습니다."
             ) from None
