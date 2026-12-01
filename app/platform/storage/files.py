@@ -36,6 +36,48 @@ def managed_object(key: str) -> bool:
         return False
 
 
+def service_logical_usage(
+    u: UnitOfWork, owner_ids: set[str] | None = None, *, as_of: datetime | None = None
+) -> dict[str, int]:
+    """조회 시점에 유효한 참조와 업로드 예약의 논리 저장량을 집계한다."""
+    as_of = as_of or u.timestamp
+    refs = u.table("file_refs")
+    blobs = u.table("file_blobs")
+    users = u.table("users")
+    ref_query = (
+        sa.select(sa.func.coalesce(sa.func.sum(blobs.c.size_bytes), 0))
+        .select_from(
+            refs.join(blobs, refs.c.blob_id == blobs.c.id).join(
+                users, users.c.id == refs.c.owner_id
+            )
+        )
+        .where(
+            refs.c.access_state == "active",
+            refs.c.expires_at > as_of,
+            blobs.c.state == "available",
+            users.c.status == "active",
+        )
+    )
+    reservations = u.table("upload_reservations")
+    reservation_query = sa.select(
+        sa.func.coalesce(sa.func.sum(reservations.c.declared_bytes), 0)
+    ).where(
+        reservations.c.status.in_(["reserved", "staged"]),
+        reservations.c.expires_at > as_of,
+    )
+    if owner_ids is not None:
+        if not owner_ids:
+            return {"used_bytes": 0, "reserved_bytes": 0}
+        ref_query = ref_query.where(refs.c.owner_id.in_(owner_ids))
+        reservation_query = reservation_query.where(
+            reservations.c.owner_id.in_(owner_ids)
+        )
+    return {
+        "used_bytes": int(u.connection.execute(ref_query).scalar_one()),
+        "reserved_bytes": int(u.connection.execute(reservation_query).scalar_one()),
+    }
+
+
 def lock_object(u: UnitOfWork, key: str, *, wait: bool = True) -> bool:
     """Protect writes and orphan reconciliation with the same PG lock."""
     if u.connection.dialect.name != "postgresql":

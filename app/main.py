@@ -5,6 +5,7 @@ import logging
 import re
 import secrets
 from contextlib import asynccontextmanager
+from datetime import timedelta
 from typing import Any
 from uuid import UUID
 
@@ -40,6 +41,7 @@ from app.modules.lifecycle import service as lifecycle
 from app.modules.reminder import service as reminder
 from app.modules.report import service as report
 from app.modules.review import service as review
+from app.modules.service_ops import service as service_ops
 from app.modules.settings import service as settings
 from app.modules.transcription import service as transcription
 from app.modules.workflow import pc
@@ -87,12 +89,19 @@ MODULES = [
     evidence,
     reminder,
     lifecycle,
+    service_ops,
 ]
 OPERATIONS = {
     key: value for module in MODULES for key, value in module.OPERATIONS.items()
 }
 PUBLIC = {"startGoogleLogin", "completeGoogleLogin", "getHealth"}
-NO_KEY = PUBLIC | {"logout", "heartbeatDevice", "heartbeatEdit", "exportTeamBackup"}
+NO_KEY = PUBLIC | {
+    "logout",
+    "heartbeatDevice",
+    "heartbeatEdit",
+    "exportTeamBackup",
+    "lookupOpsUser",
+}
 MAX_JSON_BYTES = 2_000_000
 MAX_MULTIPART_BYTES = 51_000_000
 
@@ -125,7 +134,15 @@ def command_digest(body: Any, path: dict[str, Any], query: dict[str, Any]) -> st
         if isinstance(body, dict)
         else canonical(body)
     )
-    return digest({"body": normalized, "path": path, "query": query})
+    return digest(
+        {
+            "body": normalized,
+            "path": path,
+            "query": {
+                key: value for key, value in query.items() if not key.startswith("_")
+            },
+        }
+    )
 
 
 def counts_as_activity(
@@ -265,10 +282,51 @@ def create_app(config: Config | None = None) -> FastAPI:
                 outcome="failed" if status >= 500 else "denied",
             )
 
+    def audit_ops_failure(request, status):
+        operation = request.scope.get("haejwo_operation")
+        if operation not in service_ops.AUDIT_ACTIONS:
+            return
+        with runtime().engine.begin() as conn:
+            u = UnitOfWork(conn)
+            actor = request.scope.get("haejwo_actor_id")
+            if actor and not u.one("users", id=actor):
+                actor = None
+            grant = auth.service_operator_grant(u, actor) if actor else None
+            actor_kind = (
+                "operator"
+                if grant is not None and grant["revoked_at"] is None
+                else "user"
+                if actor
+                else "unauthenticated"
+            )
+            path, query = request.path_params, request.query_params
+            target_kind, target_id = None, None
+            for key, kind in (("org_id", "team"), ("user_id", "user")):
+                raw = path.get(key) or query.get(key)
+                parsed = uuid_value(raw) if raw else None
+                if parsed:
+                    target_kind, target_id = kind, parsed
+                    break
+            if target_kind is None or target_id is None:
+                target_kind, target_id = None, None
+            u.add(
+                "service_operator_audit_events",
+                actor_id=actor,
+                actor_kind=actor_kind,
+                action=service_ops.AUDIT_ACTIONS[operation],
+                target_kind=target_kind,
+                target_id=target_id,
+                request_id=request.scope.get("haejwo_request_id") or request_id(),
+                outcome="denied" if status < 500 else "failed",
+                created_at=u.timestamp,
+                expires_at=u.timestamp + timedelta(days=90),
+            )
+
     @app.exception_handler(AppError)
     async def app_error(request, exc):
         try:
             await run_in_threadpool(audit_backup_failure, request, exc.status)
+            await run_in_threadpool(audit_ops_failure, request, exc.status)
         except Exception:
             exc = AppError("INTERNAL_ERROR", 500, owner="backend")
         request.scope["haejwo_error_code"] = exc.info["code"]
@@ -294,6 +352,7 @@ def create_app(config: Config | None = None) -> FastAPI:
         e = AppError("INTERNAL_ERROR", 500, owner="backend")
         try:
             await run_in_threadpool(audit_backup_failure, request, 500)
+            await run_in_threadpool(audit_ops_failure, request, 500)
         except Exception:
             logging.getLogger("haejwo").error("team backup audit failed")
         return JSONResponse(
@@ -307,7 +366,7 @@ def create_app(config: Config | None = None) -> FastAPI:
         method = request.method
         is_mutation = method not in {"GET", "HEAD"}
         _actor = None
-        req_id = request_id()
+        req_id = request.scope.get("haejwo_request_id") or request_id()
         key = request.headers.get("Idempotency-Key", "")
         binding_name = (
             "haejwo_test_oauth"
@@ -431,11 +490,19 @@ def create_app(config: Config | None = None) -> FastAPI:
                         )
 
             def commit_request(conn):
+                if (
+                    op in service_ops.AUDIT_ACTIONS
+                    and conn.dialect.name == "postgresql"
+                ):
+                    conn.exec_driver_sql(
+                        "SET TRANSACTION ISOLATION LEVEL REPEATABLE READ"
+                    )
                 u = UnitOfWork(conn)
                 actor = None
                 if op not in PUBLIC:
                     user = authenticate_request(u, cookie, expected_user)
                     actor = user["id"]
+                    request.scope["haejwo_actor_id"] = actor
                     if op == "getRequest":
                         # An authenticated detail retrieval is an opportunity,
                         # not a confirmation.
@@ -455,22 +522,36 @@ def create_app(config: Config | None = None) -> FastAPI:
                             403,
                         )
                         participants = None
-                        if op in review_flow.REVIEW_MUTATIONS:
+                        if op in service_ops.MUTATIONS:
+                            participants = auth.service_operator_mutation_users(
+                                u, actor, op, body, path
+                            )
+                            query["_locked_user_ids"] = participants
+                        elif op in review_flow.REVIEW_MUTATIONS:
                             participants = review_flow.mutation_users(
                                 u, actor, op, body, path
                             )
+                        if participants is not None:
                             u.lock_users(*participants)
                         u.get("users", actor, lock=True)
                         # 잠금을 기다리는 사이 세션이 만료되거나 회수될 수 있다.
                         u.timestamp = u.clock()
                         authenticate_request(u, cookie, expected_user)
                         if participants is not None:
+                            current_participants = (
+                                auth.service_operator_mutation_users(
+                                    u, actor, op, body, path
+                                )
+                                if op in service_ops.MUTATIONS
+                                else review_flow.mutation_users(
+                                    u, actor, op, body, path
+                                )
+                            )
                             require(
-                                review_flow.mutation_users(u, actor, op, body, path)
-                                <= participants,
+                                set(current_participants) <= set(participants),
                                 "INVALID_STATE",
                                 409,
-                                "검토 관계가 변경되었습니다. 다시 시도하세요.",
+                                "변경 대상이 바뀌었습니다. 다시 시도하세요.",
                             )
                 record = None
                 request_digest = None
@@ -578,7 +659,11 @@ def create_app(config: Config | None = None) -> FastAPI:
                     finally:
                         COMMAND_KEY.reset(token)
                     if is_mutation and actor:
-                        if op not in {"heartbeatDevice", "heartbeatEdit"}:
+                        if op not in {
+                            "heartbeatDevice",
+                            "heartbeatEdit",
+                            "lookupOpsUser",
+                        }:
                             u.bump(actor)
                         if counts_as_activity(u, op, body, path):
                             touch_session(u, cookie)
@@ -683,8 +768,10 @@ def create_app(config: Config | None = None) -> FastAPI:
 
         async def endpoint(request: Request):
             request.scope["haejwo_operation"] = op
+            request.scope["haejwo_request_id"] = request_id()
             path = dict(request.path_params)
             query = dict(request.query_params)
+            query["_request_id"] = request.scope["haejwo_request_id"]
             for key, value in path.items():
                 if key.endswith("_id"):
                     try:

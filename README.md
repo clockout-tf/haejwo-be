@@ -116,6 +116,15 @@ DB 테스트는 `127.0.0.1`의 `haejwo_test` 데이터베이스만 허용합니�
 - 작업 브랜치에서 `dev`로 보내는 PR은 스쿼시 병합합니다.
 - `dev`에서 운영 브랜치 `main`으로 보내는 PR은 커밋 병합합니다.
 
+## 서비스 관리자 권한
+
+서비스 관리자 권한은 웹 API에서 부여하거나 회수하지 않습니다. 배포 담당자만 데이터베이스 연결 권한이 제한된 배포 환경에서 아래 명령을 실행합니다. 권한 변경과 감사 기록은 같은 데이터베이스 트랜잭션에 저장됩니다. 이메일이나 이름 대신 가입자 UUID를 사용하며, 명령은 자격증명이나 연결 주소를 출력하지 않습니다.
+
+```sh
+uv run python scripts/manage_service_operator.py grant USER_UUID
+uv run python scripts/manage_service_operator.py revoke USER_UUID
+```
+
 ## 운영 배포
 
 `compose.production.yaml`은 운영용 구성입니다. 기본 `compose.yaml`과 테스트 로그인, 가상 계정, 테스트 비밀키를 운영에 사용하지 마세요. 운영 이미지를 별도 태그로 빌드하고, 백엔드와 프런트엔드가 공유할 외부 Docker 네트워크를 준비하세요. HTTPS 종료와 공개 도메인 연결은 별도 인그레스에서 처리합니다. 백엔드 API 포트는 로컬 호스트에만 바인딩됩니다.
