@@ -41,7 +41,7 @@ def test_최신_api_계약에서_미구현_운영_경로는_공개하지_않는�
         if "operationId" in operation
     }
 
-    assert spec["info"]["version"] == "1.11.1"
+    assert spec["info"]["version"] == "1.12.0"
     assert (
         "getOpsUserAiUsage"
         == CONTRACT["paths"]["/ops/users/{user_id}/ai-usage"]["get"]["operationId"]
@@ -81,6 +81,35 @@ def test_실제_api_경로와_http_메서드는_공개된_openapi와_일치한�
         and operation["operationId"] in OPERATIONS.keys() | {"logout", "streamEvents"}
     }
     assert registered == published == source_implemented
+
+
+def test_저장량_계약은_다중_팀_사용량과_미확인_물리_용량을_구분한다():
+    size = {"used_bytes": 100, "reserved_bytes": 20}
+    team = {
+        "scope": "team",
+        "as_of": "2026-12-01T12:00:00Z",
+        "org_id": str(uuid4()),
+        "single_team": size,
+        "multi_team": size,
+    }
+    service = {
+        "scope": "service",
+        "as_of": "2026-12-01T12:00:00Z",
+        "storage": size,
+        "physical": {"status": "unavailable", "bytes": None, "as_of": None},
+    }
+
+    validate(SCHEMAS["OpsUsage"], team)
+    validate(SCHEMAS["OpsUsage"], service)
+    with pytest.raises(AppError):
+        validate(
+            SCHEMAS["OpsUsage"], {k: v for k, v in team.items() if k != "multi_team"}
+        )
+    with pytest.raises(AppError):
+        validate(
+            SCHEMAS["OpsUsage"],
+            {**service, "physical": {**service["physical"], "bytes": 0}},
+        )
 
 
 def test_문서_추적_사유와_성공_시각은_응답에만_포함된다():

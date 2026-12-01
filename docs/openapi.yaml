@@ -1,13 +1,13 @@
 openapi: 3.1.0
 info:
   title: 해줘 API 계약
-  version: 1.11.1
-  description: 개인별 AI 사용량과 팀별 저장량을 구분한 HTTP 설계 계약. 총 133 operation. 운영 API의 구현·런타임 인수 검증은 미완료다.
+  version: 1.12.0
+  description: 개인별 AI 사용량과 서비스·개인 저장량 및 팀 필터를 구분한 HTTP 설계 계약. 총 133 operation. 운영 API의 구현·런타임 인수 검증은 미완료다.
   x-document-info:
-    current_version: 1.11.1
+    current_version: 1.12.0
     updated_at: '2026-12-01'
     responsibility: HTTP 기계 판독 계약
-    basis: 상세 기능 · 유스케이스 · 시스템 구조도 · API v1.13 · ADR-018
+    basis: 상세 기능 · 유스케이스 · 시스템 구조도 · API v1.14 · ADR-018/019
     status: 현행 설계 기준
 servers:
 - url: /api/v1
@@ -9989,24 +9989,37 @@ paths:
       x-ui-error-action: 사용자와 기간, 서비스 관리자 권한 및 운영 감사 상태를 확인한다.
   /ops/usage:
     get:
-      x-ui-refresh-policy: 최초 진입·화면 새로고침·브라우저 새로고침 시 요청한다. 팀 변경은 다음 새로고침에 적용하고 주기적 자동 조회는 하지 않는다.
+      x-ui-refresh-policy: 최초 진입·화면 새로고침·브라우저 새로고침 시 요청한다. 대상 변경은 다음 새로고침에 적용하고 주기적 자동 조회는 하지 않는다.
       tags:
       - 서비스 운영 관리
-      summary: 팀별 저장소 사용량 조회
-      description: '활성 세션과 독립 서비스 관리자 권한을 검사한다. org_id 생략은 최초 미귀속 저장 기록만 의미한다. 존재하지 않는 팀은 404다. 저장량은 as_of 시각의 유효 논리 참조와 예약을 기준으로 한다. retired 팀은 purge_due_at까지 조회하며 정리 후 purged 귀속은 팀·미귀속 집계에서 제외한다. 조회·거절을 감사하고 감사 실패 시 응답하지 않는다.'
+      summary: 서비스·개인 저장량 및 팀 필터 조회
+      description: '활성 세션과 독립 서비스 관리자 권한을 검사한다. service는 전체 논리 사용량 및 별도 S3 물리 사용량, user는 개인 논리 사용량, team은 조회 시점의 활성 구성원을 단일·다중 소속으로 나눈 논리 사용량이다. user는 user_id, team은 org_id가 필요하며 다른 범위의 ID 또는 누락은 422다. 비활성·없는 팀과 사용자는 404다. 물리 사용량을 확인하지 못하면 unavailable과 null을 반환한다. 다중 소속 사용자는 여러 팀 필터에 표시될 수 있어 팀 간 수치를 합산하지 않는다. 조회·거절을 감사하고 감사 실패 시 응답하지 않는다.'
       operationId: getOpsUsage
       parameters:
       - $ref: '#/components/parameters/HeaderExpectedUser'
+      - name: scope
+        in: query
+        required: true
+        schema:
+          type: string
+          enum: [service, user, team]
+      - name: user_id
+        in: query
+        required: false
+        schema:
+          type: string
+          format: uuid
+        description: scope=user에서만 필수
       - name: org_id
         in: query
         required: false
         schema:
           type: string
           format: uuid
-        description: 팀 ID; 생략하면 미귀속 그룹만 조회
+        description: scope=team에서만 필수
       responses:
         '200':
-          description: 운영 조회 또는 변경 확정
+          description: 서비스·개인 저장량 또는 현재 소속 팀 필터
           content:
             application/json:
               schema:
@@ -15804,27 +15817,51 @@ components:
           $ref: '#/components/schemas/OpsAiUsage'
       required: [user_id, period_start, period_end, as_of, coverage, ai]
       additionalProperties: false
+    OpsPhysicalStorage:
+      description: S3 실측 물리 바이트와 측정 시각. 미확인은 null이며 예약량을 포함하지 않는다.
+      oneOf:
+      - type: object
+        required: [status, bytes, as_of]
+        properties:
+          status: {const: available}
+          bytes: {type: integer, format: int64, minimum: 0}
+          as_of: {type: string, format: date-time}
+        additionalProperties: false
+      - type: object
+        required: [status, bytes, as_of]
+        properties:
+          status: {const: unavailable}
+          bytes: {type: 'null'}
+          as_of: {type: 'null'}
+        additionalProperties: false
     OpsUsage:
-      type: object
-      description: 팀 또는 미귀속의 저장량
-      properties:
-        org_id:
-          type:
-          - string
-          - 'null'
-          description: 팀 ID; 미귀속이면 null
-          format: uuid
-        as_of:
-          type: string
-          description: UTC DB 집계 기준 시각
-          format: date-time
-        storage:
-          $ref: '#/components/schemas/OpsStorageUsage'
-      required:
-      - org_id
-      - as_of
-      - storage
-      additionalProperties: false
+      description: 조회 범위별 서비스·개인 논리 사용량 또는 팀 필터. 물리 사용량은 서비스 범위에서 별도 제공한다.
+      oneOf:
+      - type: object
+        required: [scope, as_of, storage, physical]
+        properties:
+          scope: {const: service}
+          as_of: {type: string, format: date-time}
+          storage: {$ref: '#/components/schemas/OpsStorageUsage'}
+          physical: {$ref: '#/components/schemas/OpsPhysicalStorage'}
+        additionalProperties: false
+      - type: object
+        required: [scope, as_of, user_id, storage]
+        properties:
+          scope: {const: user}
+          as_of: {type: string, format: date-time}
+          user_id: {type: string, format: uuid}
+          storage: {$ref: '#/components/schemas/OpsStorageUsage'}
+        additionalProperties: false
+      - type: object
+        required: [scope, as_of, org_id, single_team, multi_team]
+        properties:
+          scope: {const: team}
+          as_of: {type: string, format: date-time}
+          org_id: {type: string, format: uuid}
+          single_team: {$ref: '#/components/schemas/OpsStorageUsage'}
+          multi_team: {$ref: '#/components/schemas/OpsStorageUsage'}
+        additionalProperties: false
   responses:
     Error400:
       description: 잘못된 요청
@@ -16750,6 +16787,9 @@ x-request-body-policy:
   protected_mutations: 경로/쿼리 검증 후 본문 읽기 전에 세션·선택 계정·Origin·CSRF 검사, dispatch 및 TX 확정 시 재검사
   ops_json_max_bytes: 16384
 x-version-history:
+- version: 1.12.0
+  date: '2026-12-01'
+  change: 서비스·개인 저장량과 현재 소속 팀 필터 계약 추가
 - version: 1.11.1
   date: '2026-12-01'
   change: 운영 사용량 조회 시점 명시
