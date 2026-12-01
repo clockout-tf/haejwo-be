@@ -633,6 +633,35 @@ def check_job(u: UnitOfWork, job: dict, app: Runtime, findings: list[dict]) -> s
     return row["id"]
 
 
+def fail_check_for_limit(u: UnitOfWork, job: dict, error_code: str) -> None:
+    """Persist a failed check when its AI input or cost exceeds the limit."""
+    require(error_code in {"AI_COST_LIMIT", "AI_INPUT_LIMIT"})
+    if u.one("report_checks", job_id=job["id"]):
+        return
+    revision = u.get("report_revisions", job["target_id"])
+    run = u.get("workflow_runs", job["run_id"])
+    target = job["input_ref"]
+    is_initial = (
+        run["status"] == "checking"
+        and not target.get("edit_session_id")
+        and not target.get("section_ids")
+    )
+    u.add(
+        "report_checks",
+        revision_id=revision["id"],
+        edit_session_id=target.get("edit_session_id"),
+        draft_version=target.get("draft_version"),
+        kind="initial" if is_initial else "recheck",
+        status="failed",
+        findings=[],
+        model_meta={
+            "model": (revision["model_meta"] or {}).get("review_model"),
+            "error_code": error_code,
+        },
+        job_id=job["id"],
+    )
+
+
 def list_checks(u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime) -> dict:
     revision = revision_access(u, p["revision_id"], a)
     edit_id, draft_version = q.get("edit_session_id"), q.get("draft_version")

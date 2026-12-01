@@ -672,10 +672,17 @@ def retry_job(
     from app.modules.document.tracking import reauthorized
 
     scope_reauthorized = reauthorized(u, j)
+    explicit_limit_retry = j["kind"] in {"generate_report", "check_report"} and j[
+        "error_code"
+    ] in {"AI_COST_LIMIT", "AI_INPUT_LIMIT"}
     require(
         j["status"] in {"failed", "blocked"}
         and j["error_info"]
-        and (j["error_info"].get("retryable") or scope_reauthorized),
+        and (
+            j["error_info"].get("retryable")
+            or scope_reauthorized
+            or explicit_limit_retry
+        ),
         "JOB_NOT_RETRYABLE",
     )
     retry_input_id = None
@@ -686,14 +693,18 @@ def retry_job(
             j["kind"] in {"generate_report", "check_report"}
             and run["status"] == "blocked"
         ):
+            stage = "generation" if j["kind"] == "generate_report" else "check"
+            require(run["blocked_stage"] == stage, "JOB_NOT_RETRYABLE")
+            initial_job = (
+                j["kind"] == "check_report"
+                and not j["input_ref"].get("edit_session_id")
+                and not j["input_ref"].get("section_ids")
+            )
+            require(j["kind"] != "check_report" or initial_job, "JOB_NOT_RETRYABLE")
             u.change(
                 "workflow_runs",
                 {"id": run["id"]},
-                status="generating"
-                if j["kind"] == "generate_report"
-                else "checking"
-                if not u.one("report_checks", revision_id=j["target_id"])
-                else "editing",
+                status="generating" if j["kind"] == "generate_report" else "checking",
                 blocked_stage=None,
             )
         if j["kind"] == "collect_document" and j["input_ref"].get("discover"):

@@ -101,11 +101,23 @@ def update_failure_target(
         elif (
             kind in {"generate_report", "check_report"}
             and job["run_id"]
-            and not job["input_ref"].get("edit_session_id")
+            and (kind == "check_report" or not job["input_ref"].get("edit_session_id"))
         ):
-            block_job_run(
-                u, job["run_id"], "generation" if kind == "generate_report" else "check"
-            )
+            if kind == "check_report" and info["code"] in {
+                "AI_COST_LIMIT",
+                "AI_INPUT_LIMIT",
+            }:
+                from app.modules.report import service as report
+
+                report.fail_check_for_limit(u, job, info["code"])
+            if not job["input_ref"].get("edit_session_id") and not job["input_ref"].get(
+                "section_ids"
+            ):
+                block_job_run(
+                    u,
+                    job["run_id"],
+                    "generation" if kind == "generate_report" else "check",
+                )
     u.bump(job["owner_id"])
 
 
