@@ -286,7 +286,7 @@ def fail_job(
     )
     delay = max(
         uniform(5, 6) if row["attempt_count"] == 1 else uniform(15, 18),
-        getattr(error, "retry_after_seconds", 0),
+        getattr(error, "retry_after_seconds", 0) or 0,
     )
     u.change(
         "jobs",
