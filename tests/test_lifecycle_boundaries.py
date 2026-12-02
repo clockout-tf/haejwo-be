@@ -41,8 +41,8 @@ def test_팀_삭제는_소유_모듈을_정해진_순서와_같은_트랜잭션�
         calls.append(
             (
                 "expire_audit_events",
-                id(u.connection),
-                id(u.connection.get_transaction()),
+                u.connection,
+                u.connection.get_transaction(),
             )
         )
         return expire_audit_events(u)
@@ -59,7 +59,7 @@ def test_팀_삭제는_소유_모듈을_정해진_순서와_같은_트랜잭션�
         operation = getattr(module, name)
 
         def trace(u, org_id, *, _name=name, _operation=operation):
-            calls.append((_name, id(u.connection), id(u.connection.get_transaction())))
+            calls.append((_name, u.connection, u.connection.get_transaction()))
             return _operation(u, org_id)
 
         monkeypatch.setattr(module, name, trace)
@@ -92,9 +92,10 @@ def test_팀_삭제는_소유_모듈을_정해진_순서와_같은_트랜잭션�
         "expire_audit_events",
         *(name for _, name in operations),
     ]
-    assert len({call[1] for call in calls[1:]}) == 1
-    assert len({call[2] for call in calls[1:]}) == 1
-    assert calls[0][2] != calls[1][2]
+    assert all(call[1] is calls[1][1] for call in calls[1:])
+    assert all(call[2] is calls[1][2] for call in calls[1:])
+    assert calls[1][2] is not None
+    assert calls[0][2] is not calls[1][2]
     with database.begin() as connection:
         u = UnitOfWork(connection)
         assert u.one("organizations", id=org["id"]) is None
