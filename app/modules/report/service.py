@@ -808,6 +808,14 @@ def generate_job(
     return v["id"]
 
 
+def _is_initial_check(run_status: str, target: dict) -> bool:
+    return (
+        run_status == "checking"
+        and not target.get("edit_session_id")
+        and not target.get("section_ids")
+    )
+
+
 def check_job(u: UnitOfWork, job: dict, app: Runtime, findings: list[dict]) -> str:
     v = u.get("report_revisions", job["target_id"])
     r = run_by_id(u, job["run_id"])
@@ -825,17 +833,13 @@ def check_job(u: UnitOfWork, job: dict, app: Runtime, findings: list[dict]) -> s
             "INVALID_CONTENT",
             422,
         )
-    is_initial = (
-        r["status"] == "checking"
-        and not target.get("edit_session_id")
-        and not target.get("section_ids")
-    )
+    initial_check = _is_initial_check(r["status"], target)
     row = u.add(
         "report_checks",
         revision_id=v["id"],
         edit_session_id=target.get("edit_session_id"),
         draft_version=target.get("draft_version"),
-        kind="initial" if is_initial else "recheck",
+        kind="initial" if initial_check else "recheck",
         status="succeeded",
         findings=findings,
         model_meta={
@@ -844,7 +848,7 @@ def check_job(u: UnitOfWork, job: dict, app: Runtime, findings: list[dict]) -> s
         },
         job_id=job["id"],
     )
-    if is_initial:
+    if initial_check:
         resume_editing(u, r["id"])
         w = workflow_by_id(u, r["workflow_id"])
         if (
@@ -872,17 +876,13 @@ def fail_check_for_limit(u: UnitOfWork, job: dict, error_code: str) -> None:
     revision = u.get("report_revisions", job["target_id"])
     run = run_by_id(u, job["run_id"])
     target = job["input_ref"]
-    is_initial = (
-        run["status"] == "checking"
-        and not target.get("edit_session_id")
-        and not target.get("section_ids")
-    )
+    initial_check = _is_initial_check(run["status"], target)
     u.add(
         "report_checks",
         revision_id=revision["id"],
         edit_session_id=target.get("edit_session_id"),
         draft_version=target.get("draft_version"),
-        kind="initial" if is_initial else "recheck",
+        kind="initial" if initial_check else "recheck",
         status="failed",
         findings=[],
         model_meta={
