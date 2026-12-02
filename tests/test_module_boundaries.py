@@ -210,6 +210,13 @@ def test_작업처리기는_양식과_보고서와_자료입력_테이블을_직
     assert not [access for access in accesses if access[1] in owned_tables]
 
 
+def test_작업처리기는_자료출처_업로드와_편집본_테이블을_직접_접근하지_않는다() -> None:
+    source = ROOT / "app/workers/processing.py"
+    accesses = _literal_table_accesses(ast.parse(source.read_text(encoding="utf-8")))
+    owned_tables = {"sources", "upload_reservations", "edit_sessions"}
+    assert not [access for access in accesses if access[1] in owned_tables]
+
+
 def test_업무모듈은_다른_소유_테이블에_직접_접근하지_않는다() -> None:
     """모든 owner 기준으로 literal UnitOfWork 접근을 검사한다.
 

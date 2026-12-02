@@ -1006,6 +1006,13 @@ def workflow_id_for_edit_owner(u: UnitOfWork, edit_id: str, owner_id: str) -> st
     ]
 
 
+def owned_edit_session(
+    u: UnitOfWork, edit_id: str, owner_id: str, *, lock: bool = False
+) -> dict:
+    """소유자와 선택적 행 잠금을 적용해 편집 세션을 조회한다."""
+    return u.owner("edit_sessions", edit_id, owner_id, "user_id", lock=lock)
+
+
 def edit_access(u: UnitOfWork, id: str, a: str) -> dict:
     row = u.owner("edit_sessions", id, a, "user_id")
     user_by_id(u, row["user_id"], lock=True)

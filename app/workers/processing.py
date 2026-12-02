@@ -23,6 +23,7 @@ from app.platform.storage.files import (
     prepare_object,
     read_snapshot,
     sha,
+    upload_reservation,
 )
 from app.use_cases.input_flow import finalize_collection, try_generation
 
@@ -115,12 +116,8 @@ def prepare_call(
         target = j["input_ref"]
         body = v["body"]
         if target.get("edit_session_id"):
-            edit = u.owner(
-                "edit_sessions",
-                target["edit_session_id"],
-                j["owner_id"],
-                "user_id",
-                lock=lock_edit,
+            edit = report.owned_edit_session(
+                u, target["edit_session_id"], j["owner_id"], lock=lock_edit
             )
             require(
                 edit["status"] == "editing"
@@ -172,7 +169,7 @@ def prepare_call(
     if j["input_ref"].get("discover"):
         from app.modules.auth import integration
 
-        source = u.owner("sources", j["target_id"], run["owner_id"], "user_id")
+        source = settings.owned_source(u, run["owner_id"], j["target_id"])
         require(source["status"] == "active" and source["purpose"] == "input")
         integ = integration(u, run["owner_id"], "drive_read")
         require(integ["id"] == source["integration_id"], "OAUTH_SCOPE_REQUIRED", 403)
@@ -186,14 +183,14 @@ def prepare_call(
     item = document.input_item_by_id(u, j["target_id"])
     require(item["status"] == "acquiring" and run["generation_input_snapshot"] is None)
     if kind == "extract_document":
-        upload = u.get("upload_reservations", j["input_ref"]["upload_id"])
+        upload = upload_reservation(u, j["input_ref"]["upload_id"], j["owner_id"])
         require(upload["status"] == "staged" and upload["id"] == item["upload_id"])
         return {
             "upload": upload,
             "name": upload["filename"],
             "media": upload["media_type"],
         }
-    source = u.get("sources", item["source_id"])
+    source = settings.owned_source(u, run["owner_id"], item["source_id"])
     require(source["status"] == "active" and source["purpose"] == "input")
     from app.modules.auth import integration
 
@@ -309,7 +306,7 @@ def finish_call(
     require(item["status"] == "acquiring" and run["generation_input_snapshot"] is None)
     upload = None
     if kind == "extract_document":
-        upload = u.get("upload_reservations", prepared["upload"]["id"])
+        upload = upload_reservation(u, prepared["upload"]["id"], j["owner_id"])
         require(
             upload["status"] == "staged"
             and upload["id"] == item["upload_id"]
