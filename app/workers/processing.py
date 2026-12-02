@@ -9,14 +9,21 @@ from typing import Any
 from app.bootstrap import Runtime
 from app.core.contracts import digest
 from app.core.exceptions import require
-from app.modules import document, report
+from app.modules import document, report, workflow
 from app.modules.transcription import (
     audio_snapshot,
     fixed_dictionary,
+    recording_by_id,
     transcribe_job,
+    transcript_by_id,
 )
 from app.platform.database.store import UnitOfWork
-from app.platform.storage.files import prepare_object, read_snapshot, sha
+from app.platform.storage.files import (
+    file_ref_by_id,
+    prepare_object,
+    read_snapshot,
+    sha,
+)
 from app.use_cases.input_flow import finalize_collection, try_generation
 
 
@@ -28,7 +35,7 @@ def prepare_call(
     lock_edit: bool = False,
 ) -> dict[str, Any]:
     kind = j["kind"]
-    run = u.get("workflow_runs", j["run_id"])
+    run = workflow.run_by_id(u, j["run_id"])
     require(run["status"] not in {"ended", "approved"})
     if kind == "generate_report":
         require(run["status"] == "generating")
@@ -57,15 +64,13 @@ def prepare_call(
         refs = []
         for ref in v["source_refs"]:
             if ref["kind"] == "document":
-                from app.modules.document.extraction import catalog
-
-                version = u.get("document_versions", ref["version_id"])
+                version = document.version_by_id(u, ref["version_id"])
                 require(
                     version["owner_id"] == j["owner_id"] and version["file_ref_id"],
                     "RESOURCE_NOT_FOUND",
                     404,
                 )
-                u.get("file_refs", version["file_ref_id"])
+                file_ref_by_id(u, version["file_ref_id"])
                 require(
                     not ref.get("extraction_version")
                     or ref["extraction_version"] == version["extraction_version"],
@@ -78,7 +83,7 @@ def prepare_call(
                     else next(
                         (
                             b["text"]
-                            for b in catalog(version)
+                            for b in document.catalog(version)
                             if b["locator"] == ref["locator"]
                         ),
                         None,
@@ -86,8 +91,8 @@ def prepare_call(
                 )
                 require(text is not None, "INVALID_CONTENT", 422)
             else:
-                transcript = u.get("transcripts", ref["version_id"])
-                rec = u.get("recordings", transcript["recording_id"])
+                transcript = transcript_by_id(u, ref["version_id"])
+                rec = recording_by_id(u, transcript["recording_id"])
                 require(rec["owner_id"] == j["owner_id"], "RESOURCE_NOT_FOUND", 404)
                 from app.modules.transcription import transcript_catalog
 
@@ -145,7 +150,7 @@ def prepare_call(
             }
         return {"sources": refs, "body": body, "review_model": model}
     if kind == "transcribe":
-        r = u.get("recordings", j["target_id"])
+        r = recording_by_id(u, j["target_id"])
         require(r["status"] == "ready")
         chunks = audio_snapshot(u, r)
         fixed = j["input_ref"]
@@ -252,7 +257,7 @@ def finish_call(
     draft_recheck = kind == "check_report" and bool(
         j["input_ref"].get("edit_session_id")
     )
-    run = u.get("workflow_runs", j["run_id"], lock=not draft_recheck)
+    run = workflow.run_by_id(u, j["run_id"], lock=not draft_recheck)
     require(run["status"] not in {"ended", "approved"})
     if kind in {"generate_report", "check_report"}:
         require(
@@ -264,7 +269,7 @@ def finish_call(
             return report.generate_job(u, j, app, result, prepared)
         return report.check_job(u, j, app, result)
     if kind == "transcribe":
-        recording = u.get("recordings", j["target_id"], lock=True)
+        recording = recording_by_id(u, j["target_id"], lock=True)
         require(
             recording["status"] == "ready"
             and recording["container"] == prepared["container"]
