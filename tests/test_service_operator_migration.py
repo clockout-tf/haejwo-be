@@ -163,7 +163,6 @@ def test_기존_시도의_확인된_소유자만_귀속하고_권한_제약을_�
             original_attempt = u.get("job_attempts", attempt["id"])
 
     command.upgrade(AlembicConfig("alembic.ini"), "0013_service_operator_grants")
-    _assert_postgres_constraints_and_indexes(engine)
     assert "ix_job_attempts_usage_user_id" in {
         index["name"] for index in sa.inspect(engine).get_indexes("job_attempts")
     }
@@ -198,6 +197,8 @@ def test_기존_시도의_확인된_소유자만_귀속하고_권한_제약을_�
             .update()
             .values(revoked_at=u.timestamp - timedelta(seconds=1))
         )
+    command.upgrade(AlembicConfig("alembic.ini"), "head")
+    _assert_postgres_constraints_and_indexes(engine)
     engine.dispose()
 
 
