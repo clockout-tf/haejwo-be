@@ -43,6 +43,7 @@ from app.modules.settings.template_assets import (
     verify_template_assets,
 )
 from app.modules.settings.template_definition import (
+    REPORT_APPROVAL_SCHEMA,
     REPORT_BODY_SCHEMA,
     USER_AUTHORED_SECTIONS,
     template_writing_guide,
@@ -51,6 +52,7 @@ from app.modules.settings.templates import read_template_asset
 
 __all__ = [
     "RETENTION",
+    "REPORT_APPROVAL_SCHEMA",
     "REPORT_BODY_SCHEMA",
     "USER_AUTHORED_SECTIONS",
     "OPERATIONS",

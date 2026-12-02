@@ -159,7 +159,7 @@ uv run python scripts/manage_service_operator.py revoke USER_UUID
 
 작성자·제목·작성일·기간은 각각 `author`, `title`, `created_date`, `period_start`, `period_end`, `period`로 연결할 수 있습니다. 후속 조치용 3열 반복표는 `from_followups: true`로 지정합니다. 지출 표의 `expense_totals`는 `supply_column`, `tax_column`, `amount_column`, `total_row`를 지정합니다. 서버가 정식 본문을 저장할 때 원 단위 합계를 확정합니다. PDF, 승인 및 백업은 같은 본문을 사용하고, 미확인 금액은 확인 필요로 표시합니다. 출력은 기존 나눔고딕으로 DOCX 본문의 문단과 표 구조를 재현하며 PDF 렌더러가 페이지를 나눕니다.
 
-`schema.x-report-body-schema`는 고정 버전으로 만든 정식 본문에 적용하는 검증 규칙입니다. JSON Schema Draft 2020-12의 인라인 규칙을 사용합니다. `schema.x-user-authored-sections`에 직접 작성할 항목 ID를 지정하면 생성 시 빈칸으로 남기고 편집 시 입력한 값을 보존합니다. 소속부서도 사용자가 확인해 입력한 항목으로 연결할 수 있습니다.
+`schema.x-report-body-schema`는 고정 버전으로 만든 정식 본문에 적용하는 검증 규칙입니다. JSON Schema Draft 2020-12의 인라인 규칙을 사용합니다. 승인 전에 추가로 확정해야 하는 값은 `schema.x-report-approval-schema`로 지정합니다. 지출 표의 공급가액·부가세는 저장할 때 미확정 상태로 둘 수 있고, 승인할 때는 두 값과 확정 합계를 검증합니다. `schema.x-user-authored-sections`에 직접 작성할 항목 ID를 지정하면 생성 시 빈칸으로 남기고 편집 시 입력한 값을 보존합니다. 소속부서도 사용자가 확인해 입력한 항목으로 연결할 수 있습니다.
 
 반복 범위에는 빈 셀과 지출 합계 칸의 승인된 기본 수식만 허용합니다. 표가 여러 페이지에 걸칠 때는 등록한 머리글을 반복합니다. 독립 결재란은 `approval_table`로 지정하며, 출력 시 승인 날짜·결과·의견을 앞서 기록하지 않습니다. 실제 검토자와 판정은 승인 이력에 남습니다.
 

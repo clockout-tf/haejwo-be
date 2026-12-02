@@ -7,6 +7,7 @@ from docx import Document
 from pypdf import PdfReader
 
 from app.core.exceptions import AppError
+from app.modules.report import require_confirmed_template_fields
 from app.modules.report.docx_output import fill_docx
 from app.modules.report.renderer import PdfRenderer
 from app.modules.report.service import (
@@ -14,6 +15,7 @@ from app.modules.report.service import (
     prepare_job,
     project_output,
     render_outputs,
+    save_draft,
 )
 from app.modules.report.template_body import formal_template_body
 from app.modules.review import request_review
@@ -23,6 +25,7 @@ from app.platform.database.schema import metadata
 from app.platform.database.store import UnitOfWork, create_engine
 from app.platform.docx_output import open_docx, parse_mapping
 from app.platform.storage.files import LocalStorage, sha
+from app.use_cases.report_flow import start_edit
 from app.use_cases.review_flow import approve
 from tests.fixtures.pdf_fonts import nanum_font_paths
 
@@ -379,7 +382,10 @@ def test_두번째_행의_열_이름을_후속_페이지에도_반복한다(tmp_
     assert "최초 페이지 전용 표 제목" not in pages[1].extract_text()
 
 
-def test_정식_본문과_pdf_지출_합계가_동일하다(postgres_database_url, tmp_path):
+@pytest.mark.parametrize("tax_amount", ["", "100"], ids=("unconfirmed", "confirmed"))
+def test_정식_본문_pdf_승인은_확정한_금액을_사용한다(
+    postgres_database_url, tmp_path, tax_amount
+):
     from datetime import timedelta
     from uuid import uuid4
 
@@ -488,7 +494,7 @@ def test_정식_본문과_pdf_지출_합계가_동일하다(postgres_database_ur
                         "tables": [
                             {
                                 "headers": headers,
-                                "rows": [["확인", "1000", "100", "999999"]],
+                                "rows": [["확인", "1000", tax_amount, "999999"]],
                             }
                         ],
                     }
@@ -518,7 +524,8 @@ def test_정식_본문과_pdf_지출_합계가_동일하다(postgres_database_ur
             formal = new_revision(
                 unit_of_work, report, run, body, "지출 검증", config, []
             )
-            assert formal["body"]["sections"][0]["tables"][0]["rows"][0][3] == "1,100"
+            total = "1,100" if tax_amount else "확인 필요"
+            assert formal["body"]["sections"][0]["tables"][0]["rows"][0][3] == total
             assert (
                 unit_of_work.get("report_revisions", formal["id"])["body"]
                 == formal["body"]
@@ -529,7 +536,7 @@ def test_정식_본문과_pdf_지출_합계가_동일하다(postgres_database_ur
             )
             pdf, _ = render_outputs(runtime, snapshot, snapshot["projections"])["full"]
             text = PdfReader(BytesIO(pdf)).pages[0].extract_text()
-            assert text.count("1,100") == 2
+            assert text.count(total) >= 2
             assert "999999" not in text
             unit_of_work.add(
                 "active_slots",
@@ -544,6 +551,37 @@ def test_정식_본문과_pdf_지출_합계가_동일하다(postgres_database_ur
                 assigned_by=owner["id"],
                 assigned_at=unit_of_work.timestamp,
             )
+            if not tax_amount:
+                edit = start_edit(
+                    unit_of_work,
+                    owner["id"],
+                    {"expected_revision_id": formal["id"], "observed_review_id": None},
+                    {"report_id": report["id"]},
+                    {},
+                    runtime,
+                )
+                saved = save_draft(
+                    unit_of_work,
+                    owner["id"],
+                    {
+                        "expected_revision_id": formal["id"],
+                        "expected_draft_version": edit["draft_version"],
+                        "draft": {
+                            "title": formal["title"],
+                            "body": formal["body"],
+                            "delivery_config": config,
+                        },
+                    },
+                    {"edit_id": edit["id"]},
+                    {},
+                    runtime,
+                )
+                assert saved["draft_version"] == edit["draft_version"] + 1
+                assert (
+                    unit_of_work.get("edit_sessions", edit["id"])["draft_body"]["body"]
+                    == formal["body"]
+                )
+
             prepare_job(unit_of_work, {"target_id": formal["id"]}, runtime)
             output_ids = [
                 output["id"]
@@ -560,16 +598,29 @@ def test_정식_본문과_pdf_지출_합계가_동일하다(postgres_database_ur
                 runtime,
             )
             review_row = unit_of_work.get("review_requests", review_item["id"])
+            approval_body = {
+                "expected_revision_id": formal["id"],
+                "expected_config_digest": review_row["config_digest"],
+            }
+            approval_path = {"review_id": review_item["id"]}
+            if not tax_amount:
+                with pytest.raises(AppError) as failure:
+                    approve(
+                        unit_of_work,
+                        reviewer["id"],
+                        approval_body,
+                        approval_path,
+                        {},
+                        runtime,
+                    )
+                assert failure.value.info["code"] == "REQUIRED_FIELDS_UNCONFIRMED"
+                assert (
+                    unit_of_work.one("approvals", review_request_id=review_item["id"])
+                    is None
+                )
+                return
             approve(
-                unit_of_work,
-                reviewer["id"],
-                {
-                    "expected_revision_id": formal["id"],
-                    "expected_config_digest": review_row["config_digest"],
-                },
-                {"review_id": review_item["id"]},
-                {},
-                runtime,
+                unit_of_work, reviewer["id"], approval_body, approval_path, {}, runtime
             )
             approved = unit_of_work.one(
                 "approvals", review_request_id=review_item["id"]
@@ -629,3 +680,42 @@ def test_승인전에는_원본_결재란에_지정한_결과를_등록할_수_�
     with pytest.raises(AppError) as error:
         parse_mapping(document, mapping, {"summary", "items"})
     assert error.value.info["code"] == "VALIDATION_ERROR"
+
+
+def test_고정_양식의_승인_필수값과_선택_비고를_구분한다():
+    definition = {
+        "title": "주간보고서",
+        "sections": ["department", "author_note"],
+        "x-user-authored-sections": ["department", "author_note"],
+        "x-docx-mapping": {"fields": [], "repeats": []},
+        "x-report-approval-schema": {
+            "type": "object",
+            "properties": {
+                "sections": {
+                    "contains": {
+                        "required": ["id", "text"],
+                        "properties": {
+                            "id": {"const": "department"},
+                            "text": {"type": "string", "pattern": r"\S"},
+                        },
+                    },
+                },
+            },
+            "required": ["sections"],
+        },
+    }
+    body = {
+        "sections": [
+            {"id": "department", "text": ""},
+            {"id": "author_note", "text": ""},
+        ],
+        "followups": [],
+    }
+    assert formal_template_body(body, definition) == body
+    with pytest.raises(AppError) as failure:
+        require_confirmed_template_fields(body, definition)
+    assert failure.value.info["code"] == "REQUIRED_FIELDS_UNCONFIRMED"
+
+    body["sections"][0]["text"] = "기획팀"
+    require_confirmed_template_fields(body, definition)
+    assert body["sections"][1]["text"] == ""

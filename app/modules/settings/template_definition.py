@@ -7,8 +7,14 @@ from app.core.exceptions import AppError, require
 from app.platform.docx_output import DOCX_MAPPING
 
 REPORT_BODY_SCHEMA = "x-report-body-schema"
+REPORT_APPROVAL_SCHEMA = "x-report-approval-schema"
 USER_AUTHORED_SECTIONS = "x-user-authored-sections"
-PRIVATE_TEMPLATE_KEYS = {DOCX_MAPPING, REPORT_BODY_SCHEMA, USER_AUTHORED_SECTIONS}
+PRIVATE_TEMPLATE_KEYS = {
+    DOCX_MAPPING,
+    REPORT_BODY_SCHEMA,
+    REPORT_APPROVAL_SCHEMA,
+    USER_AUTHORED_SECTIONS,
+}
 
 
 def validate_template_definition(schema: dict, section_ids: set[str]) -> None:
@@ -21,9 +27,12 @@ def validate_template_definition(schema: dict, section_ids: set[str]) -> None:
         422,
         "직접 작성 항목은 양식에 정의된 항목 ID여야 합니다.",
     )
-    if REPORT_BODY_SCHEMA not in schema:
-        return
-    body_schema = schema[REPORT_BODY_SCHEMA]
+    for name in (REPORT_BODY_SCHEMA, REPORT_APPROVAL_SCHEMA):
+        if name in schema:
+            _validate_inline_schema(schema[name])
+
+
+def _validate_inline_schema(body_schema: object) -> None:
     require(isinstance(body_schema, dict), "VALIDATION_ERROR", 422)
     try:
         Draft202012Validator.check_schema(body_schema)

@@ -71,6 +71,7 @@ from app.modules.report.service import (
     waiting_edit_for_run,
     workflow_id_for_edit_owner,
 )
+from app.modules.report.template_body import require_confirmed_template_fields
 
 __all__ = [
     "AIResponse",
@@ -138,6 +139,7 @@ __all__ = [
     "revisions_for_report",
     "revisions_for_owner",
     "checks_for_revision",
+    "require_confirmed_template_fields",
     "validate_followup_keys",
     "validate_body",
 ]

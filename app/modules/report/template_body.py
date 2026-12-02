@@ -6,10 +6,11 @@ from jsonschema import Draft202012Validator, FormatChecker
 
 from app.core.exceptions import require
 from app.modules.settings import (
+    REPORT_APPROVAL_SCHEMA,
     REPORT_BODY_SCHEMA,
     USER_AUTHORED_SECTIONS,
 )
-from app.platform.docx_output import DOCX_MAPPING, DocxMapping
+from app.platform.docx_output import DOCX_MAPPING, DocxMapping, ExpenseTotals
 
 
 def formal_template_body(body: dict, schema: dict) -> dict:
@@ -48,12 +49,9 @@ def formal_template_body(body: dict, schema: dict) -> dict:
             rule = repeat.expense_totals
             rows = [list(row) for row in table["rows"]]
             for row in rows:
-                supply = won(row[rule.supply_column - 1])
-                tax = won(row[rule.tax_column - 1])
+                amount = _expense_row_total(row, rule)
                 row[rule.amount_column - 1] = (
-                    "확인 필요"
-                    if supply is None or tax is None
-                    else f"{supply + tax:,}"
+                    "확인 필요" if amount is None else f"{amount:,}"
                 )
             tables = list(tables)
             tables[table_index] = {**table, "rows": rows}
@@ -78,6 +76,52 @@ def formal_template_body(body: dict, schema: dict) -> dict:
             "보고서 본문이 고정한 양식 버전의 검증 규칙과 일치하지 않습니다.",
         )
     return normalized
+
+
+def require_confirmed_template_fields(body: dict, schema: dict) -> None:
+    """Reject approval when the pinned template still has required unconfirmed values."""
+    rules = schema.get(REPORT_APPROVAL_SCHEMA)
+    if rules is not None:
+        require(
+            Draft202012Validator(rules, format_checker=FormatChecker()).is_valid(body),
+            "REQUIRED_FIELDS_UNCONFIRMED",
+            422,
+            "양식에서 승인에 필요한 값을 확인하세요.",
+        )
+
+    definition = schema.get(DOCX_MAPPING)
+    if definition is None:
+        return
+    sections = {section["id"]: section for section in body["sections"]}
+    for repeat in DocxMapping.model_validate(definition).repeats:
+        if not repeat.expense_totals:
+            continue
+        tables = sections.get(repeat.section_id, {}).get("tables", [])
+        index = repeat.source_table - 1
+        require(
+            index < len(tables)
+            and tables[index]["headers"] == repeat.headers
+            and bool(tables[index]["rows"])
+            and all(
+                len(row) == len(repeat.headers)
+                and _confirmed_expense_row(row, repeat.expense_totals)
+                for row in tables[index]["rows"]
+            ),
+            "REQUIRED_FIELDS_UNCONFIRMED",
+            422,
+            "지출 내역의 공급가액과 부가세를 확인한 뒤 승인하세요.",
+        )
+
+
+def _confirmed_expense_row(row: list[str], rule: ExpenseTotals) -> bool:
+    amount = _expense_row_total(row, rule)
+    return amount is not None and won(row[rule.amount_column - 1]) == amount
+
+
+def _expense_row_total(row: list[str], rule: ExpenseTotals) -> int | None:
+    supply = won(row[rule.supply_column - 1])
+    tax = won(row[rule.tax_column - 1])
+    return None if supply is None or tax is None else supply + tax
 
 
 def keep_user_sections_blank(body: dict, definition: dict) -> dict:
