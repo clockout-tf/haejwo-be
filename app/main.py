@@ -202,10 +202,13 @@ def create_app(config: Config | None = None) -> FastAPI:
         except Exception:
             exc = AppError("INTERNAL_ERROR", 500, owner="backend")
         request.scope["haejwo_error_code"] = exc.info["code"]
+        headers = {"Cache-Control": "no-store"}
+        if exc.status == 429 and exc.retry_after_seconds is not None:
+            headers["Retry-After"] = str(exc.retry_after_seconds)
         return JSONResponse(
             {"error": exc.info},
             status_code=exc.status,
-            headers={"Cache-Control": "no-store"},
+            headers=headers,
         )
 
     @app.exception_handler(StarletteHTTPException)
