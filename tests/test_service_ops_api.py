@@ -589,6 +589,96 @@ def test_운영_권한_배포절차의_부여와회수후에는_기존권한요�
     assert {event["action"] for event in grant_events} == {"grant", "revoke"}
 
 
+def test_팀이_없으면_목록과_전체_건수가_비어있다(ops_case):
+    client, _, config, _, sessions = ops_case
+    _login(client, config, sessions["operator"])
+
+    response = client.get("/api/v1/ops/teams")
+
+    assert response.status_code == 200
+    assert response.json()["data"] == {
+        "items": [],
+        "next_cursor": None,
+        "total_count": 0,
+    }
+
+
+def test_팀_목록의_전체_건수는_페이지_크기와_커서에_영향받지_않는다(ops_case):
+    client, runtime, config, ids, sessions = ops_case
+    _login(client, config, sessions["operator"])
+    with runtime.engine.begin() as connection:
+        unit = UnitOfWork(connection)
+        teams = [
+            unit.add("organizations", name=f"목록 팀 {index}", revision=1)["id"]
+            for index in range(4)
+        ]
+        teams.sort()
+        unit.add(
+            "org_memberships",
+            org_id=teams[1],
+            user_id=ids["one"],
+            active=True,
+            is_admin=True,
+        )
+
+    first = client.get("/api/v1/ops/teams", params={"limit": 2}).json()["data"]
+    assert [team["id"] for team in first["items"]] == teams[:2]
+    assert first["items"][1]["active_admin_count"] == 1
+    assert first["next_cursor"] == teams[1]
+    second = client.get(
+        "/api/v1/ops/teams", params={"limit": 3, "cursor": first["next_cursor"]}
+    ).json()["data"]
+    assert [team["id"] for team in second["items"]] == teams[2:]
+    assert second["next_cursor"] is None
+    assert first["total_count"] == second["total_count"] == len(teams)
+
+    for cursor in ("invalid-cursor", str(uuid4()), teams[0].upper()):
+        response = client.get("/api/v1/ops/teams", params={"cursor": cursor})
+        assert response.status_code == 422
+        assert response.json()["error"]["code"] == "VALIDATION_ERROR"
+
+
+def test_팀을_제거해도_집계하고_영구_삭제_후에는_제외한다(ops_case):
+    from app.modules.lifecycle.team_purge import process_due
+
+    client, runtime, config, ids, sessions = ops_case
+    _login(client, config, sessions["operator"])
+    headers = _headers(config, sessions["operator"], mutation=True)
+    created = client.post(
+        "/api/v1/ops/teams",
+        json={"name": "삭제 대기 팀", "initial_admin_user_id": ids["one"]},
+        headers={**headers, "idempotency-key": str(uuid4())},
+    )
+    assert created.status_code == 201
+    team = created.json()["data"]
+    assert client.get("/api/v1/ops/teams").json()["data"]["total_count"] == 1
+
+    retired = client.post(
+        f"/api/v1/ops/teams/{team['id']}/retire",
+        json={"expected_revision": team["revision"]},
+        headers={**headers, "idempotency-key": str(uuid4())},
+    )
+    assert retired.status_code == 200
+    waiting = client.get("/api/v1/ops/teams").json()["data"]
+    assert waiting["total_count"] == 1
+    assert waiting["items"][0]["status"] == "retired"
+
+    with runtime.engine.begin() as connection:
+        unit = UnitOfWork(connection)
+        due = unit.timestamp - timedelta(seconds=1)
+        unit.change("organizations", {"id": team["id"]}, purge_due_at=due)
+        unit.change("team_purge_tasks", {"org_id": team["id"]}, purge_due_at=due)
+    process_due(runtime)
+
+    cleared = client.get("/api/v1/ops/teams").json()["data"]
+    assert cleared["total_count"] == 0
+    assert cleared["items"] == []
+    assert (
+        client.get("/api/v1/ops/teams", params={"cursor": team["id"]}).status_code
+        == 422
+    )
+
+
 def test_팀_제거는_추가접근을막고_개인문서와_다른팀을보존한다(ops_case):
     client, runtime, config, ids, sessions = ops_case
     _login(client, config, sessions["operator"])

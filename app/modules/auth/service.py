@@ -3,6 +3,7 @@ import hmac
 import secrets
 from datetime import datetime, timedelta
 from typing import Callable
+from uuid import UUID
 
 import sqlalchemy as sa
 
@@ -370,37 +371,58 @@ def service_team_dto(u: UnitOfWork, team: dict) -> dict:
     }
 
 
-def service_team_list(u: UnitOfWork) -> list[dict]:
+def service_team_page(u: UnitOfWork, *, cursor: str | None, limit: int) -> dict:
+    """활성 팀과 삭제 대기 팀의 요청 페이지와 전체 건수를 반환한다."""
     organizations = u.table("organizations")
+    page = sa.select(organizations).order_by(organizations.c.id).limit(limit + 1)
+    if cursor:
+        try:
+            cursor_id = str(UUID(cursor))
+        except ValueError:
+            raise AppError("VALIDATION_ERROR", 422) from None
+        require(
+            cursor == cursor_id and service_team_if_exists(u, cursor_id) is not None,
+            "VALIDATION_ERROR",
+            422,
+        )
+        page = page.where(organizations.c.id > cursor_id)
+    page_teams = page.subquery()
+    total_count = u.connection.execute(
+        sa.select(sa.func.count()).select_from(organizations)
+    ).scalar_one()
     memberships = u.table("org_memberships")
     users = u.table("users")
     active = sa.and_(memberships.c.active.is_(True), users.c.status == "active")
-    rows = u.connection.execute(
-        sa.select(
-            *organizations.c,
-            sa.func.count(sa.distinct(sa.case((active, memberships.c.user_id)))).label(
-                "active_member_count"
-            ),
-            sa.func.count(
-                sa.distinct(
-                    sa.case(
-                        (
-                            sa.and_(active, memberships.c.is_admin.is_(True)),
-                            memberships.c.user_id,
+    rows = (
+        u.connection.execute(
+            sa.select(
+                *page_teams.c,
+                sa.func.count(
+                    sa.distinct(sa.case((active, memberships.c.user_id)))
+                ).label("active_member_count"),
+                sa.func.count(
+                    sa.distinct(
+                        sa.case(
+                            (
+                                sa.and_(active, memberships.c.is_admin.is_(True)),
+                                memberships.c.user_id,
+                            )
                         )
                     )
-                )
-            ).label("active_admin_count"),
+                ).label("active_admin_count"),
+            )
+            .select_from(
+                page_teams.outerjoin(
+                    memberships, memberships.c.org_id == page_teams.c.id
+                ).outerjoin(users, users.c.id == memberships.c.user_id)
+            )
+            .group_by(*page_teams.c)
+            .order_by(page_teams.c.id)
         )
-        .select_from(
-            organizations.outerjoin(
-                memberships, memberships.c.org_id == organizations.c.id
-            ).outerjoin(users, users.c.id == memberships.c.user_id)
-        )
-        .group_by(*organizations.c)
-        .order_by(organizations.c.id)
-    ).mappings()
-    return [
+        .mappings()
+        .all()
+    )
+    items = [
         {
             "id": row["id"],
             "name": row["name"],
@@ -410,8 +432,13 @@ def service_team_list(u: UnitOfWork) -> list[dict]:
             "active_admin_count": int(row["active_admin_count"]),
             "revision": row["revision"],
         }
-        for row in rows
+        for row in rows[:limit]
     ]
+    return {
+        "items": items,
+        "next_cursor": items[-1]["id"] if len(rows) > limit else None,
+        "total_count": total_count,
+    }
 
 
 def service_lookup_email(u: UnitOfWork, email: str) -> list[dict]:
