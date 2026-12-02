@@ -16,7 +16,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.api import dashboard as dashboard_api
-from app.api.authentication import authenticate_request
+from app.api.authentication import authenticate_request, require_mutation_csrf
 from app.api.events import stream_events
 from app.api.operations_audit import audit_backup_failure, audit_ops_failure
 from app.api.request_body import read_request_body
@@ -291,14 +291,11 @@ def create_app(config: Config | None = None) -> FastAPI:
                 with rt.engine.begin() as conn:
                     u = UnitOfWork(conn)
                     owner = authenticate_request(u, cookie, expected_user)["id"]
-                    require(
-                        request.headers.get("origin") == rt.config.origin
-                        and hmac.compare_digest(
-                            request.headers.get("X-CSRF-Token", ""),
-                            csrf(rt.config.session_secret, cookie),
-                        ),
-                        "CSRF_INVALID",
-                        403,
+                    require_mutation_csrf(
+                        request,
+                        cookie,
+                        expected_origin=rt.config.origin,
+                        session_secret=rt.config.session_secret,
                     )
                     require(1 <= len(key) <= 128, "VALIDATION_ERROR", 422)
                     prior = find_command(u, owner, op, key)
@@ -332,14 +329,11 @@ def create_app(config: Config | None = None) -> FastAPI:
                             csrf(rt.config.session_secret, cookie),
                         )
                     if is_mutation:
-                        require(
-                            request.headers.get("origin") == rt.config.origin
-                            and hmac.compare_digest(
-                                request.headers.get("X-CSRF-Token", ""),
-                                csrf(rt.config.session_secret, cookie),
-                            ),
-                            "CSRF_INVALID",
-                            403,
+                        require_mutation_csrf(
+                            request,
+                            cookie,
+                            expected_origin=rt.config.origin,
+                            session_secret=rt.config.session_secret,
                         )
                         participants = None
                         if op in service_ops.MUTATIONS:
@@ -580,14 +574,11 @@ def create_app(config: Config | None = None) -> FastAPI:
                             request.headers.get("X-Haejwo-User"),
                         )
                     request.scope["haejwo_actor_id"] = user["id"]
-                    require(
-                        request.headers.get("origin") == rt.config.origin
-                        and hmac.compare_digest(
-                            request.headers.get("X-CSRF-Token", ""),
-                            csrf(rt.config.session_secret, cookie),
-                        ),
-                        "CSRF_INVALID",
-                        403,
+                    require_mutation_csrf(
+                        request,
+                        cookie,
+                        expected_origin=rt.config.origin,
+                        session_secret=rt.config.session_secret,
                     )
 
                 await run_in_threadpool(preauthorize)
