@@ -13,6 +13,7 @@ from app.modules.delivery.storage_jobs import (
     name_for,
     pc_reconcile_result,
     pc_result,
+    prepared_item_matches,
     queue_pc,
     queue_pc_reconciliation,
 )
@@ -27,6 +28,40 @@ from app.use_cases.pc_flow import result as submit_pc_result
 from app.use_cases.workflow_flow import reconcile_unknown
 from app.workers.reconciliation import reconcile_due
 from scripts.seed import seed
+
+
+def test_외부_저장_재검증은_승인된_입력과_허용된_외부참조만_통과시킨다():
+    facts = (
+        {"id": "drive"},
+        {"locator": "folder"},
+        "report.pdf",
+        "application/pdf",
+        ("ref",),
+    )
+    expected = (facts, "allocated-id")
+    same_snapshot = (facts, None)
+    changed_source = (
+        (
+            facts[0],
+            {"locator": "other-folder"},
+            *facts[2:],
+        ),
+        "allocated-id",
+    )
+    changed_provider = (
+        (
+            {"id": "other-drive"},
+            *facts[1:],
+        ),
+        "allocated-id",
+    )
+
+    assert prepared_item_matches(same_snapshot, expected, {None, "allocated-id"})
+    assert prepared_item_matches(expected, expected, {"allocated-id"})
+    assert not prepared_item_matches(expected, expected, {None})
+    assert not prepared_item_matches(changed_source, expected, {"allocated-id"})
+    assert not prepared_item_matches(changed_provider, expected, {"allocated-id"})
+    assert not prepared_item_matches(None, expected, {"allocated-id"})
 
 
 @pytest.fixture
