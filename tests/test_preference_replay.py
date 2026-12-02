@@ -93,6 +93,17 @@ def test_검토자_알림설정_재전송은_현재_배정권한을_다시_확�
             assert replay_while_assigned.status_code == 200
             assert replay_while_assigned.json()["data"] == first.json()["data"]
 
+            reset_headers = {**headers, "Idempotency-Key": str(uuid4())}
+            reset = client.patch(
+                path, json={"interval_min": None}, headers=reset_headers
+            )
+            assert reset.status_code == 200
+            assert reset.json()["data"]["interval_min"] is None
+            assert (
+                reset.json()["data"]["effective_interval_min"]
+                == reset.json()["data"]["default_interval_min"]
+            )
+
             with runtime.engine.begin() as connection:
                 UnitOfWork(connection).remove(
                     "review_assignments",

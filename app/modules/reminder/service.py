@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timedelta
-from typing import TYPE_CHECKING, Any, Callable
+from typing import TYPE_CHECKING, Any, Callable, TypedDict
 
 from app.core.contracts import dto, page
 from app.core.exceptions import require
@@ -481,33 +481,45 @@ def correct(
     return dto("Confirmation", u.get("confirmation_records", c["id"]))
 
 
+class WorkflowNotificationPreference(TypedDict):
+    workflow_id: str
+    user_id: str
+    interval_min: int | None
+    default_interval_min: int
+    effective_interval_min: int
+
+
 def workflow_allowed(
-    u: UnitOfWork, a: str, w: str, *, reviewer_assigned: bool = False
+    unit_of_work: UnitOfWork,
+    actor_id: str,
+    workflow_id: str,
+    *,
+    reviewer_assigned: bool = False,
 ) -> None:
     from app.modules.workflow import access
 
-    if u.one("requests", workflow_id=w, target_user_id=a):
+    if unit_of_work.one("requests", workflow_id=workflow_id, target_user_id=actor_id):
         return
-    access(u, w, a, reviewer_assigned=reviewer_assigned)
+    access(unit_of_work, workflow_id, actor_id, reviewer_assigned=reviewer_assigned)
 
 
 def preference(
-    u: UnitOfWork,
-    a: str,
-    b: dict[str, Any],
-    p: dict[str, Any],
-    q: dict[str, Any],
-    app: Runtime,
+    unit_of_work: UnitOfWork,
+    actor_id: str,
+    workflow_id: str,
     *,
     reviewer_assigned: bool = False,
-) -> dict[str, Any]:
-    w = p["workflow_id"]
-    workflow_allowed(u, a, w, reviewer_assigned=reviewer_assigned)
-    row = u.one("workflow_notification_preferences", user_id=a, workflow_id=w)
-    default = settings(u, a)["alarm_interval_min"]
+) -> WorkflowNotificationPreference:
+    workflow_allowed(
+        unit_of_work, actor_id, workflow_id, reviewer_assigned=reviewer_assigned
+    )
+    row = unit_of_work.one(
+        "workflow_notification_preferences", user_id=actor_id, workflow_id=workflow_id
+    )
+    default = settings(unit_of_work, actor_id)["alarm_interval_min"]
     return {
-        "workflow_id": w,
-        "user_id": a,
+        "workflow_id": workflow_id,
+        "user_id": actor_id,
         "interval_min": row["interval_min"] if row else None,
         "default_interval_min": default,
         "effective_interval_min": row["interval_min"] if row else default,
@@ -515,31 +527,32 @@ def preference(
 
 
 def set_preference(
-    u: UnitOfWork,
-    a: str,
-    b: dict[str, Any],
-    p: dict[str, Any],
-    q: dict[str, Any],
-    app: Runtime,
+    unit_of_work: UnitOfWork,
+    actor_id: str,
+    workflow_id: str,
+    interval_min: int | None,
     *,
     reviewer_assigned: bool = False,
-) -> dict[str, Any]:
-    w = p["workflow_id"]
-    workflow_allowed(u, a, w, reviewer_assigned=reviewer_assigned)
-    key = {"user_id": a, "workflow_id": w}
-    row = u.one("workflow_notification_preferences", **key, live=False)
-    if b["interval_min"] is None:
+) -> WorkflowNotificationPreference:
+    workflow_allowed(
+        unit_of_work, actor_id, workflow_id, reviewer_assigned=reviewer_assigned
+    )
+    key = {"user_id": actor_id, "workflow_id": workflow_id}
+    row = unit_of_work.one("workflow_notification_preferences", **key, live=False)
+    if interval_min is None:
         if row:
-            u.remove("workflow_notification_preferences", **key)
+            unit_of_work.remove("workflow_notification_preferences", **key)
     elif row:
-        u.change(
-            "workflow_notification_preferences", key, interval_min=b["interval_min"]
+        unit_of_work.change(
+            "workflow_notification_preferences", key, interval_min=interval_min
         )
     else:
-        u.add(
-            "workflow_notification_preferences", **key, interval_min=b["interval_min"]
+        unit_of_work.add(
+            "workflow_notification_preferences", **key, interval_min=interval_min
         )
-    return preference(u, a, b, p, q, app, reviewer_assigned=reviewer_assigned)
+    return preference(
+        unit_of_work, actor_id, workflow_id, reviewer_assigned=reviewer_assigned
+    )
 
 
 def interval_seconds(deadline: datetime | None, now: datetime, minutes: int) -> int:

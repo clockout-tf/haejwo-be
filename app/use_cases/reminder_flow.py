@@ -13,14 +13,16 @@ def get_preference(
     u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime
 ) -> dict:
     assigned = review.can_review_workflow(u, p["workflow_id"], a)
-    return reminder.preference(u, a, b, p, q, app, reviewer_assigned=assigned)
+    return reminder.preference(u, a, p["workflow_id"], reviewer_assigned=assigned)
 
 
 def update_preference(
     u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime
 ) -> dict:
     assigned = review.can_review_workflow(u, p["workflow_id"], a)
-    return reminder.set_preference(u, a, b, p, q, app, reviewer_assigned=assigned)
+    return reminder.set_preference(
+        u, a, p["workflow_id"], b["interval_min"], reviewer_assigned=assigned
+    )
 
 
 OPERATIONS = {
