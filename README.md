@@ -136,6 +136,8 @@ uv run python scripts/manage_service_operator.py revoke USER_UUID
 
 ## 보고서 양식 원본 등록 및 복구
 
+양식 원본 검증과 등록 스크립트는 같은 배포에 포함합니다. 운영 Worker를 교체하기 전에 양식 자산 테이블 마이그레이션을 적용하고, 현재 사용하는 공용 양식과 진행 중인 업무가 참조하는 양식 버전에 승인된 원본을 연결합니다. 등록 명령이 검증한 두 원본과 기존 버전 ID를 확인한 뒤 새 Worker를 시작합니다. 신규 생성과 PDF 렌더링은 이 원본이 필요하며, 이미 확정된 본문과 승인 PDF는 기존 저장본을 사용합니다.
+
 승인된 공용 양식의 정의 JSON은 `template_key`, `version`, `schema`를 포함합니다. 신규 버전은 MD 작성 기준과 DOCX 원본을 함께 등록합니다.
 
 ```sh
