@@ -499,6 +499,48 @@ def test_개인_AI_사용량은_유효한기간과_시도만집계하고_미귀�
     }
 
 
+def test_개인_AI_사용량은_시작시각을_포함하고_종료시각과_다른_사용자를_제외한다(
+    ops_case,
+):
+    client, runtime, config, ids, sessions = ops_case
+    _login(client, config, sessions["operator"])
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        end = u.timestamp - timedelta(minutes=1)
+        start = end - timedelta(hours=1)
+        for owner, started_at, amount in (
+            ("one", start, 10),
+            ("one", end, 100),
+            ("two", start, 1000),
+        ):
+            _usage_attempt(
+                u,
+                owner_id=ids[owner],
+                user_id=ids[owner],
+                started_at=started_at,
+                usage_state="confirmed",
+                input_tokens=amount,
+                output_tokens=amount,
+                actual_cost=amount,
+            )
+
+    response = client.get(
+        f"/api/v1/ops/users/{ids['one']}/ai-usage",
+        params={"period_start": start.isoformat(), "period_end": end.isoformat()},
+    )
+
+    assert response.status_code == 200
+    data = response.json()["data"]
+    assert data["coverage"] == "complete"
+    assert data["ai"] == {
+        "confirmed_input_tokens": 10,
+        "confirmed_output_tokens": 10,
+        "confirmed_cost_microusd": 10,
+        "reserved_cost_microusd": 0,
+        "unknown_attempt_count": 0,
+    }
+
+
 def test_운영_권한_배포절차의_부여와회수후에는_기존권한요청도차단한다(
     ops_case, monkeypatch
 ):
