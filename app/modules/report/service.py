@@ -8,7 +8,11 @@ from app.core.contracts import SCHEMAS, digest, dto, page, validate
 from app.core.exceptions import AppError, require
 from app.modules.auth import active_user_by_id, user_by_id
 from app.modules.document import input_item_by_id, version_by_id, version_if_exists
-from app.modules.settings import settings
+from app.modules.settings import (
+    settings,
+    template_asset_snapshot,
+    verify_template_assets,
+)
 from app.modules.transcription import (
     recording_by_id,
     recording_if_exists,
@@ -1498,6 +1502,9 @@ def output_snapshot(u: UnitOfWork, job: dict) -> dict:
         "config_digest": digest(config),
         "filename": f"report_{label}.pdf",
         "projections": projections,
+        "template_assets": template_asset_snapshot(
+            u, revision["template_id"], revision["owner_id"]
+        ),
     }
 
 
@@ -1517,6 +1524,9 @@ def missing_outputs(u: UnitOfWork, snapshot: dict) -> list[tuple[str, dict]]:
 def render_outputs(
     app: Runtime, snapshot: dict, missing: list[tuple[str, dict]]
 ) -> dict[str, tuple[bytes, PreparedObject]]:
+    if not missing:
+        return {}
+    verify_template_assets(app.storage, snapshot["template_assets"])
     result = {}
     for key, body in missing:
         data = app.renderer.render(snapshot["title"], body, snapshot["author"])

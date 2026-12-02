@@ -5,16 +5,9 @@ import re
 
 from app.core.exceptions import AppError, require
 from app.modules.settings.service import _template_response, template_by_id
+from app.modules.settings.template_assets import TEMPLATE_ASSETS
 from app.platform.database.store import UnitOfWork
 from app.platform.storage.files import MAX_FILE, ObjectStorage, lock_object
-
-TEMPLATE_ASSETS = {
-    "markdown": ("template.md", "text/markdown"),
-    "docx": (
-        "template.docx",
-        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-    ),
-}
 
 
 def register_template(

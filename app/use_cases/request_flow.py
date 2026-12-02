@@ -6,7 +6,7 @@ from typing import Any
 
 from app.bootstrap import Runtime
 from app.core.exceptions import require
-from app.modules import document, lifecycle, transcription
+from app.modules import document, lifecycle, review, transcription
 from app.platform.database.store import UnitOfWork
 from app.platform.storage.files import (
     PreparedObject,
@@ -15,7 +15,7 @@ from app.platform.storage.files import (
     read_snapshot,
     validate_stage,
 )
-from app.use_cases import pc_flow, review_flow, settings_flow
+from app.use_cases import pc_flow, settings_flow
 
 VERIFICATION_OPERATIONS = {
     "importBackup",
@@ -63,7 +63,7 @@ def verification_context(
     if op == "submitPcResult":
         return pc_flow.read_context(u, actor, body, path, query, app)
     if op in {"requestReview", "approveReport"}:
-        return review_flow.file_verification_context(u, actor, body, path, app, op)
+        return review.file_verification_context(u, actor, body, path, app, op)
     if op == "importBackup":
         return lifecycle.backup_uploads(u, actor, body)
     return settings_flow.verification_context(u, op, actor, body)

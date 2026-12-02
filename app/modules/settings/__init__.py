@@ -37,6 +37,10 @@ from app.modules.settings.service import (
     user_source_ids,
     verify_connection,
 )
+from app.modules.settings.template_assets import (
+    template_asset_snapshot,
+    verify_template_assets,
+)
 from app.modules.settings.templates import read_template_asset
 
 __all__ = [
@@ -67,6 +71,7 @@ __all__ = [
     "schedule_defaults_for_version",
     "settings",
     "time_value",
+    "template_asset_snapshot",
     "template_if_enabled",
     "template_by_id",
     "tz",
@@ -76,4 +81,5 @@ __all__ = [
     "source_for_user",
     "sources_for_user",
     "verify_connection",
+    "verify_template_assets",
 ]

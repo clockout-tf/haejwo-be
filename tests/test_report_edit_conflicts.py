@@ -2,6 +2,9 @@
 
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
+from email import policy
+from email.parser import BytesParser
+from hashlib import sha256
 from threading import Barrier, Event
 from types import SimpleNamespace
 from uuid import uuid4
@@ -9,6 +12,7 @@ from uuid import uuid4
 import pytest
 import sqlalchemy as sa
 from fastapi.testclient import TestClient
+from httpx import Response
 
 from app.bootstrap import COMMAND_KEY, Runtime
 from app.core.config import Config
@@ -37,6 +41,7 @@ from app.use_cases import (
 from app.use_cases.review_flow import commit_edit
 from app.workers.engine import execute
 from tests.fixtures.pdf_fonts import nanum_font_paths
+from tests.fixtures.template_assets import seed_template_assets
 
 
 class _TestRenderer:
@@ -45,7 +50,7 @@ class _TestRenderer:
         return f"rendered:{title}:{section_text}:{author}".encode()
 
 
-def _seed_report(engine, *, create_review=True):
+def _seed_report(engine, *, create_review=True, storage=None):
     owner_id, reviewer_id = str(uuid4()), str(uuid4())
     workflow_id, run_id, report_id, revision_id = (str(uuid4()) for _ in range(4))
     body = {
@@ -94,6 +99,7 @@ def _seed_report(engine, *, create_review=True):
                 state_version=0,
             )
         initialize(u, owner_id)
+        template_id = seed_template_assets(u, storage) if storage is not None else None
         u.add(
             "workflows",
             id=workflow_id,
@@ -108,6 +114,7 @@ def _seed_report(engine, *, create_review=True):
             kind="manual",
             status="editing",
             settings_snapshot={},
+            template_id=template_id,
             period_start=u.timestamp,
             period_end=u.timestamp + timedelta(days=365),
             state_version=1,
@@ -129,6 +136,7 @@ def _seed_report(engine, *, create_review=True):
             report_id=report_id,
             run_id=run_id,
             version_no=1,
+            template_id=template_id,
             title="임시 보고서",
             body=body,
             source_refs=[],
@@ -308,6 +316,192 @@ def _runtime(tmp_path, database_url):
         pdf_font_bold=bold,
     )
     return Runtime(config)
+
+
+@pytest.fixture
+def review_http_case(postgres_database_url, tmp_path):
+    runtime = _runtime(tmp_path / "objects", postgres_database_url)
+    metadata.create_all(runtime.engine)
+    seeded = _seed_report(runtime.engine, create_review=False, storage=runtime.storage)
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        report.prepare_job(u, {"target_id": seeded["revision_id"]}, runtime)
+        outputs = u.rows("report_outputs", revision_id=seeded["revision_id"])
+        full_output = next(
+            output for output in outputs if output["audience_key"] == "full"
+        )
+        ref = u.get("file_refs", full_output["file_ref_id"])
+        blob = u.get("file_blobs", ref["blob_id"])
+        sessions = {
+            role: issue_session(u, seeded[f"{role}_id"])
+            for role in ("owner", "reviewer")
+        }
+        u.add(
+            "integrations",
+            user_id=seeded["owner_id"],
+            provider="google",
+            account_ref="review-test-google",
+            granted_scopes=["gmail_send"],
+            encrypted_credentials={"fixture": True},
+            status="active",
+        )
+
+    api = create_app(runtime.config)
+    api.state.runtime = runtime
+    with TestClient(api, raise_server_exceptions=False) as client:
+
+        def post(role: str, path: str, body: dict, key: str) -> Response:
+            token = sessions[role]
+            client.cookies.set("haejwo_session", token)
+            return client.post(
+                path,
+                json=body,
+                headers={
+                    "Origin": runtime.config.origin,
+                    "X-CSRF-Token": csrf(runtime.config.session_secret, token),
+                    "Idempotency-Key": key,
+                },
+            )
+
+        yield runtime, seeded, outputs, blob, post
+
+
+def test_검토_요청_http는_검증된_출력을_고정한다(review_http_case):
+    runtime, seeded, outputs, blob, post = review_http_case
+    path = f"/api/v1/reports/{seeded['report_id']}/review-requests"
+    body = {
+        "expected_revision_id": seeded["revision_id"],
+        "output_ids": [output["id"] for output in outputs],
+    }
+    object_key = blob["object_key"]
+    original = runtime.storage.read(object_key)
+    denied = post("reviewer", path, body, "review-denied")
+    runtime.storage.put(object_key, original + b"changed")
+    invalid = post("owner", path, body, "review-invalid-file")
+    runtime.storage.put(object_key, original)
+    response = post("owner", path, body, "review-valid")
+
+    assert response.status_code == 201, response.json()
+    summary = response.json()["data"]
+    assert summary["revision_id"] == seeded["revision_id"]
+    assert set(summary["output_ids"]) == set(body["output_ids"])
+    assert summary["status"] == "pending"
+    assert denied.status_code == 404
+    assert invalid.status_code == 422
+    assert invalid.json()["error"]["code"] == "INVALID_CONTENT"
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        requests = u.rows("review_requests", revision_id=seeded["revision_id"])
+        assert [row["id"] for row in requests] == [summary["id"]]
+
+
+def test_승인_http는_고정_pdf를_한_번만_자동_전달한다(review_http_case):
+    runtime, seeded, outputs, blob, post = review_http_case
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        summary = review_flow.request_review(
+            u,
+            seeded["owner_id"],
+            {
+                "expected_revision_id": seeded["revision_id"],
+                "output_ids": [output["id"] for output in outputs],
+            },
+            {"report_id": seeded["report_id"]},
+            {},
+            runtime,
+        )
+
+    path = f"/api/v1/review-requests/{summary['id']}/approve"
+    body = {
+        "expected_revision_id": seeded["revision_id"],
+        "expected_config_digest": summary["config_digest"],
+    }
+    denied = post("owner", path, body, "approve-denied")
+    object_key = blob["object_key"]
+    original = runtime.storage.read(object_key)
+    runtime.storage.put(object_key, original + b"changed")
+    invalid = post("reviewer", path, body, "approve-invalid-file")
+    runtime.storage.put(object_key, original)
+    response = post("reviewer", path, body, "approve-once")
+
+    assert response.status_code == 201, response.json()
+    approval = response.json()["data"]
+    assert approval["revision_id"] == seeded["revision_id"]
+    assert denied.status_code == 403
+    assert denied.json()["error"]["code"] == "SELF_APPROVAL"
+    assert invalid.status_code == 422
+    assert invalid.json()["error"]["code"] == "INVALID_CONTENT"
+
+    replay = post("reviewer", path, body, "approve-once")
+    assert replay.status_code == 201
+    assert replay.json()["data"] == approval
+    duplicate = post("reviewer", path, body, "approve-new-key")
+    assert duplicate.status_code == 409
+    assert duplicate.json()["error"]["code"] == "APPROVAL_ALREADY_DECIDED"
+
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        rows = u.rows("approvals", review_request_id=summary["id"])
+        assert [row["id"] for row in rows] == [approval["id"]]
+        full_pdf = u.one(
+            "approval_files", approval_id=approval["id"], audience_key="full"
+        )
+        assert full_pdf["frozen_sha256"] == sha256(original).hexdigest()
+        assert full_pdf["frozen_size"] == len(original)
+        messages = u.rows("delivery_messages", approval_id=approval["id"])
+        [message_id] = approval["delivery_message_ids"]
+        assert [row["id"] for row in messages] == [message_id]
+        [job] = u.rows("jobs", kind="send_message", target_id=message_id)
+        assert job["status"] == "pending"
+        delivered_pdf = u.one(
+            "approval_files",
+            approval_id=approval["id"],
+            audience_key=messages[0]["audience_key"],
+        )
+
+    assert execute(runtime, job["id"])
+    assert not execute(runtime, job["id"])
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        assert u.get("jobs", job["id"])["status"] == "succeeded"
+        assert u.get("delivery_messages", message_id)["status"] == "accepted"
+
+    mailbox = runtime.config.storage_dir.parent / "mailbox"
+    [mail_file] = mailbox.glob("*.eml")
+    assert mail_file.name == f"{message_id}.eml"
+    message = BytesParser(policy=policy.default).parsebytes(mail_file.read_bytes())
+    [attachment] = message.iter_attachments()
+    data = attachment.get_payload(decode=True)
+    assert sha256(data).hexdigest() == delivered_pdf["frozen_sha256"]
+    assert len(data) == delivered_pdf["frozen_size"]
+
+
+def test_원본이_없는_기존_양식은_정식_본문을_보존하고_신규_출력을_거절한다(
+    postgres_database_url, tmp_path
+):
+    runtime = _runtime(tmp_path, postgres_database_url)
+    metadata.create_all(runtime.engine)
+    try:
+        seeded = _seed_report(runtime.engine, create_review=False)
+        with runtime.engine.begin() as connection:
+            u = UnitOfWork(connection)
+            legacy = u.add(
+                "report_templates",
+                template_key="legacy-report",
+                version=1,
+                schema={"title": "기존 양식", "sections": ["summary"]},
+                enabled=True,
+            )
+            revision_id = seeded["revision_id"]
+            u.change("report_revisions", {"id": revision_id}, template_id=legacy["id"])
+            with pytest.raises(AppError) as blocked:
+                report.prepare_job(u, {"target_id": revision_id}, runtime)
+            assert blocked.value.info["code"] == "INVALID_STATE"
+            assert u.get("report_revisions", revision_id)["body"] == seeded["body"]
+            assert u.rows("report_outputs", revision_id=revision_id) == []
+    finally:
+        runtime.telemetry.shutdown()
+        runtime.engine.dispose()
 
 
 def _draft(text, seeded):
@@ -767,9 +961,9 @@ def test_postgresql_수정후_새_출력으로_새_버전_검토요청을_완료
 ):
     engine = sa.create_engine(postgres_database_url)
     metadata.create_all(engine)
-    seeded = _seed_report(engine)
-    saved = _dirty_draft(engine, seeded)
     app = SimpleNamespace(renderer=_TestRenderer(), storage=LocalStorage(tmp_path))
+    seeded = _seed_report(engine, storage=app.storage)
+    saved = _dirty_draft(engine, seeded)
 
     with engine.begin() as connection:
         u = UnitOfWork(connection)
@@ -1052,7 +1246,7 @@ def test_postgresql_승인이_먼저_끝난_편집경합은_선택에_따라_슬
 ):
     runtime = _runtime(tmp_path, postgres_database_url)
     metadata.create_all(runtime.engine)
-    seeded = _seed_report(runtime.engine, create_review=False)
+    seeded = _seed_report(runtime.engine, create_review=False, storage=runtime.storage)
     with runtime.engine.begin() as connection:
         u = UnitOfWork(connection)
         report.prepare_job(u, {"target_id": seeded["revision_id"]}, runtime)
