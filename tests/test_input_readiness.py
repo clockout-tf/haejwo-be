@@ -5,6 +5,7 @@ from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
+import sqlalchemy as sa
 
 from app.core.adapters import JsonObject
 from app.core.exceptions import AppError
@@ -184,6 +185,27 @@ def _add_input(u, run_id, key, status, version_id=None):
         status=status,
         document_version_id=version_id,
     )
+
+
+def test_잠금으로_조회한_입력은_다른_트랜잭션이_변경할_수_없다(input_case):
+    engine = input_case["engine"]
+    with engine.begin() as connection:
+        item = _add_input(
+            UnitOfWork(connection), input_case["run"]["id"], "lock", "acquiring"
+        )
+
+    with engine.begin() as locked_connection:
+        locked = document.input_item_by_id(
+            UnitOfWork(locked_connection), item["id"], lock=True
+        )
+        assert locked["id"] == item["id"]
+        with pytest.raises(sa.exc.DBAPIError) as failure:
+            with engine.begin() as other_connection:
+                other_connection.execute(sa.text("SET LOCAL lock_timeout = '100ms'"))
+                UnitOfWork(other_connection).change(
+                    "input_items", {"id": item["id"]}, client_filename="changed.txt"
+                )
+        assert failure.value.orig.sqlstate == "55P03"
 
 
 def _add_valid_input(u, case, run_id, key):

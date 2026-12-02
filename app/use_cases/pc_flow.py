@@ -5,7 +5,7 @@ from pathlib import PurePosixPath
 from app.bootstrap import Runtime
 from app.core.contracts import dto
 from app.core.exceptions import AppError, require
-from app.modules.document import current
+from app.modules.document import current, input_item_by_id, inputs_for_run
 from app.modules.document import pc_result as track_pc_result
 from app.modules.settings import time_value
 from app.modules.workflow import (
@@ -16,7 +16,7 @@ from app.modules.workflow import (
     safe_path,
 )
 from app.platform.database.store import UnitOfWork, utc
-from app.platform.storage.files import prepare_object, sha
+from app.platform.storage.files import prepare_object, sha, upload_reservation
 
 
 def read_context(
@@ -38,7 +38,7 @@ def read_context(
             run["generation_input_snapshot"] is None
             and run["status"] in {"collecting", "blocked"}
         )
-        item = u.get("input_items", c["target"]["input_id"])
+        item = input_item_by_id(u, c["target"]["input_id"])
         require(
             item["status"] == "acquiring"
             and item["run_id"] == run["id"]
@@ -49,7 +49,7 @@ def read_context(
     ids = b.get("upload_ids", [])
     files = b.get("files", [])
     require(len(ids) == len(files) == 1, "VALIDATION_ERROR", 422)
-    upload = u.owner("upload_reservations", ids[0], a)
+    upload = upload_reservation(u, ids[0], a)
     require(
         upload["purpose"] == "pc_result"
         and upload["target_id"] == c["id"]
@@ -140,11 +140,7 @@ def result(
             and r["period_start"] <= utc(time_value(f["modified_at"])) < r["period_end"]
         ]
         count = len(
-            [
-                i
-                for i in u.rows("input_items", run_id=r["id"])
-                if i["status"] != "excluded"
-            ]
+            [i for i in inputs_for_run(u, r["id"]) if i["status"] != "excluded"]
         )
         require(count + len(matches) <= 20, "FILE_COUNT_LIMIT", 413)
         for f in matches:
@@ -155,7 +151,7 @@ def result(
             if i:
                 queue(u, r, s, "read", {"relative_locator": path, "input_id": i["id"]})
     elif c["action"] == "read":
-        i = u.get("input_items", target["input_id"], lock=True)
+        i = input_item_by_id(u, target["input_id"], lock=True)
         require(
             i["status"] == "acquiring"
             and i["run_id"] == r["id"]
@@ -165,7 +161,7 @@ def result(
         if outcome == "succeeded":
             ids = b.get("upload_ids", [])
             require(len(ids) == len(files) == 1, "VALIDATION_ERROR", 422)
-            upload = u.owner("upload_reservations", ids[0], a, lock=True)
+            upload = upload_reservation(u, ids[0], a, lock=True)
             require(
                 upload["purpose"] == "pc_result"
                 and upload["target_id"] == c["id"]
