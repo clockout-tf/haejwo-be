@@ -26,6 +26,7 @@ from app.platform.database.store import UnitOfWork
 from app.platform.observability import Telemetry
 from app.platform.storage.files import LocalStorage
 from app.use_cases import (
+    dashboard_flow,
     input_flow,
     reminder_flow,
     report_flow,
@@ -212,6 +213,28 @@ def _dirty_draft(engine, seeded):
             {},
             SimpleNamespace(),
         )
+
+
+def test_대시보드의_검토_목록은_현재_검토자_배정만_포함한다(postgres_database_url):
+    engine = sa.create_engine(postgres_database_url)
+    metadata.create_all(engine)
+    seeded = _seed_report(engine)
+    try:
+        with engine.begin() as connection:
+            u = UnitOfWork(connection)
+            reviewer = seeded["reviewer_id"]
+            before = dashboard_flow.dashboard(u, reviewer)["review_pending"]
+            assert [item["id"] for item in before] == [seeded["review_id"]]
+            assert before == review.list_reviews(u, reviewer, {}, {}, {}, None)["items"]
+            u.remove(
+                "review_assignments",
+                workflow_id=seeded["workflow_id"],
+                reviewer_id=reviewer,
+            )
+            assert dashboard_flow.dashboard(u, reviewer)["review_pending"] == []
+            assert review.list_reviews(u, reviewer, {}, {}, {}, None)["items"] == []
+    finally:
+        engine.dispose()
 
 
 def _runtime(tmp_path, database_url):

@@ -196,6 +196,13 @@ def template_by_id(u: UnitOfWork, template_id: str) -> dict:
     return u.get("report_templates", template_id)
 
 
+def enabled_templates(u: UnitOfWork) -> list[dict]:
+    return [
+        dto("Template", row, title=row["schema"].get("title", row["template_key"]))
+        for row in u.rows("report_templates", enabled=True)
+    ]
+
+
 def get_settings(
     u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime
 ) -> dict:

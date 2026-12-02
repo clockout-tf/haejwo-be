@@ -413,21 +413,27 @@ def request_review(
     return summary(u, r), ass["reviewer_id"], v["workflow_id"], superseded
 
 
-def list_reviews(
-    u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime
-) -> dict:
+def pending_reviews_for_user(u: UnitOfWork, user_id: str) -> list[dict]:
     from app.core.exceptions import AppError
 
     result = []
-    for r in u.rows("review_requests", reviewer_id=a, status="pending"):
-        if not u.one("review_assignments", workflow_id=r["workflow_id"], reviewer_id=a):
+    for r in u.rows("review_requests", reviewer_id=user_id, status="pending"):
+        if not u.one(
+            "review_assignments", workflow_id=r["workflow_id"], reviewer_id=user_id
+        ):
             continue
         try:
             result.append(summary(u, r))
         except AppError as exc:
             if exc.status != 404:
                 raise
-    return page(result, q)
+    return result
+
+
+def list_reviews(
+    u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime
+) -> dict:
+    return page(pending_reviews_for_user(u, a), q)
 
 
 def get_review(u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime) -> dict:

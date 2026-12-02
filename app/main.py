@@ -18,10 +18,11 @@ from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from app.api import dashboard as dashboard_api
 from app.api.request_body import read_request_body
 from app.bootstrap import COMMAND_KEY, Runtime
 from app.core.config import Config
-from app.core.contracts import CONTRACT, digest, dto, resolve, validate
+from app.core.contracts import CONTRACT, digest, resolve, validate
 from app.core.exceptions import AppError, require
 from app.modules import (
     auth,
@@ -74,6 +75,7 @@ from app.use_cases import (
 )
 
 MODULES = [
+    dashboard_api,
     auth_flow,
     pc_flow,
     document_flow,
@@ -172,51 +174,6 @@ def authenticate_request(
     return user
 
 
-def dashboard(
-    u: UnitOfWork,
-    a: str,
-    b: dict[str, Any],
-    p: dict[str, Any],
-    q: dict[str, Any],
-    app: Runtime,
-) -> dict[str, Any]:
-    slot = u.one("active_slots", owner_id=a)
-    return {
-        "active_run": input_flow.run_dto(u, run)
-        if (run := u.one("workflow_runs", id=slot["run_id"]) if slot else None)
-        else None,
-        "checklist": [
-            reminder.request_dto(u, r)
-            for r in u.rows("requests", target_user_id=a, status="open")
-        ],
-        "review_pending": review.list_reviews(u, a, b, p, {}, app)["items"],
-        "defaults": settings.settings(u, a)["defaults"],
-        "templates": [
-            dto("Template", r, title=r["schema"].get("title", r["template_key"]))
-            for r in u.rows("report_templates", enabled=True)
-        ],
-    }
-
-
-def sync(
-    u: UnitOfWork,
-    a: str,
-    b: dict[str, Any],
-    p: dict[str, Any],
-    q: dict[str, Any],
-    app: Runtime,
-) -> dict[str, Any]:
-    d = dashboard(u, a, b, p, q, app)
-    return {
-        "state_version": u.get("users", a)["state_version"],
-        "server_time": u.timestamp,
-        "active_run": d["active_run"],
-        "requests": d["checklist"],
-        "review_pending": d["review_pending"],
-        "pending_pc_commands": pc.pending_commands(u, a),
-    }
-
-
 def health(
     u: UnitOfWork,
     a: str,
@@ -229,7 +186,7 @@ def health(
     return {"status": "ok"}
 
 
-OPERATIONS.update({"getDashboard": dashboard, "getSync": sync, "getHealth": health})
+OPERATIONS.update({"getHealth": health})
 
 
 def create_app(config: Config | None = None) -> FastAPI:
