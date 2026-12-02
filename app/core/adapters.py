@@ -3,15 +3,15 @@
 from __future__ import annotations
 
 from datetime import datetime
-from pathlib import Path
-from tempfile import TemporaryDirectory
 from typing import TYPE_CHECKING, Protocol
 
 from app.modules.document.extraction import ExtractedDocument
 from app.modules.report import AIResponse
+from app.modules.transcription import SpeechRecognizer
 from app.platform.document_extraction import PdfPlumberAdapter
 from app.platform.google_adapter import GoogleAdapter
 from app.platform.openai_report import OpenAIReportAdapter
+from app.platform.speech_recognition import FasterWhisperAdapter
 
 if TYPE_CHECKING:
     from sqlalchemy.engine import Engine
@@ -25,41 +25,6 @@ Source = JsonObject
 
 class DocumentExtractor(Protocol):
     def extract(self, data: bytes, name: str, media: str) -> ExtractedDocument: ...
-
-
-class SpeechRecognizer(Protocol):
-    def transcribe(
-        self, data: bytes, container: str, terms: list[str]
-    ) -> list[JsonObject]: ...
-
-
-class FasterWhisperAdapter(SpeechRecognizer):
-    def __init__(self, model: str) -> None:
-        self.model_id = model
-        self.model = None
-
-    def transcribe(
-        self, data: bytes, container: str, terms: list[str]
-    ) -> list[JsonObject]:
-        from faster_whisper import WhisperModel
-
-        if self.model is None:
-            self.model = WhisperModel(self.model_id, device="cpu", compute_type="int8")
-        with TemporaryDirectory() as tmp:
-            path = Path(tmp) / ("audio." + container)
-            path.write_bytes(data)
-            segments, _ = self.model.transcribe(
-                str(path), language="ko", initial_prompt=", ".join(terms)
-            )
-            return [
-                {
-                    "start_ms": round(s.start * 1000),
-                    "end_ms": round(s.end * 1000),
-                    "raw_text": s.text,
-                    "corrected_text": s.text,
-                }
-                for s in segments
-            ]
 
 
 class RealAdapters:
