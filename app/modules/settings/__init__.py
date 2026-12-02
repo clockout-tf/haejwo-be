@@ -37,6 +37,7 @@ from app.modules.settings.service import (
     user_source_ids,
     verify_connection,
 )
+from app.modules.settings.templates import read_template_asset
 
 __all__ = [
     "RETENTION",
@@ -62,6 +63,7 @@ __all__ = [
     "owned_source",
     "remember_deletion_scope",
     "record_schedule_version",
+    "read_template_asset",
     "schedule_defaults_for_version",
     "settings",
     "time_value",

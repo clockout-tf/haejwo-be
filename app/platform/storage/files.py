@@ -3,7 +3,7 @@ import os
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Iterator, Protocol
 from uuid import UUID
 
@@ -97,7 +97,13 @@ def lock_object(u: UnitOfWork, key: str, *, wait: bool = True) -> bool:
 
 class ObjectStorage(Protocol):
     def put(self, key: str, data: bytes) -> None: ...
+
+    def put_if_absent(self, key: str, data: bytes) -> bool: ...
+
     def read(self, key: str) -> bytes: ...
+
+    def read_if_exists(self, key: str) -> bytes | None: ...
+
     def delete(self, key: str) -> None: ...
     def old_objects(self, cutoff: datetime) -> Iterator[str]: ...
 
@@ -108,17 +114,57 @@ class LocalStorage:
         root.mkdir(parents=True, exist_ok=True)
 
     def _path(self, key: str) -> Path:
-        require("/" not in key and ".." not in key, "INVALID_STATE")
-        return self.root / key
+        path = PurePosixPath(key)
+        template_asset_key = (
+            len(path.parts) == 5
+            and path.parts[:2] == ("system", "templates")
+            and bool(path.parts[2])
+            and path.parts[3].startswith("v")
+            and path.parts[3][1:].isdigit()
+            and path.parts[4] in {"template.md", "template.docx"}
+        )
+        flat_key = "/" not in key and ".." not in key
+        require(
+            bool(key)
+            and not path.is_absolute()
+            and "\\" not in key
+            and all(part not in {"", ".", ".."} for part in path.parts),
+            "INVALID_STATE",
+        )
+        require(template_asset_key or flat_key, "INVALID_STATE")
+        root = self.root.resolve()
+        target = root.joinpath(*path.parts).resolve()
+        require(root in target.parents, "INVALID_STATE")
+        return target
 
     def put(self, key: str, data: bytes) -> None:
         target = self._path(key)
+        target.parent.mkdir(parents=True, exist_ok=True)
         tmp = self._path(object_key())
+        tmp.parent.mkdir(parents=True, exist_ok=True)
         tmp.write_bytes(data)
         os.replace(tmp, target)
 
+    def put_if_absent(self, key: str, data: bytes) -> bool:
+        target = self._path(key)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        tmp = self._path(object_key())
+        tmp.parent.mkdir(parents=True, exist_ok=True)
+        tmp.write_bytes(data)
+        try:
+            os.link(tmp, target)
+        except FileExistsError:
+            return False
+        finally:
+            tmp.unlink(missing_ok=True)
+        return True
+
     def read(self, key: str) -> bytes:
         return self._path(key).read_bytes()
+
+    def read_if_exists(self, key: str) -> bytes | None:
+        path = self._path(key)
+        return path.read_bytes() if path.is_file() else None
 
     def delete(self, key: str) -> None:
         self._path(key).unlink(missing_ok=True)
@@ -147,8 +193,43 @@ class S3Storage:
             SSEKMSKeyId=self.key_id,
         )
 
+    def put_if_absent(self, key: str, data: bytes) -> bool:
+        from botocore.exceptions import ClientError
+
+        try:
+            self.client.put_object(
+                Bucket=self.bucket,
+                Key=key,
+                Body=data,
+                ServerSideEncryption="aws:kms",
+                SSEKMSKeyId=self.key_id,
+                IfNoneMatch="*",
+            )
+        except ClientError as error:
+            status = error.response.get("ResponseMetadata", {}).get("HTTPStatusCode")
+            code = error.response.get("Error", {}).get("Code")
+            if status in {409, 412} or code in {
+                "ConditionalRequestConflict",
+                "PreconditionFailed",
+            }:
+                return False
+            raise
+        return True
+
     def read(self, key: str) -> bytes:
         return self.client.get_object(Bucket=self.bucket, Key=key)["Body"].read()
+
+    def read_if_exists(self, key: str) -> bytes | None:
+        from botocore.exceptions import ClientError
+
+        try:
+            return self.read(key)
+        except ClientError as error:
+            status = error.response.get("ResponseMetadata", {}).get("HTTPStatusCode")
+            code = error.response.get("Error", {}).get("Code")
+            if status == 404 or code in {"NoSuchKey", "NotFound"}:
+                return None
+            raise
 
     def delete(self, key: str) -> None:
         # A plain DELETE in a versioned or suspended bucket can leave all
