@@ -68,6 +68,7 @@ from app.modules.report.service import (
     validate_body,
     validate_followup_keys,
     waiting_edit_for_run,
+    workflow_id_for_edit_owner,
 )
 
 __all__ = [
@@ -122,6 +123,7 @@ __all__ = [
     "retain_known_version",
     "report_for_workflow",
     "waiting_edit_for_run",
+    "workflow_id_for_edit_owner",
     "report_access",
     "report_by_id",
     "owned_report",

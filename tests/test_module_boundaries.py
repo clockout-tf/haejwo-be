@@ -155,6 +155,11 @@ def test_테이블_소유권_검사는_지정된_작업단위_변수들의_접�
     assert _literal_table_accesses(unrelated) == []
 
 
+def test_승인_유스케이스는_다른_업무의_테이블을_직접_접근하지_않는다() -> None:
+    source = ROOT / "app/use_cases/review_flow.py"
+    assert not _literal_table_accesses(ast.parse(source.read_text(encoding="utf-8")))
+
+
 def test_업무모듈은_다른_소유_테이블에_직접_접근하지_않는다() -> None:
     """모든 owner 기준으로 literal UnitOfWork 접근을 검사한다.
 

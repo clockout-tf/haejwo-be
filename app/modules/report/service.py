@@ -999,6 +999,13 @@ def edit_dto(row: dict) -> dict:
     )
 
 
+def workflow_id_for_edit_owner(u: UnitOfWork, edit_id: str, owner_id: str) -> str:
+    edit = u.owner("edit_sessions", edit_id, owner_id, "user_id")
+    return report_access(u, edit["report_id"], owner_id, True, lock=False)[
+        "workflow_id"
+    ]
+
+
 def edit_access(u: UnitOfWork, id: str, a: str) -> dict:
     row = u.owner("edit_sessions", id, a, "user_id")
     user_by_id(u, row["user_id"], lock=True)
