@@ -63,6 +63,7 @@ class DocxMapping(BaseModel):
 
     fields: list[CellBinding] = Field(max_length=300)
     repeats: list[RepeatedRows] = Field(max_length=100)
+    approval_table: Position | None = None
 
 
 def open_docx(data: bytes) -> DocxDocument:
@@ -113,6 +114,14 @@ def parse_mapping(
     by_table = {repeat.table: repeat for repeat in mapping.repeats}
     _mapping_required(len(by_table) == len(mapping.repeats))
     _mapping_required(all(1 <= number <= len(tables) for number in by_table))
+    if mapping.approval_table is not None:
+        number = mapping.approval_table
+        _mapping_required(number <= len(tables) and number not in by_table)
+        table = tables[number - 1]
+        _mapping_required(len(table.rows) >= 2)
+        for row in table.rows[1:]:
+            for cell in row.cells:
+                _validate_placeholder(cell, None)
     covered = set()
     targets = set()
     _mapping_required(sum(repeat.from_followups for repeat in mapping.repeats) <= 1)
@@ -128,7 +137,9 @@ def parse_mapping(
             covered.add(repeat.section_id)
         _validate_repeat(tables[repeat.table - 1], repeat)
     for field in mapping.fields:
-        _mapping_required(field.table <= len(tables))
+        _mapping_required(
+            field.table <= len(tables) and field.table != mapping.approval_table
+        )
         _mapping_required((field.source == "section") == (field.section_id is not None))
         if field.section_id is not None:
             covered.add(field.section_id)
@@ -155,13 +166,21 @@ def _validate_repeat(table: Table, repeat: RepeatedRows) -> None:
         and all(repeat.headers)
         and len(set(repeat.headers)) == width
     )
-    for row in table.rows[repeat.first_row - 1 : repeat.last_row]:
+    totals = repeat.expense_totals
+    for number in range(repeat.first_row, repeat.last_row + 1):
+        row = table.rows[number - 1]
         _mapping_required(
             len(row._tr.tc_lst) == width
             and len(row.cells) == width
             and all(cell._tc.vMerge is None for cell in row.cells)
         )
-    totals = repeat.expense_totals
+        for column, cell in enumerate(row.cells, start=1):
+            formula = None
+            if totals and column == totals.amount_column:
+                supply = chr(64 + min(totals.supply_column, totals.tax_column))
+                tax = chr(64 + max(totals.supply_column, totals.tax_column))
+                formula = f"=SUM({supply}{number}:{tax}{number})"
+            _validate_placeholder(cell, formula)
     if totals:
         columns = {totals.supply_column, totals.tax_column, totals.amount_column}
         _mapping_required(
@@ -170,7 +189,31 @@ def _validate_repeat(table: Table, repeat: RepeatedRows) -> None:
             and max(columns) <= width
         )
         for column in columns:
-            template_cell(table, totals.total_row, column)
+            cell = template_cell(table, totals.total_row, column)
+            label = chr(64 + column)
+            _validate_placeholder(
+                cell, f"=SUM({label}{repeat.first_row}:{label}{repeat.last_row})"
+            )
+
+
+def _validate_placeholder(cell: _Cell, allowed_formula: str | None) -> None:
+    markup = cell._tc
+    _mapping_required(
+        not markup.xpath(
+            ".//w:fldSimple | .//w:drawing | .//w:pict | .//w:object | .//w:hyperlink | .//w:sdt"
+        )
+    )
+    instructions = [node.text or "" for node in markup.xpath(".//w:instrText")]
+    if not instructions:
+        _mapping_required(not cell.text.strip() and not markup.xpath(".//w:fldChar"))
+        return
+    expression, suffix, number_format = "".join(instructions).strip().partition(r"\#")
+    _mapping_required(
+        allowed_formula is not None
+        and expression.strip() == allowed_formula
+        and (not suffix or number_format.strip() == '"#,##0"')
+        and cell.text.strip() == "0"
+    )
 
 
 def replace_template_rows(

@@ -81,6 +81,7 @@ class PdfRenderer:
         author: str,
         *,
         template_document: DocxDocument | None = None,
+        table_header_rows: dict[int, int] | None = None,
     ) -> bytes:
         require(bool(author.strip()), "REQUIRED_FIELDS_UNCONFIRMED", 422)
         out = BytesIO()
@@ -119,7 +120,9 @@ class PdfRenderer:
             author="",
         )
         story = (
-            self._template_story(template_document, width, normal, heading)
+            self._template_story(
+                template_document, width, normal, heading, table_header_rows or {}
+            )
             if template_document is not None
             else [self.paragraph(title, heading), Spacer(1, 6)]
         )
@@ -183,8 +186,10 @@ class PdfRenderer:
         width: float,
         normal: ParagraphStyle,
         heading: ParagraphStyle,
+        header_rows: dict[int, int],
     ) -> list:
         story = []
+        table_number = 0
         for block in document.iter_inner_content():
             if isinstance(block, DocxParagraph):
                 if block.text.strip():
@@ -196,8 +201,14 @@ class PdfRenderer:
                     )
                     story.extend([self.paragraph(block.text, style), Spacer(1, 6)])
             else:
+                table_number += 1
                 story.extend(
-                    [self._template_table(block, width, normal, heading), Spacer(1, 10)]
+                    [
+                        self._template_table(
+                            block, width, normal, heading, header_rows.get(table_number)
+                        ),
+                        Spacer(1, 10),
+                    ]
                 )
         return story
 
@@ -207,6 +218,7 @@ class PdfRenderer:
         width: float,
         normal: ParagraphStyle,
         heading: ParagraphStyle,
+        header_row: int | None,
     ) -> LongTable:
         weights = [column.width or 1 for column in table.columns]
         total = sum(weights)
@@ -222,7 +234,7 @@ class PdfRenderer:
             column = row.grid_cols_before
             for xml_cell in row._tr.tc_lst:
                 cell = _Cell(xml_cell, table)
-                is_heading = row_number == 0 and len(table.rows) > 1
+                is_heading = row_number == (header_row if header_row is not None else 0)
                 values[column] = self.paragraph(
                     cell.text, heading if is_heading else normal
                 )
@@ -239,7 +251,7 @@ class PdfRenderer:
         return LongTable(
             rows,
             colWidths=[(width - 12) * column / total for column in weights],
-            repeatRows=1 if len(rows) > 1 else 0,
+            repeatRows=(header_row,) if header_row is not None else 0,
             splitByRow=1,
             splitInRow=1,
             style=TableStyle(commands),

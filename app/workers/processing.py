@@ -60,6 +60,7 @@ def prepare_call(
         return {
             "sources": report.sources(u, run),
             "template": schema,
+            "template_definition": template["schema"],
             "template_assets": template_asset_snapshot(
                 u, template["id"], run["owner_id"]
             ),
@@ -204,11 +205,17 @@ def prepare_call(
     return {"source": source, "integration": integ, "external_id": item["external_id"]}
 
 
-def perform_call(j: dict[str, Any], prepared: dict[str, Any], app: Runtime) -> Any:
+def perform_call(
+    j: dict[str, Any],
+    prepared: dict[str, Any],
+    app: Runtime,
+    *,
+    generation_template: dict | None = None,
+) -> Any:
     kind = j["kind"]
     p = prepared
     if kind == "generate_report":
-        return app.adapters.generate(p["sources"], p["template"])
+        return app.adapters.generate(p["sources"], generation_template)
     if kind == "check_report":
         return app.adapters.check(p["body"], p["sources"])
     if kind == "transcribe":

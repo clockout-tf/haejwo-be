@@ -136,7 +136,7 @@ uv run python scripts/manage_service_operator.py revoke USER_UUID
 
 ## 보고서 양식 원본 등록 및 복구
 
-양식 원본 검증과 등록 스크립트는 같은 배포에 포함합니다. 운영 Worker를 교체하기 전에 양식 자산 테이블 마이그레이션을 적용하고, 현재 사용하는 공용 양식과 진행 중인 업무가 참조하는 양식 버전에 승인된 원본과 DOCX 매핑을 연결합니다. 등록 명령이 검증한 두 원본과 기존 버전 ID를 확인한 뒤 새 Worker를 시작합니다. 신규 생성에는 두 원본이, PDF 렌더링에는 원본과 매핑이 필요하며, 이미 확정된 본문과 승인 PDF는 기존 저장본을 사용합니다.
+양식 원본 검증과 등록 스크립트는 같은 배포에 포함합니다. 운영 Worker를 교체하기 전에 양식 자산 테이블 마이그레이션을 적용하고, 현재 사용하는 공용 양식과 진행 중인 업무가 참조하는 양식 버전에 승인된 원본과 DOCX 매핑을 연결합니다. 등록 명령으로 모든 대상 버전의 두 원본과 매핑을 연결한 뒤 기존 버전 ID를 확인합니다. 알 수 없는 버전, 누락 원본, 배포에 사용할 격리 S3·KMS 검증이 남아 있으면 Worker를 교체하지 않습니다. 신규 생성에는 두 원본이 필요하며 검증한 MD를 작성 기준으로 사용합니다. PDF 렌더링에는 원본과 매핑이 필요하고, 이미 확정된 본문과 승인 PDF는 기존 저장본을 사용합니다.
 
 승인된 공용 양식의 정의 JSON은 `template_key`, `version`, `schema`를 포함합니다. 신규 버전은 MD 작성 기준과 DOCX 원본을 함께 등록합니다.
 
@@ -157,7 +157,11 @@ uv run python scripts/manage_service_operator.py revoke USER_UUID
 }
 ```
 
-작성자·제목·작성일·기간은 각각 `author`, `title`, `created_date`, `period_start`, `period_end`, `period`로 연결할 수 있습니다. 후속 조치용 3열 반복표는 `from_followups: true`로 지정합니다. 지출 표의 `expense_totals`는 `supply_column`, `tax_column`, `amount_column`, `total_row`를 지정합니다. 서버가 원 단위 합계를 계산하고 미확인 금액은 확인 필요로 표시합니다. 출력은 기존 나눔고딕으로 DOCX 본문의 문단과 표 구조를 재현하며 PDF 렌더러가 페이지를 나눕니다.
+작성자·제목·작성일·기간은 각각 `author`, `title`, `created_date`, `period_start`, `period_end`, `period`로 연결할 수 있습니다. 후속 조치용 3열 반복표는 `from_followups: true`로 지정합니다. 지출 표의 `expense_totals`는 `supply_column`, `tax_column`, `amount_column`, `total_row`를 지정합니다. 서버가 정식 본문을 저장할 때 원 단위 합계를 확정합니다. PDF, 승인 및 백업은 같은 본문을 사용하고, 미확인 금액은 확인 필요로 표시합니다. 출력은 기존 나눔고딕으로 DOCX 본문의 문단과 표 구조를 재현하며 PDF 렌더러가 페이지를 나눕니다.
+
+`schema.x-report-body-schema`는 고정 버전으로 만든 정식 본문에 적용하는 검증 규칙입니다. JSON Schema Draft 2020-12의 인라인 규칙을 사용합니다. `schema.x-user-authored-sections`에 직접 작성할 항목 ID를 지정하면 생성 시 빈칸으로 남기고 편집 시 입력한 값을 보존합니다. 소속부서도 사용자가 확인해 입력한 항목으로 연결할 수 있습니다.
+
+반복 범위에는 빈 셀과 지출 합계 칸의 승인된 기본 수식만 허용합니다. 표가 여러 페이지에 걸칠 때는 등록한 머리글을 반복합니다. 독립 결재란은 `approval_table`로 지정하며, 출력 시 승인 날짜·결과·의견을 앞서 기록하지 않습니다. 실제 검토자와 판정은 승인 이력에 남습니다.
 
 ```sh
 uv run python scripts/register_template.py definition.json \

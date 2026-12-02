@@ -1,0 +1,111 @@
+"""Normalize and validate data for a fixed report template version."""
+
+import re
+
+from jsonschema import Draft202012Validator, FormatChecker
+
+from app.core.exceptions import require
+from app.modules.settings import (
+    REPORT_BODY_SCHEMA,
+    USER_AUTHORED_SECTIONS,
+)
+from app.platform.docx_output import DOCX_MAPPING, DocxMapping
+
+
+def formal_template_body(body: dict, schema: dict) -> dict:
+    definition = schema.get(DOCX_MAPPING)
+    if definition is None:
+        return body
+    mapping = DocxMapping.model_validate(definition)
+    sections = {section["id"]: section for section in body["sections"]}
+    required = {
+        section if isinstance(section, str) else section["id"]
+        for section in schema["sections"]
+    }
+    require(
+        required <= sections.keys(),
+        "INVALID_CONTENT",
+        422,
+        "필수 양식 항목이 누락되었습니다.",
+    )
+    replacements = {}
+    for repeat in mapping.repeats:
+        if repeat.from_followups:
+            continue
+        group = sections[repeat.section_id]
+        table_index = repeat.source_table - 1
+        tables = replacements.get(repeat.section_id, group.get("tables", []))
+        if table_index >= len(tables):
+            continue
+        table = tables[table_index]
+        require(
+            table["headers"] == repeat.headers,
+            "INVALID_CONTENT",
+            422,
+            "보고서 표의 열이 양식 정의와 일치하지 않습니다.",
+        )
+        if repeat.expense_totals:
+            rule = repeat.expense_totals
+            rows = [list(row) for row in table["rows"]]
+            for row in rows:
+                supply = won(row[rule.supply_column - 1])
+                tax = won(row[rule.tax_column - 1])
+                row[rule.amount_column - 1] = (
+                    "확인 필요"
+                    if supply is None or tax is None
+                    else f"{supply + tax:,}"
+                )
+            tables = list(tables)
+            tables[table_index] = {**table, "rows": rows}
+            replacements[repeat.section_id] = tables
+    normalized = {
+        **body,
+        "sections": [
+            {**section, "tables": replacements[section["id"]]}
+            if section["id"] in replacements
+            else section
+            for section in body["sections"]
+        ],
+    }
+    rules = schema.get(REPORT_BODY_SCHEMA)
+    if rules is not None:
+        require(
+            Draft202012Validator(rules, format_checker=FormatChecker()).is_valid(
+                normalized
+            ),
+            "INVALID_CONTENT",
+            422,
+            "보고서 본문이 고정한 양식 버전의 검증 규칙과 일치하지 않습니다.",
+        )
+    return normalized
+
+
+def keep_user_sections_blank(body: dict, definition: dict) -> dict:
+    """Begin fields reserved for the author with no generated or inferred values."""
+    manual = set(definition.get(USER_AUTHORED_SECTIONS, []))
+    if not manual:
+        return body
+    sections = [section for section in body["sections"] if section["id"] not in manual]
+    for order, section in enumerate(definition["sections"], start=1):
+        section_id = section if isinstance(section, str) else section["id"]
+        if section_id in manual:
+            title = section if isinstance(section, str) else section["title"]
+            sections.append(
+                {
+                    "id": section_id,
+                    "order": order,
+                    "title": title,
+                    "text": "",
+                    "source_refs": [],
+                    "tables": [],
+                }
+            )
+    return {**body, "sections": sorted(sections, key=lambda section: section["order"])}
+
+
+def won(value: str) -> int | None:
+    """Read a confirmed whole-won value without substituting zero for missing amounts."""
+    number = value.strip().removesuffix("원").strip()
+    if not re.fullmatch(r"[+-]?(?:[0-9]{1,18}|[0-9]{1,3}(?:,[0-9]{3}){1,5})", number):
+        return None
+    return int(number.replace(",", ""))

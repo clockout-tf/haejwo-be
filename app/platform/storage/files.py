@@ -176,6 +176,19 @@ class LocalStorage:
                     yield path.name
 
 
+def _storage_read_error(*, retryable: bool) -> AppError:
+    return AppError(
+        "INTEGRATION_UNAVAILABLE",
+        503,
+        "파일 저장소에 접근할 수 없습니다.",
+        stage="storage",
+        origin="external_service",
+        owner="backend",
+        external_result="confirmed_failure",
+        retryable=retryable,
+    )
+
+
 class S3Storage:
     def __init__(self, bucket: str, key_id: str, region: str):
         import boto3
@@ -220,16 +233,41 @@ class S3Storage:
         return self.client.get_object(Bucket=self.bucket, Key=key)["Body"].read()
 
     def read_if_exists(self, key: str) -> bytes | None:
-        from botocore.exceptions import ClientError
+        from botocore.exceptions import (
+            BotoCoreError,
+            ClientError,
+            HTTPClientError,
+            IncompleteReadError,
+        )
+        from botocore.exceptions import ConnectionError as BotocoreConnectionError
 
         try:
             return self.read(key)
         except ClientError as error:
-            status = error.response.get("ResponseMetadata", {}).get("HTTPStatusCode")
-            code = error.response.get("Error", {}).get("Code")
-            if status == 404 or code in {"NoSuchKey", "NotFound"}:
+            response = error.response
+            code = response.get("Error", {}).get("Code")
+            if code in {"NoSuchKey", "NotFound", "404"}:
                 return None
-            raise
+            status = response.get("ResponseMetadata", {}).get("HTTPStatusCode")
+            retryable = (
+                status in {408, 429}
+                or (status is not None and status >= 500)
+                or code
+                in {
+                    "RequestTimeout",
+                    "RequestTimeoutException",
+                    "SlowDown",
+                    "Throttling",
+                    "ThrottlingException",
+                    "InternalError",
+                    "ServiceUnavailable",
+                }
+            )
+            raise _storage_read_error(retryable=retryable) from None
+        except BotocoreConnectionError, HTTPClientError, IncompleteReadError:
+            raise _storage_read_error(retryable=True) from None
+        except BotoCoreError:
+            raise _storage_read_error(retryable=False) from None
 
     def delete(self, key: str) -> None:
         # A plain DELETE in a versioned or suspended bucket can leave all

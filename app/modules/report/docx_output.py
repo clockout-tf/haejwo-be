@@ -1,11 +1,10 @@
 """Apply report and recipient rules to an approved DOCX template."""
 
-import re
-
 from docx.document import Document as DocxDocument
 from docx.table import Table
 
 from app.core.exceptions import require
+from app.modules.report.template_body import won
 from app.platform.docx_output import (
     DocxMapping,
     ExpenseTotals,
@@ -97,16 +96,7 @@ def _fill_expense_totals(
         totals.tax_column - 1,
         totals.amount_column - 1,
     )
-    amounts = []
-    for row in rows:
-        supply_value, tax_value = _won(row[supply]), _won(row[tax])
-        total = (
-            None
-            if supply_value is None or tax_value is None
-            else supply_value + tax_value
-        )
-        amounts.append((supply_value, tax_value, total))
-        row[amount] = "확인 필요" if total is None else f"{total:,}"
+    amounts = [(won(row[supply]), won(row[tax]), won(row[amount])) for row in rows]
     for index, column in enumerate((supply, tax, amount)):
         values = [row[index] for row in amounts]
         cell = template_cell(table, totals.total_row, column + 1)
@@ -116,10 +106,3 @@ def _fill_expense_totals(
             cell.text = "확인 필요"
         else:
             cell.text = f"{sum(values):,}"
-
-
-def _won(value: str) -> int | None:
-    number = value.strip().removesuffix("원").strip()
-    if not re.fullmatch(r"[+-]?(?:[0-9]{1,15}|[0-9]{1,3}(?:,[0-9]{3}){1,4})", number):
-        return None
-    return int(number.replace(",", ""))

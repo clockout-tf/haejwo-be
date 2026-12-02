@@ -7,8 +7,8 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from app.core.contracts import dto, page
 from app.core.exceptions import AppError, require
 from app.modules.auth import admin, integration, owned_integration
+from app.modules.settings.template_definition import PRIVATE_TEMPLATE_KEYS
 from app.platform.database.store import UnitOfWork
-from app.platform.docx_output import DOCX_MAPPING
 
 if TYPE_CHECKING:
     from app.bootstrap import Runtime
@@ -219,7 +219,9 @@ def template_by_id(u: UnitOfWork, template_id: str, owner_id: str) -> dict:
 
 def public_template_schema(schema: dict) -> dict:
     """Exclude the private rendering definition from public data and generation."""
-    return {key: value for key, value in schema.items() if key != DOCX_MAPPING}
+    return {
+        key: value for key, value in schema.items() if key not in PRIVATE_TEMPLATE_KEYS
+    }
 
 
 def _template_response(row: dict) -> dict:

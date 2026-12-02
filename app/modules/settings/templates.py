@@ -11,7 +11,10 @@ from app.modules.settings.service import (
 )
 from app.modules.settings.template_assets import (
     TEMPLATE_ASSETS,
-    read_template_object_if_exists,
+)
+from app.modules.settings.template_definition import (
+    template_writing_guide,
+    validate_template_definition,
 )
 from app.platform.database.store import UnitOfWork
 from app.platform.docx_output import DOCX_MAPPING, open_docx, parse_mapping
@@ -83,7 +86,9 @@ def register_template(
             422,
         )
         section_ids.append(identifier)
+    validate_template_definition(schema, set(section_ids))
     if docx_data is not None:
+        template_writing_guide(markdown_data)
         parse_mapping(open_docx(docx_data), schema.get(DOCX_MAPPING), set(section_ids))
     lock_object(u, "template:" + template_key)
     versions = u.rows(
@@ -95,9 +100,9 @@ def register_template(
         require(
             public_template_schema(current_schema) == public_template_schema(schema)
             and (
-                DOCX_MAPPING not in schema
-                or DOCX_MAPPING not in current_schema
-                or current_schema[DOCX_MAPPING] == schema[DOCX_MAPPING]
+                DOCX_MAPPING not in current_schema
+                or not assets_supplied
+                or current_schema == schema
             ),
             "IDEMPOTENCY_CONFLICT",
             409,
@@ -247,7 +252,7 @@ def _template_asset_key(template_key: str, version: int, filename: str) -> str:
 def _read_verified_template_asset(
     storage: ObjectStorage, object_key: str, expected_sha256: str, expected_size: int
 ) -> bytes:
-    data = read_template_object_if_exists(storage, object_key)
+    data = storage.read_if_exists(object_key)
     if data is None:
         raise AppError("INVALID_STATE", 409)
     require(
@@ -264,7 +269,7 @@ def _ensure_template_asset(
     storage: ObjectStorage, object_key: str, expected_data: bytes
 ) -> bytes:
     created = storage.put_if_absent(object_key, expected_data)
-    stored = read_template_object_if_exists(storage, object_key)
+    stored = storage.read_if_exists(object_key)
     if stored is None:
         if not created:
             raise AppError(
@@ -361,7 +366,7 @@ def cleanup_unlinked_template_asset(
         409,
         "등록된 양식 자산은 정리할 수 없습니다.",
     )
-    stored = read_template_object_if_exists(storage, key)
+    stored = storage.read_if_exists(key)
     if stored is None:
         return False
     expected_sha256 = hashlib.sha256(expected_data).hexdigest()

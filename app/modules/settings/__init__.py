@@ -42,10 +42,17 @@ from app.modules.settings.template_assets import (
     template_asset_snapshot,
     verify_template_assets,
 )
+from app.modules.settings.template_definition import (
+    REPORT_BODY_SCHEMA,
+    USER_AUTHORED_SECTIONS,
+    template_writing_guide,
+)
 from app.modules.settings.templates import read_template_asset
 
 __all__ = [
     "RETENTION",
+    "REPORT_BODY_SCHEMA",
+    "USER_AUTHORED_SECTIONS",
     "OPERATIONS",
     "admin_exclude",
     "absences_for_user",
@@ -75,6 +82,7 @@ __all__ = [
     "time_value",
     "template_asset_snapshot",
     "template_if_enabled",
+    "template_writing_guide",
     "template_by_id",
     "tz",
     "update_absence",

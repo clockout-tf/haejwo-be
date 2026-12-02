@@ -7,6 +7,7 @@ from botocore.exceptions import ClientError, EndpointConnectionError, NoCredenti
 
 from app.core.exceptions import AppError
 from app.modules.settings.template_assets import TemplateAsset, verify_template_assets
+from tests.fixtures.template_assets import s3_with_failed_reads
 
 DATA = b"synthetic template source"
 ASSETS = (
@@ -25,14 +26,6 @@ ASSETS = (
 )
 
 
-class FailingStorage:
-    def __init__(self, error):
-        self.error = error
-
-    def read(self, key):
-        raise self.error
-
-
 def _client_error(code: str, status: int) -> ClientError:
     return ClientError(
         {
@@ -45,7 +38,7 @@ def _client_error(code: str, status: int) -> ClientError:
 
 def _verify_fails(error: Exception) -> AppError:
     with pytest.raises(AppError) as raised:
-        verify_template_assets(FailingStorage(error), ASSETS)
+        verify_template_assets(s3_with_failed_reads(error), ASSETS)
     return raised.value
 
 
@@ -67,7 +60,7 @@ def test_s3접근거부는_재시도하지않는_운영저장소오류로매핑�
     assert error.info["origin"] == "external_service"
     assert error.info["stage"] == "storage"
     assert error.info["resolution_owner"] == "backend"
-    assert error.info["message"] == "보고서 양식 원본 저장소에 접근할 수 없습니다."
+    assert error.info["message"] == "파일 저장소에 접근할 수 없습니다."
 
 
 def test_s3버킷없음은_양식키없음으로_오인하지않는다():

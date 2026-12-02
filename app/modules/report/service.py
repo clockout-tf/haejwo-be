@@ -9,6 +9,10 @@ from app.core.exceptions import AppError, require
 from app.modules.auth import active_user_by_id, user_by_id
 from app.modules.document import input_item_by_id, version_by_id, version_if_exists
 from app.modules.report.docx_output import fill_docx
+from app.modules.report.template_body import (
+    formal_template_body,
+    keep_user_sections_blank,
+)
 from app.modules.settings import (
     public_template_schema,
     settings,
@@ -713,6 +717,9 @@ def new_revision(
     model_meta: dict | None = None,
 ) -> dict:
     validate_body(body, refs)
+    if run["template_id"]:
+        version = template_by_id(u, run["template_id"], rep["owner_id"])
+        body = formal_template_body(body, version["schema"])
     v = u.add(
         "report_revisions",
         owner_id=rep["owner_id"],
@@ -748,6 +755,7 @@ def generate_job(
     refs = prepared["sources"]
     template = prepared["template"]
     validate_body(body, refs)
+    body = keep_user_sections_blank(body, prepared["template_definition"])
     required = template.get("sections", [])
     required_ids = {
         section if isinstance(section, str) else section.get("id")
@@ -1568,12 +1576,17 @@ def render_outputs(
         snapshot["docx_mapping"],
         snapshot["template_section_ids"],
     )
+    header_rows = {repeat.table: repeat.first_row - 2 for repeat in mapping.repeats}
     result = {}
     for index, (key, body) in enumerate(missing):
         document = template_document if index == 0 else open_docx(originals["docx"])
         remaining = fill_docx(document, mapping, body, snapshot["template_values"])
         data = app.renderer.render(
-            snapshot["title"], remaining, snapshot["author"], template_document=document
+            snapshot["title"],
+            remaining,
+            snapshot["author"],
+            template_document=document,
+            table_header_rows=header_rows,
         )
         result[key] = (data, prepare_object(app.storage, data))
     return result

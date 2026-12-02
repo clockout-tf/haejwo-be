@@ -13,7 +13,11 @@ from app.modules.settings.templates import (
 from app.platform.database.schema import metadata
 from app.platform.database.store import UnitOfWork, create_engine
 from app.platform.storage.files import LocalStorage
-from tests.fixtures.template_assets import mapped_schema, template_docx
+from tests.fixtures.template_assets import (
+    mapped_schema,
+    s3_with_failed_reads,
+    template_docx,
+)
 
 SCHEMA = {"title": "Operator report", "sections": ["summary"]}
 MARKDOWN = b"# Synthetic operator guide\n"
@@ -127,14 +131,17 @@ def test_등록의_원본읽기권한오류는_제공자원문없이_매핑된�
     postgres_database_url, tmp_path
 ):
     class DeniedReadStorage(LocalStorage):
-        def read(self, key):
-            raise ClientError(
-                {
-                    "Error": {"Code": "AccessDenied", "Message": "hidden detail"},
-                    "ResponseMetadata": {"HTTPStatusCode": 403},
-                },
-                "GetObject",
+        def read_if_exists(self, key: str) -> bytes | None:
+            storage = s3_with_failed_reads(
+                ClientError(
+                    {
+                        "Error": {"Code": "AccessDenied", "Message": "hidden detail"},
+                        "ResponseMetadata": {"HTTPStatusCode": 403},
+                    },
+                    "GetObject",
+                )
             )
+            return storage.read_if_exists(key)
 
     engine = create_engine(postgres_database_url)
     metadata.create_all(engine)
