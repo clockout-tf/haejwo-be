@@ -1,6 +1,14 @@
 """보고서 모듈의 모듈 간 공개 기능."""
 
+from app.modules.report.contracts import (
+    AIResponse,
+    JsonObject,
+    ReportGenerator,
+    ReportInspector,
+    Source,
+)
 from app.modules.report.retention import RETENTION
+from app.modules.report.selection import select_sources
 from app.modules.report.service import (
     OPERATIONS,
     activate_waiting_session,
@@ -63,6 +71,12 @@ from app.modules.report.service import (
 )
 
 __all__ = [
+    "AIResponse",
+    "JsonObject",
+    "ReportGenerator",
+    "ReportInspector",
+    "Source",
+    "select_sources",
     "RETENTION",
     "OPERATIONS",
     "expire_edit_sessions",

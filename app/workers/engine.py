@@ -27,6 +27,7 @@ from app.modules.lifecycle import (
 from app.modules.reminder import (
     record_notification_failure,
 )
+from app.modules.report import AIResponse
 from app.modules.workflow import (
     EXTERNAL,
     block_job_run,
@@ -259,7 +260,6 @@ def _execute_claimed(runtime, j, before_claim):
                 j["kind"] in {"generate_report", "check_report"}
                 and not runtime.config.use_test_adapters
             ):
-                from app.core.adapters import AIResponse
                 from app.modules.workflow.ai_usage import record_usage
 
                 require(isinstance(result, AIResponse), "INVALID_CONTENT", 422)
