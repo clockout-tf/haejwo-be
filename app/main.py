@@ -17,8 +17,8 @@ from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException as StarletteHTTPException
-from starlette.formparsers import MultiPartException, MultiPartParser
 
+from app.api.request_body import read_request_body
 from app.bootstrap import COMMAND_KEY, Runtime
 from app.core.config import Config
 from app.core.contracts import CONTRACT, digest, dto, resolve, validate
@@ -113,23 +113,6 @@ NO_KEY = PUBLIC | {
     "exportTeamBackup",
     "lookupOpsUser",
 }
-MAX_JSON_BYTES = 2_000_000
-MAX_MULTIPART_BYTES = 51_000_000
-
-
-class MultipartLimit(MultiPartException):
-    pass
-
-
-async def bounded_stream(request: Request, limit: int, *, multipart: bool = False):
-    size = 0
-    async for chunk in request.stream():
-        size += len(chunk)
-        if size > limit:
-            if multipart:
-                raise MultipartLimit("request too large")
-            raise AppError("FILE_SIZE_LIMIT", 413)
-        yield chunk
 
 
 def command_digest(body: Any, path: dict[str, Any], query: dict[str, Any]) -> str:
@@ -692,8 +675,6 @@ def create_app(config: Config | None = None) -> FastAPI:
                                 raise AppError("VALIDATION_ERROR", 422) from None
                         validate(schema, value)
                         query[name] = value
-            content = operation.get("requestBody", {}).get("content", {})
-            body = {}
             if op not in PUBLIC and request.method not in {"GET", "HEAD"}:
                 cookie = request.cookies.get("haejwo_session")
                 require(bool(cookie), "AUTH_REQUIRED", 401, "로그인이 필요합니다.")
@@ -718,51 +699,7 @@ def create_app(config: Config | None = None) -> FastAPI:
                     )
 
                 await run_in_threadpool(preauthorize)
-            if "application/json" in content:
-                limit = min(
-                    MAX_JSON_BYTES, operation.get("x-request-max-bytes", MAX_JSON_BYTES)
-                )
-                raw = b"".join(
-                    [chunk async for chunk in bounded_stream(request, limit)]
-                )
-                if raw:
-                    try:
-                        body = json.loads(raw)
-                    except ValueError:
-                        raise AppError("VALIDATION_ERROR", 422) from None
-                validate(content["application/json"]["schema"], body)
-            elif "application/octet-stream" in content:
-                buf = bytearray()
-                async for chunk in request.stream():
-                    buf.extend(chunk)
-                    require(len(buf) <= 50_000_000, "FILE_SIZE_LIMIT", 413)
-                body = bytes(buf)
-            elif "multipart/form-data" in content:
-                try:
-                    form = await MultiPartParser(
-                        request.headers,
-                        bounded_stream(request, MAX_MULTIPART_BYTES, multipart=True),
-                        max_files=1,
-                        max_fields=20,
-                    ).parse()
-                except MultipartLimit:
-                    raise AppError("FILE_SIZE_LIMIT", 413) from None
-                except MultiPartException:
-                    raise AppError("VALIDATION_ERROR", 400) from None
-                async with form:
-                    body = dict(form)
-                    for k in ("seq", "offset_ms", "duration_ms"):
-                        try:
-                            body[k] = int(body[k])
-                        except ValueError, TypeError, KeyError:
-                            raise AppError("VALIDATION_ERROR", 422) from None
-                    require(hasattr(body.get("file"), "read"), "VALIDATION_ERROR", 422)
-                    validate(
-                        content["multipart/form-data"]["schema"],
-                        {**body, "file": "binary"},
-                    )
-                    body["file"] = await body["file"].read(50_000_001)
-                    require(len(body["file"]) <= 50_000_000, "FILE_SIZE_LIMIT", 413)
+            body = await read_request_body(request, operation)
             return await run_in_threadpool(
                 dispatch, request, op, body, path, query, status, success_schema
             )
