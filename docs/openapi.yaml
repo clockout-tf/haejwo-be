@@ -15557,8 +15557,13 @@ components:
       additionalProperties: false
     OpsTeamList:
       type: object
-      description: 페이지별 팀 목록
+      description: 페이지별 팀 목록과 전체 팀 수. 활성 팀과 제거 후 삭제 대기 팀을 포함하고 영구 삭제된 팀은 제외한다.
       properties:
+        total_count:
+          type: integer
+          format: int64
+          minimum: 0
+          description: 커서와 페이지 크기에 관계없는 전체 팀 수
         items:
           type: array
           description: 팀 목록
@@ -15571,6 +15576,7 @@ components:
           - 'null'
           description: 불투명 다음 커서
       required:
+      - total_count
       - items
       - next_cursor
       additionalProperties: false

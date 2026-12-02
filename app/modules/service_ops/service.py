@@ -174,10 +174,9 @@ def list_teams(
     u: UnitOfWork, actor: str, body: dict, path: dict, query: dict, app: object
 ) -> dict:
     authorize(u, actor)
-    items = auth.service_team_list(u)
-    from app.core.contracts import page
-
-    result = page(items, query)
+    limit = int(query.get("limit", 20))
+    require(1 <= limit <= 100, "VALIDATION_ERROR", 422)
+    result = auth.service_team_page(u, cursor=query.get("cursor"), limit=limit)
     audit(u, actor, "listOpsTeams", query)
     return result
 
