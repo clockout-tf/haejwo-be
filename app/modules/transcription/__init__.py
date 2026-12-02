@@ -3,6 +3,7 @@
 from app.modules.transcription.retention import RETENTION
 from app.modules.transcription.service import (
     OPERATIONS,
+    audio_snapshot,
     chunk,
     chunk_context,
     dict_dto,
@@ -25,6 +26,7 @@ from app.modules.transcription.service import (
 __all__ = [
     "RETENTION",
     "OPERATIONS",
+    "audio_snapshot",
     "chunk",
     "chunk_context",
     "dict_dto",
