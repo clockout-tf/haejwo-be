@@ -2,14 +2,17 @@
 
 from datetime import datetime, timezone
 
+from app.core.config import Config
 from app.core.exceptions import AppError
 from app.platform.document_extraction import PdfPlumberAdapter
+from app.platform.google_adapter import GoogleAdapter
 
 
 class TestAdapters:
-    def __init__(self, config):
+    def __init__(self, config: Config, google: GoogleAdapter | None = None) -> None:
         assert config.app_env == "test" and config.use_test_adapters
         self.root = config.storage_dir.parent / "mailbox"
+        self.google = google
         self.root.mkdir(parents=True, exist_ok=True)
         self.extractor = PdfPlumberAdapter()
         self.send_failure = None

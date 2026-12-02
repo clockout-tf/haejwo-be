@@ -99,6 +99,12 @@ def auth_runtime(tmp_path, postgres_database_url):
     runtime.engine.dispose()
 
 
+def test_인증_자격증명_처리기는_실행_환경에서_조립된다(auth_runtime):
+    runtime, _ = auth_runtime
+    assert isinstance(runtime.adapters.google, GoogleAdapter)
+    assert runtime.adapters.google.engine is runtime.engine
+
+
 def test_해제_중_도착한_회전_토큰은_폐기_대기열로_인계한다(auth_runtime):
     runtime, integration = auth_runtime
     key = principal("google", integration["account_ref"])

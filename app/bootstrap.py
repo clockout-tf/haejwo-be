@@ -18,9 +18,10 @@ class Runtime:
         self.telemetry = Telemetry(config)
         bind_database_observability(self.engine, lambda: self.telemetry)
         if config.use_test_adapters:
+            from app.platform.google_adapter import GoogleAdapter
             from tests.fixtures.adapters import TestAdapters
 
-            self.adapters = TestAdapters(config)
+            self.adapters = TestAdapters(config, GoogleAdapter(config, self.engine))
             self.storage = LocalStorage(config.storage_dir)
         else:
             self.adapters = RealAdapters(config, self.engine, telemetry=self.telemetry)

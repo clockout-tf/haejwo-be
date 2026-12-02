@@ -254,7 +254,6 @@ def _callback_locked(
 ) -> RedirectResponse:
     """Exchange and encrypt outside the database transaction, then reauthorize."""
     from app.modules.auth.revocation import queue_rejected_authorization
-    from app.platform.google_adapter import GoogleAdapter
     from app.platform.storage.files import lock_object
 
     c = app.config
@@ -262,7 +261,7 @@ def _callback_locked(
     started_at = _authorization_started_at(state)
     sub = claims["sub"]
     key = principal("google", sub)
-    adapter = getattr(app.adapters, "google", None) or GoogleAdapter(c, app.engine)
+    adapter = app.adapters.google
     with credential_guard_on(connection, key) as guarded_connection:
         require(guarded_connection is not None, "INTEGRATION_UNAVAILABLE", 503)
         with connection.begin():
