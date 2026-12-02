@@ -1,5 +1,6 @@
 """알림 설정 재전송 시 검토자 배정 권한을 다시 확인한다."""
 
+from datetime import timedelta
 from uuid import uuid4
 
 import sqlalchemy as sa
@@ -103,6 +104,22 @@ def test_검토자_알림설정_재전송은_현재_배정권한을_다시_확�
                 reset.json()["data"]["effective_interval_min"]
                 == reset.json()["data"]["default_interval_min"]
             )
+
+            with runtime.engine.begin() as connection:
+                u = UnitOfWork(connection)
+                u.change(
+                    "command_keys",
+                    {
+                        "user_id": reviewer_id,
+                        "scope": "updateWorkflowNotificationPreference",
+                        "key": headers["Idempotency-Key"],
+                    },
+                    expires_at=u.timestamp - timedelta(seconds=1),
+                )
+            body = {"interval_min": 25}
+            renewed = client.patch(path, json=body, headers=headers)
+            assert renewed.status_code == 200
+            assert renewed.json()["data"]["interval_min"] == 25
 
             with runtime.engine.begin() as connection:
                 UnitOfWork(connection).remove(
