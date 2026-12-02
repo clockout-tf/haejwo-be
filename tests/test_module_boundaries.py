@@ -180,6 +180,14 @@ def test_HTTP_계층은_운영_감사_테이블을_직접_접근하지_않는다
         ]
 
 
+def test_HTTP_계층은_업로드_예약_테이블을_직접_접근하지_않는다() -> None:
+    for source in (ROOT / "app/main.py", ROOT / "app/api/authentication.py"):
+        accesses = _literal_table_accesses(
+            ast.parse(source.read_text(encoding="utf-8"))
+        )
+        assert not [access for access in accesses if access[1] == "upload_reservations"]
+
+
 def test_업무_유스케이스는_다른_업무의_테이블을_직접_접근하지_않는다() -> None:
     source = ROOT / "app/use_cases/workflow_flow.py"
     assert not _literal_table_accesses(ast.parse(source.read_text(encoding="utf-8")))

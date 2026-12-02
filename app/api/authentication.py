@@ -8,6 +8,7 @@ from fastapi import Request
 from app.core.exceptions import require
 from app.modules.auth import authenticate, csrf
 from app.platform.database.store import UnitOfWork
+from app.platform.storage.files import upload_reservation_for_owner
 
 
 def authenticate_request(
@@ -35,3 +36,25 @@ def require_mutation_csrf(
         "CSRF_INVALID",
         403,
     )
+
+
+def counts_as_activity(
+    u: UnitOfWork, actor: str, operation: str, body: Any, path: dict[str, Any]
+) -> bool:
+    """자동 PC 수집·heartbeat는 사용자의 직접 활동이 아니다."""
+    if operation in {
+        "heartbeatDevice",
+        "heartbeatEdit",
+        "claimPcCommand",
+        "submitPcResult",
+        "logout",
+    }:
+        return False
+    if operation == "reserveUpload":
+        return body["purpose"] != "pc_result"
+    if operation in {"uploadContent", "releaseUpload"}:
+        reservation = upload_reservation_for_owner(
+            u, path["upload_id"], actor, live=False
+        )
+        return bool(reservation and reservation["purpose"] != "pc_result")
+    return True
