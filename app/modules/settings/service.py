@@ -99,6 +99,11 @@ def source_for_user(u: UnitOfWork, actor: str, source_id: str) -> dict | None:
     return u.one("sources", id=source_id, user_id=actor)
 
 
+def is_pc_source(u: UnitOfWork, source_id: str) -> bool:
+    """대조 명령의 분기에 필요한 PC 출처 여부를 반환한다."""
+    return u.one("sources", id=source_id, kind="pc") is not None
+
+
 def device_for_user(u: UnitOfWork, actor: str, device_id: str) -> dict | None:
     """사용자 소유 PC 기기를 선택적으로 조회한다."""
     return u.one("devices", id=device_id, user_id=actor)

@@ -162,6 +162,16 @@ def storage_task_by_id(u: UnitOfWork, task_id: str) -> Row:
     return u.get("storage_tasks", task_id)
 
 
+def storage_task_if_exists(u: UnitOfWork, task_id: str) -> Row | None:
+    """대조 대상 저장 작업이 있으면 반환한다."""
+    return u.one("storage_tasks", id=task_id)
+
+
+def storage_items_for_task(u: UnitOfWork, task_id: str) -> list[Row]:
+    """저장 작업에 포함된 파일의 저장 상태를 조회한다."""
+    return u.rows("storage_items", storage_task_id=task_id)
+
+
 def recipients_for_message(u: UnitOfWork, message_id: str) -> list[Row]:
     return u.rows("delivery_recipients", message_id=message_id)
 
