@@ -5,7 +5,10 @@ import re
 
 from app.core.exceptions import AppError, require
 from app.modules.settings.service import _template_response, template_by_id
-from app.modules.settings.template_assets import TEMPLATE_ASSETS
+from app.modules.settings.template_assets import (
+    TEMPLATE_ASSETS,
+    read_template_object_if_exists,
+)
 from app.platform.database.store import UnitOfWork
 from app.platform.storage.files import MAX_FILE, ObjectStorage, lock_object
 
@@ -222,8 +225,9 @@ def _template_asset_key(template_key: str, version: int, filename: str) -> str:
 def _read_verified_template_asset(
     storage: ObjectStorage, object_key: str, expected_sha256: str, expected_size: int
 ) -> bytes:
-    data = storage.read_if_exists(object_key)
-    require(data is not None, "INVALID_STATE", 409)
+    data = read_template_object_if_exists(storage, object_key)
+    if data is None:
+        raise AppError("INVALID_STATE", 409)
     require(
         len(data) == expected_size
         and hashlib.sha256(data).hexdigest() == expected_sha256,
@@ -238,7 +242,7 @@ def _ensure_template_asset(
     storage: ObjectStorage, object_key: str, expected_data: bytes
 ) -> bytes:
     created = storage.put_if_absent(object_key, expected_data)
-    stored = storage.read_if_exists(object_key)
+    stored = read_template_object_if_exists(storage, object_key)
     if stored is None:
         if not created:
             raise AppError(
@@ -330,7 +334,7 @@ def cleanup_unlinked_template_asset(
         409,
         "등록된 양식 자산은 정리할 수 없습니다.",
     )
-    stored = storage.read_if_exists(key)
+    stored = read_template_object_if_exists(storage, key)
     if stored is None:
         return False
     expected_sha256 = hashlib.sha256(expected_data).hexdigest()

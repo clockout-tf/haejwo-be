@@ -3,6 +3,7 @@
 import hashlib
 
 import pytest
+from botocore.exceptions import ClientError
 
 from app.core.exceptions import AppError
 from app.modules.settings.templates import (
@@ -116,6 +117,45 @@ def test_기존자산없는버전은_정의가다르면_원본을_연결하지�
                 storage.read_if_exists("system/templates/changed_report/v1/template.md")
                 is None
             )
+    finally:
+        engine.dispose()
+
+
+def test_등록의_원본읽기권한오류는_제공자원문없이_매핑된다(
+    postgres_database_url, tmp_path
+):
+    class DeniedReadStorage(LocalStorage):
+        def read(self, key):
+            raise ClientError(
+                {
+                    "Error": {"Code": "AccessDenied", "Message": "hidden detail"},
+                    "ResponseMetadata": {"HTTPStatusCode": 403},
+                },
+                "GetObject",
+            )
+
+    engine = create_engine(postgres_database_url)
+    metadata.create_all(engine)
+    storage = DeniedReadStorage(tmp_path / "objects")
+    try:
+        with engine.begin() as connection:
+            u = UnitOfWork(connection)
+            with pytest.raises(AppError) as denied:
+                register_template(
+                    u,
+                    "denied_read_report",
+                    1,
+                    SCHEMA,
+                    markdown_data=MARKDOWN,
+                    docx_data=DOCX,
+                    storage=storage,
+                )
+
+            assert denied.value.info["code"] == "INTEGRATION_UNAVAILABLE"
+            assert denied.value.info["retryable"] is False
+            assert denied.value.info["resolution_owner"] == "backend"
+            assert "hidden detail" not in denied.value.info["message"]
+            assert u.one("report_templates", template_key="denied_read_report") is None
     finally:
         engine.dispose()
 

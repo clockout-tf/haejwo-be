@@ -4,6 +4,7 @@ from datetime import timedelta
 from uuid import uuid4
 
 import pytest
+from botocore.exceptions import ClientError, EndpointConnectionError
 from fastapi.testclient import TestClient
 
 from app.bootstrap import Runtime
@@ -323,6 +324,84 @@ def test_원본이_완전하지_않으면_생성_전에_작업을_거절한다(a
         u = UnitOfWork(connection)
         assert u.get("jobs", job["id"])["error_code"] == error_code
         assert u.one("report_revisions", run_id=run_id) is None
+
+
+@pytest.mark.parametrize(
+    ("provider_error", "error_code", "retryable", "expected_status"),
+    [
+        (
+            ClientError(
+                {
+                    "Error": {"Code": "NoSuchKey", "Message": "hidden detail"},
+                    "ResponseMetadata": {"HTTPStatusCode": 404},
+                },
+                "GetObject",
+            ),
+            "INVALID_STATE",
+            False,
+            "failed",
+        ),
+        (
+            ClientError(
+                {
+                    "Error": {"Code": "AccessDenied", "Message": "hidden detail"},
+                    "ResponseMetadata": {"HTTPStatusCode": 403},
+                },
+                "GetObject",
+            ),
+            "INTEGRATION_UNAVAILABLE",
+            False,
+            "failed",
+        ),
+        (
+            EndpointConnectionError(endpoint_url="https://s3.invalid"),
+            "INTEGRATION_UNAVAILABLE",
+            True,
+            "retry_wait",
+        ),
+    ],
+    ids=("missing-key", "access-denied", "temporary-network-failure"),
+)
+def test_worker는_양식S3읽기실패를_안전하게저장하고_외부생성을시작하지않는다(
+    ai_case, provider_error, error_code, retryable, expected_status
+):
+    runtime, (run_id, _) = ai_case
+
+    class FailingTemplateStorage:
+        def __init__(self, delegate, error):
+            self.delegate = delegate
+            self.error = error
+
+        def read(self, key):
+            raise self.error
+
+        def __getattr__(self, name):
+            return getattr(self.delegate, name)
+
+    runtime.storage = FailingTemplateStorage(runtime.storage, provider_error)
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        job = u.one("jobs", run_id=run_id, kind="generate_report")
+        job_id = job["id"]
+
+    assert execute(runtime, job_id) is False
+    assert runtime.adapters.llm.calls == []
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        job = u.get("jobs", job_id)
+        attempt = u.one("job_attempts", job_id=job_id)
+        assert job["status"] == expected_status
+        assert job["error_code"] == error_code
+        assert job["error_info"]["retryable"] is retryable
+        assert attempt["effect_started_at"] is None
+        assert u.one("report_revisions", run_id=run_id) is None
+        if retryable:
+            assert job["next_attempt_at"] is not None
+            assert job["next_dispatch_at"] is not None
+        else:
+            assert job["next_attempt_at"] is None
+            assert job["next_dispatch_at"] is None
+        assert "hidden detail" not in repr(job["error_info"])
 
 
 def test_worker는_생성과_검수의_비용_계약만으로_예약하고_완료한다(ai_case):
