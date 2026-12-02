@@ -6,25 +6,315 @@ from io import BytesIO
 from types import SimpleNamespace
 from uuid import uuid4
 
+import pytest
 import sqlalchemy as sa
 from pypdf import PdfReader
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.units import mm
 from reportlab.pdfbase import pdfmetrics
 
+from app.core.config import Config
 from app.modules.delivery import service as delivery
-from app.modules.delivery.service import render_send
+from app.modules.delivery.service import register_approved_storage, render_send
 from app.modules.report import service as report
 from app.modules.report.renderer import PdfRenderer
 from app.modules.report.service import project_output
 from app.modules.review import service as review
 from app.platform.database.schema import metadata
 from app.platform.database.store import UnitOfWork
-from app.platform.storage.files import LocalStorage
+from app.platform.observability import Telemetry
+from app.platform.storage.files import LocalStorage, create_ref
 from app.use_cases.delivery_flow import confirm as confirm_receipt
 from app.use_cases.delivery_flow import finalize_send
 from app.use_cases.review_flow import approve as approve_report
+from app.workers.engine import execute
+from scripts.seed import seed
+from tests.fixtures.adapters import TestAdapters as _Adapters
 from tests.fixtures.pdf_fonts import nanum_font_paths
+
+
+class _StorageMutationAdapter(_Adapters):
+    def __init__(self, config, engine, task_id, source_id, alternate_ref, mutation):
+        super().__init__(config)
+        self.engine = engine
+        self.task_id = task_id
+        self.source_id = source_id
+        self.alternate_ref = alternate_ref
+        self.mutation = mutation
+        self.allocate_calls = 0
+        self.write_calls = 0
+        self.injected = False
+
+    def allocate_backup_id(self, integration, folder, name, media, data):
+        self.allocate_calls += 1
+        external_ref = super().allocate_backup_id(
+            integration, folder, name, media, data
+        )
+        if self.mutation == "source_before_write" and not self.injected:
+            with self.engine.begin() as connection:
+                u = UnitOfWork(connection)
+                u.change(
+                    "sources",
+                    {"id": self.source_id},
+                    locator="changed-folder",
+                    updated_at=u.timestamp,
+                )
+            self.injected = True
+        return external_ref
+
+    def write_backup_file(self, integration, folder, name, media, data, target_id=None):
+        self.write_calls += 1
+        external_ref = super().write_backup_file(
+            integration, folder, name, media, data, target_id
+        )
+        if (
+            self.mutation in {"external_ref_after_write", "file_ref_after_write"}
+            and not self.injected
+        ):
+            with self.engine.begin() as connection:
+                u = UnitOfWork(connection)
+                item = u.one(
+                    "storage_items", storage_task_id=self.task_id, status="writing"
+                )
+                if self.mutation == "external_ref_after_write":
+                    u.change(
+                        "storage_items",
+                        {"id": item["id"]},
+                        external_ref="changed-external-reference",
+                    )
+                else:
+                    u.change(
+                        "storage_items",
+                        {"id": item["id"]},
+                        file_ref_id=self.alternate_ref,
+                    )
+            self.injected = True
+        return external_ref
+
+
+@pytest.fixture
+def drive_storage_worker_case(postgres_database_url, tmp_path):
+    from app.platform.database.store import create_engine
+
+    engine = create_engine(postgres_database_url)
+    metadata.create_all(engine)
+    ids = seed(engine)
+    config = Config(
+        _env_file=None,
+        app_env="test",
+        database_url=postgres_database_url,
+        storage_dir=tmp_path / "objects",
+        use_test_adapters=True,
+        document_index_backend="memory",
+        session_secret="test-delivery-storage-secret",
+    )
+    storage = LocalStorage(config.storage_dir)
+    telemetry = Telemetry(config)
+    values = {}
+    with engine.begin() as connection:
+        u = UnitOfWork(connection)
+        owner_id = ids["author"]
+        integration = u.one("integrations", user_id=owner_id, provider="google")
+        workflow_id, report_id, revision_id, request_id, approval_id = (
+            str(uuid4()) for _ in range(5)
+        )
+        u.add("workflows", id=workflow_id, owner_id=owner_id, start_key=str(uuid4()))
+        u.add(
+            "reports",
+            id=report_id,
+            workflow_id=workflow_id,
+            owner_id=owner_id,
+            latest_revision_id=None,
+            known_max_version=1,
+            state_version=1,
+        )
+        revision = u.add(
+            "report_revisions",
+            id=revision_id,
+            owner_id=owner_id,
+            workflow_id=workflow_id,
+            report_id=report_id,
+            version_no=1,
+            title="승인된 외부 저장 보고서",
+            body={},
+            source_refs=[],
+            delivery_config={"output_source_ids": []},
+            created_by=owner_id,
+        )
+        u.change("reports", {"id": report_id}, latest_revision_id=revision_id)
+        request = u.add(
+            "review_requests",
+            id=request_id,
+            revision_id=revision_id,
+            workflow_id=workflow_id,
+            reviewer_id=ids["reviewer"],
+            status="approved",
+            assigned_at=u.timestamp,
+            requested_at=u.timestamp,
+            config_digest="fixture-config-digest",
+        )
+        approval = u.add(
+            "approvals",
+            id=approval_id,
+            review_request_id=request["id"],
+            revision_id=revision_id,
+            approved_at=u.timestamp,
+            snapshot={},
+            snapshot_sha256="0" * 64,
+        )
+        source = u.add(
+            "sources",
+            user_id=owner_id,
+            kind="drive",
+            purpose="output",
+            integration_id=integration["id"],
+            device_id=None,
+            locator="test-folder",
+            status="active",
+        )
+        package_id = str(uuid4())
+        package_refs = {}
+        for role, filename, content, media_type in (
+            ("pdf", "approved.pdf", b"approved pdf bytes", "application/pdf"),
+            ("json", "approved.json", b"approved json bytes", "application/json"),
+            ("manifest", "manifest.json", b"signed manifest bytes", "application/json"),
+        ):
+            ref = create_ref(
+                u,
+                storage,
+                owner_id,
+                "backup_package",
+                package_id,
+                filename,
+                media_type,
+                content,
+            )
+            package_refs[role] = ref["id"]
+        package = u.add(
+            "backup_packages",
+            id=package_id,
+            revision_id=revision_id,
+            owner_id=owner_id,
+            pdf_ref_id=package_refs["pdf"],
+            json_ref_id=package_refs["json"],
+            manifest_ref_id=package_refs["manifest"],
+            schema_version="test-v1",
+            signature_ref=None,
+            package_digest="fixture-package-digest",
+        )
+        alternate = create_ref(
+            u,
+            storage,
+            owner_id,
+            "backup_package",
+            package_id,
+            "alternate.json",
+            "application/json",
+            b"changed approved snapshot",
+        )
+        register_approved_storage(u, approval["id"], revision, source["id"])
+        task = u.one("storage_tasks", approval_id=approval["id"])
+        job = u.one("jobs", kind="store_backup", target_id=task["id"])
+        values.update(
+            owner_id=owner_id,
+            source_id=source["id"],
+            task_id=task["id"],
+            job_id=job["id"],
+            alternate_ref=alternate["id"],
+        )
+        assert package["id"] == package_id
+
+    yield {
+        **values,
+        "engine": engine,
+        "config": config,
+        "storage": storage,
+        "telemetry": telemetry,
+    }
+    telemetry.shutdown()
+    engine.dispose()
+
+
+def _execute_drive_storage(case, mutation=None):
+    adapters = _StorageMutationAdapter(
+        case["config"],
+        case["engine"],
+        case["task_id"],
+        case["source_id"],
+        case["alternate_ref"],
+        mutation,
+    )
+    runtime = SimpleNamespace(
+        engine=case["engine"],
+        config=case["config"],
+        storage=case["storage"],
+        adapters=adapters,
+        telemetry=case["telemetry"],
+    )
+    return runtime, adapters, execute(runtime, case["job_id"])
+
+
+def test_drive_저장_완료는_세_백업파일을_한번씩_기록한다(drive_storage_worker_case):
+    case = drive_storage_worker_case
+    _, adapters, succeeded = _execute_drive_storage(case)
+
+    assert succeeded
+    assert adapters.write_calls == 3
+    with case["engine"].begin() as connection:
+        u = UnitOfWork(connection)
+        job = u.get("jobs", case["job_id"])
+        task = u.get("storage_tasks", case["task_id"])
+        items = u.rows("storage_items", storage_task_id=task["id"])
+        attempt = u.one("job_attempts", job_id=job["id"])
+        assert job["status"] == "succeeded"
+        assert task["status"] == "succeeded"
+        assert {item["status"] for item in items} == {"succeeded"}
+        assert all(item["verified_sha256"] and item["external_ref"] for item in items)
+        assert attempt["effect_started_at"] is not None
+
+
+def test_drive_저장_전_출처가_변경되면_실제_외부쓰기를_시작하지_않는다(
+    drive_storage_worker_case,
+):
+    case = drive_storage_worker_case
+    _, adapters, succeeded = _execute_drive_storage(case, "source_before_write")
+
+    assert not succeeded
+    assert adapters.allocate_calls == 1
+    assert adapters.write_calls == 0
+    with case["engine"].begin() as connection:
+        u = UnitOfWork(connection)
+        job = u.get("jobs", case["job_id"])
+        attempt = u.one("job_attempts", job_id=job["id"])
+        assert job["status"] == "failed"
+        assert job["error_code"] == "INVALID_STATE"
+        assert attempt["effect_started_at"] is None
+
+
+@pytest.mark.parametrize(
+    "mutation", ["external_ref_after_write", "file_ref_after_write"]
+)
+def test_drive_저장_후_외부참조나_승인파일이_바뀌면_unknown으로_두고_재쓰지_않는다(
+    drive_storage_worker_case, mutation
+):
+    case = drive_storage_worker_case
+    runtime, adapters, succeeded = _execute_drive_storage(case, mutation)
+
+    assert not succeeded
+    assert adapters.write_calls == 1
+    with case["engine"].begin() as connection:
+        u = UnitOfWork(connection)
+        job = u.get("jobs", case["job_id"])
+        task = u.get("storage_tasks", case["task_id"])
+        attempt = u.one("job_attempts", job_id=job["id"])
+        assert job["status"] == "unknown"
+        assert job["error_code"] == "RESULT_UNKNOWN"
+        assert task["status"] == "unknown"
+        assert attempt["outcome"] == "unknown"
+        assert attempt["effect_started_at"] is not None
+
+    assert not execute(runtime, case["job_id"])
+    assert adapters.write_calls == 1
 
 
 def test_한글_표_다페이지_pdf는_a4와_각_페이지_작성자를_포함한다():
