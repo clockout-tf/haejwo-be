@@ -696,7 +696,7 @@ class RealAdapters:
         *,
         telemetry: object | None = None,
     ) -> None:
-        from app.core.channel_adapter import ChannelAdapter
+        from app.platform.channel_adapter import ChannelAdapter
 
         self.telemetry = telemetry
         self.channels = ChannelAdapter(config)

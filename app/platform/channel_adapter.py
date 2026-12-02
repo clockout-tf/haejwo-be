@@ -9,30 +9,10 @@ from typing import TYPE_CHECKING, Any
 
 from app.core.deadlines import http_timeout
 from app.core.exceptions import AppError, rate_limit_error, require
+from app.modules.reminder import public_mascot
 
 if TYPE_CHECKING:
     from app.core.config import Config
-
-
-def public_mascot(url: str) -> str:
-    from urllib.parse import urlsplit
-
-    try:
-        parsed = urlsplit(url)
-        return (
-            url
-            if parsed.scheme == "https"
-            and parsed.hostname
-            and not parsed.username
-            and not parsed.password
-            and not parsed.query
-            and not parsed.fragment
-            and len(url) <= 1024
-            and all(ord(c) > 32 for c in url)
-            else ""
-        )
-    except ValueError:
-        return ""
 
 
 class ChannelAdapter:
