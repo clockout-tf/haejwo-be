@@ -571,6 +571,24 @@ def interval_seconds(deadline: datetime | None, now: datetime, minutes: int) -> 
     return minutes * 60
 
 
+def _is_channel_notification_throttled(
+    deliveries: list[dict[str, Any]], now: datetime
+) -> bool:
+    active_statuses = {"pending", "sending", "retry_wait", "unknown"}
+    has_active_delivery = any(
+        delivery["status"] in active_statuses for delivery in deliveries
+    )
+    recent_deliveries = [
+        delivery
+        for delivery in deliveries
+        if delivery["planned_at"] > now - timedelta(hours=1)
+    ]
+    has_recent_delivery = any(
+        delivery["planned_at"] > now - timedelta(minutes=5) for delivery in deliveries
+    )
+    return has_active_delivery or len(recent_deliveries) >= 12 or has_recent_delivery
+
+
 def retention_warnings(
     u: UnitOfWork,
     backup_retention_state: Callable[[UnitOfWork, str, str], tuple[list[dict], bool]],
@@ -756,22 +774,7 @@ def tick(
             existing = u.rows(
                 "notification_deliveries", request_id=r["id"], destination_id=dest["id"]
             )
-            recent = [
-                n
-                for n in existing
-                if n["planned_at"] > u.timestamp - timedelta(hours=1)
-            ]
-            if (
-                any(
-                    n["status"] in {"pending", "sending", "retry_wait", "unknown"}
-                    for n in existing
-                )
-                or len(recent) >= 12
-                or any(
-                    n["planned_at"] > u.timestamp - timedelta(minutes=5)
-                    for n in existing
-                )
-            ):
+            if _is_channel_notification_throttled(existing, u.timestamp):
                 continue
             notice = u.add(
                 "notification_deliveries",
