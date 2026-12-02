@@ -13,6 +13,7 @@ import sqlalchemy as sa
 from app.bootstrap import Runtime
 from app.core.config import Config
 from app.core.exceptions import AppError
+from app.modules.transcription import audio_snapshot
 from app.modules.transcription import service as transcription
 from app.platform.database.schema import metadata
 from app.platform.database.store import UnitOfWork
@@ -460,6 +461,20 @@ def test_합성_wav_청크는_실제_worker와_고정_단어집_버전으로_전
             )
 
         first_job_id = upload_recording(runtime, author["id"], run["id"], device["id"])
+        with database.begin() as conn:
+            u = UnitOfWork(conn)
+            job = u.get("jobs", first_job_id)
+            recording = u.get("recordings", job["target_id"])
+            original = audio_snapshot(u, recording)
+            first_chunk = u.one("audio_chunks", recording_id=recording["id"], seq=0)
+            u.change("audio_chunks", {"id": first_chunk["id"]}, sha256="0" * 64)
+            with pytest.raises(AppError) as mismatch:
+                audio_snapshot(u, recording)
+            assert mismatch.value.info["code"] == "INVALID_CONTENT"
+            u.change(
+                "audio_chunks", {"id": first_chunk["id"]}, sha256=first_chunk["sha256"]
+            )
+            assert audio_snapshot(u, recording) == original
         assert execute(runtime, first_job_id) is True
         with database.begin() as conn:
             u = UnitOfWork(conn)

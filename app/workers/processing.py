@@ -11,47 +11,13 @@ from app.core.contracts import digest
 from app.core.exceptions import require
 from app.modules import document, report
 from app.modules.transcription import (
+    audio_snapshot,
     fixed_dictionary,
     transcribe_job,
-    validate_recording_timeline,
 )
 from app.platform.database.store import UnitOfWork
-from app.platform.storage.files import prepare_object, read_snapshot, ref_snapshot, sha
+from app.platform.storage.files import prepare_object, read_snapshot, sha
 from app.use_cases.input_flow import finalize_collection, try_generation
-
-
-def audio_snapshot(u: UnitOfWork, recording: dict[str, Any]) -> list[dict[str, Any]]:
-    """준비/확정 사이에 유효 참조 또는 해시가 바뀌지 않았는지 비교한다."""
-    chunks = sorted(
-        u.rows("audio_chunks", recording_id=recording["id"]), key=lambda c: c["seq"]
-    )
-    validate_recording_timeline(
-        chunks, recording["expected_chunk_count"], recording["duration_ms"]
-    )
-    result = []
-    for chunk in chunks:
-        ref = u.get("file_refs", chunk["file_ref_id"])
-        blob = u.get("file_blobs", ref["blob_id"])
-        require(
-            ref["owner_id"] == recording["owner_id"]
-            and blob["state"] == "available"
-            and blob["sha256"] == chunk["sha256"],
-            "INVALID_CONTENT",
-            422,
-        )
-        result.append(
-            {
-                "seq": chunk["seq"],
-                "ref_id": ref["id"],
-                "blob_id": blob["id"],
-                "sha256": blob["sha256"],
-                "size": blob["size_bytes"],
-                "file_snapshot": ref_snapshot(u, ref),
-                "offset_ms": chunk["offset_ms"],
-                "duration_ms": chunk["duration_ms"],
-            }
-        )
-    return result
 
 
 def prepare_call(
