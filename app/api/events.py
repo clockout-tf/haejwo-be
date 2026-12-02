@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+from time import monotonic
 
 from fastapi import Request
 from fastapi.responses import StreamingResponse
@@ -26,12 +27,17 @@ async def stream_events(request: Request) -> StreamingResponse:
 
     async def stream():
         prior = -1
-        tick = 0
+        next_poll = next_heartbeat = monotonic()
         while not await request.is_disconnected():
+            current = monotonic()
+            poll_due = current >= next_poll
+            heartbeat_due = current >= next_heartbeat
             try:
                 value = await run_in_threadpool(read_state)
             except AppError:
                 return
+            if poll_due:
+                next_poll = monotonic() + 2
             if value != prior:
                 event = {
                     "state_version": value,
@@ -42,10 +48,11 @@ async def stream_events(request: Request) -> StreamingResponse:
                     f"id: {value}\nevent: state_changed\ndata: {json.dumps(event)}\n\n"
                 )
                 prior = value
-            if tick % 8 == 0:
+            if heartbeat_due:
                 yield ": heartbeat\n\n"
-            tick += 1
-            await asyncio.sleep(2)
+                next_heartbeat = monotonic() + 15
+            delay = max(0, min(next_poll, next_heartbeat) - monotonic())
+            await asyncio.sleep(delay)
 
     return StreamingResponse(
         stream(),
