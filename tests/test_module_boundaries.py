@@ -160,6 +160,16 @@ def test_승인_유스케이스는_다른_업무의_테이블을_직접_접근�
     assert not _literal_table_accesses(ast.parse(source.read_text(encoding="utf-8")))
 
 
+def test_HTTP_계층은_운영_감사_테이블을_직접_접근하지_않는다() -> None:
+    for source in (ROOT / "app/main.py", ROOT / "app/api/operations_audit.py"):
+        accesses = _literal_table_accesses(
+            ast.parse(source.read_text(encoding="utf-8"))
+        )
+        assert not [
+            row for row in accesses if row[1] == "service_operator_audit_events"
+        ]
+
+
 def test_업무_유스케이스는_다른_업무의_테이블을_직접_접근하지_않는다() -> None:
     source = ROOT / "app/use_cases/workflow_flow.py"
     assert not _literal_table_accesses(ast.parse(source.read_text(encoding="utf-8")))

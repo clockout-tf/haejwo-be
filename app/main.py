@@ -5,7 +5,6 @@ import logging
 import re
 import secrets
 from contextlib import asynccontextmanager
-from datetime import timedelta
 from typing import Any
 from uuid import UUID
 
@@ -19,6 +18,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.api import dashboard as dashboard_api
+from app.api.operations_audit import audit_backup_failure, audit_ops_failure
 from app.api.request_body import read_request_body
 from app.bootstrap import COMMAND_KEY, Runtime
 from app.core.config import Config
@@ -51,7 +51,7 @@ from app.modules.workflow import pc
 from app.platform.database.commands import record_command, remove_expired_command
 from app.platform.database.store import UnitOfWork, now, run_uow_transaction
 from app.platform.database.store import uid as uid
-from app.platform.observability import AccessTelemetry, request_id, uuid_value
+from app.platform.observability import AccessTelemetry, request_id
 from app.platform.storage.files import (
     fetch_refs,
     file_access,
@@ -211,77 +211,20 @@ def create_app(config: Config | None = None) -> FastAPI:
     def runtime():
         return app.state.runtime
 
+    def audit_engine():
+        return runtime().engine
+
     app.add_middleware(AccessTelemetry, runtime=runtime)
-
-    def audit_backup_failure(request, status):
-        if request.scope.get("haejwo_operation") != "exportTeamBackup":
-            return
-        with runtime().engine.begin() as conn:
-            u = UnitOfWork(conn)
-            actor = request.scope.get("haejwo_actor_id")
-            if actor and not u.one("users", id=actor):
-                actor = None
-            org_id = uuid_value(request.path_params.get("org_id"))
-            target_kind, org_id = auth.service_audit_target(
-                u, "team" if org_id else None, org_id
-            )
-            u.add(
-                "service_operator_audit_events",
-                actor_id=actor,
-                actor_kind="user" if actor else "unauthenticated",
-                action="team_backup_export",
-                target_kind=target_kind,
-                target_id=org_id,
-                request_id=request_id(),
-                outcome="failed" if status >= 500 else "denied",
-            )
-
-    def audit_ops_failure(request: Request, status: int) -> None:
-        operation = request.scope.get("haejwo_operation")
-        if operation not in service_ops.AUDIT_ACTIONS:
-            return
-        with runtime().engine.begin() as conn:
-            u = UnitOfWork(conn)
-            actor = request.scope.get("haejwo_actor_id")
-            if actor and not u.one("users", id=actor):
-                actor = None
-            grant = auth.service_operator_grant(u, actor) if actor else None
-            actor_kind = (
-                "operator"
-                if grant is not None and grant["revoked_at"] is None
-                else "user"
-                if actor
-                else "unauthenticated"
-            )
-            path, query = request.path_params, request.query_params
-            target_kind, target_id = None, None
-            for key, kind in (("org_id", "team"), ("user_id", "user")):
-                raw = path.get(key) or query.get(key)
-                parsed = uuid_value(raw) if raw else None
-                if parsed:
-                    target_kind, target_id = kind, parsed
-                    break
-            target_kind, target_id = auth.service_audit_target(
-                u, target_kind, target_id
-            )
-            u.add(
-                "service_operator_audit_events",
-                actor_id=actor,
-                actor_kind=actor_kind,
-                action=service_ops.AUDIT_ACTIONS[operation],
-                target_kind=target_kind,
-                target_id=target_id,
-                request_id=request.scope.get("haejwo_request_id") or request_id(),
-                outcome="denied" if status < 500 else "failed",
-                created_at=u.timestamp,
-                expires_at=u.timestamp + timedelta(days=90),
-            )
 
     @app.exception_handler(AppError)
     async def app_error(request, exc):
         try:
-            await run_in_threadpool(audit_backup_failure, request, exc.status)
-            await run_in_threadpool(audit_ops_failure, request, exc.status)
+            await run_in_threadpool(
+                audit_backup_failure, audit_engine, request, exc.status
+            )
+            await run_in_threadpool(
+                audit_ops_failure, audit_engine, request, exc.status
+            )
         except Exception:
             exc = AppError("INTERNAL_ERROR", 500, owner="backend")
         request.scope["haejwo_error_code"] = exc.info["code"]
@@ -306,8 +249,8 @@ def create_app(config: Config | None = None) -> FastAPI:
         )
         e = AppError("INTERNAL_ERROR", 500, owner="backend")
         try:
-            await run_in_threadpool(audit_backup_failure, request, 500)
-            await run_in_threadpool(audit_ops_failure, request, 500)
+            await run_in_threadpool(audit_backup_failure, audit_engine, request, 500)
+            await run_in_threadpool(audit_ops_failure, audit_engine, request, 500)
         except Exception:
             logging.getLogger("haejwo").error("team backup audit failed")
         return JSONResponse(
