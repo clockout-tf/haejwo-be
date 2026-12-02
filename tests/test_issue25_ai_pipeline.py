@@ -7,6 +7,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.bootstrap import Runtime
+from app.core.ai_budget import AIConfig, PricingSnapshot
 from app.core.config import Config
 from app.core.exceptions import AppError, rate_limit_error
 from app.main import create_app
@@ -284,6 +285,49 @@ def ai_case(postgres_database_url, tmp_path):
     finally:
         runtime.telemetry.shutdown()
         runtime.engine.dispose()
+
+
+def test_worker는_생성과_검수의_비용_계약만으로_예약하고_완료한다(ai_case):
+    runtime, (run_id, _) = ai_case
+    provider = runtime.adapters.llm
+
+    class BudgetContractAdapter:
+        def estimate_generation(
+            self, config: AIConfig, sources: list[Source], template: JsonObject
+        ) -> tuple[int, int, PricingSnapshot]:
+            return provider.estimate_generation(config, sources, template)
+
+        def estimate_review(
+            self, config: AIConfig, body: JsonObject, sources: list[Source]
+        ) -> tuple[int, int, PricingSnapshot]:
+            return provider.estimate_review(config, body, sources)
+
+        def generate(self, sources: list[Source], template: JsonObject) -> AIResponse:
+            return provider.generate(sources, template)
+
+        def check(self, body: JsonObject, sources: list[Source]) -> AIResponse:
+            return provider.check(body, sources)
+
+    runtime.adapters.llm = BudgetContractAdapter()
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        generation_id = u.one("jobs", run_id=run_id, kind="generate_report")["id"]
+
+    assert execute(runtime, generation_id) is True
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        revision = u.one("report_revisions", run_id=run_id)
+        check_id = u.one("jobs", target_id=revision["id"], kind="check_report")["id"]
+        generation_attempt = u.one("job_attempts", job_id=generation_id)
+        assert generation_attempt["reserved_cost_microusd"] > 0
+
+    assert execute(runtime, check_id) is True
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        assert (
+            u.one("report_checks", revision_id=revision["id"])["status"] == "succeeded"
+        )
+        assert u.one("job_attempts", job_id=check_id)["reserved_cost_microusd"] > 0
 
 
 def test_postgresql_준비된_입력으로_초안과_별도_검수를_저장하고_unknown_비용을_유지한다(

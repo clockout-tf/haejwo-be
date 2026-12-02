@@ -1,5 +1,5 @@
 from datetime import timedelta as timedelta
-from typing import Any, Literal
+from typing import Any
 
 from app.bootstrap import Runtime
 from app.core.exceptions import AppError, require
@@ -54,14 +54,6 @@ def dispatch_options(job: dict[str, Any]) -> dict[str, Any]:
     # STT and conversion never occupy the short-effect worker pool.
     queue = "long" if job["kind"] in {"transcribe", "extract_document"} else "short"
     return {"queue": queue, "time_limit": limits(job)[0] + 5}
-
-
-def ai_budget_role(job_kind: str) -> Literal["review", "generation"]:
-    if job_kind == "check_report":
-        return "review"
-    if job_kind == "generate_report":
-        return "generation"
-    raise ValueError("job is not an AI report operation")
 
 
 def reserve_dispatch(runtime: Runtime) -> list[str]:
@@ -236,21 +228,19 @@ def _execute_claimed(runtime, j, before_claim):
                     j["kind"] in {"generate_report", "check_report"}
                     and not runtime.config.use_test_adapters
                 ):
-                    from app.core.ai_budget import estimate_request
                     from app.modules.workflow.ai_usage import reserve
 
                     llm = runtime.adapters.llm
-                    budget_role = ai_budget_role(j["kind"])
-                    args = (
-                        llm.generation_args(prepared["sources"], prepared["template"])
+                    estimate = (
+                        llm.estimate_generation(
+                            runtime.config, prepared["sources"], prepared["template"]
+                        )
                         if j["kind"] == "generate_report"
-                        else llm.review_args(prepared["body"], prepared["sources"])
+                        else llm.estimate_review(
+                            runtime.config, prepared["body"], prepared["sources"]
+                        )
                     )
-                    reserve(
-                        u,
-                        j,
-                        *estimate_request(runtime.config, *args, role=budget_role),
-                    )
+                    reserve(u, j, *estimate)
                 if j["kind"] in EXTERNAL:
                     record_external_effect_start(u, j["attempt_id"])
             started = j["kind"] in EXTERNAL
