@@ -4,8 +4,8 @@
 
 | 항목 | 내용 |
 |---|---|
-| 현재 버전 | 1.6 |
-| 갱신일 | 2026-12-01 |
+| 현재 버전 | 1.7 |
+| 갱신일 | 2026-12-02 |
 | 책임 | 코드 스타일·아키텍처 경계·테스트·Git 및 관측 규칙 |
 | 상태 | 현행 개발 지침 |
 
@@ -13,6 +13,7 @@
 
 | 버전 | 날짜 | 변경 내용 |
 |---|---|---|
+| 1.7 | 2026-12-02 | 백엔드 아키텍처·코드 조직 및 트랜잭션 규칙 구체화 |
 | 1.6 | 2026-12-01 | 이슈·PR 작성 및 대상 브랜치별 병합 방식 명시 |
 | 1.5 | 2026-11-30 | 현재 저장소·설계 기준 및 검사 적용 시점 정리 |
 | 1.4 | 2026-11-28 | 기존 코드·테스트·협업 규칙 기준 |
@@ -43,11 +44,21 @@
 
 포트와 구현체는 간결하고 역할을 식별 가능하게 명명한다. 클래스 다이어그램의 공개 명칭(`ReportGenerator`, `ReportInspector`, `OpenAIReportAdapter`, `DocumentExtractor`, `PdfPlumberAdapter`, `SpeechRecognizer`, `FasterWhisperAdapter`, `PdfRenderer`)을 우선 사용한다. SDK 명칭 충돌은 import alias 또는 역할 이름으로 해결하고 의미 없는 Impl/Concrete/Default 접미사를 사용하지 않는다.
 
-## 3. 아키텍처: Modular Monolith + Vertical Slice + 선택적 Ports & Adapters
+## 3. 백엔드 아키텍처와 코드 조직
+
+### 아키텍처
+
+Modular Monolith + Vertical Slice Architecture + Pragmatic Clean Architecture를 적용하며, 실제 교체·격리가 필요한 기술에 선택적으로 Ports & Adapters를 적용한다. 단순한 CRUD, CLI, 스크립트 및 라이브러리에는 업무 애플리케이션 아키텍처를 과도하게 적용하지 않는다. 모든 모듈에 같은 계층을 강제하지 않으며, 모듈과 추상화는 실제 책임·변경 가능성·테스트 필요성을 근거로 둔다.
+
+FastAPI와 Celery는 동일한 업무 모듈과 유스케이스를 사용한다. HTTP와 비동기 작업은 실행 진입점이며 업무 정책을 중복 구현하지 않는다. 기존 확정 아키텍처를 바꿀 때는 이유, 대안, 비용, 위험 및 영향 범위를 검토하고 승인된 계약 변경으로 진행한다. 구체 요구사항 없이 Microservices, CQRS, Event Sourcing 또는 Message Bus를 도입하지 않는다.
+
+### 디렉터리 구조
+
 ```text
 app/
   main.py
   bootstrap.py
+  api/                 # HTTP 라우팅, 인증, 요청·응답, 공통 요청 처리
   modules/
     auth/
     settings/
@@ -61,6 +72,7 @@ app/
     reminder/
     lifecycle/
     service_ops/      # 신규 운영 기능 구현 시
+  use_cases/           # 여러 업무 모듈을 조율하는 유스케이스
   platform/
     database/
     queue/
@@ -72,16 +84,18 @@ app/
     exceptions.py
     dependencies.py
 migrations/
-tests/e2e/
-tests/integration/
-tests/fixtures/
+tests/                 # 단위·통합·E2E·회귀 검증
 docs/             # 실행 계약 사본이 필요한 경우만
 ```
+- `app/main.py`는 FastAPI 애플리케이션을 생성·등록하고 `app/bootstrap.py`는 설정과 의존성을 조립한다. `app/api/`는 HTTP 경계, `app/modules/`는 업무 기능과 데이터 소유권, `app/use_cases/`는 여러 모듈의 실행 조율, `app/platform/`은 DB·저장소·외부 연동·큐·관측 구현, `app/workers/`는 Celery 실행 진입점, `app/core/`는 최소 공통 설정과 예외를 담당한다. `migrations/`는 Alembic 마이그레이션, `tests/`는 단위·통합·E2E·회귀 검증을 둔다.
+- 기존 업무 모듈 경계는 `auth`, `settings`, `workflow`, `document`, `transcription`, `report`, `review`, `delivery`, `evidence`, `reminder`, `lifecycle`, `service_ops`를 따른다.
 - 업무 기능을 모듈 단위로 배치하고 유스케이스 변경 시 관련 코드를 가까운 곳에서 수정하도록 한다. 다른 모듈의 내부 Repository/DB 모델에 직접 접근하지 않고 공개 유스케이스 또는 계약을 사용한다.
 - 시스템 구조도에 따라 `app/modules/lifecycle/`을 둔다. 보존·삭제·백업/재등록 등 생명주기 기능과 관련 모듈의 세부 책임·계약은 시스템 구조도와 클래스 다이어그램를 따른다. 다른 모듈의 저장소에 직접 접근하거나 보존 정책을 중복 구현하지 않는다. `service_ops`는 신규 운영 관리 조율·감사를 담당하며 팀·운영 권한의 기준은 `auth`다. 기존 모듈의 공개 기능을 사용한다. 설계상 12개 모듈과 현재 구현의 차이는 관련 이슈에서 처리한다.
-- 복잡한 모듈은 `router.py`, `schemas.py`, `domain.py`, `ports.py`, `repository.py`, `use_cases/`, `adapters/`로 필요한 만큼 나눈다. 단순 CRUD는 `router.py`, `schemas.py`, `service.py` 등으로 충분하다. 모든 계층을 강제하지 않는다.
-- Router는 HTTP 입력·출력·인증 정보 처리, 유스케이스는 업무 흐름·트랜잭션 조율, Domain은 업무 규칙, Repository는 데이터 접근, Adapter는 외부 기술 연동을 담당한다. Domain은 FastAPI, ORM, SDK 등 구체 기술에 의존하지 않는다.
+- 복잡한 모듈은 필요한 경우 `__init__.py`(공개 인터페이스), `domain.py`(업무 규칙·상태 전이), `schemas.py`(경계 데이터 타입), `repository.py`(모듈 소유 데이터 접근), `ports.py`(필요한 의존성 계약) 및 생성·편집·승인·복원·조회 등 업무 행위별 파일을 둔다. 모듈 내부 유스케이스는 해당 모듈의 업무 행위를 구현하고, `app/use_cases/`는 여러 모듈의 협력을 조율한다. 기존 `router.py`, `adapters/`도 필요에 따라 사용한다. 단순 CRUD는 `router.py`, `schemas.py`, `service.py` 등으로 충분하며 목록의 파일이나 계층을 모두 만들지 않는다.
+- Router/Controller는 HTTP 요청 해석·입력 검증·인증 정보 및 응답 변환, 유스케이스는 업무 실행 순서·트랜잭션·모듈 간 협력, Domain은 업무 정책·불변 조건·상태 전이, Repository는 데이터 조회·영속화, Adapter는 외부 기술 연동을 담당한다. 책임 분리는 별도 파일·클래스·디렉터리를 반드시 뜻하지 않는다. Domain은 FastAPI, Celery, SQLAlchemy 및 외부 SDK 등 구체 기술에 의존하지 않는다.
 - 변경 가능성이 높은 기술에만 포트를 적용한다. `typing.Protocol` 등을 사용하고 구현체 선택은 bootstrap/config에서 수행한다. API와 워커는 같은 코드베이스에서 별도 프로세스로 실행할 수 있게 한다. MSA 선행 구현은 하지 않는다.
+- 여러 모듈의 협력은 명확한 유스케이스가 실행 순서와 트랜잭션 경계를 조율한다. `core/`를 업무 로직의 임시 저장소로 사용하지 않고, 순환 의존성을 피하려고 무분별하게 공통 모듈로 이동하지 않는다. 외부 Adapter가 업무 흐름을 결정하거나 Worker가 업무 정책을 복제하지 않는다.
+- Python 코드는 PEP 8, Zen of Python 및 현행 Ruff 설정을 준수한다. 모든 공개 함수의 인자와 반환 타입을 명시하고 범용 `dict`, `Any`, 전체 Runtime 전달을 최소화한다. dataclass, Enum, TypedDict, Pydantic, Protocol은 필요에 따라 선택적으로 사용하며 모든 인터페이스에 클래스와 구현체를 강제하지 않는다. 불필요한 DI 프레임워크, BaseService, BaseRepository 및 ORM 교체를 도입하지 않는다. import 순서는 표준 라이브러리, 외부 라이브러리, 프로젝트 모듈 순서이며 순환 의존성 회피를 위한 로컬 import 남용을 금지한다.
 - LLM, STT, 검색, Drive/Gmail, 파일 저장, 문서 변환·렌더링, 작업 큐, 웹·Slack·Discord 알림 전달 등 확정된 교체·확장 지점을 분리한다. 현행 기술 스택과 ADR의 채택 상태를 준수한다. faster-whisper 1.2.1(large-v3-turbo CPU INT8, small 조건부 대안)은 신규 잠금·보안·운영 재현 검증 전 운영 의존성에 무단 추가하지 않는다. PDF 구조 추출은 pdfplumber 0.11.11을 사용한다. PDF 텍스트·표 경계·위치가 불확실하면 페이지 단위 추출과 제한 사항을 반환한다. GPT-6 Luna(`gpt-6-luna`)는 목표, GPT-5.4 mini(`gpt-5.4-mini`)는 임시 모델이며 모델 ID와 SDK 버전은 별도 설정한다. Responses API/Structured Outputs를 사용하고 모델 교체 경계를 둔다. ADR의 기술 결정과 PoC 결과는 제품 구현·실환경 검증과 구분하며 Mock 성공으로 실제 검증을 대체하지 않는다. 화자 구분·식별은 MVP 제외다. 미승인 확장 기능은 구현하지 않는다.
 
 ## 4. API·상태·데이터 처리
@@ -90,6 +104,8 @@ docs/             # 실행 계약 사본이 필요한 경우만
 - 업무 처리, 보고서 검토, 전달, 외부 저장, 수신 확인, 증빙, 알림의 상태를 구분한다. 독립 검토자 1명만 승인하며 동일 업무 자기 승인 및 참조자의 결재는 금지한다. 승인 스냅샷 및 파일 버전을 고정하고 변경 시 재승인한다. 동시 수정, 멱등 키, 중복 실행과 중복 발송을 처리한다.
 - 외부 API는 타임아웃, 오류 분류, 현행 계약의 제한된 재시도를 적용한다. 발송 응답 유실 등 결과 불명확 상태를 성공이나 확정 실패로 처리하지 않고 자동 재발송하지 않는다. 구체적인 예외를 처리하며 비동기 I/O에 async를 사용하고 CPU 작업은 워커에서 처리한다.
 - DB 마이그레이션은 Alembic으로 관리한다. 트랜잭션 범위를 명확히 하고 임의 테이블 변경을 금지한다. 검색 색인을 업무 상태의 기준 저장소로 사용하지 않는다.
+- PostgreSQL을 업무 상태의 기준 저장소로 유지한다. 업무 변경과 Job 등록의 원자성, 승인 스냅샷, 활성 업무 슬롯, 실행권, 잠금 순서 및 멱등성을 보존한다. DB 트랜잭션과 외부 네트워크 호출을 임의로 혼합하지 않는다.
+- 발송 결과가 불명확한 상태를 성공이나 확정 실패로 처리하지 않는다. 승인, 전달, 외부 저장, 증빙 및 알림의 상태를 독립적으로 유지한다. 현행 설계에 없는 별도 Outbox, Message Bus 또는 분산 서비스를 도입하지 않는다.
 - Secret·토큰은 서버에서 보호하고 외부 API 오류 원문 및 민감 문서가 로그에 그대로 노출되지 않도록 한다. PC 폴더 핸들과 절대경로를 서버 접근 권한으로 취급하지 않는다. PC 입력/저장 권한은 분리한다. 실제 외부 연동 및 보존 정책의 구현·검증 상태를 명시한다.
 
 ### 기능 경계 (현행 상세 기능 명세 및 설계 계약)
@@ -102,6 +118,7 @@ docs/             # 실행 계약 사본이 필요한 경우만
 - uv + uv.lock, Ruff(린트·포맷·import 정렬), pytest, pytest-asyncio, httpx2, Alembic. 현재 `pyproject.toml`의 Ruff 설정(88자, py314, E4/E7/E9/F/I)을 기준으로 검사한다. Ruff는 타입 검사기를 대체하지 않는다. 현행 기술 스택 기준 별도 Python 타입 검사기(ty/mypy)는 도입하지 않되 타입 힌트 규칙은 유지한다.
 - `uv sync --locked`, `uv run ruff check .`, `uv run ruff format --check .`, `uv run pytest`를 제공한다. 설정은 pyproject.toml에서 관리한다. `.python-version`, `uv.lock`, 정확한 uv 버전과 `no-build = true`, dev/audit 그룹 및 운영 설치 분리를 기술 스택 기준으로 유지한다. 검증된 lock과 설정을 재사용하며 새 검증 없이 버전을 변경하지 않는다. 호환성 문제는 기록하고 도구 변경은 합의 후 진행한다.
 - 초기 구현 및 인수 검증은 Task별 Given–When–Then 사용자 E2E 중심이다. 정상·실패·권한·경합 등 해당 인수 조건을 모두 검증하고 증빙과 검토가 갖춰진 경우에만 인수 완료로 판단한다. 모든 함수의 단위 테스트나 일률적인 커버리지 목표를 강제하지 않는다. 프런트엔드와 실제 API 연결 E2E를 포함하며 필요한 서버 API 시나리오를 검증한다.
+- 기능 명세, API, ERD, 상태 전이, ADR 및 기존 인수 기준을 준수한다. 구조 변경 전후 기존 회귀 테스트를 실행하고 Correctness, Security, Reliability, Convention, Ponytail(불필요한 복잡성 제거)을 검토한다. 기술 스택, 의존성 및 공개 계약은 승인 없이 변경하지 않는다.
 - 사이드 이펙트 발견 시 재현 가능한 회귀 테스트를 추가한다. 운영 반영 이후 추가·수정은 TDD(Red → Green → Refactor), 기존 E2E 재실행을 적용한다.
 - 테스트명은 한국어 기본: `def test_보고서_정상_승인_테스트():`, `def test_미승인_보고서_발송_차단_테스트():`. 제품 코드와 테스트 파일명은 영어. Mock/Fake는 테스트에서 분리하며 실제 외부 연동 검증과 구분한다.
 
