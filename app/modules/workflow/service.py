@@ -528,9 +528,9 @@ def run_by_id(u: UnitOfWork, run_id: str, *, lock: bool = False) -> dict:
     return u.get("workflow_runs", run_id, lock=lock)
 
 
-def owned_run(u: UnitOfWork, run_id: str, owner_id: str) -> dict:
-    """쓰기 작업의 사전 참여자 확인에 소유 실행을 반환한다."""
-    return u.owner("workflow_runs", run_id, owner_id)
+def owned_run(u: UnitOfWork, run_id: str, owner_id: str, *, lock: bool = False) -> dict:
+    """소유 실행을 확인하고 필요하면 잠근다."""
+    return u.owner("workflow_runs", run_id, owner_id, lock=lock)
 
 
 def run_if_exists(u: UnitOfWork, run_id: str) -> dict | None:

@@ -255,6 +255,11 @@ def claimable(u: UnitOfWork, command: dict) -> bool:
     )
 
 
+def pc_command_dto(u: UnitOfWork, command_id: str) -> dict:
+    """최신 명령 상태를 API 응답 형식으로 반환한다."""
+    return dto("PcCommand", u.get("pc_commands", command_id))
+
+
 def pending_commands(u: UnitOfWork, actor: str, **filters: str) -> list[dict]:
     return [
         dto("PcCommand", row)
@@ -291,7 +296,7 @@ def claim(u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime) -> dic
         claim_until=u.timestamp + timedelta(minutes=2),
     )
     return {
-        "command": dto("PcCommand", u.get("pc_commands", c["id"])),
+        "command": pc_command_dto(u, c["id"]),
         "claim_token": token,
     }
 
