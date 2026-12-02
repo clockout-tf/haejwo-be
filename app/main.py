@@ -1,6 +1,4 @@
-import asyncio
 import hmac
-import json
 import logging
 import re
 import secrets
@@ -11,13 +9,15 @@ from uuid import UUID
 from fastapi import FastAPI, Request
 from fastapi.encoders import jsonable_encoder
 from fastapi.exception_handlers import http_exception_handler
-from fastapi.responses import JSONResponse, Response, StreamingResponse
+from fastapi.responses import JSONResponse, Response
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.api import dashboard as dashboard_api
+from app.api.authentication import authenticate_request
+from app.api.events import stream_events
 from app.api.operations_audit import audit_backup_failure, audit_ops_failure
 from app.api.request_body import read_request_body
 from app.bootstrap import COMMAND_KEY, Runtime
@@ -39,7 +39,6 @@ from app.modules import (
     workflow,
 )
 from app.modules.auth import (
-    authenticate,
     csrf,
     issue_session,
     oauth,
@@ -49,7 +48,7 @@ from app.modules.auth import (
 from app.modules.lifecycle import deletion
 from app.modules.workflow import pc
 from app.platform.database.commands import record_command, remove_expired_command
-from app.platform.database.store import UnitOfWork, now, run_uow_transaction
+from app.platform.database.store import UnitOfWork, run_uow_transaction
 from app.platform.database.store import uid as uid
 from app.platform.observability import AccessTelemetry, request_id
 from app.platform.storage.files import (
@@ -159,19 +158,6 @@ def counts_as_activity(
         reservation = u.one("upload_reservations", id=path["upload_id"], live=False)
         return bool(reservation and reservation["purpose"] != "pc_result")
     return True
-
-
-def authenticate_request(
-    u: UnitOfWork, cookie: str | None, expected_user: str | None
-) -> dict[str, Any]:
-    user = authenticate(u, cookie)
-    require(
-        expected_user is None or expected_user == user["id"],
-        "SESSION_EXPIRED",
-        401,
-        "다른 계정으로 전환되었습니다. 다시 로그인하세요.",
-    )
-    return user
 
 
 def health(
@@ -633,49 +619,9 @@ def create_app(config: Config | None = None) -> FastAPI:
             )
             active.setdefault("/api/v1" + path, {})[method] = op
 
-    @app.get("/api/v1/events", operation_id="streamEvents")
-    async def events(request: Request):
-        request.scope["haejwo_operation"] = "streamEvents"
-        cookie = request.cookies.get("haejwo_session")
-
-        def read_state():
-            with runtime().engine.begin() as conn:
-                return authenticate_request(
-                    UnitOfWork(conn), cookie, request.headers.get("X-Haejwo-User")
-                )["state_version"]
-
-        await run_in_threadpool(read_state)
-
-        async def stream():
-            prior = -1
-            tick = 0
-            while not await request.is_disconnected():
-                try:
-                    value = await run_in_threadpool(read_state)
-                except AppError:
-                    return
-                if value != prior:
-                    event = {
-                        "state_version": value,
-                        "areas": ["all"],
-                        "server_time": now().isoformat(),
-                    }
-                    yield (
-                        f"id: {value}\n"
-                        "event: state_changed\n"
-                        f"data: {json.dumps(event)}\n\n"
-                    )
-                    prior = value
-                if tick % 8 == 0:
-                    yield ": heartbeat\n\n"
-                tick += 1
-                await asyncio.sleep(2)
-
-        return StreamingResponse(
-            stream(),
-            media_type="text/event-stream",
-            headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
-        )
+    app.add_api_route(
+        "/api/v1/events", stream_events, methods=["GET"], operation_id="streamEvents"
+    )
 
     active["/api/v1/events"] = CONTRACT["paths"]["/events"]
     if config.app_env == "test" and config.use_test_adapters:
