@@ -9,7 +9,7 @@ from typing import Any
 from app.bootstrap import Runtime
 from app.core.contracts import digest
 from app.core.exceptions import require
-from app.modules import document, report, workflow
+from app.modules import document, report, settings, workflow
 from app.modules.transcription import (
     audio_snapshot,
     fixed_dictionary,
@@ -41,7 +41,7 @@ def prepare_call(
         require(run["status"] == "generating")
         snapshot = run["generation_input_snapshot"]
         require(digest(snapshot) == digest(j["input_ref"]), "INVALID_STATE")
-        template = u.get("report_templates", snapshot["template_id"])
+        template = settings.template_by_id(u, snapshot["template_id"])
         require(
             template["version"] == snapshot["template_version"]
             and digest(template["schema"]) == snapshot["template_digest"],
@@ -60,7 +60,7 @@ def prepare_call(
             "snapshot": snapshot,
         }
     if kind == "check_report":
-        v = u.get("report_revisions", j["target_id"])
+        v = report.revision_by_id(u, j["target_id"])
         refs = []
         for ref in v["source_refs"]:
             if ref["kind"] == "document":
@@ -183,7 +183,7 @@ def prepare_call(
             "end": run["period_end"],
             "title_query": run["settings_snapshot"].get("title_query", ""),
         }
-    item = u.get("input_items", j["target_id"])
+    item = document.input_item_by_id(u, j["target_id"])
     require(item["status"] == "acquiring" and run["generation_input_snapshot"] is None)
     if kind == "extract_document":
         upload = u.get("upload_reservations", j["input_ref"]["upload_id"])
@@ -305,7 +305,7 @@ def finish_call(
         register_discovered_inputs(u, run, fresh["source"]["id"], result)
         finalize_collection(u, run, app, ignore_job=j["id"])
         return None
-    item = u.get("input_items", j["target_id"], lock=True)
+    item = document.input_item_by_id(u, j["target_id"], lock=True)
     require(item["status"] == "acquiring" and run["generation_input_snapshot"] is None)
     upload = None
     if kind == "extract_document":
