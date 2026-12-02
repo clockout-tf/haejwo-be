@@ -12,7 +12,6 @@ from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.pdfgen.canvas import Canvas
 
-from app.core.adapters import PdfPlumberAdapter
 from app.core.exceptions import AppError
 from app.modules.document.extraction import (
     _pdf_table_blocks,
@@ -22,6 +21,7 @@ from app.modules.document.extraction import (
     pdfplumber_extract,
     txt_extract,
 )
+from app.platform.document_extraction import PdfPlumberAdapter
 from tests.fixtures.pdf_fonts import nanum_font_paths
 
 
