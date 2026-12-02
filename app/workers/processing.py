@@ -10,6 +10,7 @@ from app.bootstrap import Runtime
 from app.core.contracts import digest
 from app.core.exceptions import require
 from app.modules import document, report, settings, workflow
+from app.modules.settings import template_asset_snapshot
 from app.modules.transcription import (
     audio_snapshot,
     fixed_dictionary,
@@ -58,6 +59,9 @@ def prepare_call(
         return {
             "sources": report.sources(u, run),
             "template": template["schema"],
+            "template_assets": template_asset_snapshot(
+                u, template["id"], run["owner_id"]
+            ),
             "snapshot": snapshot,
         }
     if kind == "check_report":

@@ -29,6 +29,10 @@ from app.modules.reminder import (
     record_notification_failure,
 )
 from app.modules.report import AIResponse
+from app.modules.settings import (
+    template_asset_snapshot,
+    verify_template_assets,
+)
 from app.modules.workflow import (
     EXTERNAL,
     block_job_run,
@@ -222,10 +226,25 @@ def _execute_claimed(runtime, j, before_claim):
         }:
             from app.workers.processing import finish_call, perform_call, prepare_call
 
+            verified_assets = None
+            if j["kind"] == "generate_report":
+                with runtime.engine.begin() as conn:
+                    u = UnitOfWork(conn)
+                    live_job(u, j)
+                    verified_assets = template_asset_snapshot(
+                        u, j["input_ref"].get("template_id"), j["owner_id"]
+                    )
+                with renewal(runtime, j):
+                    verify_template_assets(runtime.storage, verified_assets)
+
             with runtime.engine.begin() as conn:
                 u = UnitOfWork(conn)
                 live_job(u, j)
                 prepared = prepare_call(u, j, runtime)
+                if verified_assets is not None:
+                    require(
+                        prepared["template_assets"] == verified_assets, "INVALID_STATE"
+                    )
                 if (
                     j["kind"] in {"generate_report", "check_report"}
                     and not runtime.config.use_test_adapters
