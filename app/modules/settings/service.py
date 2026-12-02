@@ -42,14 +42,20 @@ def record_schedule_version(
         )
 
 
-def remember_deletion_scope(u: UnitOfWork, actor: str, scope: str) -> None:
-    row = u.one("user_settings", user_id=actor)
+def _change_settings(
+    u: UnitOfWork, actor: str, current: dict, **values: object
+) -> None:
     u.change(
         "user_settings",
         {"user_id": actor},
-        deletion_default=scope,
-        settings_version=row["settings_version"] + 1,
+        settings_version=current["settings_version"] + 1,
+        **values,
     )
+
+
+def remember_deletion_scope(u: UnitOfWork, actor: str, scope: str) -> None:
+    row = u.one("user_settings", user_id=actor)
+    _change_settings(u, actor, row, deletion_default=scope)
 
 
 def schedule_defaults_for_version(
@@ -220,12 +226,7 @@ def update_settings(
     values = {k: v for k, v in b.items() if k != "expected_settings_version"}
     if "timezone" in values:
         tz(values["timezone"])
-    u.change(
-        "user_settings",
-        {"user_id": a},
-        settings_version=old["settings_version"] + 1,
-        **values,
-    )
+    _change_settings(u, a, old, **values)
     return get_settings(u, a, b, p, q, app)
 
 
@@ -464,12 +465,7 @@ def admin_exclude(
     settings(u, target)
     row = u.one("user_settings", user_id=target, lock=True)
     previously_excluded = row["all_alerts_excluded"]
-    u.change(
-        "user_settings",
-        {"user_id": target},
-        all_alerts_excluded=b["excluded"],
-        settings_version=row["settings_version"] + 1,
-    )
+    _change_settings(u, target, row, all_alerts_excluded=b["excluded"])
     u.add(
         "settings_change_records",
         user_id=target,
