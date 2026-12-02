@@ -7,13 +7,14 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.bootstrap import Runtime
-from app.core.adapters import AIResponse, JsonObject, OpenAIReportAdapter, Source
 from app.core.config import Config
 from app.core.exceptions import AppError, rate_limit_error
 from app.main import create_app
 from app.modules.auth.service import csrf, issue_session
+from app.modules.report import AIResponse, JsonObject, Source
 from app.platform.database.schema import metadata
 from app.platform.database.store import UnitOfWork
+from app.platform.openai_report import OpenAIReportAdapter
 from app.platform.storage.files import create_ref, prepare_object
 from app.use_cases.input_flow import try_generation
 from app.use_cases.report_flow import start_edit
