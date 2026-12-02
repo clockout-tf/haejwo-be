@@ -422,6 +422,11 @@ def purge_job(u: UnitOfWork, j: Row, app: Runtime) -> tuple[set[str], set[str]]:
         for (table, _), row in selected.items()
         if table == "upload_reservations" and row["staged_object_key"]
     )
+    staged_keys.update(
+        row["object_key"]
+        for (table, _), row in selected.items()
+        if table == "report_template_assets"
+    )
     pending = purge_rows(u, app, selected, independent=False)
     pending.update(j["input_ref"].get("purge_blob_ids", []))
     from app.modules.workflow import record_purge_targets

@@ -538,6 +538,17 @@
         "unique": false,
         "nullable": false
       },
+      "owner_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": true,
+        "fk": [
+          "users",
+          "id",
+          "RESTRICT"
+        ]
+      },
       "template_key": {
         "type": "text",
         "pk": false,
@@ -569,12 +580,24 @@
         "nullable": false
       }
     },
-    "unique": [
-      [
-        "template_key",
-        "version"
-      ]
-    ]
+    "unique": []
+  },
+  "report_template_assets": {
+    "columns": {
+      "id": {"type": "uuid", "pk": true, "unique": false, "nullable": false},
+      "template_id": {
+        "type": "uuid", "pk": false, "unique": false, "nullable": false,
+        "fk": ["report_templates", "id", "RESTRICT"]
+      },
+      "asset_role": {"type": "text", "pk": false, "unique": false, "nullable": false},
+      "object_key": {"type": "text", "pk": false, "unique": true, "nullable": false},
+      "filename": {"type": "text", "pk": false, "unique": false, "nullable": false},
+      "media_type": {"type": "text", "pk": false, "unique": false, "nullable": false},
+      "sha256": {"type": "text", "pk": false, "unique": false, "nullable": false},
+      "size_bytes": {"type": "bigint", "pk": false, "unique": false, "nullable": false},
+      "created_at": {"type": "timestamptz", "pk": false, "unique": false, "nullable": false}
+    },
+    "unique": [["template_id", "asset_role"]]
   },
   "devices": {
     "columns": {

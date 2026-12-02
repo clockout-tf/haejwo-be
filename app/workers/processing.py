@@ -42,7 +42,7 @@ def prepare_call(
         require(run["status"] == "generating")
         snapshot = run["generation_input_snapshot"]
         require(digest(snapshot) == digest(j["input_ref"]), "INVALID_STATE")
-        template = settings.template_by_id(u, snapshot["template_id"])
+        template = settings.template_by_id(u, snapshot["template_id"], run["owner_id"])
         require(
             template["version"] == snapshot["template_version"]
             and digest(template["schema"]) == snapshot["template_digest"],

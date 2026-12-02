@@ -35,7 +35,7 @@ def try_generation(u: UnitOfWork, run_id: str, app: Runtime) -> None:
     if not input_ready(run, all_inputs):
         return
     inputs = [item for item in all_inputs if item["status"] == "valid"]
-    template = settings.template_by_id(u, run["template_id"])
+    template = settings.template_by_id(u, run["template_id"], run["owner_id"])
     frozen = [
         document.freeze_input_version(u, item)
         if item["document_version_id"]
