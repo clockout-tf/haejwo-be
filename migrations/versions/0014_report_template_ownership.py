@@ -98,14 +98,8 @@ def upgrade() -> None:
                 ondelete="RESTRICT",
             ),
             sa.PrimaryKeyConstraint("id", name="pk_report_template_assets"),
-            sa.UniqueConstraint(
-                "object_key", name="uq_report_template_assets_object_key"
-            ),
-            sa.UniqueConstraint(
-                "template_id",
-                "asset_role",
-                name="uq_report_template_assets_template_id",
-            ),
+            sa.UniqueConstraint("object_key"),
+            sa.UniqueConstraint("template_id", "asset_role"),
         )
         op.create_index(
             "ix_report_template_assets_template_id",
