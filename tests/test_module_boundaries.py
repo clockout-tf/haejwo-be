@@ -128,10 +128,38 @@ def test_다른_업무모듈의_구현_파일을_직접_가져오지_않는다()
     assert not violations, "\n".join(violations)
 
 
+def _literal_table_accesses(tree: ast.AST) -> list[tuple[int, str]]:
+    accesses = []
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call) or not node.args:
+            continue
+        method = node.func
+        if (
+            isinstance(method, ast.Attribute)
+            and isinstance(method.value, ast.Name)
+            and method.value.id in {"u", "unit", "unit_of_work"}
+            and method.attr
+            in {"get", "one", "owner", "rows", "add", "change", "remove", "table"}
+            and isinstance(node.args[0], ast.Constant)
+            and isinstance(node.args[0].value, str)
+        ):
+            accesses.append((node.lineno, node.args[0].value))
+    return accesses
+
+
+def test_테이블_소유권_검사는_지정된_작업단위_변수들의_접근을_찾는다() -> None:
+    for name in ("u", "unit", "unit_of_work"):
+        tree = ast.parse(f'{name}.rows("users")\n{name}.table("jobs")')
+        assert _literal_table_accesses(tree) == [(1, "users"), (2, "jobs")]
+    unrelated = ast.parse('client.rows("users")\nu.rows(table_name)\nu.commit("users")')
+    assert _literal_table_accesses(unrelated) == []
+
+
 def test_업무모듈은_다른_소유_테이블에_직접_접근하지_않는다() -> None:
     """모든 owner 기준으로 literal UnitOfWork 접근을 검사한다.
 
-    동적 테이블명과 SQLAlchemy Core SQL은 AST literal 검사 범위에 포함되지 않는다.
+    지정된 작업단위 변수와 리터럴 테이블명만 검사한다. 다른 변수명,
+    동적 테이블명과 SQLAlchemy Core SQL은 검사 범위에 포함되지 않는다.
     """
     owner_files = [
         *MODULE_ROOT.rglob("retention.py"),
@@ -166,25 +194,11 @@ def test_업무모듈은_다른_소유_테이블에_직접_접근하지_않는�
     for path in MODULE_ROOT.rglob("*.py"):
         module = path.relative_to(MODULE_ROOT).parts[0]
         tree = ast.parse(path.read_text(encoding="utf-8"))
-        for node in ast.walk(tree):
-            if not isinstance(node, ast.Call) or not node.args:
-                continue
-            method = node.func
-            if not (
-                isinstance(method, ast.Attribute)
-                and isinstance(method.value, ast.Name)
-                and method.value.id in {"u", "unit"}
-                and method.attr
-                in {"get", "one", "owner", "rows", "add", "change", "remove", "table"}
-                and isinstance(node.args[0], ast.Constant)
-                and isinstance(node.args[0].value, str)
-            ):
-                continue
-            table_owner = owners.get(node.args[0].value)
+        for line, table in _literal_table_accesses(tree):
+            table_owner = owners.get(table)
             if table_owner and table_owner != module:
                 violations.append(
-                    f"{path.relative_to(ROOT)}:{node.lineno} "
-                    f"{module}->{table_owner} {node.args[0].value}"
+                    f"{path.relative_to(ROOT)}:{line} {module}->{table_owner} {table}"
                 )
     assert not violations, "\n".join(violations)
 
