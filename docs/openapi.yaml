@@ -1,13 +1,13 @@
 openapi: 3.1.0
 info:
   title: 해줘 API 계약
-  version: 1.12.1
+  version: 1.12.3
   description: 개인별 AI 사용량과 서비스·개인 저장량 및 팀 필터를 구분한 HTTP 설계 계약. 총 133 operation. 운영 API의 구현·런타임 인수 검증은 미완료다.
   x-document-info:
-    current_version: 1.12.1
-    updated_at: '2026-12-01'
+    current_version: 1.12.3
+    updated_at: '2026-12-03'
     responsibility: HTTP 기계 판독 계약
-    basis: 상세 기능 · 유스케이스 · 시스템 구조도 · API v1.15 · ADR-018/019
+    basis: 상세 기능 · 유스케이스 · 시스템 구조도 · API v1.17 · ADR-018/019/021
     status: 현행 설계 기준
 servers:
 - url: /api/v1
@@ -1358,7 +1358,7 @@ paths:
         추적: UC-00-05/01-01
 
 
-        처리: 양식 항목·형식 조회. 필수 입력 자료 설정 없음.
+        처리: 요청자가 접근할 수 있는 버전의 공개 항목·형식을 조회한다. 소유 범위 밖의 ID는 없는 ID와 동일하게 404 RESOURCE_NOT_FOUND로 처리한다. S3 키·객체 URL·자격증명·내부 DOCX 매핑은 공개하지 않는다. 필수 입력 자료 설정 없음.
 
 
         오류: x-error-codes의 HTTP 상태별 원인 코드. 실패 화면: 허용된 양식 목록과 선택을 확인한다.'
@@ -1433,7 +1433,7 @@ paths:
         추적: UC-01-01/05, UC-04-11, UC-05-05
 
 
-        처리: 통합 메인 4개 영역. 본인 활성 run과 배정 검토 독립.
+        처리: 통합 메인 4개 영역. 본인 활성 run과 배정 검토 독립. templates는 요청자가 선택할 수 있는 활성 버전 목록이며 기본 4종 외에 등록된 공용 양식도 포함한다.
 
 
         오류: x-error-codes의 HTTP 상태별 원인 코드. 실패 화면: 현재 계정의 네 영역을 갱신한다.'
@@ -8829,10 +8829,10 @@ paths:
         추적: UC-01-05, UC-04-04/11, UC-05-07/08
 
 
-        처리: EventSource 갱신 신호. 개인정보/본문 없는 state_version만.
+        처리: EventSource 갱신 신호. 개인정보/본문 없는 state_version만. 사용자 UUID별 전체 인스턴스 합산 동시 연결 최대 3개, 인증된 입장 요청 분당 10개·burst 5개. Redis lease TTL 60초, 15초 갱신, 연결 최대 30분, ASGI 송신 정체 30초면 종료. 기존 2초 DB 확인·15초 heartbeat 유지.
 
 
-        오류: x-error-codes의 HTTP 상태별 원인 코드. 실패 화면: 연결을 정리하고 인증된 REST 동기화 후 재연결한다.'
+        오류: SSE_CONNECTION_LIMIT 또는 REQUEST_RATE_LIMIT 429는 정수 초 Retry-After 포함. 인증된 입장 요청은 연결 상한 거절에도 가용 토큰을 차감한다. 토큰 차감과 연결 슬롯 획득은 원자적으로 처리하며, Retry-After는 token refill 또는 현재 가장 먼저 만료되는 lease 기준(TTL 최대 60초). SSE_ADMISSION_UNAVAILABLE 503은 Redis 제한 저장소 장애로 스트림을 시작하지 않음. EventSource는 응답 상태·헤더를 JavaScript에 노출하지 않으므로 error 시 연결 종료 후 GET /sync를 호출한다. /sync가 401이면 로그아웃 처리 후 중단하고, 인증이 유효하면 제한된 backoff+jitter로 재연결한다. 상태·헤더를 읽을 수 있는 클라이언트는 Retry-After를 따른다.'
       operationId: streamEvents
       parameters:
       - $ref: '#/components/parameters/HeaderExpectedUser'
@@ -8857,8 +8857,12 @@ paths:
           $ref: '#/components/responses/Error403'
         '422':
           $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429RetryAfter'
         '500':
           $ref: '#/components/responses/Error500'
+        '503':
+          $ref: '#/components/responses/Error503'
       x-error-codes:
         '400':
         - VALIDATION_ERROR
@@ -8869,9 +8873,14 @@ paths:
         - ACCESS_DENIED
         '422':
         - VALIDATION_ERROR
+        '429':
+        - REQUEST_RATE_LIMIT
+        - SSE_CONNECTION_LIMIT
         '500':
         - INTERNAL_ERROR
-      x-ui-error-action: 연결을 정리하고 인증된 REST 동기화 후 재연결한다.
+        '503':
+        - SSE_ADMISSION_UNAVAILABLE
+      x-ui-error-action: EventSource를 닫고 인증된 GET /sync로 동기화한다. /sync 401이면 로그아웃 후 재연결을 중단하고, 인증이 유효하면 제한된 backoff+jitter로 제어한다.
   /health:
     get:
       tags:
@@ -10460,7 +10469,7 @@ components:
         template_id:
           type: string
           format: uuid
-          description: 보고서 양식 식별자
+          description: 작성자가 선택할 수 있는 활성 양식의 버전 ID. 개인 기본값·일정 저장과 예약 회차 시작 시 권한을 확인한다.
         reviewer_id:
           type: string
           format: uuid
@@ -10739,7 +10748,7 @@ components:
           description: 보고서 양식의 고유 ID.
         template_key:
           type: string
-          description: 양식의 논리적 식별 키
+          description: 같은 소유 범위 안에서 버전을 묶는 키. 선택과 조회에는 버전 ID를 사용한다.
         version:
           type: integer
           format: int32
@@ -10758,7 +10767,7 @@ components:
       - version
       - title
       - schema
-      description: 보고서 양식. schema는 보고서 필수 항목/형식만 정의. 필수 입력 파일 정의 없음.
+      description: 보고서 양식. schema는 공개 항목·형식 및 검증 규칙을 반환한다. 비공개 DOCX 매핑과 S3 객체 정보는 노출하지 않는다. 필수 입력 파일 정의 없음.
     DeviceInput:
       type: object
       properties:
@@ -10927,7 +10936,7 @@ components:
         template_id:
           type: string
           format: uuid
-          description: 보고서 양식 식별자
+          description: 작성자가 선택할 수 있는 활성 양식의 버전 ID. 업무 시작 시 권한을 확인하고 실행에 고정한다.
         source_ids:
           type: array
           items:
@@ -11328,7 +11337,7 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Template'
-          description: 양식 목록
+          description: 요청자가 선택할 수 있는 활성 양식 버전 목록
       additionalProperties: false
       required:
       - active_run
@@ -12590,7 +12599,7 @@ components:
       required:
       - sections
       - followups
-      description: 생성 및 편집용 보고서 JSON. 필수 양식/실제 후속 실행의 미확정 값은 승인 전 해소. 양식별 데이터 타입·필수 항목은 기존 버전 정의에서 검증하며 양식 4종은 임의 확정하지 않는다.
+      description: 생성 및 편집용 보고서 JSON. 필수 양식/실제 후속 실행의 미확정 값은 승인 전 해소. 양식별 데이터 타입·필수 항목은 업무 시작 시 고정한 버전의 JSON Schema에서 검증한다.
     DeliveryConfig:
       type: object
       properties:
@@ -15917,6 +15926,19 @@ components:
         application/json:
           schema:
             $ref: '#/components/schemas/ErrorResponse'
+    Error429RetryAfter:
+      description: SSE 입장 요청 또는 연결 한도 초과
+      headers:
+        Retry-After:
+          required: true
+          description: 재연결까지 대기할 정수 초. SSE token bucket 429는 다음 token까지, 연결 상한 429는 현재 가장 먼저 만료되는 lease까지 대기한다.
+          schema:
+            type: string
+            pattern: '^[0-9]+$'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
     Error500:
       description: 내부 오류
       content:
@@ -16699,6 +16721,15 @@ x-error-catalog:
   PROVIDER_RATE_LIMIT:
     http_statuses:
     - 429
+  REQUEST_RATE_LIMIT:
+    http_statuses:
+    - 429
+    description: 인증 계정의 SSE 요청 횟수 한도 초과
+    origin:
+    - backend
+    resolution_owner:
+    - frontend
+    action: Retry-After 정수 초 동안 재연결을 멈추고 필요하면 GET /sync로 동기화한다.
   RECORDING_LIMIT:
     http_statuses:
     - 413
@@ -16732,6 +16763,24 @@ x-error-catalog:
     resolution_owner:
     - user
     action: 최신 일정과 변경 범위를 확인한다.
+  SSE_ADMISSION_UNAVAILABLE:
+    http_statuses:
+    - 503
+    description: SSE 입장 제한 저장소를 사용할 수 없음
+    origin:
+    - backend
+    resolution_owner:
+    - operator
+    action: 스트림을 시작하지 않고 GET /sync로 최신 상태를 확인한다.
+  SSE_CONNECTION_LIMIT:
+    http_statuses:
+    - 429
+    description: 인증 계정의 동시 SSE 연결 한도 초과
+    origin:
+    - backend
+    resolution_owner:
+    - frontend
+    action: Retry-After 정수 초 동안 재연결을 멈추고 필요하면 GET /sync로 동기화한다.
   SELF_APPROVAL:
     http_statuses:
     - 403
@@ -16793,6 +16842,9 @@ x-request-body-policy:
   protected_mutations: 경로/쿼리 검증 후 본문 읽기 전에 세션·선택 계정·Origin·CSRF 검사, dispatch 및 TX 확정 시 재검사
   ops_json_max_bytes: 16384
 x-version-history:
+- version: 1.12.3
+  date: '2026-12-03'
+  change: SSE 입장 상한, Retry-After 헤더와 429/503 오류 계약 추가
 - version: 1.12.0
   date: '2026-12-01'
   change: 서비스·개인 저장량과 현재 소속 팀 필터 계약 추가

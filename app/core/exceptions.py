@@ -15,9 +15,13 @@ class AppError(Exception):
         owner: str = "user",
         external_result: str = "not_applicable",
         retryable: bool = False,
+        retry_after_seconds: int | None = None,
     ) -> None:
         super().__init__(code)
+        if retry_after_seconds is not None and retry_after_seconds < 0:
+            raise ValueError("Retry-After must be non-negative")
         self.status = status
+        self.retry_after_seconds = retry_after_seconds
         self.info = {
             "code": code,
             "message": message,

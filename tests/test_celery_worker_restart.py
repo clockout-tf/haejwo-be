@@ -18,10 +18,11 @@ import pytest
 from sqlalchemy.engine import make_url
 
 from app.core.config import Config
-from app.core.exceptions import AppError
+from app.core.exceptions import AppError, rate_limit_error
 from app.modules.delivery.service import reserve_send_capacity
 from app.modules.workflow.jobs import (
     claim_job,
+    fail_job,
     limits,
     live_job,
     record_send_start,
@@ -171,6 +172,77 @@ def test_early_exception_still_stops_every_started_worker():
         assert all(worker.poll() is not None for worker in workers)
     finally:
         _stop_workers(workers)
+
+
+@pytest.mark.parametrize(
+    ("error", "status", "retry_delay"),
+    [
+        pytest.param(AppError("INVALID_CONTENT", 422), "failed", None, id="failure"),
+        pytest.param(
+            AppError(
+                "INTEGRATION_UNAVAILABLE",
+                503,
+                retryable=True,
+                external_result="not_started",
+            ),
+            "retry_wait",
+            (5, 6),
+            id="default-backoff",
+        ),
+        pytest.param(
+            AppError("RESULT_UNKNOWN", external_result="unknown", retryable=True),
+            "unknown",
+            None,
+            id="unconfirmed-result",
+        ),
+        pytest.param(
+            rate_limit_error({"Retry-After": "12.5"}),
+            "retry_wait",
+            (12.5, 12.5),
+            id="provider-retry-after",
+        ),
+    ],
+)
+def test_작업_실패는_오류와_재시도_또는_대조_일정을_저장한다(
+    celery_runtime, error, status, retry_delay
+):
+    runtime, ids, *_ = celery_runtime
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        registered = register_job(u, "store_backup", str(uuid4()), ids["author"])
+        claimed = claim_job(u, registered["id"], "failure-test-worker")
+        assert claimed is not None
+
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        failed_at = u.timestamp
+        fail_job(u, claimed, error, use_test_adapters=True)
+
+    with runtime.engine.connect() as connection:
+        u = UnitOfWork(connection)
+        job = u.get("jobs", claimed["id"])
+        attempt = u.get("job_attempts", claimed["attempt_id"])
+
+    assert job["status"] == status
+    assert job["lease_owner"] is None
+    assert job["lease_until"] is None
+    assert job["error_code"] == attempt["error_code"] == error.info["code"]
+    assert job["error_info"] == attempt["error_info"] == error.info
+    assert attempt["finished_at"] == failed_at
+    assert attempt["outcome"] == ("unknown" if status == "unknown" else "failed")
+    assert job["next_attempt_at"] == job["next_dispatch_at"]
+    if retry_delay is None:
+        assert job["next_attempt_at"] is None
+    else:
+        seconds = (job["next_attempt_at"] - failed_at).total_seconds()
+        assert retry_delay[0] <= seconds <= retry_delay[1]
+    if status == "unknown":
+        assert job["unknown_since"] == failed_at
+        assert job["next_reconcile_at"] == failed_at + timedelta(seconds=30)
+        assert job["reconcile_count"] == 0
+    else:
+        assert job["unknown_since"] is None
+        assert job["next_reconcile_at"] is None
 
 
 def test_대기열_배치에_다른_사용자의_작업을_포함한다(celery_runtime):
