@@ -94,33 +94,34 @@ def register_template(
                 row["asset_role"]: row
                 for row in u.rows("report_template_assets", template_id=existing["id"])
             }
-            require(
-                set(existing_assets) == set(TEMPLATE_ASSETS),
-                "IDEMPOTENCY_CONFLICT",
-                409,
-                "기존 양식 버전에는 원본 파일을 추가하거나 변경할 수 없습니다.",
-            )
-            for role, data in (
-                ("markdown", markdown_data),
-                ("docx", docx_data),
-            ):
-                filename, media_type = TEMPLATE_ASSETS[role]
-                key = _template_asset_key(template_key, version, filename)
-                asset = existing_assets[role]
-                sha256 = hashlib.sha256(data).hexdigest()
+            if existing_assets:
                 require(
-                    asset["object_key"] == key
-                    and asset["filename"] == filename
-                    and asset["media_type"] == media_type
-                    and asset["sha256"] == sha256
-                    and asset["size_bytes"] == len(data),
+                    set(existing_assets) == set(TEMPLATE_ASSETS),
                     "IDEMPOTENCY_CONFLICT",
                     409,
+                    "원본 연결이 불완전한 양식 버전은 다시 등록할 수 없습니다.",
                 )
-                stored = _read_verified_template_asset(
-                    storage, asset["object_key"], asset["sha256"], asset["size_bytes"]
+                _verify_attached_template_assets(
+                    existing_assets,
+                    template_key,
+                    version,
+                    markdown_data,
+                    docx_data,
+                    storage,
                 )
-                require(stored == data, "IDEMPOTENCY_CONFLICT", 409)
+            else:
+                asset_values = _verified_template_asset_values(
+                    u,
+                    storage,
+                    template_key,
+                    version,
+                    markdown_data,
+                    docx_data,
+                )
+                _insert_template_assets(u, existing["id"], asset_values)
+                if not existing["enabled"]:
+                    u.change("report_templates", {"id": existing["id"]}, enabled=True)
+                existing = u.get("report_templates", existing["id"])
         return _template_response(existing)
     require(
         assets_supplied,
@@ -134,6 +135,30 @@ def register_template(
         409,
     )
 
+    asset_values = _verified_template_asset_values(
+        u, storage, template_key, version, markdown_data, docx_data
+    )
+
+    row = u.add(
+        "report_templates",
+        template_key=template_key,
+        owner_id=None,
+        version=version,
+        schema=schema,
+        enabled=True,
+    )
+    _insert_template_assets(u, row["id"], asset_values)
+    return _template_response(row)
+
+
+def _verified_template_asset_values(
+    u: UnitOfWork,
+    storage: ObjectStorage,
+    template_key: str,
+    version: int,
+    markdown_data: bytes,
+    docx_data: bytes,
+) -> list[dict]:
     asset_values = []
     for role, data in (("markdown", markdown_data), ("docx", docx_data)):
         filename, media_type = TEMPLATE_ASSETS[role]
@@ -160,18 +185,41 @@ def register_template(
                 "size_bytes": len(data),
             }
         )
+    return asset_values
 
-    row = u.add(
-        "report_templates",
-        template_key=template_key,
-        owner_id=None,
-        version=version,
-        schema=schema,
-        enabled=True,
-    )
+
+def _verify_attached_template_assets(
+    assets: dict[str, dict],
+    template_key: str,
+    version: int,
+    markdown_data: bytes,
+    docx_data: bytes,
+    storage: ObjectStorage,
+) -> None:
+    for role, data in (("markdown", markdown_data), ("docx", docx_data)):
+        filename, media_type = TEMPLATE_ASSETS[role]
+        asset = assets[role]
+        sha256 = hashlib.sha256(data).hexdigest()
+        require(
+            asset["object_key"] == _template_asset_key(template_key, version, filename)
+            and asset["filename"] == filename
+            and asset["media_type"] == media_type
+            and asset["sha256"] == sha256
+            and asset["size_bytes"] == len(data),
+            "IDEMPOTENCY_CONFLICT",
+            409,
+        )
+        stored = _read_verified_template_asset(
+            storage, asset["object_key"], asset["sha256"], asset["size_bytes"]
+        )
+        require(stored == data, "IDEMPOTENCY_CONFLICT", 409)
+
+
+def _insert_template_assets(
+    u: UnitOfWork, template_id: str, asset_values: list[dict]
+) -> None:
     for asset in asset_values:
-        u.add("report_template_assets", template_id=row["id"], **asset)
-    return _template_response(row)
+        u.add("report_template_assets", template_id=template_id, **asset)
 
 
 def _template_asset_key(template_key: str, version: int, filename: str) -> str:
@@ -238,3 +286,68 @@ def read_template_asset(
     return _read_verified_template_asset(
         storage, asset["object_key"], asset["sha256"], asset["size_bytes"]
     )
+
+
+def cleanup_unlinked_template_asset(
+    u: UnitOfWork,
+    template_key: str,
+    version: int,
+    schema: dict,
+    asset_role: str,
+    expected_data: bytes,
+    storage: ObjectStorage,
+    *,
+    confirmed: bool,
+) -> bool:
+    """Delete one explicitly confirmed, exact-byte object with no DB reference."""
+    require(
+        isinstance(template_key, str)
+        and bool(re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,63}", template_key))
+        and type(version) is int
+        and 1 <= version <= 2147483647
+        and isinstance(schema, dict)
+        and asset_role in TEMPLATE_ASSETS
+        and isinstance(expected_data, bytes)
+        and 0 < len(expected_data) <= MAX_FILE,
+        "VALIDATION_ERROR",
+        422,
+    )
+    require(confirmed is True, "VALIDATION_ERROR", 422)
+    lock_object(u, "template:" + template_key)
+    version_row = u.one(
+        "report_templates",
+        template_key=template_key,
+        owner_id=None,
+        version=version,
+        lock=True,
+    )
+    if version_row:
+        require(version_row["schema"] == schema, "IDEMPOTENCY_CONFLICT", 409)
+        require(
+            not u.rows("report_template_assets", template_id=version_row["id"]),
+            "IDEMPOTENCY_CONFLICT",
+            409,
+            "연결된 양식 버전의 원본은 정리할 수 없습니다.",
+        )
+    filename, _ = TEMPLATE_ASSETS[asset_role]
+    key = _template_asset_key(template_key, version, filename)
+    require(
+        u.one("report_template_assets", object_key=key) is None,
+        "IDEMPOTENCY_CONFLICT",
+        409,
+        "등록된 양식 자산은 정리할 수 없습니다.",
+    )
+    stored = storage.read_if_exists(key)
+    if stored is None:
+        return False
+    expected_sha256 = hashlib.sha256(expected_data).hexdigest()
+    require(
+        len(stored) == len(expected_data)
+        and hashlib.sha256(stored).hexdigest() == expected_sha256
+        and stored == expected_data,
+        "IDEMPOTENCY_CONFLICT",
+        409,
+        "객체 키 또는 원본 바이트가 확인한 값과 다릅니다.",
+    )
+    storage.delete(key)
+    return True

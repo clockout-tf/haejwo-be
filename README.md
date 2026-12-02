@@ -134,6 +134,27 @@ uv run python scripts/manage_service_operator.py grant USER_UUID
 uv run python scripts/manage_service_operator.py revoke USER_UUID
 ```
 
+## 보고서 양식 원본 등록 및 복구
+
+승인된 공용 양식의 정의 JSON은 `template_key`, `version`, `schema`를 포함합니다. 신규 버전은 MD 작성 기준과 DOCX 원본을 함께 등록합니다.
+
+```sh
+uv run python scripts/register_template.py definition.json \
+  --apply-approved --markdown template.md --docx template.docx
+```
+
+두 파일 중 하나만 먼저 저장된 뒤 등록이 실패하면, 정의와 두 파일을 바꾸지 말고 같은 명령을 다시 실행합니다. 기존 키가 있으면 서버가 예상한 경로의 실제 바이트·크기·SHA-256을 확인합니다. 모두 일치하면 남은 파일 등록을 재개하고, 하나라도 다르면 `IDEMPOTENCY_CONFLICT`로 중단합니다. 충돌 시 원본 파일과 DB 자산 참조를 확인하기 전에는 키를 삭제하거나 다른 내용으로 재시도하지 않습니다. 원본이 연결되지 않은 기존 버전에 원본을 연결할 때는 정의가 같아야 하며 기존 ID·버전·최초 등록 시각을 유지합니다. 등록된 자산이 이미 있는 버전은 다른 바이트로 교체할 수 없습니다.
+
+DB에 연결되지 않은 중단 객체를 정리하려면 동일한 정의와 해당 원본 파일을 지정하고 명시적으로 확인합니다. 이 작업은 버전 등록과 같은 잠금으로 직렬화되고, 객체 키·파일 바이트·크기·SHA-256을 확인합니다. 버전에 연결된 자산이 하나라도 있거나 DB에서 객체 키를 참조하면 삭제를 거부합니다.
+
+```sh
+uv run python scripts/register_template.py definition.json \
+  --apply-approved --cleanup-unlinked markdown --markdown template.md \
+  --confirm-cleanup
+```
+
+DOCX 원본 정리에는 `--cleanup-unlinked docx --docx template.docx`를 사용합니다. 파일이 없거나 예상 바이트와 다르면 정리하지 않습니다. 실제 S3의 권한과 버전 삭제 동작은 격리된 테스트 자원으로 별도 검증해야 합니다.
+
 ## 운영 배포
 
 `compose.production.yaml`은 운영용 구성입니다. 기본 `compose.yaml`과 테스트 로그인, 가상 계정, 테스트 비밀키를 운영에 사용하지 마세요. 운영 이미지를 별도 태그로 빌드하고, 백엔드와 프런트엔드가 공유할 외부 Docker 네트워크를 준비하세요. HTTPS 종료와 공개 도메인 연결은 별도 인그레스에서 처리합니다. 백엔드 API 포트는 로컬 호스트에만 바인딩됩니다.
