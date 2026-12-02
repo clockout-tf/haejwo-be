@@ -1,0 +1,65 @@
+"""격리된 테스트 환경에서만 등록하는 준비 경로."""
+
+import hmac
+import re
+
+from fastapi import APIRouter, Request
+from fastapi.responses import JSONResponse
+
+from app.core.config import Config
+from app.core.exceptions import require
+from app.modules.auth import issue_session, revoke_session
+from app.platform.database.store import UnitOfWork
+
+
+def create_test_router(config: Config) -> APIRouter:
+    router = APIRouter(include_in_schema=False)
+
+    @router.get("/test/isolation")
+    def test_isolation(request: Request) -> JSONResponse:
+        require(
+            bool(config.test_login_key)
+            and hmac.compare_digest(
+                request.headers.get("X-Test-Key", ""), config.test_login_key
+            ),
+            "ACCESS_DENIED",
+            403,
+        )
+        require(
+            bool(re.fullmatch(r"haejwo-e2e-[a-z0-9]{12,32}", config.test_run_id)),
+            "RESOURCE_NOT_FOUND",
+            404,
+        )
+        return JSONResponse(
+            {"run_id": config.test_run_id}, headers={"Cache-Control": "no-store"}
+        )
+
+    @router.post("/test/session")
+    def test_login(request: Request, email: str) -> JSONResponse:
+        request.scope["haejwo_operation"] = "testSession"
+        require(
+            bool(config.test_login_key)
+            and hmac.compare_digest(
+                request.headers.get("X-Test-Key", ""), config.test_login_key
+            ),
+            "ACCESS_DENIED",
+            403,
+        )
+        with request.app.state.runtime.engine.begin() as conn:
+            u = UnitOfWork(conn)
+            user = u.one("users", email=email, status="active")
+            require(user and email.endswith("@example.test"), "RESOURCE_NOT_FOUND", 404)
+            previous = request.cookies.get("haejwo_session")
+            revoke_session(u, previous)
+            token = issue_session(u, user["id"])
+        response = JSONResponse({"user_id": user["id"]})
+        response.set_cookie(
+            "haejwo_session",
+            token,
+            httponly=True,
+            secure=config.cookie_secure,
+            samesite="lax",
+        )
+        return response
+
+    return router
