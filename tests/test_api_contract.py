@@ -41,7 +41,7 @@ def test_최신_api_계약의_서비스_운영_경로를_모두_구현한다():
         if "operationId" in operation
     }
 
-    assert spec["info"]["version"] == "1.12.2"
+    assert spec["info"]["version"] == "1.12.3"
     assert (
         "getOpsUserAiUsage"
         == CONTRACT["paths"]["/ops/users/{user_id}/ai-usage"]["get"]["operationId"]
@@ -57,6 +57,25 @@ def test_최신_api_계약의_서비스_운영_경로를_모두_구현한다():
         "listOpsTeamMembers",
         "lookupOpsUser",
     } <= operation_ids
+
+
+def test_sse_입장_429_및_503_응답은_상태_본문_헤더_계약을_노출한다():
+    spec = create_app(Config(_env_file=None)).openapi()
+    events = spec["paths"]["/api/v1/events"]["get"]
+
+    assert events["x-error-codes"]["429"] == [
+        "REQUEST_RATE_LIMIT",
+        "SSE_CONNECTION_LIMIT",
+    ]
+    assert events["x-error-codes"]["503"] == ["SSE_ADMISSION_UNAVAILABLE"]
+    rate_limit = spec["components"]["responses"]["Error429RetryAfter"]
+    assert rate_limit["description"] == "SSE 입장 요청 또는 연결 한도 초과"
+    assert rate_limit["headers"]["Retry-After"]["required"] is True
+    assert rate_limit["headers"]["Retry-After"]["schema"]["pattern"] == ("^[0-9]+$")
+    assert rate_limit["content"]["application/json"]["schema"]["$ref"] == (
+        "#/components/schemas/ErrorResponse"
+    )
+    assert "SSE_ADMISSION_UNAVAILABLE" in events["x-error-codes"]["503"]
 
 
 def test_실제_api_경로와_http_메서드는_공개된_openapi와_일치한다():
