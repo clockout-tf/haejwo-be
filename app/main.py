@@ -47,7 +47,11 @@ from app.modules.auth import (
 )
 from app.modules.lifecycle import deletion
 from app.modules.workflow import pc
-from app.platform.database.commands import record_command, remove_expired_command
+from app.platform.database.commands import (
+    find_command,
+    record_command,
+    remove_expired_command,
+)
 from app.platform.database.store import UnitOfWork, run_uow_transaction
 from app.platform.database.store import uid as uid
 from app.platform.observability import AccessTelemetry, request_id
@@ -297,7 +301,7 @@ def create_app(config: Config | None = None) -> FastAPI:
                         403,
                     )
                     require(1 <= len(key) <= 128, "VALIDATION_ERROR", 422)
-                    prior = u.one("command_keys", user_id=owner, scope=op, key=key)
+                    prior = find_command(u, owner, op, key)
                     if prior:
                         require(
                             prior["request_digest"]
@@ -349,7 +353,7 @@ def create_app(config: Config | None = None) -> FastAPI:
                             )
                         if participants is not None:
                             u.lock_users(*participants)
-                        u.get("users", actor, lock=True)
+                        auth.user_by_id(u, actor, lock=True)
                         # 잠금을 기다리는 사이 세션이 만료되거나 회수될 수 있다.
                         u.timestamp = u.clock()
                         authenticate_request(u, cookie, expected_user)
@@ -379,9 +383,7 @@ def create_app(config: Config | None = None) -> FastAPI:
                         "Idempotency-Key가 필요합니다.",
                     )
                     request_digest = command_digest(body, path, query)
-                    record = u.one(
-                        "command_keys", user_id=actor, scope=op, key=key, live=False
-                    )
+                    record = find_command(u, actor, op, key, live=False)
                     if record and record["expires_at"] <= u.timestamp:
                         remove_expired_command(u, actor, op, key)
                         record = None
@@ -464,7 +466,11 @@ def create_app(config: Config | None = None) -> FastAPI:
                         "request_id": req_id,
                         "server_time": u.timestamp,
                         **(
-                            {"state_version": u.get("users", actor)["state_version"]}
+                            {
+                                "state_version": auth.user_by_id(u, actor)[
+                                    "state_version"
+                                ]
+                            }
                             if actor
                             else {}
                         ),
