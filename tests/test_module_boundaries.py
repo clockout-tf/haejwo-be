@@ -160,6 +160,16 @@ def test_승인_유스케이스는_다른_업무의_테이블을_직접_접근�
     assert not _literal_table_accesses(ast.parse(source.read_text(encoding="utf-8")))
 
 
+def test_인증_업무는_구글_연결_구현체를_직접_생성하지_않는다() -> None:
+    source = ROOT / "app/modules/auth/oauth.py"
+    tree = ast.parse(source.read_text(encoding="utf-8"))
+    assert not any(
+        isinstance(node, ast.ImportFrom)
+        and node.module == "app.platform.google_adapter"
+        for node in ast.walk(tree)
+    )
+
+
 def test_HTTP_계층은_운영_감사_테이블을_직접_접근하지_않는다() -> None:
     for source in (ROOT / "app/main.py", ROOT / "app/api/operations_audit.py"):
         accesses = _literal_table_accesses(
