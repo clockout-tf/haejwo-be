@@ -3,7 +3,7 @@
 from app.bootstrap import Runtime
 from app.core.contracts import page
 from app.core.exceptions import AppError, require
-from app.modules import document, reminder, report, review, workflow
+from app.modules import delivery, document, reminder, report, review, settings, workflow
 from app.modules.document import reauthorized
 from app.platform.database.store import UnitOfWork
 from app.use_cases.input_flow import run_dto, try_generation
@@ -105,7 +105,7 @@ def list_jobs(u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime) ->
 
 
 def retry_job(u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime) -> dict:
-    job = u.owner("jobs", p["job_id"], a, lock=True)
+    job = workflow.owned_job(u, p["job_id"], a, lock=True)
     result, input_id = workflow.retry_job(
         u, a, b, p, q, app, scope_reauthorized=reauthorized(u, job)
     )
@@ -136,16 +136,16 @@ def schedule_tick(u: UnitOfWork, app: Runtime) -> None:
 def reconcile_unknown(
     u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime
 ) -> dict:
-    j = u.owner("jobs", p["job_id"], a, lock=True)
+    j = workflow.owned_job(u, p["job_id"], a, lock=True)
     require(j["status"] == "unknown", "INVALID_STATE")
     if j["kind"] == "store_backup" and b["resolution"] == "request_reconciliation":
-        task = u.get("storage_tasks", j["target_id"])
-        source = u.owner("sources", task["source_id"], a, "user_id")
+        task = delivery.storage_task_by_id(u, j["target_id"])
+        source = settings.owned_source(u, a, task["source_id"])
         if source["kind"] == "pc":
             from app.modules.delivery import queue_pc_reconciliation
 
             queue_pc_reconciliation(u, j)
-            return workflow.job_dto(u.get("jobs", j["id"]))
+            return workflow.job_dto(workflow.job_by_id(u, j["id"]))
     # 사용자 선언으로 접수/미접수를 확정할 수 없다. 테스트 제공자는 로컬 파일의 존재로만 접수를 확인한다.
     if (
         app.config.use_test_adapters
@@ -155,7 +155,7 @@ def reconcile_unknown(
         from app.use_cases.delivery_flow import finalize_send
 
         path = app.adapters.root / f"{j['target_id']}.eml"
-        attempt = u.one("job_attempts", job_id=j["id"], lease_epoch=j["lease_epoch"])
+        attempt = workflow.job_attempt_for_lease(u, j["id"], j["lease_epoch"])
         if (
             path.is_file()
             and attempt
@@ -169,7 +169,7 @@ def reconcile_unknown(
                 attempt["recipient_membership_snapshot"],
             )
             workflow.complete_local_reconciliation(u, j)
-            return workflow.job_dto(u.get("jobs", j["id"]))
+            return workflow.job_dto(workflow.job_by_id(u, j["id"]))
     # 사용자 진술은 성공 증거가 아니다. Worker가 기존 접수 ID/해시만 대조한다.
     if b["resolution"] == "request_reconciliation":
         from app.modules.workflow import RECONCILE_DELAYS as DELAYS
@@ -185,7 +185,7 @@ def reconcile_unknown(
             from app.modules.workflow import schedule_reconciliation
 
             schedule_reconciliation(u, j["id"], u.timestamp)
-            return workflow.job_dto(u.get("jobs", j["id"]))
+            return workflow.job_dto(workflow.job_by_id(u, j["id"]))
     raise AppError(
         "RESULT_UNKNOWN",
         409,

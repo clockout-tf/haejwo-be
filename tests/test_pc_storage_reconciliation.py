@@ -24,6 +24,7 @@ from app.platform.database.schema import metadata
 from app.platform.database.store import UnitOfWork, create_engine
 from app.platform.storage.files import LocalStorage, ref_snapshot
 from app.use_cases.pc_flow import result as submit_pc_result
+from app.use_cases.workflow_flow import reconcile_unknown
 from app.workers.reconciliation import reconcile_due
 from scripts.seed import seed
 
@@ -187,6 +188,42 @@ def pc_storage_case(postgres_database_url):
         )
     yield engine, values
     engine.dispose()
+
+
+def test_PC_저장_대조는_소유자만_요청하고_새_쓰기없이_확인만_등록한다(pc_storage_case):
+    engine, case = pc_storage_case
+    with engine.begin() as connection:
+        u = UnitOfWork(connection)
+        with pytest.raises(AppError) as error:
+            reconcile_unknown(
+                u,
+                case["ids"]["outsider"],
+                {"resolution": "request_reconciliation"},
+                {"job_id": case["job"]["id"]},
+                {},
+                SimpleNamespace(),
+            )
+        assert error.value.status == 404
+        assert len(u.rows("pc_commands", job_id=case["job"]["id"])) == 1
+
+        result = reconcile_unknown(
+            u,
+            case["ids"]["author"],
+            {"resolution": "request_reconciliation"},
+            {"job_id": case["job"]["id"]},
+            {},
+            SimpleNamespace(),
+        )
+        assert result["status"] == "unknown"
+        commands = u.rows("pc_commands", job_id=case["job"]["id"])
+        assert (
+            len([command for command in commands if command["action"] == "check"]) == 1
+        )
+        assert not [
+            command
+            for command in commands
+            if command["action"] == "write" and command["status"] == "pending"
+        ]
 
 
 def test_unknown_write_queues_only_idempotent_read_checks(pc_storage_case):

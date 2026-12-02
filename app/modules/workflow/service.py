@@ -426,6 +426,16 @@ def job_by_id(u: UnitOfWork, job_id: str, *, lock: bool = False) -> dict | None:
     return u.get("jobs", job_id, lock=lock)
 
 
+def owned_job(u: UnitOfWork, job_id: str, owner_id: str, *, lock: bool = False) -> dict:
+    """소유 작업을 확인하고 필요하면 기존 실행권 잠금을 획득한다."""
+    return u.owner("jobs", job_id, owner_id, lock=lock)
+
+
+def job_attempt_for_lease(u: UnitOfWork, job_id: str, lease_epoch: int) -> dict | None:
+    """작업의 지정된 실행권에 연결된 시도를 조회한다."""
+    return u.one("job_attempts", job_id=job_id, lease_epoch=lease_epoch)
+
+
 def pc_commands_for_owner(u: UnitOfWork, owner_id: str) -> list[dict]:
     return u.rows("pc_commands", owner_id=owner_id)
 

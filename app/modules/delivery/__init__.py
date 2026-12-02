@@ -16,6 +16,7 @@ from app.modules.delivery.service import (
     register_approved_storage,
     render_send,
     send_snapshot,
+    storage_task_by_id,
     withdraw_recipient,
 )
 from app.modules.delivery.storage_jobs import (
@@ -56,6 +57,7 @@ __all__ = [
     "reconcile_drive_items",
     "render_send",
     "send_snapshot",
+    "storage_task_by_id",
     "queue_pc_reconciliation",
     "refresh_pc_job_storage_status",
     "refresh_pc_storage_status",

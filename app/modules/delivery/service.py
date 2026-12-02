@@ -157,6 +157,11 @@ def accepted_messages_for_approval(u: UnitOfWork, approval_id: str) -> list[Row]
     return u.rows("delivery_messages", approval_id=approval_id, status="accepted")
 
 
+def storage_task_by_id(u: UnitOfWork, task_id: str) -> Row:
+    """승인된 저장 작업의 대조 대상을 반환한다."""
+    return u.get("storage_tasks", task_id)
+
+
 def recipients_for_message(u: UnitOfWork, message_id: str) -> list[Row]:
     return u.rows("delivery_recipients", message_id=message_id)
 
