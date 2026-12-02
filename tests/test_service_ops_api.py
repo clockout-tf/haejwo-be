@@ -981,3 +981,54 @@ def test_권한회수와_운영변경이경합하면_회수후변경을확정하
         ]
         grant = u.one("service_operator_grants", user_id=ids["operator"], live=False)
         assert grant["revoked_at"] is not None
+
+
+def test_운영_집계응답은_다른사용자의_개인문서와_보고서본문을_포함하지않는다(
+    ops_case,
+):
+    client, runtime, config, ids, sessions = ops_case
+    _login(client, config, sessions["operator"])
+    private_marker = "synthetic-private-business-content-111"
+
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        document = _add_document(u, ids["one"], f"{private_marker}-document-title")
+        document_version = u.one("document_versions", document_id=document["id"])
+        u.change(
+            "document_versions",
+            {"id": document_version["id"]},
+            extracted_text=f"{private_marker}-document-body",
+        )
+        workflow = u.add("workflows", owner_id=ids["one"], start_key=str(uuid4()))
+        report = u.add(
+            "reports",
+            workflow_id=workflow["id"],
+            owner_id=ids["one"],
+            known_max_version=1,
+            state_version=1,
+        )
+        revision = u.add(
+            "report_revisions",
+            owner_id=ids["one"],
+            workflow_id=workflow["id"],
+            report_id=report["id"],
+            version_no=1,
+            title=f"{private_marker}-report-title",
+            body={"sections": [{"text": f"{private_marker}-report-body"}]},
+            source_refs=[],
+            delivery_config={},
+        )
+        u.change(
+            "reports",
+            {"id": report["id"]},
+            latest_revision_id=revision["id"],
+        )
+
+    response = client.get("/api/v1/ops/usage", params={"scope": "service"})
+
+    assert response.status_code == 200, response.text
+    data = response.json()["data"]
+    assert set(data) == {"scope", "as_of", "storage", "physical"}
+    assert set(data["storage"]) == {"used_bytes", "reserved_bytes"}
+    assert set(data["physical"]) == {"status", "bytes", "as_of"}
+    assert private_marker not in response.text
