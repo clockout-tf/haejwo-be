@@ -8,7 +8,9 @@ from app.modules.service_ops.service import (
     anonymize_team_audit,
     anonymize_user_audit,
     expire_audit_events,
+    record_operation_failure,
     record_team_backup_export,
+    record_team_backup_failure,
     replay_mutation,
     retire_team,
 )
@@ -21,7 +23,9 @@ __all__ = [
     "anonymize_team_audit",
     "anonymize_user_audit",
     "expire_audit_events",
+    "record_operation_failure",
     "record_team_backup_export",
+    "record_team_backup_failure",
     "replay_mutation",
     "retire_team",
 ]

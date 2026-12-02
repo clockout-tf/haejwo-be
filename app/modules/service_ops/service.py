@@ -1,7 +1,7 @@
 """서비스 관리자 전용 조회·팀 관리 유스케이스."""
 
 from datetime import datetime, timedelta, timezone
-from typing import Callable
+from typing import Callable, Literal
 
 from app.core.exceptions import AppError, require
 from app.modules import auth, workflow
@@ -89,6 +89,62 @@ def record_team_backup_export(
         target_id=target_id,
         request_id=request_id,
         outcome="succeeded",
+    )
+
+
+def record_team_backup_failure(
+    u: UnitOfWork,
+    actor: str | None,
+    org_id: str | None,
+    request_id: str,
+    outcome: Literal["denied", "failed"],
+) -> None:
+    """팀 백업 요청이 거부되거나 실패한 사실을 기록한다."""
+    target_kind, target_id = auth.service_audit_target(
+        u, "team" if org_id else None, org_id
+    )
+    u.add(
+        "service_operator_audit_events",
+        actor_id=actor,
+        actor_kind="user" if actor else "unauthenticated",
+        action="team_backup_export",
+        target_kind=target_kind,
+        target_id=target_id,
+        request_id=request_id,
+        outcome=outcome,
+    )
+
+
+def record_operation_failure(
+    u: UnitOfWork,
+    actor: str | None,
+    operation: str,
+    target_kind: str | None,
+    target_id: str | None,
+    request_id: str,
+    outcome: Literal["denied", "failed"],
+) -> None:
+    """운영 요청이 거부되거나 실패한 사실을 기록한다."""
+    grant = auth.service_operator_grant(u, actor) if actor else None
+    actor_kind = (
+        "operator"
+        if grant is not None and grant["revoked_at"] is None
+        else "user"
+        if actor
+        else "unauthenticated"
+    )
+    target_kind, target_id = auth.service_audit_target(u, target_kind, target_id)
+    u.add(
+        "service_operator_audit_events",
+        actor_id=actor,
+        actor_kind=actor_kind,
+        action=AUDIT_ACTIONS[operation],
+        target_kind=target_kind,
+        target_id=target_id,
+        request_id=request_id,
+        outcome=outcome,
+        created_at=u.timestamp,
+        expires_at=u.timestamp + timedelta(days=90),
     )
 
 
