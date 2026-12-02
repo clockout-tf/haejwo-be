@@ -2,9 +2,9 @@
 
 from pathlib import Path
 
-from app.core.channel_adapter import ChannelAdapter
 from app.core.config import Config
 from app.core.exceptions import AppError
+from app.platform.channel_adapter import ChannelAdapter
 
 
 def probe_channel(

@@ -1,6 +1,7 @@
 """알림 모듈의 모듈 간 공개 기능."""
 
 from app.modules.reminder.channel_jobs import execute_notify
+from app.modules.reminder.notification import public_mascot
 from app.modules.reminder.retention import RETENTION
 from app.modules.reminder.service import (
     OPERATIONS,
@@ -23,6 +24,7 @@ from app.modules.reminder.service import (
 __all__ = [
     "RETENTION",
     "OPERATIONS",
+    "public_mascot",
     "cancel_notifications",
     "close_request",
     "complete",

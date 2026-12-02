@@ -3,8 +3,8 @@ from cryptography.exceptions import InvalidTag
 
 from app import bootstrap
 from app.core.adapters import GoogleAdapter
-from app.core.channel_adapter import ChannelAdapter
 from app.core.config import Config
+from app.platform.channel_adapter import ChannelAdapter
 from app.platform.storage.files import LocalStorage
 
 

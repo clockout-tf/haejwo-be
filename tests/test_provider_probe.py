@@ -4,9 +4,11 @@ from typing import Any
 
 import pytest
 
-from app.core.channel_adapter import ChannelAdapter
 from app.core.config import Config
 from app.core.exceptions import AppError
+from app.modules.reminder import public_mascot
+from app.modules.reminder.notification import notification_text
+from app.platform.channel_adapter import ChannelAdapter
 from scripts.probe_channels import probe_channel
 
 
@@ -28,6 +30,61 @@ class Provider(ChannelAdapter):
     ) -> dict[str, Any]:
         self.calls.append((provider, method, path))
         return self.result[path]
+
+
+@pytest.mark.parametrize(
+    ("url", "expected"),
+    [
+        (
+            "https://assets.example.test/mascot.png",
+            "https://assets.example.test/mascot.png",
+        ),
+        ("http://assets.example.test/mascot.png", ""),
+        ("https://user:password@assets.example.test/image.png", ""),
+        ("https://assets.example.test/image.png?token=example", ""),
+        ("https://assets.example.test/image.png#fragment", ""),
+        ("https://assets.example.test/image name.png", ""),
+    ],
+)
+def test_알림_이미지는_공개_https_주소만_포함한다(url: str, expected: str) -> None:
+    assert public_mascot(url) == expected
+    message = notification_text("http://testserver", url, "test-request")
+    if expected:
+        assert message.endswith("\n" + expected)
+    else:
+        assert "\n" not in message
+
+
+@pytest.mark.parametrize("provider", ["slack", "discord"])
+@pytest.mark.parametrize("valid_image", [True, False])
+def test_채널_알림도_같은_이미지_주소_정책을_적용한다(
+    monkeypatch, provider: str, valid_image: bool
+) -> None:
+    url = "https://assets.example.test/mascot.png"
+    configured_url = url if valid_image else url + "?token=example"
+    adapter = ChannelAdapter(
+        Config(_env_file=None, _secrets_dir=None, public_mascot_url=configured_url)
+    )
+    sent = {}
+    monkeypatch.setattr(adapter, "verify_destination", lambda *_: None)
+    monkeypatch.setattr(adapter, "token", lambda *_: "synthetic-token")
+
+    def request(_provider, _token, _method, _path, **kwargs):
+        sent.update(kwargs["json"])
+        return {"ts": "synthetic-ts", "id": "synthetic-id"}
+
+    monkeypatch.setattr(adapter, "request", request)
+    adapter.send({"provider": provider}, "synthetic-destination", "알림")
+    images = (
+        [
+            block["image_url"]
+            for block in sent.get("blocks", [])
+            if block["type"] == "image"
+        ]
+        if provider == "slack"
+        else [embed["image"]["url"] for embed in sent.get("embeds", [])]
+    )
+    assert images == ([url] if valid_image else [])
 
 
 def test_슬랙_봇과_비공개_채널을_메시지_없이_검사한다():

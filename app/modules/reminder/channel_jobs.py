@@ -2,27 +2,14 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from app.core.config import Config
 from app.core.exceptions import require
 from app.modules.auth import active_integration_for_user
+from app.modules.reminder.notification import notification_text
 from app.modules.settings import enabled_channel_destination, excluded
 from app.platform.database.store import UnitOfWork
 
 if TYPE_CHECKING:
     from app.bootstrap import Runtime
-
-
-def notification_text(config: Config, request_id: str) -> str:
-    from urllib.parse import urlencode
-
-    from app.core.channel_adapter import public_mascot
-
-    link = config.origin.rstrip("/") + "/?" + urlencode({"request_id": request_id})
-    text = f"해줘: 확인이 필요한 업무가 있습니다. {link}"
-    mascot = public_mascot(config.public_mascot_url)
-    if mascot:
-        text += "\n" + mascot
-    return text
 
 
 def execute_notify(runtime: Runtime, j: dict) -> None:
@@ -62,7 +49,9 @@ def execute_notify(runtime: Runtime, j: dict) -> None:
         from app.modules.workflow import record_external_effect_start
 
         record_external_effect_start(u, j["attempt_id"])
-    text = notification_text(runtime.config, r["id"])
+    text = notification_text(
+        runtime.config.origin, runtime.config.public_mascot_url, r["id"]
+    )
     with renewal(runtime, j):
         provider = runtime.adapters.notify(it, dest["target_ref"], text)
     with runtime.engine.begin() as conn:
