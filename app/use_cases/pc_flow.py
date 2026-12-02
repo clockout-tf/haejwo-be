@@ -3,7 +3,6 @@
 from pathlib import PurePosixPath
 
 from app.bootstrap import Runtime
-from app.core.contracts import dto
 from app.core.exceptions import AppError, require
 from app.modules.document import current, input_item_by_id, inputs_for_run
 from app.modules.document import pc_result as track_pc_result
@@ -12,6 +11,8 @@ from app.modules.workflow import (
     authorize_result,
     fail_collection_command,
     finish_collection_command,
+    owned_run,
+    pc_command_dto,
     queue,
     safe_path,
 )
@@ -33,7 +34,7 @@ def read_context(
         )
         locator = doc["external_id"]
     else:
-        run = u.owner("workflow_runs", j["run_id"], a)
+        run = owned_run(u, j["run_id"], a)
         require(
             run["generation_input_snapshot"] is None
             and run["status"] in {"collecting", "blocked"}
@@ -95,13 +96,13 @@ def result(
         from app.modules.delivery import pc_result as delivery_pc_result
 
         delivery_pc_result(u, j, c, b)
-        return dto("PcCommand", u.get("pc_commands", c["id"]))
+        return pc_command_dto(u, c["id"])
     if c["action"] == "check" and j["kind"] == "store_backup":
         require(s["purpose"] == "output")
         from app.modules.delivery import pc_reconcile_result
 
         pc_reconcile_result(u, j, c, b)
-        return dto("PcCommand", u.get("pc_commands", c["id"]))
+        return pc_command_dto(u, c["id"])
     if c["action"] == "check" and j["kind"] == "check_backup":
         require(s["purpose"] == "output")
         from app.modules.delivery import pc_check_result
@@ -113,11 +114,11 @@ def result(
         update_backup_check(u, check_id, facts)
         finish_pc_backup_check(u, j["id"], check_id)
         u.bump(j["owner_id"])
-        return dto("PcCommand", u.get("pc_commands", c["id"]))
+        return pc_command_dto(u, c["id"])
     if c["action"] == "read" and j["kind"] == "track_document":
         track_pc_result(u, j, c, b, app, prepared=prepared)
-        return dto("PcCommand", u.get("pc_commands", c["id"]))
-    r = u.owner("workflow_runs", j["run_id"], a, lock=True)
+        return pc_command_dto(u, c["id"])
+    r = owned_run(u, j["run_id"], a, lock=True)
     require(
         r["generation_input_snapshot"] is None
         and r["status"] in {"collecting", "blocked"}
@@ -213,7 +214,7 @@ def result(
     from app.use_cases.input_flow import finalize_collection
 
     finalize_collection(u, r, app)
-    return dto("PcCommand", u.get("pc_commands", c["id"]))
+    return pc_command_dto(u, c["id"])
 
 
 OPERATIONS = {"submitPcResult": result}

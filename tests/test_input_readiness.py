@@ -294,6 +294,30 @@ def _stage_input_upload(case, item, filename, content):
     return result, job
 
 
+def test_소유_실행_잠금은_다른_트랜잭션의_변경을_막는다(input_case):
+    engine = input_case["engine"]
+    run_id = input_case["run"]["id"]
+    owner = input_case["ids"]["author"]
+    outsider = input_case["ids"]["outsider"]
+    with engine.begin() as connection:
+        with pytest.raises(AppError) as denied:
+            workflow.owned_run(UnitOfWork(connection), run_id, outsider)
+        assert denied.value.status == 404
+
+    with engine.begin() as locked_connection:
+        run = workflow.owned_run(
+            UnitOfWork(locked_connection), run_id, owner, lock=True
+        )
+        assert run["id"] == run_id
+        with pytest.raises(sa.exc.DBAPIError) as failure:
+            with engine.begin() as other_connection:
+                other_connection.execute(sa.text("SET LOCAL lock_timeout = '100ms'"))
+                UnitOfWork(other_connection).change(
+                    "workflow_runs", {"id": run_id}, status="blocked"
+                )
+        assert failure.value.orig.sqlstate == "55P03"
+
+
 def test_선택입력하나라도확보중이면생성준비가되지않는다(input_case):
     case = input_case
     with case["engine"].begin() as connection:
