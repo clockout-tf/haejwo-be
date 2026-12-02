@@ -6,6 +6,7 @@ import json
 from dataclasses import replace
 from typing import TYPE_CHECKING
 
+from app.core.ai_budget import AIConfig, PricingSnapshot, estimate_request
 from app.core.deadlines import http_timeout
 from app.core.exceptions import rate_limit_error
 from app.modules.report import (
@@ -33,6 +34,18 @@ def strict_object(properties: JsonObject) -> JsonObject:
 class OpenAIReportAdapter(ReportGenerator, ReportInspector):
     def __init__(self, config: Config) -> None:
         self.config = config
+
+    def estimate_generation(
+        self, config: AIConfig, sources: list[Source], template: JsonObject
+    ) -> tuple[int, int, PricingSnapshot]:
+        return estimate_request(
+            config, *self.generation_args(sources, template), role="generation"
+        )
+
+    def estimate_review(
+        self, config: AIConfig, body: JsonObject, sources: list[Source]
+    ) -> tuple[int, int, PricingSnapshot]:
+        return estimate_request(config, *self.review_args(body, sources), role="review")
 
     @staticmethod
     def reference_schema() -> JsonObject:
@@ -133,8 +146,6 @@ class OpenAIReportAdapter(ReportGenerator, ReportInspector):
         budget_role: str = "generation",
     ) -> AIResponse:
         from openai import OpenAI, RateLimitError
-
-        from app.core.ai_budget import estimate_request
 
         estimate_request(
             self.config, model, payload, schema, instruction, role=budget_role
