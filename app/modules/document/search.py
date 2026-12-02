@@ -13,86 +13,9 @@ from app.platform.database.store import UnitOfWork
 from app.platform.storage.files import file_access
 
 if TYPE_CHECKING:
-    from elasticsearch import Elasticsearch
-
     from app.bootstrap import Runtime
 
 Row = dict[str, object]
-
-INDEX = "haejwo-document-versions-v1"
-
-
-class DocumentIndex:
-    def __init__(self, url: str) -> None:
-        from elasticsearch import Elasticsearch
-
-        self.client: Elasticsearch = Elasticsearch(
-            url, request_timeout=10, max_retries=0
-        )
-
-    def ensure(self) -> None:
-        if not self.client.indices.exists(index=INDEX):
-            # Concurrent workers may create the same mapping.
-            self.client.options(ignore_status=400).indices.create(
-                index=INDEX,
-                mappings={
-                    "dynamic": "strict",
-                    "properties": {
-                        "owner_id": {"type": "keyword"},
-                        "document_id": {"type": "keyword"},
-                        "title": {"type": "text", "analyzer": "nori"},
-                        "title_folded": {"type": "keyword"},
-                        "version_no": {"type": "integer"},
-                        "expires_at": {"type": "date"},
-                    },
-                },
-            )
-
-    def put(self, id: str, document: Row) -> None:
-        self.ensure()
-        self.client.index(index=INDEX, id=id, document=document, refresh="wait_for")
-
-    def remove(self, id: str) -> None:
-        self.client.options(ignore_status=404).delete(
-            index=INDEX, id=id, refresh="wait_for"
-        )
-
-    def matching_ids(self, query: Row) -> set[str]:
-        from elasticsearch.helpers import scan
-
-        if not self.client.indices.exists(index=INDEX):
-            return set()
-        return {
-            hit["_id"]
-            for hit in scan(
-                self.client,
-                index=INDEX,
-                query={"query": query, "_source": False},
-                size=500,
-            )
-        }
-
-    def ids(self) -> set[str]:
-        return self.matching_ids({"match_all": {}})
-
-    def search(self, owner_id: str, title: str) -> set[str]:
-        term = (
-            title.casefold()
-            .replace("\\", "\\\\")
-            .replace("*", "\\*")
-            .replace("?", "\\?")
-        )
-        return self.matching_ids(
-            {
-                "bool": {
-                    "filter": [
-                        {"term": {"owner_id": owner_id}},
-                        {"range": {"expires_at": {"gt": "now"}}},
-                        {"wildcard": {"title_folded": {"value": f"*{term}*"}}},
-                    ]
-                }
-            }
-        )
 
 
 def projection(u: UnitOfWork, version: Row) -> Row | None:

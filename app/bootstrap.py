@@ -42,7 +42,7 @@ class Runtime:
 
             self.search = TestDocumentIndex()
         else:
-            from app.modules.document.search import DocumentIndex
+            from app.platform.document_index import DocumentIndex
 
             self.search = DocumentIndex(config.elasticsearch_url)
         self.renderer = PdfRenderer(config.pdf_font_regular, config.pdf_font_bold)
