@@ -235,4 +235,6 @@ def test_입력_api와_worker_행잠금_경합을_재현한다(
     else:
         assert api_results[0].status_code == 200
         assert worker_has_run_lock.is_set()
+        assert len(worker_results) == 1
+        assert isinstance(worker_results[0], StopAfterInputLock)
         assert "40P01" not in sqlstates, sqlstates
