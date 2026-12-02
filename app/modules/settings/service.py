@@ -216,15 +216,23 @@ def template_by_id(u: UnitOfWork, template_id: str, owner_id: str) -> dict:
     return template
 
 
+def _template_response(row: dict) -> dict:
+    public_schema = row["schema"].copy()
+    public_schema.pop("x-docx-mapping", None)
+    return dto(
+        "Template",
+        row,
+        schema=public_schema,
+        title=public_schema.get("title", row["template_key"]),
+    )
+
+
 def enabled_templates(u: UnitOfWork, owner_id: str) -> list[dict]:
     rows = [
         *u.rows("report_templates", enabled=True, owner_id=None),
         *u.rows("report_templates", enabled=True, owner_id=owner_id),
     ]
-    return [
-        dto("Template", row, title=row["schema"].get("title", row["template_key"]))
-        for row in rows
-    ]
+    return [_template_response(row) for row in rows]
 
 
 def get_settings(
@@ -388,7 +396,7 @@ def register_template(
     existing = next((row for row in versions if row["version"] == version), None)
     if existing:
         require(existing["schema"] == schema, "IDEMPOTENCY_CONFLICT", 409)
-        return dto("Template", existing, title=schema["title"])
+        return _template_response(existing)
     require(
         not versions or version > max(row["version"] for row in versions),
         "INVALID_STATE",
@@ -402,7 +410,7 @@ def register_template(
         schema=schema,
         enabled=True,
     )
-    return dto("Template", row, title=schema["title"])
+    return _template_response(row)
 
 
 def get_template(
@@ -410,7 +418,7 @@ def get_template(
 ) -> dict:
     row = template_by_id(u, p["template_id"], a)
     require(row["enabled"], "RESOURCE_NOT_FOUND", 404)
-    return dto("Template", row, title=row["schema"].get("title", row["template_key"]))
+    return _template_response(row)
 
 
 def list_sources(

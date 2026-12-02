@@ -61,16 +61,23 @@ def test_양식목록_상세조회와_즉시실행은_공용또는_소유자양�
             private = _add_template(u, "weekly_report", owner_id=owner)
             other_private = _add_template(u, "weekly_report", owner_id=other)
 
-            assert {row["id"] for row in settings.enabled_templates(u, owner)} == {
-                public["id"],
-                private["id"],
-            }
-            assert (
-                settings.get_template(
-                    u, owner, {}, {"template_id": private["id"]}, {}, None
-                )["id"]
-                == private["id"]
+            mapping = {"layout": "private-template-layout"}
+            u.change(
+                "report_templates",
+                {"id": private["id"]},
+                schema={**private["schema"], "x-docx-mapping": mapping},
             )
+
+            available = {row["id"]: row for row in settings.enabled_templates(u, owner)}
+            assert set(available) == {public["id"], private["id"]}
+            assert available[private["id"]]["schema"] == private["schema"]
+            detail = settings.get_template(
+                u, owner, {}, {"template_id": private["id"]}, {}, None
+            )
+            assert detail["id"] == private["id"]
+            assert detail["schema"] == private["schema"]
+            stored = settings.template_by_id(u, private["id"], owner)
+            assert stored["schema"]["x-docx-mapping"] == mapping
             with pytest.raises(AppError) as denied:
                 settings.get_template(
                     u, owner, {}, {"template_id": other_private["id"]}, {}, None
