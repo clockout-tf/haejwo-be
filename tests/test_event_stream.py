@@ -14,6 +14,7 @@ import httpx2
 import pytest
 import sqlalchemy as sa
 import uvicorn
+from fastapi.testclient import TestClient
 from redis.asyncio import Redis
 from redis.exceptions import RedisError
 from starlette.requests import ClientDisconnect, Request
@@ -25,6 +26,7 @@ from app.main import create_app
 from app.modules.auth import issue_session, revoke_session
 from app.platform.database.schema import metadata
 from app.platform.database.store import UnitOfWork
+from app.platform.google_adapter import GoogleAdapter
 from app.platform.observability import Telemetry
 from app.platform.sse_admission import SseAdmission
 
@@ -41,9 +43,11 @@ def redis_url() -> str:
 
 
 def event_runtime(engine, redis_url: str):
+    config = Config(_env_file=None, redis_url=redis_url)
     return SimpleNamespace(
         engine=engine,
-        config=Config(_env_file=None, redis_url=redis_url),
+        config=config,
+        telemetry=Telemetry(config),
     )
 
 
@@ -238,6 +242,138 @@ async def test_만료된_lease는_갱신되지_않고_새_연결이_입장한다
         await redis.delete(token_key, lease_key)
         await redis.aclose()
         await admission.close()
+
+
+@pytest.mark.asyncio
+async def test_http_sse_429는_두_오류코드에_정수_retry_after를_반환한다(
+    postgres_database_url, redis_url
+):
+    engine = sa.create_engine(postgres_database_url)
+    metadata.create_all(engine)
+    user_id = str(uuid4())
+    lease_ids = [uuid4().hex for _ in range(3)]
+    admission = SseAdmission.from_url(redis_url)
+    try:
+        with engine.begin() as connection:
+            u = UnitOfWork(connection)
+            u.add(
+                "users",
+                id=user_id,
+                google_sub=f"http-admission-{user_id}",
+                email=f"{user_id}@example.test",
+                display_name="입장 제한 사용자",
+                status="active",
+                state_version=1,
+            )
+            session = issue_session(u, user_id)
+
+        for lease_id in lease_ids:
+            decision = await admission.admit(user_id, lease_id)
+            assert decision.admitted
+
+        app = create_app(Config(_env_file=None, redis_url=redis_url))
+        app.state.runtime = event_runtime(engine, redis_url)
+        with TestClient(app) as client:
+            client.cookies.set("haejwo_session", session)
+            connection_limited = client.get("/api/v1/events")
+            token_limited = client.get("/api/v1/events")
+            rate_limited = client.get("/api/v1/events")
+
+        assert connection_limited.status_code == 429
+        assert connection_limited.json()["error"]["code"] == "SSE_CONNECTION_LIMIT"
+        assert 1 <= int(connection_limited.headers["retry-after"]) <= 60
+        assert token_limited.status_code == 429
+        assert token_limited.json()["error"]["code"] == "SSE_CONNECTION_LIMIT"
+        assert rate_limited.status_code == 429
+        assert rate_limited.json()["error"]["code"] == "REQUEST_RATE_LIMIT"
+        for response in (token_limited, rate_limited):
+            assert response.headers["retry-after"].isdigit()
+    finally:
+        for lease_id in lease_ids:
+            await admission.release(user_id, lease_id)
+        await admission.close()
+        engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_google_api_429는_정수_retry_after를_요구하지_않는다(
+    postgres_database_url, monkeypatch
+):
+    engine = sa.create_engine(postgres_database_url)
+    try:
+        metadata.create_all(engine)
+        app = create_app(Config(_env_file=None))
+        app.state.runtime = event_runtime(engine, "redis://127.0.0.1:6379/15")
+        provider_calls = []
+
+        def synthetic_rate_limit(method, url, **kwargs):
+            provider_calls.append((method, url))
+            return SimpleNamespace(status_code=429, headers={"Retry-After": "0.5"})
+
+        monkeypatch.setattr(httpx2, "request", synthetic_rate_limit)
+        adapter = GoogleAdapter(app.state.runtime.config, engine)
+        adapter.access_token = lambda _integration: "synthetic-access-token"
+        drive_url = "https://www.googleapis.com/drive/v3/files"
+
+        with pytest.raises(AppError) as raised:
+            adapter._request(
+                {"account_ref": "synthetic-account"},
+                "GET",
+                drive_url,
+                params={"pageSize": 1},
+            )
+        assert raised.value.retry_after_seconds == 0.5
+        request = Request(
+            {
+                "type": "http",
+                "method": "GET",
+                "path": "/api/v1/settings",
+                "headers": [],
+                "app": app,
+            }
+        )
+        response = await app.exception_handlers[AppError](request, raised.value)
+        assert response.status_code == 429
+        assert json.loads(response.body)["error"]["code"] == "PROVIDER_RATE_LIMIT"
+        assert "retry-after" not in response.headers
+        assert provider_calls == [("GET", drive_url)]
+    finally:
+        engine.dispose()
+
+
+def test_http_redis_연결실패는_sse_unavailable_503_json으로_응답한다(
+    postgres_database_url,
+):
+    engine = sa.create_engine(postgres_database_url)
+    metadata.create_all(engine)
+    user_id = str(uuid4())
+    try:
+        with engine.begin() as connection:
+            u = UnitOfWork(connection)
+            u.add(
+                "users",
+                id=user_id,
+                google_sub=f"redis-failure-{user_id}",
+                email=f"{user_id}@example.test",
+                display_name="입장 제한 사용자",
+                status="active",
+                state_version=1,
+            )
+            session = issue_session(u, user_id)
+
+        redis_url = "redis://127.0.0.1:1/15"
+        app = create_app(Config(_env_file=None, redis_url=redis_url))
+        app.state.runtime = event_runtime(engine, redis_url)
+        with TestClient(app) as client:
+            client.cookies.set("haejwo_session", session)
+            response = client.get("/api/v1/events")
+
+        assert response.status_code == 503
+        assert response.json()["error"]["code"] == "SSE_ADMISSION_UNAVAILABLE"
+        assert response.headers["content-type"].startswith("application/json")
+        assert "text/event-stream" not in response.headers["content-type"]
+    finally:
+        engine.dispose()
 
 
 @pytest.mark.asyncio

@@ -203,7 +203,12 @@ def create_app(config: Config | None = None) -> FastAPI:
             exc = AppError("INTERNAL_ERROR", 500, owner="backend")
         request.scope["haejwo_error_code"] = exc.info["code"]
         headers = {"Cache-Control": "no-store"}
-        if exc.status == 429 and exc.retry_after_seconds is not None:
+        if (
+            exc.status == 429
+            and exc.info["code"] in {"REQUEST_RATE_LIMIT", "SSE_CONNECTION_LIMIT"}
+            and isinstance(exc.retry_after_seconds, int)
+            and not isinstance(exc.retry_after_seconds, bool)
+        ):
             headers["Retry-After"] = str(exc.retry_after_seconds)
         return JSONResponse(
             {"error": exc.info},
