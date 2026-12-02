@@ -197,8 +197,10 @@ def input_dto(r: dict) -> dict:
 
 
 def input_access(u: UnitOfWork, id: str, a: str) -> tuple[dict, dict]:
+    item = u.get("input_items", id)
+    run = run_access(u, item["run_id"], a, True)
     r = u.get("input_items", id, lock=True)
-    run = run_access(u, r["run_id"], a, True)
+    require(r["run_id"] == run["id"], "RESOURCE_NOT_FOUND", 404)
     require(
         run["generation_input_snapshot"] is None
         and run["status"] in {"collecting", "blocked"}
