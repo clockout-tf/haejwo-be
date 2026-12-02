@@ -475,6 +475,20 @@ def test_합성_wav_청크는_실제_worker와_고정_단어집_버전으로_전
                 "audio_chunks", {"id": first_chunk["id"]}, sha256=first_chunk["sha256"]
             )
             assert audio_snapshot(u, recording) == original
+        with database.begin() as locked_connection:
+            locked = transcription.recording_by_id(
+                UnitOfWork(locked_connection), recording["id"], lock=True
+            )
+            assert locked["id"] == recording["id"]
+            with pytest.raises(sa.exc.DBAPIError) as failure:
+                with database.begin() as other_connection:
+                    other_connection.execute(
+                        sa.text("SET LOCAL lock_timeout = '100ms'")
+                    )
+                    UnitOfWork(other_connection).change(
+                        "recordings", {"id": recording["id"]}, status="interrupted"
+                    )
+            assert failure.value.orig.sqlstate == "55P03"
         assert execute(runtime, first_job_id) is True
         with database.begin() as conn:
             u = UnitOfWork(conn)

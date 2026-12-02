@@ -165,6 +165,19 @@ def test_업무_유스케이스는_다른_업무의_테이블을_직접_접근�
     assert not _literal_table_accesses(ast.parse(source.read_text(encoding="utf-8")))
 
 
+def test_작업처리기는_확인한_문서와_녹음_테이블을_직접_접근하지_않는다() -> None:
+    source = ROOT / "app/workers/processing.py"
+    accesses = _literal_table_accesses(ast.parse(source.read_text(encoding="utf-8")))
+    owned_tables = {
+        "workflow_runs",
+        "document_versions",
+        "file_refs",
+        "transcripts",
+        "recordings",
+    }
+    assert not [access for access in accesses if access[1] in owned_tables]
+
+
 def test_업무모듈은_다른_소유_테이블에_직접_접근하지_않는다() -> None:
     """모든 owner 기준으로 literal UnitOfWork 접근을 검사한다.
 

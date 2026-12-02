@@ -57,9 +57,9 @@ def transcript_if_exists(u: UnitOfWork, transcript_id: str) -> dict | None:
     return u.one("transcripts", id=transcript_id)
 
 
-def recording_by_id(u: UnitOfWork, recording_id: str) -> dict:
+def recording_by_id(u: UnitOfWork, recording_id: str, *, lock: bool = False) -> dict:
     """녹음 원본 행을 조회한다."""
-    return u.get("recordings", recording_id)
+    return u.get("recordings", recording_id, lock=lock)
 
 
 def recording_if_exists(u: UnitOfWork, recording_id: str) -> dict | None:
