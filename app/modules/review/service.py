@@ -69,6 +69,20 @@ def assignments_for_reviewer(u: UnitOfWork, reviewer_id: str) -> list[dict]:
     return u.rows("review_assignments", reviewer_id=reviewer_id)
 
 
+def participant_ids_for_workflow(u: UnitOfWork, workflow_id: str) -> set[str]:
+    """현재 배정과 모든 검토 요청에서 변경 전 잠금 대상 사용자를 모은다."""
+    assignment = u.one("review_assignments", workflow_id=workflow_id)
+    participants = set()
+    if assignment and assignment["reviewer_id"]:
+        participants.add(assignment["reviewer_id"])
+    participants.update(
+        row["reviewer_id"]
+        for row in u.rows("review_requests", workflow_id=workflow_id)
+        if row["reviewer_id"]
+    )
+    return participants
+
+
 def can_review_workflow(u: UnitOfWork, workflow_id: str, reviewer_id: str) -> bool:
     """검토자에게 업무가 현재 지정되어 있는지 확인한다."""
     return (

@@ -215,6 +215,60 @@ def _dirty_draft(engine, seeded):
         )
 
 
+def test_승인_관련_작업은_현재와_이전_검토자까지_잠금_대상으로_수집한다(
+    postgres_database_url,
+):
+    engine = sa.create_engine(postgres_database_url)
+    metadata.create_all(engine)
+    seeded = _seed_report(engine)
+    previous_reviewer = str(uuid4())
+    try:
+        with engine.begin() as connection:
+            u = UnitOfWork(connection)
+            u.add(
+                "users",
+                id=previous_reviewer,
+                google_sub=f"previous-reviewer-{previous_reviewer}",
+                email=f"{previous_reviewer}@example.test",
+                display_name="이전 검토자",
+                status="active",
+                state_version=0,
+            )
+            u.add(
+                "review_requests",
+                revision_id=seeded["revision_id"],
+                workflow_id=seeded["workflow_id"],
+                reviewer_id=previous_reviewer,
+                status="superseded",
+                assigned_at=u.timestamp,
+                requested_at=u.timestamp,
+                config_digest="previous-config",
+            )
+            expected = {seeded["owner_id"], seeded["reviewer_id"], previous_reviewer}
+            for operation, path in (
+                ("commitEdit", {"edit_id": seeded["edit_id"]}),
+                ("endRun", {"run_id": seeded["run_id"]}),
+                ("requestReview", {"report_id": seeded["report_id"]}),
+            ):
+                assert (
+                    review_flow.mutation_users(
+                        u, seeded["owner_id"], operation, {}, path
+                    )
+                    == expected
+                )
+            with pytest.raises(AppError) as error:
+                review_flow.mutation_users(
+                    u,
+                    previous_reviewer,
+                    "commitEdit",
+                    {},
+                    {"edit_id": seeded["edit_id"]},
+                )
+            assert error.value.status == 404
+    finally:
+        engine.dispose()
+
+
 def test_대시보드의_검토_목록은_현재_검토자_배정만_포함한다(postgres_database_url):
     engine = sa.create_engine(postgres_database_url)
     metadata.create_all(engine)
