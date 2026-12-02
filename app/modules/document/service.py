@@ -120,9 +120,9 @@ def complete_document_input(u: UnitOfWork, input_id: str, version_id: str) -> No
     )
 
 
-def input_item_by_id(u: UnitOfWork, input_id: str) -> dict:
+def input_item_by_id(u: UnitOfWork, input_id: str, *, lock: bool = False) -> dict:
     """문서 모듈 소유 입력을 조회한다."""
-    return u.get("input_items", input_id)
+    return u.get("input_items", input_id, lock=lock)
 
 
 def version_by_id(u: UnitOfWork, version_id: str) -> dict:
