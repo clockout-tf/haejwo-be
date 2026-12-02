@@ -6,7 +6,6 @@ from uuid import uuid4
 
 import pytest
 
-from app.core.adapters import GoogleAdapter
 from app.modules.auth.service import SCOPES
 from app.modules.document import service as document
 from app.modules.document import tracking
@@ -15,6 +14,7 @@ from app.modules.workflow.pc import claim as claim_pc_command
 from app.modules.workflow.service import register_job
 from app.platform.database.schema import metadata
 from app.platform.database.store import UnitOfWork, create_engine
+from app.platform.google_adapter import GoogleAdapter
 from app.platform.storage.files import (
     LocalStorage,
     create_ref,

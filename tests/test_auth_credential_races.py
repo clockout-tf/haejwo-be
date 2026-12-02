@@ -12,7 +12,6 @@ import pytest
 import sqlalchemy as sa
 
 from app.bootstrap import Runtime
-from app.core.adapters import GoogleAdapter
 from app.core.config import Config
 from app.core.exceptions import AppError
 from app.modules.auth import oauth, revocation
@@ -26,6 +25,7 @@ from app.modules.auth.service import disconnect_integration
 from app.modules.document import mark_reauthorized
 from app.platform.database.schema import metadata
 from app.platform.database.store import UnitOfWork
+from app.platform.google_adapter import GoogleAdapter
 from scripts.seed import seed
 from tests.fixtures.pdf_fonts import nanum_font_paths
 

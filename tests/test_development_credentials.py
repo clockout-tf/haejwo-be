@@ -2,9 +2,9 @@ import pytest
 from cryptography.exceptions import InvalidTag
 
 from app import bootstrap
-from app.core.adapters import GoogleAdapter
 from app.core.config import Config
 from app.platform.channel_adapter import ChannelAdapter
+from app.platform.google_adapter import GoogleAdapter
 from app.platform.storage.files import LocalStorage
 
 
