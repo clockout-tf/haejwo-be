@@ -518,6 +518,10 @@ def run_by_id(u: UnitOfWork, run_id: str, *, lock: bool = False) -> dict:
     return u.get("workflow_runs", run_id, lock=lock)
 
 
+def run_if_exists(u: UnitOfWork, run_id: str) -> dict | None:
+    return u.one("workflow_runs", id=run_id)
+
+
 def workflow_by_id(u: UnitOfWork, workflow_id: str) -> dict:
     """업무 흐름 원본 행을 조회한다."""
     return u.get("workflows", workflow_id)

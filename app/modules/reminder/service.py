@@ -119,6 +119,13 @@ def request_dto(u: UnitOfWork, r: dict[str, Any]) -> dict[str, Any]:
     )
 
 
+def open_requests_for_user(u: UnitOfWork, user_id: str) -> list[dict[str, Any]]:
+    return [
+        request_dto(u, request)
+        for request in u.rows("requests", target_user_id=user_id, status="open")
+    ]
+
+
 def list_requests(
     u: UnitOfWork,
     a: str,
