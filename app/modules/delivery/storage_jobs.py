@@ -37,6 +37,8 @@ ROLES = {
 
 # Database rows and JSON payloads are decoded dynamically by UnitOfWork.
 Row = dict[str, Any]
+StorageFacts = tuple[Row, Row, str, str, tuple[Any, ...]]
+PreparedItem = tuple[StorageFacts, str | None]
 
 
 def name_for(revision_id: str, role: str) -> str:
@@ -81,7 +83,7 @@ def prepare_item(
     app: Runtime,
     item_id: str,
     backup_package_for_revision: Callable[..., Row | None],
-) -> tuple[tuple[Row, Row, str, str, tuple[Any, ...]], str | None] | None:
+) -> PreparedItem | None:
     task, v, source = setup(u, j, app, backup_package_for_revision)
     item = u.get("storage_items", item_id, lock=True)
     require(item["storage_task_id"] == task["id"])
@@ -97,6 +99,21 @@ def prepare_item(
         ref["media_type"],
         ref_snapshot(u, ref),
     ), item["external_ref"]
+
+
+def _prepared_item_matches(
+    current: PreparedItem | None,
+    expected_facts: StorageFacts,
+    allowed_external_refs: set[str | None],
+) -> bool:
+    if current is None:
+        return False
+    facts, external_ref = current
+    return (
+        facts[0]["id"] == expected_facts[0]["id"]
+        and facts[1:] == expected_facts[1:]
+        and external_ref in allowed_external_refs
+    )
 
 
 def storage_refs(u: UnitOfWork, job: Row, task: Row) -> dict[str, tuple[Any, ...]]:
@@ -421,10 +438,7 @@ def execute_store(
             live_job(u, j)
             fresh = prepare_item(u, j, runtime, item_id, backup_package_for_revision)
             require(
-                fresh is not None
-                and fresh[0][0]["id"] == facts[0]["id"]
-                and fresh[0][1:] == facts[1:]
-                and fresh[1] in {None, external_ref},
+                _prepared_item_matches(fresh, facts, {None, external_ref}),
                 "INVALID_STATE",
             )
             args = (fresh[0][0], facts[1]["locator"], facts[2], facts[3], data)
@@ -449,10 +463,7 @@ def execute_store(
                     u, j, runtime, item_id, backup_package_for_revision
                 )
                 require(
-                    fresh is not None
-                    and fresh[0][0]["id"] == facts[0]["id"]
-                    and fresh[0][1:] == facts[1:]
-                    and fresh[1] == external_ref,
+                    _prepared_item_matches(fresh, facts, {external_ref}),
                     "INVALID_STATE",
                 )
             except AppError:
