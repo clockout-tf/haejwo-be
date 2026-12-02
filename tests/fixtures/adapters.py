@@ -2,8 +2,8 @@
 
 from datetime import datetime, timezone
 
-from app.core.adapters import PdfPlumberAdapter
 from app.core.exceptions import AppError
+from app.platform.document_extraction import PdfPlumberAdapter
 
 
 class TestAdapters:

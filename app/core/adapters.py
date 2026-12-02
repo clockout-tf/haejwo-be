@@ -14,12 +14,8 @@ from urllib.parse import quote
 
 from app.core.deadlines import http_timeout, remaining
 from app.core.exceptions import AppError, rate_limit_error, require
-from app.modules.document.extraction import (
-    ExtractedDocument,
-    docx_extract,
-    pdfplumber_extract,
-    txt_extract,
-)
+from app.modules.document.extraction import ExtractedDocument
+from app.platform.document_extraction import PdfPlumberAdapter
 
 if TYPE_CHECKING:
     from sqlalchemy.engine import Engine
@@ -54,23 +50,6 @@ class SpeechRecognizer(Protocol):
     def transcribe(
         self, data: bytes, container: str, terms: list[str]
     ) -> list[JsonObject]: ...
-
-
-class PdfPlumberAdapter(DocumentExtractor):
-    def extract(self, data: bytes, name: str, media: str) -> ExtractedDocument:
-        suffix = Path(name).suffix.lower()
-        try:
-            if suffix == ".txt":
-                return txt_extract(data)
-            if suffix == ".docx":
-                return docx_extract(data)
-            if suffix == ".pdf":
-                return pdfplumber_extract(data)
-        except AppError:
-            raise
-        except Exception:
-            raise AppError("EXTRACTION_FAILED", 422, stage="extraction") from None
-        raise AppError("UNSUPPORTED_FORMAT", 422, stage="extraction")
 
 
 class FasterWhisperAdapter(SpeechRecognizer):
