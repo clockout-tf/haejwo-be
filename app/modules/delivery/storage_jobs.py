@@ -37,7 +37,8 @@ ROLES = {
 
 # Database rows and JSON payloads are decoded dynamically by UnitOfWork.
 Row = dict[str, Any]
-PreparedItem = tuple[tuple[Row, Row, str, str, tuple[Any, ...]], str | None]
+StorageFacts = tuple[Row, Row, str, str, tuple[Any, ...]]
+PreparedItem = tuple[StorageFacts, str | None]
 
 
 def name_for(revision_id: str, role: str) -> str:
@@ -100,17 +101,18 @@ def prepare_item(
     ), item["external_ref"]
 
 
-def prepared_item_matches(
+def _prepared_item_matches(
     current: PreparedItem | None,
-    expected: PreparedItem,
+    expected_facts: StorageFacts,
     allowed_external_refs: set[str | None],
 ) -> bool:
-    """외부 저장 직전·직후에 승인된 입력과 실행권이 유지됐는지 확인한다."""
+    if current is None:
+        return False
+    facts, external_ref = current
     return (
-        current is not None
-        and current[0][0]["id"] == expected[0][0]["id"]
-        and current[0][1:] == expected[0][1:]
-        and current[1] in allowed_external_refs
+        facts[0]["id"] == expected_facts[0]["id"]
+        and facts[1:] == expected_facts[1:]
+        and external_ref in allowed_external_refs
     )
 
 
@@ -436,9 +438,7 @@ def execute_store(
             live_job(u, j)
             fresh = prepare_item(u, j, runtime, item_id, backup_package_for_revision)
             require(
-                prepared_item_matches(
-                    fresh, (facts, external_ref), {None, external_ref}
-                ),
+                _prepared_item_matches(fresh, facts, {None, external_ref}),
                 "INVALID_STATE",
             )
             args = (fresh[0][0], facts[1]["locator"], facts[2], facts[3], data)
@@ -463,7 +463,7 @@ def execute_store(
                     u, j, runtime, item_id, backup_package_for_revision
                 )
                 require(
-                    prepared_item_matches(fresh, (facts, external_ref), {external_ref}),
+                    _prepared_item_matches(fresh, facts, {external_ref}),
                     "INVALID_STATE",
                 )
             except AppError:
