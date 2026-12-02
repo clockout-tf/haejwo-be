@@ -8,9 +8,13 @@ from app.core.contracts import SCHEMAS, digest, dto, page, validate
 from app.core.exceptions import AppError, require
 from app.modules.auth import active_user_by_id, user_by_id
 from app.modules.document import input_item_by_id, version_by_id, version_if_exists
+from app.modules.report.docx_output import fill_docx
 from app.modules.settings import (
+    public_template_schema,
     settings,
     template_asset_snapshot,
+    template_by_id,
+    tz,
     verify_template_assets,
 )
 from app.modules.transcription import (
@@ -35,6 +39,7 @@ from app.modules.workflow import (
 )
 from app.modules.workflow import acquire as acquire
 from app.platform.database.store import UnitOfWork, uid, utc
+from app.platform.docx_output import DOCX_MAPPING, open_docx, parse_mapping
 from app.platform.storage.files import (
     create_ref,
     file_access,
@@ -1454,6 +1459,7 @@ def project_output(
         if full or section["id"] in recipient["visible_section_ids"]:
             sections.append(
                 {
+                    "id": section["id"],
                     "order": section["order"],
                     "title": section["title"],
                     "text": section["text"],
@@ -1491,9 +1497,26 @@ def output_snapshot(u: UnitOfWork, job: dict) -> dict:
         (audience(rec), project_output(u, revision["body"], rec))
         for rec in config["recipients"]
     ]
-    label = version_label(
-        revision["version_no"], settings(u, revision["owner_id"])["version_display"]
+    preferences = settings(u, revision["owner_id"])
+    label = version_label(revision["version_no"], preferences["version_display"])
+    template_id = revision["template_id"]
+    template = (
+        template_by_id(u, template_id, revision["owner_id"]) if template_id else None
     )
+    schema = template["schema"] if template else {}
+    local_zone = tz(preferences["timezone"])
+    values = {
+        "author": author,
+        "title": revision["title"],
+        "created_date": revision["created_at"]
+        .astimezone(local_zone)
+        .date()
+        .isoformat(),
+    }
+    period = run_period(u, revision["run_id"])
+    if period and all(period):
+        start, end = (date.astimezone(local_zone).date().isoformat() for date in period)
+        values.update(period_start=start, period_end=end, period=f"{start} ~ {end}")
     return {
         "revision_id": revision["id"],
         "owner_id": revision["owner_id"],
@@ -1503,8 +1526,14 @@ def output_snapshot(u: UnitOfWork, job: dict) -> dict:
         "filename": f"report_{label}.pdf",
         "projections": projections,
         "template_assets": template_asset_snapshot(
-            u, revision["template_id"], revision["owner_id"]
+            u, template_id, revision["owner_id"]
         ),
+        "docx_mapping": schema.get(DOCX_MAPPING),
+        "template_section_ids": {
+            section if isinstance(section, str) else section["id"]
+            for section in public_template_schema(schema).get("sections", [])
+        },
+        "template_values": values,
     }
 
 
@@ -1526,10 +1555,26 @@ def render_outputs(
 ) -> dict[str, tuple[bytes, PreparedObject]]:
     if not missing:
         return {}
-    verify_template_assets(app.storage, snapshot["template_assets"])
+    originals = verify_template_assets(app.storage, snapshot["template_assets"])
+    require(
+        snapshot["docx_mapping"] is not None,
+        "INVALID_STATE",
+        409,
+        "검증된 DOCX 출력 매핑이 필요합니다.",
+    )
+    template_document = open_docx(originals["docx"])
+    mapping = parse_mapping(
+        template_document,
+        snapshot["docx_mapping"],
+        snapshot["template_section_ids"],
+    )
     result = {}
-    for key, body in missing:
-        data = app.renderer.render(snapshot["title"], body, snapshot["author"])
+    for index, (key, body) in enumerate(missing):
+        document = template_document if index == 0 else open_docx(originals["docx"])
+        remaining = fill_docx(document, mapping, body, snapshot["template_values"])
+        data = app.renderer.render(
+            snapshot["title"], remaining, snapshot["author"], template_document=document
+        )
         result[key] = (data, prepare_object(app.storage, data))
     return result
 

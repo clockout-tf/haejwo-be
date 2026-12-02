@@ -8,6 +8,7 @@ from app.core.contracts import dto, page
 from app.core.exceptions import AppError, require
 from app.modules.auth import admin, integration, owned_integration
 from app.platform.database.store import UnitOfWork
+from app.platform.docx_output import DOCX_MAPPING
 
 if TYPE_CHECKING:
     from app.bootstrap import Runtime
@@ -216,9 +217,13 @@ def template_by_id(u: UnitOfWork, template_id: str, owner_id: str) -> dict:
     return template
 
 
+def public_template_schema(schema: dict) -> dict:
+    """Exclude the private rendering definition from public data and generation."""
+    return {key: value for key, value in schema.items() if key != DOCX_MAPPING}
+
+
 def _template_response(row: dict) -> dict:
-    public_schema = row["schema"].copy()
-    public_schema.pop("x-docx-mapping", None)
+    public_schema = public_template_schema(row["schema"])
     return dto(
         "Template",
         row,

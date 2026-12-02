@@ -8,6 +8,7 @@ from app.core.exceptions import AppError, require
 from app.modules.auth import user_by_id
 from app.modules.settings import (
     owned_source,
+    public_template_schema,
     record_schedule_version,
     schedule_defaults_for_version,
     settings,
@@ -573,7 +574,7 @@ def register_frozen_generation(
         "inputs": frozen_inputs,
         "template_id": template["id"],
         "template_version": template["version"],
-        "template_digest": digest(template["schema"]),
+        "template_digest": digest(public_template_schema(template["schema"])),
         "generation_model": app.config.generation_model,
         "review_model": app.config.review_model,
         "prompt_version": "1",

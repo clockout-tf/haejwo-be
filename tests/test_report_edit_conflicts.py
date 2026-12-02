@@ -22,6 +22,7 @@ from app.main import create_app
 from app.modules.auth.service import csrf, issue_session
 from app.modules.delivery.service import owned_effect_job
 from app.modules.report import service as report
+from app.modules.report.renderer import PdfRenderer
 from app.modules.review import service as review
 from app.modules.settings.service import initialize
 from app.modules.workflow import register_job
@@ -42,12 +43,6 @@ from app.use_cases.review_flow import commit_edit
 from app.workers.engine import execute
 from tests.fixtures.pdf_fonts import nanum_font_paths
 from tests.fixtures.template_assets import seed_template_assets
-
-
-class _TestRenderer:
-    def render(self, title: str, body: dict, author: str) -> bytes:
-        section_text = "\n".join(section["text"] for section in body["sections"])
-        return f"rendered:{title}:{section_text}:{author}".encode()
 
 
 def _seed_report(engine, *, create_review=True, storage=None):
@@ -961,7 +956,9 @@ def test_postgresql_수정후_새_출력으로_새_버전_검토요청을_완료
 ):
     engine = sa.create_engine(postgres_database_url)
     metadata.create_all(engine)
-    app = SimpleNamespace(renderer=_TestRenderer(), storage=LocalStorage(tmp_path))
+    app = SimpleNamespace(
+        renderer=PdfRenderer(*nanum_font_paths()), storage=LocalStorage(tmp_path)
+    )
     seeded = _seed_report(engine, storage=app.storage)
     saved = _dirty_draft(engine, seeded)
 

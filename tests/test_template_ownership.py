@@ -22,6 +22,7 @@ from app.modules.workflow import service as workflow
 from app.platform.database.schema import metadata
 from app.platform.database.store import UnitOfWork, create_engine
 from app.platform.storage.files import LocalStorage
+from tests.fixtures.template_assets import mapped_schema, template_docx
 
 
 def _add_user(u: UnitOfWork) -> str:
@@ -352,9 +353,9 @@ def test_신규양식등록은_두원본을_검증하고_부분업로드를_덮�
     engine = create_engine(postgres_database_url)
     metadata.create_all(engine)
     storage = CountingStorage(tmp_path / "template-assets")
-    schema = {"title": "Operator report", "sections": ["summary"]}
+    schema = mapped_schema({"title": "Operator report", "sections": ["summary"]})
     markdown_data = b"# Synthetic approved guide\n"
-    docx_data = b"synthetic docx bytes"
+    docx_data = template_docx()
     markdown_key = "system/templates/operator_report/v1/template.md"
     docx_key = "system/templates/operator_report/v1/template.docx"
     try:
@@ -423,9 +424,9 @@ def test_원본키충돌은_기존바이트를_유지하고_소유자외_읽기�
     engine = create_engine(postgres_database_url)
     metadata.create_all(engine)
     storage = LocalStorage(tmp_path / "template-assets")
-    schema = {"title": "Private report", "sections": ["summary"]}
+    schema = mapped_schema({"title": "Private report", "sections": ["summary"]})
     markdown_data = b"# Private guide\n"
-    docx_data = b"private docx bytes"
+    docx_data = template_docx()
     markdown_key = "system/templates/private_report/v1/template.md"
     conflict_bytes = b"someone else's bytes"
     storage.put_if_absent(markdown_key, conflict_bytes)

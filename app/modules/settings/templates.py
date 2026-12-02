@@ -4,12 +4,17 @@ import hashlib
 import re
 
 from app.core.exceptions import AppError, require
-from app.modules.settings.service import _template_response, template_by_id
+from app.modules.settings.service import (
+    _template_response,
+    public_template_schema,
+    template_by_id,
+)
 from app.modules.settings.template_assets import (
     TEMPLATE_ASSETS,
     read_template_object_if_exists,
 )
 from app.platform.database.store import UnitOfWork
+from app.platform.docx_output import DOCX_MAPPING, open_docx, parse_mapping
 from app.platform.storage.files import MAX_FILE, ObjectStorage, lock_object
 
 
@@ -38,7 +43,7 @@ def register_template(
     )
     require(
         isinstance(schema, dict)
-        and set(schema) == {"title", "sections"}
+        and set(public_template_schema(schema)) == {"title", "sections"}
         and text(schema["title"], 200)
         and isinstance(schema["sections"], list)
         and 1 <= len(schema["sections"]) <= 100,
@@ -78,13 +83,25 @@ def register_template(
             422,
         )
         section_ids.append(identifier)
+    if docx_data is not None:
+        parse_mapping(open_docx(docx_data), schema.get(DOCX_MAPPING), set(section_ids))
     lock_object(u, "template:" + template_key)
     versions = u.rows(
         "report_templates", template_key=template_key, owner_id=None, lock=True
     )
     existing = next((row for row in versions if row["version"] == version), None)
     if existing:
-        require(existing["schema"] == schema, "IDEMPOTENCY_CONFLICT", 409)
+        current_schema = existing["schema"]
+        require(
+            public_template_schema(current_schema) == public_template_schema(schema)
+            and (
+                DOCX_MAPPING not in schema
+                or DOCX_MAPPING not in current_schema
+                or current_schema[DOCX_MAPPING] == schema[DOCX_MAPPING]
+            ),
+            "IDEMPOTENCY_CONFLICT",
+            409,
+        )
         if assets_supplied:
             existing_assets = {
                 row["asset_role"]: row
@@ -115,8 +132,13 @@ def register_template(
                     docx_data,
                 )
                 _insert_template_assets(u, existing["id"], asset_values)
-                if not existing["enabled"]:
-                    u.change("report_templates", {"id": existing["id"]}, enabled=True)
+            if not existing_assets or DOCX_MAPPING not in current_schema:
+                u.change(
+                    "report_templates",
+                    {"id": existing["id"]},
+                    schema=schema,
+                    enabled=True if not existing_assets else existing["enabled"],
+                )
                 existing = u.get("report_templates", existing["id"])
         return _template_response(existing)
     require(
@@ -319,7 +341,12 @@ def cleanup_unlinked_template_asset(
         lock=True,
     )
     if version_row:
-        require(version_row["schema"] == schema, "IDEMPOTENCY_CONFLICT", 409)
+        require(
+            public_template_schema(version_row["schema"])
+            == public_template_schema(schema),
+            "IDEMPOTENCY_CONFLICT",
+            409,
+        )
         require(
             not u.rows("report_template_assets", template_id=version_row["id"]),
             "IDEMPOTENCY_CONFLICT",

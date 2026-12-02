@@ -44,9 +44,10 @@ def prepare_call(
         snapshot = run["generation_input_snapshot"]
         require(digest(snapshot) == digest(j["input_ref"]), "INVALID_STATE")
         template = settings.template_by_id(u, snapshot["template_id"], run["owner_id"])
+        schema = settings.public_template_schema(template["schema"])
         require(
             template["version"] == snapshot["template_version"]
-            and digest(template["schema"]) == snapshot["template_digest"],
+            and digest(schema) == snapshot["template_digest"],
             "INVALID_STATE",
         )
         require(
@@ -58,7 +59,7 @@ def prepare_call(
         )
         return {
             "sources": report.sources(u, run),
-            "template": template["schema"],
+            "template": schema,
             "template_assets": template_asset_snapshot(
                 u, template["id"], run["owner_id"]
             ),

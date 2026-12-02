@@ -13,10 +13,12 @@ from app.modules.settings.templates import (
 from app.platform.database.schema import metadata
 from app.platform.database.store import UnitOfWork, create_engine
 from app.platform.storage.files import LocalStorage
+from tests.fixtures.template_assets import mapped_schema, template_docx
 
 SCHEMA = {"title": "Operator report", "sections": ["summary"]}
 MARKDOWN = b"# Synthetic operator guide\n"
-DOCX = b"synthetic DOCX bytes"
+DOCX = template_docx()
+MAPPED_SCHEMA = mapped_schema(SCHEMA)
 
 
 def _version(u: UnitOfWork, key: str, version: int, *, enabled: bool = False):
@@ -47,7 +49,7 @@ def test_assetless공용버전은_동일정의의_원본쌍을_기존행에_연�
                 u,
                 "legacy_report",
                 3,
-                SCHEMA,
+                MAPPED_SCHEMA,
                 markdown_data=MARKDOWN,
                 docx_data=DOCX,
                 storage=storage,
@@ -61,7 +63,7 @@ def test_assetless공용버전은_동일정의의_원본쌍을_기존행에_연�
             assert result["id"] == template_id
             assert current["version"] == 3
             assert current["created_at"] == created_at
-            assert current["schema"] == SCHEMA
+            assert current["schema"] == MAPPED_SCHEMA
             assert current["enabled"] is True
             assert set(assets) == {"markdown", "docx"}
             assert assets["markdown"]["object_key"] == (
@@ -76,7 +78,7 @@ def test_assetless공용버전은_동일정의의_원본쌍을_기존행에_연�
                 u,
                 "legacy_report",
                 3,
-                SCHEMA,
+                MAPPED_SCHEMA,
                 markdown_data=MARKDOWN,
                 docx_data=DOCX,
                 storage=storage,
@@ -104,7 +106,7 @@ def test_기존자산없는버전은_정의가다르면_원본을_연결하지�
                     u,
                     "changed_report",
                     1,
-                    changed_schema,
+                    mapped_schema(changed_schema),
                     markdown_data=MARKDOWN,
                     docx_data=DOCX,
                     storage=storage,
@@ -145,7 +147,7 @@ def test_등록의_원본읽기권한오류는_제공자원문없이_매핑된�
                     u,
                     "denied_read_report",
                     1,
-                    SCHEMA,
+                    MAPPED_SCHEMA,
                     markdown_data=MARKDOWN,
                     docx_data=DOCX,
                     storage=storage,
@@ -190,7 +192,7 @@ def test_자산행쌍추가가_실패하면_기존행을_활성화하지않고_�
                     FailSecondAssetWrite(connection),
                     "atomic_report",
                     1,
-                    SCHEMA,
+                    MAPPED_SCHEMA,
                     markdown_data=MARKDOWN,
                     docx_data=DOCX,
                     storage=storage,
@@ -210,7 +212,7 @@ def test_자산행쌍추가가_실패하면_기존행을_활성화하지않고_�
                 u,
                 "atomic_report",
                 1,
-                SCHEMA,
+                MAPPED_SCHEMA,
                 markdown_data=MARKDOWN,
                 docx_data=DOCX,
                 storage=storage,
@@ -248,7 +250,7 @@ def test_부분업로드는_동일바이트재시도로_마무리한다(postgres
                     UnitOfWork(connection),
                     "resume_report",
                     1,
-                    SCHEMA,
+                    MAPPED_SCHEMA,
                     markdown_data=MARKDOWN,
                     docx_data=DOCX,
                     storage=storage,
@@ -266,7 +268,7 @@ def test_부분업로드는_동일바이트재시도로_마무리한다(postgres
                 u,
                 "resume_report",
                 1,
-                SCHEMA,
+                MAPPED_SCHEMA,
                 markdown_data=MARKDOWN,
                 docx_data=DOCX,
                 storage=storage,
