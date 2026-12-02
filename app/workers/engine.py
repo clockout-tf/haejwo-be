@@ -3,6 +3,7 @@ from typing import Any
 
 from app.bootstrap import Runtime
 from app.core.exceptions import AppError, require
+from app.modules.auth import lock_users_for_maintenance, withdrawing_user_ids_for_update
 from app.modules.delivery import (
     execute_check,
     execute_store,
@@ -36,6 +37,7 @@ from app.modules.workflow import (
     limits,
     live_job,
     mark_job_published,
+    ready_job_ids,
     record_external_effect_start,
     record_external_receipt,
     record_send_start,
@@ -44,7 +46,7 @@ from app.modules.workflow import (
     reserve_dispatch_jobs,
     success,
 )
-from app.platform.database.store import UnitOfWork, run_uow_transaction, utc
+from app.platform.database.store import UnitOfWork, run_uow_transaction
 from app.use_cases.delivery_flow import finalize_send
 from app.use_cases.review_flow import finish_outputs, output_review_inputs
 from app.workers.reconciliation import reconcile_due
@@ -333,12 +335,7 @@ def _execute_claimed(runtime, j, before_claim):
 def due(runtime: Runtime) -> list[str]:
     with runtime.engine.begin() as conn:
         u = UnitOfWork(conn)
-        return [
-            j["id"]
-            for j in u.rows("jobs")
-            if j["status"] in {"pending", "retry_wait"}
-            and (not j["next_attempt_at"] or utc(j["next_attempt_at"]) <= u.timestamp)
-        ]
+        return ready_job_ids(u)
 
 
 def recover(runtime: Runtime) -> None:
@@ -349,7 +346,7 @@ def recover(runtime: Runtime) -> None:
     def maintain(u: UnitOfWork):
         # A single bounded internal sweep can touch many owners. Lock users
         # in ID order before jobs, reports, references or state bumps.
-        u.lock_users(*(row["id"] for row in u.rows("users", live=False)))
+        lock_users_for_maintenance(u)
         for failure in recover_expired_jobs(
             u, use_test_adapters=runtime.config.use_test_adapters
         ):
@@ -357,8 +354,8 @@ def recover(runtime: Runtime) -> None:
         from app.modules.lifecycle.maintenance import expire_temporary
         from app.modules.lifecycle.purge import expire_due, withdraw
 
-        for user in u.rows("users", status="withdrawing", lock=True):
-            withdraw(u, runtime, user["id"])
+        for user_id in withdrawing_user_ids_for_update(u):
+            withdraw(u, runtime, user_id)
         expire_temporary(u, runtime)
         expire_due(u, runtime)
         from app.use_cases.reminder_flow import tick as reminder_tick

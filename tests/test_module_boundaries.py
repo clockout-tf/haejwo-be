@@ -190,6 +190,18 @@ def test_PC_유스케이스는_다른_업무의_테이블을_직접_접근하지
     assert not _literal_table_accesses(ast.parse(source.read_text(encoding="utf-8")))
 
 
+def test_실행_진입점은_업무_테이블을_직접_읽지_않는다() -> None:
+    for pathname in (
+        "api/testing.py",
+        "workers/engine.py",
+        "workers/reconciliation.py",
+    ):
+        source = ROOT / "app" / pathname
+        assert not _literal_table_accesses(
+            ast.parse(source.read_text(encoding="utf-8"))
+        )
+
+
 def test_작업처리기는_확인한_문서와_녹음_테이블을_직접_접근하지_않는다() -> None:
     source = ROOT / "app/workers/processing.py"
     accesses = _literal_table_accesses(ast.parse(source.read_text(encoding="utf-8")))

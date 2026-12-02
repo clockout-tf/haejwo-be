@@ -48,6 +48,7 @@ from app.modules.auth.service import (
     lock_account_teams_for_withdrawal,
     lock_organization,
     lock_team_for_purge,
+    lock_users_for_maintenance,
     me,
     membership_for_user_org,
     owned_integration,
@@ -80,6 +81,7 @@ from app.modules.auth.service import (
     user_if_exists,
     user_integration_ids,
     users_by_ids,
+    withdrawing_user_ids_for_update,
 )
 
 __all__ = [
@@ -107,6 +109,7 @@ __all__ = [
     "active_memberships_for_user",
     "advance_organization_revision",
     "users_by_ids",
+    "withdrawing_user_ids_for_update",
     "authenticate",
     "csrf",
     "detach_account_membership",
@@ -121,6 +124,7 @@ __all__ = [
     "last_admin_teams",
     "lock_account_teams_for_withdrawal",
     "lock_team_for_purge",
+    "lock_users_for_maintenance",
     "me",
     "lock_organization",
     "membership_for_user_org",

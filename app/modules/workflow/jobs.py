@@ -78,6 +78,30 @@ def renew_lease(u: UnitOfWork, j: dict) -> bool:
     return True
 
 
+def ready_job_ids(u: UnitOfWork) -> list[str]:
+    """실행 가능한 대기 작업의 식별자를 조회한다."""
+    return [
+        job["id"]
+        for job in u.rows("jobs")
+        if job["status"] in {"pending", "retry_wait"}
+        and (not job["next_attempt_at"] or utc(job["next_attempt_at"]) <= u.timestamp)
+    ]
+
+
+def due_reconciliation_ids(u: UnitOfWork) -> list[str]:
+    """결과 대조 예정 시각이 도래한 불명확 작업을 조회한다."""
+    return [
+        job["id"]
+        for job in u.rows("jobs", status="unknown")
+        if job["next_reconcile_at"] and job["next_reconcile_at"] <= u.timestamp
+    ]
+
+
+def lock_unknown_job(u: UnitOfWork, job_id: str) -> dict | None:
+    """작업이 불명확 상태에 있을 때만 대조에 필요한 행 잠금을 획득한다."""
+    return u.one("jobs", id=job_id, status="unknown", lock=True)
+
+
 def reserve_dispatch_jobs(u: UnitOfWork) -> list[str]:
     """Bound each queue batch; first take one oldest job per owner."""
     import sqlalchemy as sa

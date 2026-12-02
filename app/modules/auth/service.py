@@ -687,6 +687,16 @@ def user_by_email(u: UnitOfWork, email: str) -> dict | None:
     return u.one("users", email=email)
 
 
+def lock_users_for_maintenance(u: UnitOfWork) -> None:
+    """보존 정리에서 접근이 차단된 계정까지 ID 순서로 잠근다."""
+    u.lock_users(*(row["id"] for row in u.rows("users", live=False)))
+
+
+def withdrawing_user_ids_for_update(u: UnitOfWork) -> list[str]:
+    """탈퇴 진행 중인 계정을 잠그고 식별자를 반환한다."""
+    return [user["id"] for user in u.rows("users", status="withdrawing", lock=True)]
+
+
 def active_users(u: UnitOfWork) -> list[dict]:
     """활성 계정 목록을 반환한다."""
     return u.rows("users", status="active")

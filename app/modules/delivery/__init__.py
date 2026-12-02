@@ -16,7 +16,9 @@ from app.modules.delivery.service import (
     register_approved_storage,
     render_send,
     send_snapshot,
+    storage_items_for_task,
     storage_task_by_id,
+    storage_task_if_exists,
     withdraw_recipient,
 )
 from app.modules.delivery.storage_jobs import (
@@ -58,6 +60,8 @@ __all__ = [
     "render_send",
     "send_snapshot",
     "storage_task_by_id",
+    "storage_items_for_task",
+    "storage_task_if_exists",
     "queue_pc_reconciliation",
     "refresh_pc_job_storage_status",
     "refresh_pc_storage_status",

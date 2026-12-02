@@ -8,7 +8,7 @@ from fastapi.responses import JSONResponse
 
 from app.core.config import Config
 from app.core.exceptions import require
-from app.modules.auth import issue_session, revoke_session
+from app.modules.auth import active_user_by_email, issue_session, revoke_session
 from app.platform.database.store import UnitOfWork
 
 
@@ -47,7 +47,7 @@ def create_test_router(config: Config) -> APIRouter:
         )
         with request.app.state.runtime.engine.begin() as conn:
             u = UnitOfWork(conn)
-            user = u.one("users", email=email, status="active")
+            user = active_user_by_email(u, email)
             require(user and email.endswith("@example.test"), "RESOURCE_NOT_FOUND", 404)
             previous = request.cookies.get("haejwo_session")
             revoke_session(u, previous)

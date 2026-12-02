@@ -5,25 +5,38 @@ from typing import Any
 
 from app.bootstrap import Runtime
 from app.core.exceptions import AppError, require
-from app.modules.auth import integration
-from app.modules.delivery import name_for
+from app.modules.auth import integration, is_active_user
+from app.modules.delivery import (
+    name_for,
+    queue_pc_reconciliation,
+    reconcile_drive_items,
+    storage_items_for_task,
+    storage_task_by_id,
+    storage_task_if_exists,
+)
+from app.modules.report import owned_revision
+from app.modules.review import approval_by_id
+from app.modules.settings import is_pc_source, owned_source
 from app.modules.workflow import (
     RECONCILE_DELAYS as DELAYS,
 )
 from app.modules.workflow import (
+    due_reconciliation_ids,
+    job_attempt_for_lease,
+    lock_unknown_job,
     record_reconciled_job,
     resume_reconciled_job,
     schedule_reconciliation,
 )
 from app.platform.database.store import UnitOfWork
-from app.platform.storage.files import read_snapshot, ref_snapshot, sha
+from app.platform.storage.files import owned_file_ref, read_snapshot, ref_snapshot, sha
 
 
 def prepare(
     u: UnitOfWork, job: dict[str, Any], runtime: Runtime
 ) -> tuple[Any, ...] | None:
-    attempt = u.one("job_attempts", job_id=job["id"], lease_epoch=job["lease_epoch"])
-    if not attempt or not u.one("users", id=job["owner_id"], status="active"):
+    attempt = job_attempt_for_lease(u, job["id"], job["lease_epoch"])
+    if not attempt or not is_active_user(u, job["owner_id"]):
         return None
     if job["kind"] == "send_message":
         # gmail.send cannot read the mailbox; a durably recorded response is sufficient.
@@ -48,15 +61,15 @@ def prepare(
             else None
         )
     if job["kind"] == "store_backup":
-        task = u.get("storage_tasks", job["target_id"])
-        source = u.owner("sources", task["source_id"], job["owner_id"], "user_id")
+        task = storage_task_by_id(u, job["target_id"])
+        source = owned_source(u, job["owner_id"], task["source_id"])
         if source["kind"] != "drive" or source["status"] != "active":
             return None
         it = integration(u, job["owner_id"], "drive_write")
         require(it["id"] == source["integration_id"], "OAUTH_SCOPE_REQUIRED", 403)
-        approval = u.get("approvals", task["approval_id"])
-        version = u.owner("report_revisions", approval["revision_id"], job["owner_id"])
-        rows = u.rows("storage_items", storage_task_id=task["id"])
+        approval = approval_by_id(u, task["approval_id"])
+        version = owned_revision(u, approval["revision_id"], job["owner_id"])
+        rows = storage_items_for_task(u, task["id"])
         if len(rows) != 3 or {row["role"] for row in rows} != {
             "pdf",
             "json",
@@ -65,7 +78,7 @@ def prepare(
             return None
         items = []
         for item in rows:
-            ref = u.owner("file_refs", item["file_ref_id"], job["owner_id"])
+            ref = owned_file_ref(u, item["file_ref_id"], job["owner_id"])
             snapshot = ref_snapshot(u, ref)
             expected = snapshot[4]
             if item["status"] == "succeeded":
@@ -123,8 +136,6 @@ def finish(
     runtime: Runtime,
 ) -> None:
     if proof[0] == "drive":
-        from app.modules.delivery import reconcile_drive_items
-
         status = reconcile_drive_items(u, job, observed)
         if status == "unknown":
             return
@@ -147,15 +158,11 @@ def finish(
 def reconcile_due(runtime: Runtime) -> None:
     with runtime.engine.begin() as conn:
         u = UnitOfWork(conn)
-        ids = [
-            j["id"]
-            for j in u.rows("jobs", status="unknown")
-            if j["next_reconcile_at"] and j["next_reconcile_at"] <= u.timestamp
-        ]
+        ids = due_reconciliation_ids(u)
     for job_id in ids:
         with runtime.engine.begin() as conn:
             u = UnitOfWork(conn)
-            job = u.one("jobs", id=job_id, status="unknown", lock=True)
+            job = lock_unknown_job(u, job_id)
             if (
                 not job
                 or not job["next_reconcile_at"]
@@ -166,13 +173,8 @@ def reconcile_due(runtime: Runtime) -> None:
                 schedule_reconciliation(u, job_id, None)
                 continue
             if job["kind"] == "store_backup":
-                task = u.one("storage_tasks", id=job["target_id"])
-                source = u.one("sources", id=task["source_id"]) if task else None
-                if source and source["kind"] == "pc":
-                    from app.modules.delivery import (
-                        queue_pc_reconciliation,
-                    )
-
+                task = storage_task_if_exists(u, job["target_id"])
+                if task and is_pc_source(u, task["source_id"]):
                     try:
                         queue_pc_reconciliation(u, job)
                     except AppError as exc:
@@ -211,7 +213,7 @@ def reconcile_due(runtime: Runtime) -> None:
                 continue
             with runtime.engine.begin() as conn:
                 u = UnitOfWork(conn)
-                current = u.one("jobs", id=job_id, status="unknown", lock=True)
+                current = lock_unknown_job(u, job_id)
                 if (
                     not current
                     or current["lease_epoch"] != job["lease_epoch"]
