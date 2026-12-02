@@ -20,6 +20,7 @@ from app.api.authentication import authenticate_request
 from app.api.events import stream_events
 from app.api.operations_audit import audit_backup_failure, audit_ops_failure
 from app.api.request_body import read_request_body
+from app.api.testing import create_test_router
 from app.bootstrap import COMMAND_KEY, Runtime
 from app.core.config import Config
 from app.core.contracts import CONTRACT, digest, resolve, validate
@@ -40,7 +41,6 @@ from app.modules import (
 )
 from app.modules.auth import (
     csrf,
-    issue_session,
     oauth,
     revoke_session,
     touch_session,
@@ -625,58 +625,7 @@ def create_app(config: Config | None = None) -> FastAPI:
 
     active["/api/v1/events"] = CONTRACT["paths"]["/events"]
     if config.app_env == "test" and config.use_test_adapters:
-
-        @app.get("/test/isolation", include_in_schema=False)
-        def test_isolation(request: Request):
-            # Only a fresh run named by the isolated runner may prepare fixtures.
-            require(
-                bool(config.test_login_key)
-                and hmac.compare_digest(
-                    request.headers.get("X-Test-Key", ""), config.test_login_key
-                ),
-                "ACCESS_DENIED",
-                403,
-            )
-            import re
-
-            require(
-                bool(re.fullmatch(r"haejwo-e2e-[a-z0-9]{12,32}", config.test_run_id)),
-                "RESOURCE_NOT_FOUND",
-                404,
-            )
-            return JSONResponse(
-                {"run_id": config.test_run_id}, headers={"Cache-Control": "no-store"}
-            )
-
-        @app.post("/test/session", include_in_schema=False)
-        def test_login(request: Request, email: str):
-            request.scope["haejwo_operation"] = "testSession"
-            require(
-                bool(config.test_login_key)
-                and hmac.compare_digest(
-                    request.headers.get("X-Test-Key", ""), config.test_login_key
-                ),
-                "ACCESS_DENIED",
-                403,
-            )
-            with runtime().engine.begin() as conn:
-                u = UnitOfWork(conn)
-                user = u.one("users", email=email, status="active")
-                require(
-                    user and email.endswith("@example.test"), "RESOURCE_NOT_FOUND", 404
-                )
-                previous = request.cookies.get("haejwo_session")
-                revoke_session(u, previous)
-                token = issue_session(u, user["id"])
-            resp = JSONResponse({"user_id": user["id"]})
-            resp.set_cookie(
-                "haejwo_session",
-                token,
-                httponly=True,
-                secure=config.cookie_secure,
-                samesite="lax",
-            )
-            return resp
+        app.include_router(create_test_router(config))
 
     # 실제 노출한 계약만 Swagger에 표시한다. 원본 전체 YAML은 별도 보존.
     app.openapi = lambda: {**CONTRACT, "servers": [{"url": "/"}], "paths": active}
