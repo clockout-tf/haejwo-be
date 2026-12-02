@@ -253,8 +253,8 @@ def _callback_locked(
     connection,
 ) -> RedirectResponse:
     """Exchange and encrypt outside the database transaction, then reauthorize."""
-    from app.core.adapters import GoogleAdapter
     from app.modules.auth.revocation import queue_rejected_authorization
+    from app.platform.google_adapter import GoogleAdapter
     from app.platform.storage.files import lock_object
 
     c = app.config
