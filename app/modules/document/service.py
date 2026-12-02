@@ -620,6 +620,17 @@ def owned_document(u: UnitOfWork, document_id: str, actor: str) -> dict:
     return u.owner("documents", document_id, actor)
 
 
+def _previous_document_versions_used(
+    item: dict, previous_version_ids: set[str]
+) -> set[str]:
+    return {
+        reference["version_id"]
+        for reference in item.get("source_refs", [])
+        if reference["kind"] == "document"
+        and reference["version_id"] in previous_version_ids
+    }
+
+
 def change_impacts(
     u: UnitOfWork,
     doc: dict,
@@ -641,25 +652,19 @@ def change_impacts(
         return []
     impacts = []
     for revision in revisions:
-
-        def referenced(item):
-            return {
-                r["version_id"]
-                for r in item.get("source_refs", [])
-                if r["kind"] == "document" and r["version_id"] in previous
-            }
-
         section_ids = [
-            item["id"] for item in revision["body"]["sections"] if referenced(item)
+            item["id"]
+            for item in revision["body"]["sections"]
+            if _previous_document_versions_used(item, previous)
         ]
         followup_keys = [
             item["action_key"]
             for item in revision["body"]["followups"]
-            if referenced(item)
+            if _previous_document_versions_used(item, previous)
         ]
-        used = referenced(revision) | set().union(
+        used = _previous_document_versions_used(revision, previous) | set().union(
             *(
-                referenced(item)
+                _previous_document_versions_used(item, previous)
                 for item in revision["body"]["sections"] + revision["body"]["followups"]
             )
         )
