@@ -5589,5 +5589,190 @@
       }
     },
     "unique": []
+  },
+  "support_tickets": {
+    "columns": {
+      "id": {
+        "type": "uuid",
+        "pk": true,
+        "unique": false,
+        "nullable": false
+      },
+      "owner_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": true,
+        "fk": [
+          "users",
+          "id",
+          "RESTRICT"
+        ]
+      },
+      "type": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "status": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "updated_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "created_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "expires_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "access_state": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      }
+    },
+    "unique": []
+  },
+  "support_messages": {
+    "columns": {
+      "id": {
+        "type": "uuid",
+        "pk": true,
+        "unique": false,
+        "nullable": false
+      },
+      "ticket_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": false,
+        "fk": [
+          "support_tickets",
+          "id",
+          "RESTRICT"
+        ]
+      },
+      "author_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": true,
+        "fk": [
+          "users",
+          "id",
+          "SET NULL"
+        ]
+      },
+      "author_kind": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "body": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "created_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "expires_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "access_state": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      }
+    },
+    "unique": []
+  },
+  "support_email_deliveries": {
+    "columns": {
+      "id": {
+        "type": "uuid",
+        "pk": true,
+        "unique": false,
+        "nullable": false
+      },
+      "message_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": true,
+        "nullable": false,
+        "fk": [
+          "support_messages",
+          "id",
+          "RESTRICT"
+        ]
+      },
+      "recipient_ciphertext": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "status": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "provider_id": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "updated_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "created_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "expires_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "access_state": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      }
+    },
+    "unique": []
   }
 }

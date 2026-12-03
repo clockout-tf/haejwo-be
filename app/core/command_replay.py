@@ -35,6 +35,10 @@ def replay(
     app: Runtime,
 ) -> object:
     id = record["result_ref"]
+    if op in {"createSupportTicket", "createOpsSupportReply"}:
+        from app.use_cases import support_flow
+
+        return support_flow.replay(u, a, op, id, p, q, app)
     if op == "startWorkflow" and id:
         row = u.owner("workflows", id, a)
         run = u.one("workflow_runs", workflow_id=row["id"], kind="initial")

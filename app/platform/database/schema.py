@@ -48,6 +48,11 @@ for name, spec in SPEC.items():
         )
     sa.Table(name, metadata, *cols, *(sa.UniqueConstraint(*u) for u in spec["unique"]))
 CHECKS = {
+    "support_tickets": ["status IN ('open','answered')"],
+    "support_messages": ["author_kind IN ('user','operator')"],
+    "support_email_deliveries": [
+        "status IN ('pending','sending','accepted','failed','unknown')"
+    ],
     "report_template_assets": [
         "asset_role IN ('markdown','docx')",
         "length(object_key) > 0 AND length(filename) > 0 AND length(media_type) > 0",
@@ -75,7 +80,7 @@ CHECKS = {
         "actor_kind IN ('operator','deployment','unauthenticated','user')",
         "outcome IN ('succeeded','denied','failed')",
         "action IN ('teams_read','team_create','team_retire','membership_set',"
-        "'usage_read','members_read','user_lookup','team_backup_export','grant','revoke')",
+        "'usage_read','members_read','user_lookup','team_backup_export','grant','revoke','support_read','support_reply')",
         "target_kind IS NULL OR target_kind IN ('team','user','grant')",
         "(target_kind IS NULL AND target_id IS NULL) OR "
         "(target_kind IS NOT NULL AND target_id IS NOT NULL)",
@@ -216,6 +221,7 @@ sa.Index(
 # ERD v1.4 §10: 최소 관계 행과 정상 행의 필수 컬럼을 구분한다.
 MINIMUM_FIELDS = {"id", "created_at", "expires_at", "access_state"}
 ACTIVE_REQUIRED = {
+    "support_tickets": "owner_id type status updated_at",
     "workflows": "owner_id start_key",
     "workflow_runs": (
         "workflow_id owner_id kind status settings_snapshot period_start "

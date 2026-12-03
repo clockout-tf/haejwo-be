@@ -16,6 +16,7 @@ from app.modules.report import RETENTION as REPORT
 from app.modules.review import RETENTION as REVIEW
 from app.modules.service_ops import RETENTION as SERVICE_OPS
 from app.modules.settings import RETENTION as SETTINGS
+from app.modules.support import RETENTION as SUPPORT
 from app.modules.transcription import RETENTION as TRANSCRIPTION
 from app.modules.workflow import RETENTION as WORKFLOW
 from app.platform.database.retention_contract import RETENTION as DATABASE
@@ -41,6 +42,7 @@ def retention_owners() -> Mapping[str, RetentionOwner]:
         REVIEW,
         DELIVERY,
         SERVICE_OPS,
+        SUPPORT,
         EVIDENCE,
         REMINDER,
         LIFECYCLE,

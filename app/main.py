@@ -41,6 +41,7 @@ from app.modules import (
     review,
     service_ops,
     settings,
+    support,
     transcription,
     workflow,
 )
@@ -78,6 +79,7 @@ from app.use_cases import (
     review_flow,
     service_ops_flow,
     settings_flow,
+    support_flow,
     transcription_flow,
     workflow_flow,
 )
@@ -94,6 +96,7 @@ MODULES = [
     delivery_flow,
     settings_flow,
     review_flow,
+    support_flow,
     service_ops_flow,
     transcription_flow,
     pc,
@@ -110,6 +113,7 @@ MODULES = [
     evidence,
     reminder,
     lifecycle,
+    support,
     service_ops,
 ]
 OPERATIONS = {
@@ -476,6 +480,9 @@ def create_app(config: Config | None = None) -> FastAPI:
                                 ]
                             }
                             if actor
+                            and success_schema
+                            and "state_version"
+                            in resolve(success_schema).get("properties", {})
                             else {}
                         ),
                     }
