@@ -30,7 +30,9 @@ def upgrade() -> None:
             "users",
             ["nickname_key"],
             unique=True,
-            postgresql_where=sa.text("status = 'active' AND nickname_key IS NOT NULL"),
+            postgresql_where=sa.text(
+                "status IN ('active', 'withdrawing') AND nickname_key IS NOT NULL"
+            ),
         )
 
 

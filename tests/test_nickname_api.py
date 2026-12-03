@@ -6,6 +6,7 @@ from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy.exc import IntegrityError
 
 from app.modules.auth import begin_withdrawal
 from app.modules.auth.service import csrf, issue_session
@@ -228,3 +229,39 @@ def test_탈퇴처리중인닉네임은보호하고_계정삭제완료후_재사
         "outsider", "PUT", "/api/v1/me/nickname", json={"nickname": "양도대상"}
     )
     assert result.status_code == 200, result.json()
+
+
+def test_탈퇴처리중인닉네임은_DB에서도_다른계정에중복할당할수없다(nicknames):
+    runtime, ids, request = nicknames
+    response = request(
+        "author", "PUT", "/api/v1/me/nickname", json={"nickname": "보호대상"}
+    )
+    assert response.status_code == 200, response.json()
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        begin_withdrawal(u, ids["author"])
+        with pytest.raises(IntegrityError), connection.begin_nested():
+            u.change(
+                "users",
+                {"id": ids["outsider"]},
+                nickname="보호대상",
+                nickname_key="보호대상",
+            )
+
+
+def test_이후닉네임을변경해도_이전멱등요청은_원래응답을반환한다(nicknames):
+    _, _, request = nicknames
+    key = str(uuid4())
+    original = {"nickname": "첫이름"}
+    first = request("author", "PUT", "/api/v1/me/nickname", key=key, json=original)
+    assert first.status_code == 200, first.json()
+    changed = request(
+        "author", "PUT", "/api/v1/me/nickname", json={"nickname": "새이름"}
+    )
+    assert changed.status_code == 200, changed.json()
+    replay = request("author", "PUT", "/api/v1/me/nickname", key=key, json=original)
+    assert replay.status_code == 200, replay.json()
+    assert replay.json()["data"] == first.json()["data"]
+    assert request("author", "GET", "/api/v1/me/nickname").json()["data"] == {
+        "nickname": "새이름"
+    }

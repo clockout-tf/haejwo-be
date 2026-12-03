@@ -202,9 +202,11 @@ sa.Index(
     users.c.nickname_key,
     unique=True,
     postgresql_where=sa.and_(
-        users.c.status == "active", users.c.nickname_key.is_not(None)
+        users.c.status.in_(["active", "withdrawing"]), users.c.nickname_key.is_not(None)
     ),
-    sqlite_where=sa.and_(users.c.status == "active", users.c.nickname_key.is_not(None)),
+    sqlite_where=sa.and_(
+        users.c.status.in_(["active", "withdrawing"]), users.c.nickname_key.is_not(None)
+    ),
 )
 sa.Index(
     "uq_report_templates_public_version",

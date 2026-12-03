@@ -53,7 +53,7 @@ def replay(
     if op in {"reserveUpload", "uploadContent"} and id:
         return upload_dto(u.owner("upload_reservations", id, a))
     if op == "updateMyNickname":
-        return {"nickname": u.get("users", a)["nickname"]}
+        return {"nickname": auth.normalize_nickname(b["nickname"])[0]}
     if (
         op
         in {"startRecording", "putAudioChunk", "finishRecording", "interruptRecording"}

@@ -10,6 +10,7 @@ from app.modules.auth.credentials import (
     same_credential,
 )
 from app.modules.auth.nicknames import OPERATIONS as NICKNAME_OPERATIONS
+from app.modules.auth.nicknames import normalize_nickname
 from app.modules.auth.oauth import (
     callback as complete_oauth_callback,
 )
@@ -91,6 +92,7 @@ __all__ = [
     "RETENTION",
     "begin_withdrawal",
     "OPERATIONS",
+    "normalize_nickname",
     "SCOPES",
     "same_credential",
     "credential_guard",
