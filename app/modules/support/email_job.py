@@ -15,8 +15,8 @@ class EmailSnapshot(NamedTuple):
     body: str
 
 
-def email_snapshot(u: UnitOfWork, job: dict, *, lock: bool = False) -> EmailSnapshot:
-    delivery = u.get("support_email_deliveries", job["target_id"], lock=lock)
+def email_snapshot(u: UnitOfWork, job: dict) -> EmailSnapshot:
+    delivery = u.get("support_email_deliveries", job["target_id"])
     message = u.get("support_messages", delivery["message_id"])
     ticket = u.get("support_tickets", message["ticket_id"])
     require(
@@ -37,7 +37,10 @@ def email_snapshot(u: UnitOfWork, job: dict, *, lock: bool = False) -> EmailSnap
 
 
 def mark_sending(u: UnitOfWork, job: dict, expected: EmailSnapshot) -> None:
-    require(email_snapshot(u, job, lock=True) == expected, "INVALID_STATE")
+    u.get("support_email_deliveries", job["target_id"], lock=True)
+    # 잠금을 기다리는 사이 문의와 발송 정보가 만료될 수 있다.
+    u.timestamp = u.clock()
+    require(email_snapshot(u, job) == expected, "INVALID_STATE")
     u.change("support_email_deliveries", {"id": expected.delivery_id}, status="sending")
 
 

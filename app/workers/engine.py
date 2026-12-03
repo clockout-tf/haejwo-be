@@ -217,6 +217,7 @@ def _execute_claimed(runtime, j, before_claim):
                 u = UnitOfWork(conn)
                 live_job(u, j)
                 mark_sending(u, j, snapshot)
+                live_job(u, j)
                 record_external_effect_start(u, j["attempt_id"])
             started = True
             with renewal(runtime, j):

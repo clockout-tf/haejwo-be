@@ -5,6 +5,7 @@ from datetime import timedelta
 from threading import Event
 from time import monotonic
 
+import pytest
 import sqlalchemy as sa
 from fastapi.testclient import TestClient
 
@@ -384,6 +385,98 @@ def test_답변발송을준비하는동안_문의가만료되면_외부발송을
         assert u.one("support_messages", id=reply["id"], live=False) is None
         assert u.one("support_email_deliveries", id=delivery["id"], live=False) is None
         assert u.one("jobs", id=job["id"], live=False) is None
+
+
+@pytest.mark.parametrize("locked_resource", ["user", "delivery"])
+def test_발송확정잠금을기다리는동안_문의가만료되면_발송하지않는다(
+    ops_case, locked_resource
+):
+    runtime, ids, ticket_id, _ = _ticket_with_reply(ops_case)
+    token_requested, resume = Event(), Event()
+
+    class MailAdapter:
+        def __init__(self) -> None:
+            self.sent = 0
+
+        def access_token(self) -> str:
+            token_requested.set()
+            if not resume.wait(timeout=10):
+                raise TimeoutError("발송 준비 대기 시간 초과")
+            return "test-token"
+
+        def send(self, token: str, recipient: str, body: str) -> str:
+            self.sent += 1
+            return "test-message-id"
+
+    runtime.support_gmail = mail = MailAdapter()
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        reply = u.one("support_messages", ticket_id=ticket_id, author_kind="operator")
+        delivery = u.one("support_email_deliveries", message_id=reply["id"])
+        job = u.one("jobs", kind="send_support_email", target_id=delivery["id"])
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        future = pool.submit(execute, runtime, job["id"])
+        try:
+            assert token_requested.wait(timeout=5)
+            with runtime.engine.begin() as connection:
+                u = UnitOfWork(connection)
+                if locked_resource == "user":
+                    u.lock_users(ids["one"])
+                else:
+                    u.get("support_email_deliveries", delivery["id"], lock=True)
+                blocker = connection.execute(
+                    sa.text("SELECT pg_backend_pid()")
+                ).scalar_one()
+                expires_at = connection.execute(
+                    sa.text("SELECT clock_timestamp() + interval '3 seconds'")
+                ).scalar_one()
+                u.change("support_tickets", {"id": ticket_id}, expires_at=expires_at)
+                u.change(
+                    "support_messages", {"ticket_id": ticket_id}, expires_at=expires_at
+                )
+                u.change(
+                    "support_email_deliveries",
+                    {"id": delivery["id"]},
+                    expires_at=expires_at,
+                )
+                resume.set()
+                deadline = monotonic() + 2
+                blocked = False
+                while monotonic() < deadline:
+                    with runtime.engine.connect() as other:
+                        blocked = other.execute(
+                            sa.text(
+                                "SELECT EXISTS (SELECT 1 FROM pg_stat_activity "
+                                "WHERE :blocker = ANY(pg_blocking_pids(pid)))"
+                            ),
+                            {"blocker": blocker},
+                        ).scalar_one()
+                    if blocked:
+                        break
+                    Event().wait(0.01)
+                assert blocked
+                assert (
+                    connection.execute(
+                        sa.select(sa.func.clock_timestamp())
+                    ).scalar_one()
+                    < expires_at
+                )
+                connection.execute(
+                    sa.text(
+                        "SELECT pg_sleep(GREATEST(EXTRACT(EPOCH FROM "
+                        "(:deadline - clock_timestamp())), 0) + 0.05)"
+                    ),
+                    {"deadline": expires_at},
+                )
+        finally:
+            resume.set()
+        assert not future.result(timeout=10)
+    assert mail.sent == 0
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        attempt = u.one("job_attempts", job_id=job["id"], live=False)
+        assert attempt["effect_started_at"] is None
 
 
 def test_답변발송을준비하는동안_탈퇴가확정되면_외부발송을차단한다(ops_case):
