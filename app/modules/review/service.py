@@ -3,7 +3,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from app.core.contracts import SCHEMAS, digest, dto, page, validate
-from app.core.exceptions import require
+from app.core.exceptions import AppError, require
 from app.modules.auth import (
     active_user_by_id,
     user_by_email,
@@ -24,6 +24,7 @@ from app.modules.report import (
     require_confirmed_template_fields,
     revision_by_id,
     revision_dto,
+    revisions_for_owner,
     revisions_for_report,
     validate_followup_keys,
 )
@@ -430,8 +431,6 @@ def request_review(
 
 
 def pending_reviews_for_user(u: UnitOfWork, user_id: str) -> list[dict]:
-    from app.core.exceptions import AppError
-
     result = []
     for r in u.rows("review_requests", reviewer_id=user_id, status="pending"):
         if not u.one(
@@ -449,7 +448,28 @@ def pending_reviews_for_user(u: UnitOfWork, user_id: str) -> list[dict]:
 def list_reviews(
     u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime
 ) -> dict:
-    return page(pending_reviews_for_user(u, a), q)
+    status = q.get("status", "pending")
+    if q.get("scope", "assigned") == "owned":
+        candidates = [
+            row
+            for revision in revisions_for_owner(u, a)
+            for row in u.rows(
+                "review_requests", revision_id=revision["id"], status=status
+            )
+        ]
+    else:
+        candidates = u.rows("review_requests", reviewer_id=a, status=status)
+
+    result = []
+    for row in candidates:
+        try:
+            checked, _, _ = review_access(u, row["id"], a)
+            if checked["status"] == status:
+                result.append(summary(u, checked))
+        except AppError as exc:
+            if exc.status != 404:
+                raise
+    return page(result, q)
 
 
 def get_review(u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime) -> dict:

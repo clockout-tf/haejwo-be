@@ -10,13 +10,26 @@ from app.platform.storage.files import LocalStorage, S3Storage
 COMMAND_KEY = ContextVar("command_key", default="")
 
 
-class Runtime:
+class ApiRuntime:
+    """회원 API와 운영 API가 공통으로 사용하는 DB 및 관측성 연결."""
+
     def __init__(self, config: Config):
         config.validate_runtime()
         self.config = config
         self.engine = create_engine(config.database_url)
         self.telemetry = Telemetry(config)
         bind_database_observability(self.engine, lambda: self.telemetry)
+
+    @property
+    def command_key(self) -> str:
+        return COMMAND_KEY.get()
+
+
+class Runtime(ApiRuntime):
+    """회원 업무를 처리하는 외부 연동과 자료 저장소."""
+
+    def __init__(self, config: Config):
+        super().__init__(config)
         if config.use_test_adapters:
             from app.platform.google_adapter import GoogleAdapter
             from tests.fixtures.adapters import TestAdapters
@@ -47,7 +60,3 @@ class Runtime:
 
             self.search = DocumentIndex(config.elasticsearch_url)
         self.renderer = PdfRenderer(config.pdf_font_regular, config.pdf_font_bold)
-
-    @property
-    def command_key(self) -> str:
-        return COMMAND_KEY.get()

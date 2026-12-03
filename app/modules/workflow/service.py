@@ -822,7 +822,27 @@ def end_run(u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime) -> d
 
 
 def job_dto(row: dict) -> dict:
-    return dto("Job", row, error=row["error_info"])
+    error_code = row["error_code"]
+    error = row["error_info"]
+    if row["status"] == "unknown":
+        error_code = error_code or (error or {}).get("code") or "RESULT_UNKNOWN"
+        if not error or error.get("code") != error_code:
+            error = {
+                **(
+                    error
+                    or AppError(
+                        error_code,
+                        409,
+                        "외부 결과가 불명확합니다.",
+                        stage="storage",
+                        external_result="unknown",
+                    ).info
+                ),
+                "code": error_code,
+            }
+            if not error.get("message"):
+                error["message"] = "외부 결과가 불명확합니다."
+    return dto("Job", row, error_code=error_code, error=error)
 
 
 def get_job(u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime) -> dict:

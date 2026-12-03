@@ -8,7 +8,13 @@ from fastapi.responses import JSONResponse
 
 from app.core.config import Config
 from app.core.exceptions import require
-from app.modules.auth import active_user_by_email, issue_session, revoke_session
+from app.core.surface import ApiSurface
+from app.modules.auth import (
+    active_user_by_email,
+    issue_session,
+    require_service_admin,
+    revoke_session,
+)
 from app.platform.database.store import UnitOfWork
 
 
@@ -49,12 +55,16 @@ def create_test_router(config: Config) -> APIRouter:
             u = UnitOfWork(conn)
             user = active_user_by_email(u, email)
             require(user and email.endswith("@example.test"), "RESOURCE_NOT_FOUND", 404)
-            previous = request.cookies.get("haejwo_session")
+            if config.api_surface is ApiSurface.OPERATOR:
+                require_service_admin(u, user["id"], lock=True)
+            previous = config.api_surface.session_token(
+                request.cookies, test_mode=config.app_env == "test"
+            )
             revoke_session(u, previous)
-            token = issue_session(u, user["id"])
+            token = issue_session(u, user["id"], surface=config.api_surface)
         response = JSONResponse({"user_id": user["id"]})
         response.set_cookie(
-            "haejwo_session",
+            config.session_cookie_name,
             token,
             httponly=True,
             secure=config.cookie_secure,

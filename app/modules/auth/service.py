@@ -9,6 +9,7 @@ import sqlalchemy as sa
 
 from app.core.contracts import dto
 from app.core.exceptions import AppError, require
+from app.core.surface import OPERATOR_TOKEN_PREFIX, ApiSurface
 from app.platform.database.store import UnitOfWork, utc
 
 SCOPES = {
@@ -85,8 +86,12 @@ def token_digest(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
 
-def issue_session(u: UnitOfWork, user_id: str) -> str:
+def issue_session(
+    u: UnitOfWork, user_id: str, *, surface: ApiSurface = ApiSurface.MEMBER
+) -> str:
     token = secrets.token_urlsafe(32)
+    if surface is ApiSurface.OPERATOR:
+        token = OPERATOR_TOKEN_PREFIX + token
     u.add(
         "sessions",
         user_id=user_id,
