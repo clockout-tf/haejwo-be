@@ -284,7 +284,7 @@ def _process_one(runtime, conn, id: str) -> None:
     except AppError as error:
         result = "unconfirmed"
         retry = error.info["retryable"]
-        delay = getattr(error, "retry_after_seconds", 0)
+        delay = error.retry_after_seconds or 0
     except Exception:
         result = "unconfirmed"
         retry = True

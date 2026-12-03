@@ -994,6 +994,17 @@ def test_http_탈퇴_미리보기와_팀_백업이_실제_계약을_따른다(da
     assert forbidden.status_code == 403
     assert forbidden.json()["error"]["code"] == "CSRF_INVALID"
     validate(SCHEMAS["ErrorResponse"], forbidden.json())
+    missing_key = client.post(
+        "/api/v1/deletions/preview",
+        headers={
+            "Origin": "http://testserver",
+            "X-CSRF-Token": csrf(config.session_secret, token),
+        },
+        json={"target_kind": "account", "target_id": user["id"], "scope": "account"},
+    )
+    assert missing_key.status_code == 422
+    assert missing_key.json()["error"]["code"] == "VALIDATION_ERROR"
+    validate(SCHEMAS["ErrorResponse"], missing_key.json())
     preview = client.post(
         "/api/v1/deletions/preview",
         headers=headers,
@@ -1088,6 +1099,33 @@ def test_http_탈퇴_미리보기와_팀_백업이_실제_계약을_따른다(da
             u.one("team_purge_tasks", org_id=org["id"], live=False)["status"]
             == "pending"
         )
+
+
+def test_http_계정_전환_기대값_불일치는_공통_401_응답을_반환한다(database):
+    config = Config(
+        _env_file=None,
+        app_env="test",
+        origin="http://testserver",
+        session_secret="test-secret",
+    )
+    app = create_app(config)
+    app.state.runtime = SimpleNamespace(
+        engine=database, config=config, telemetry=Telemetry(config)
+    )
+    with database.begin() as connection:
+        u = UnitOfWork(connection)
+        user, _ = add_user(u, admin=True)
+        token = issue_session(u, user["id"])
+
+    client = TestClient(app)
+    client.cookies.set("haejwo_session", token)
+    response = client.get("/api/v1/me", headers={"X-Haejwo-User": str(uuid4())})
+
+    assert response.status_code == 401
+    assert response.json()["error"]["code"] == "SESSION_EXPIRED"
+    assert response.json()["error"]["request_id"] == response.headers["X-Request-ID"]
+    assert response.headers["Cache-Control"] == "no-store"
+    validate(SCHEMAS["ErrorResponse"], response.json())
 
 
 def test_http_일반_회원_탈퇴_미리보기는_빈_팀_목록을_반환한다(database):

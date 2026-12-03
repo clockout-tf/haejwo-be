@@ -360,7 +360,12 @@ def get_template(
 def list_sources(
     u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime
 ) -> dict:
-    return page([dto("Source", r) for r in u.rows("sources", user_id=a)], q)
+    visible_sources = [
+        dto("Source", source)
+        for source in sources_for_user(u, a)
+        if source["kind"] != "drive" or source["status"] != "disconnected"
+    ]
+    return page(visible_sources, q)
 
 
 def source_integration(u: UnitOfWork, actor: str, body: dict) -> dict:
