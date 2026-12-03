@@ -25,6 +25,7 @@ from app.use_cases.delivery_flow import confirm as confirm_receipt
 from app.use_cases.delivery_flow import finalize_send
 from app.use_cases.review_flow import approve as approve_report
 from tests.fixtures.pdf_fonts import nanum_font_paths
+from tests.fixtures.template_assets import seed_template_assets
 
 
 def test_한글_표_다페이지_pdf는_a4와_각_페이지_작성자를_포함한다():
@@ -181,6 +182,7 @@ def test_postgresql_검토_승인_pdf는_전달_시_같은_바이트를_사용�
             encrypted_credentials={"fixture": True},
             status="active",
         )
+        template_id = seed_template_assets(u, storage)
         u.add("workflows", id=workflow_id, owner_id=owner_id, start_key=str(uuid4()))
         u.add(
             "workflow_runs",
@@ -190,6 +192,7 @@ def test_postgresql_검토_승인_pdf는_전달_시_같은_바이트를_사용�
             kind="manual",
             status="editing",
             settings_snapshot={"reviewer_id": reviewer_id},
+            template_id=template_id,
             period_start=datetime(2026, 1, 1, tzinfo=timezone.utc),
             period_end=datetime(2026, 1, 2, tzinfo=timezone.utc),
             state_version=1,
@@ -307,6 +310,7 @@ def test_postgresql_검토_승인_pdf는_전달_시_같은_바이트를_사용�
             run_id=run_id,
             version_no=1,
             title="승인된 보고서",
+            template_id=template_id,
             body=body,
             source_refs=[],
             delivery_config=config,
@@ -347,6 +351,12 @@ def test_postgresql_검토_승인_pdf는_전달_시_같은_바이트를_사용�
             app,
         )
         approval = u.one("approvals", review_request_id=review_summary["id"])
+        for original in u.rows("report_template_assets", template_id=template_id):
+            storage.delete(original["object_key"])
+        assert report.prepare_job(u, {"target_id": revision_id}, app) == revision_id
+        assert {
+            row["id"] for row in u.rows("report_outputs", revision_id=revision_id)
+        } == set(output_ids)
         full_output = u.one(
             "report_outputs", revision_id=revision_id, audience_key="full"
         )

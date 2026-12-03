@@ -10,6 +10,7 @@ RETENTION = RetentionOwner(
             "channel_destinations",
             "devices",
             "report_templates",
+            "report_template_assets",
             "settings_change_records",
             "sources",
             "user_settings",

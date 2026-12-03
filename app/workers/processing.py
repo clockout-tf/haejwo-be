@@ -10,6 +10,7 @@ from app.bootstrap import Runtime
 from app.core.contracts import digest
 from app.core.exceptions import require
 from app.modules import document, report, settings, workflow
+from app.modules.settings import template_asset_snapshot
 from app.modules.transcription import (
     audio_snapshot,
     fixed_dictionary,
@@ -42,7 +43,7 @@ def prepare_call(
         require(run["status"] == "generating")
         snapshot = run["generation_input_snapshot"]
         require(digest(snapshot) == digest(j["input_ref"]), "INVALID_STATE")
-        template = settings.template_by_id(u, snapshot["template_id"])
+        template = settings.template_by_id(u, snapshot["template_id"], run["owner_id"])
         require(
             template["version"] == snapshot["template_version"]
             and digest(template["schema"]) == snapshot["template_digest"],
@@ -58,6 +59,9 @@ def prepare_call(
         return {
             "sources": report.sources(u, run),
             "template": template["schema"],
+            "template_assets": template_asset_snapshot(
+                u, template["id"], run["owner_id"]
+            ),
             "snapshot": snapshot,
         }
     if kind == "check_report":

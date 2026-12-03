@@ -197,21 +197,42 @@ def time_value(s: str) -> datetime:
     return datetime.fromisoformat(s.replace("Z", "+00:00"))
 
 
-def template_if_enabled(u: UnitOfWork, template_id: str) -> dict | None:
-    """활성 상태인 보고서 양식을 반환한다."""
-    return u.one("report_templates", id=template_id, enabled=True)
+def template_if_enabled(u: UnitOfWork, template_id: str, owner_id: str) -> dict | None:
+    """사용자가 선택할 수 있는 활성 공용 또는 본인 양식을 반환한다."""
+    template = u.one("report_templates", id=template_id, enabled=True)
+    if template and template["owner_id"] in {None, owner_id}:
+        return template
+    return None
 
 
-def template_by_id(u: UnitOfWork, template_id: str) -> dict:
-    """보고서 양식 원본 행을 조회한다."""
-    return u.get("report_templates", template_id)
+def template_by_id(u: UnitOfWork, template_id: str, owner_id: str) -> dict:
+    """사용자가 접근할 수 있는 보고서 양식 원본 행을 조회한다."""
+    template = u.one("report_templates", id=template_id)
+    require(
+        template is not None and template["owner_id"] in {None, owner_id},
+        "RESOURCE_NOT_FOUND",
+        404,
+    )
+    return template
 
 
-def enabled_templates(u: UnitOfWork) -> list[dict]:
-    return [
-        dto("Template", row, title=row["schema"].get("title", row["template_key"]))
-        for row in u.rows("report_templates", enabled=True)
+def _template_response(row: dict) -> dict:
+    public_schema = row["schema"].copy()
+    public_schema.pop("x-docx-mapping", None)
+    return dto(
+        "Template",
+        row,
+        schema=public_schema,
+        title=public_schema.get("title", row["template_key"]),
+    )
+
+
+def enabled_templates(u: UnitOfWork, owner_id: str) -> list[dict]:
+    rows = [
+        *u.rows("report_templates", enabled=True, owner_id=None),
+        *u.rows("report_templates", enabled=True, owner_id=owner_id),
     ]
+    return [_template_response(row) for row in rows]
 
 
 def get_settings(
@@ -231,6 +252,13 @@ def update_settings(
     values = {k: v for k, v in b.items() if k != "expected_settings_version"}
     if "timezone" in values:
         tz(values["timezone"])
+    if defaults := values.get("defaults"):
+        template_id = defaults.get("template_id")
+        require(
+            not template_id or template_if_enabled(u, template_id, a) is not None,
+            "RESOURCE_NOT_FOUND",
+            404,
+        )
     _change_settings(u, a, old, **values)
     return get_settings(u, a, b, p, q, app)
 
@@ -362,11 +390,13 @@ def register_template(
         )
         section_ids.append(identifier)
     lock_object(u, "template:" + template_key)
-    versions = u.rows("report_templates", template_key=template_key, lock=True)
+    versions = u.rows(
+        "report_templates", template_key=template_key, owner_id=None, lock=True
+    )
     existing = next((row for row in versions if row["version"] == version), None)
     if existing:
         require(existing["schema"] == schema, "IDEMPOTENCY_CONFLICT", 409)
-        return dto("Template", existing, title=schema["title"])
+        return _template_response(existing)
     require(
         not versions or version > max(row["version"] for row in versions),
         "INVALID_STATE",
@@ -375,19 +405,20 @@ def register_template(
     row = u.add(
         "report_templates",
         template_key=template_key,
+        owner_id=None,
         version=version,
         schema=schema,
         enabled=True,
     )
-    return dto("Template", row, title=schema["title"])
+    return _template_response(row)
 
 
 def get_template(
     u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime
 ) -> dict:
-    row = u.get("report_templates", p["template_id"])
+    row = template_by_id(u, p["template_id"], a)
     require(row["enabled"], "RESOURCE_NOT_FOUND", 404)
-    return dto("Template", row, title=row["schema"].get("title", row["template_key"]))
+    return _template_response(row)
 
 
 def list_sources(

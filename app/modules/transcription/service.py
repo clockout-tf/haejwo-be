@@ -168,7 +168,7 @@ def chunk(
 def dictionary_for_run(u: UnitOfWork, run: dict) -> str | None:
     """One version can be recorded by the existing contract; never guess an \
 ambiguous scope."""
-    template = template_by_id(u, run["template_id"])
+    template = template_by_id(u, run["template_id"], run["owner_id"])
     exact, general = [], []
     for member in active_memberships_for_user(u, run["owner_id"]):
         for dictionary in u.rows("dictionaries", org_id=member["org_id"]):

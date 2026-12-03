@@ -41,6 +41,7 @@ from app.use_cases import (
 from app.use_cases.review_flow import commit_edit
 from app.workers.engine import execute
 from tests.fixtures.pdf_fonts import nanum_font_paths
+from tests.fixtures.template_assets import seed_template_assets
 
 
 class _TestRenderer:
@@ -49,7 +50,7 @@ class _TestRenderer:
         return f"rendered:{title}:{section_text}:{author}".encode()
 
 
-def _seed_report(engine, *, create_review=True):
+def _seed_report(engine, *, create_review=True, storage=None):
     owner_id, reviewer_id = str(uuid4()), str(uuid4())
     workflow_id, run_id, report_id, revision_id = (str(uuid4()) for _ in range(4))
     body = {
@@ -98,6 +99,7 @@ def _seed_report(engine, *, create_review=True):
                 state_version=0,
             )
         initialize(u, owner_id)
+        template_id = seed_template_assets(u, storage) if storage is not None else None
         u.add(
             "workflows",
             id=workflow_id,
@@ -112,6 +114,7 @@ def _seed_report(engine, *, create_review=True):
             kind="manual",
             status="editing",
             settings_snapshot={},
+            template_id=template_id,
             period_start=u.timestamp,
             period_end=u.timestamp + timedelta(days=365),
             state_version=1,
@@ -133,6 +136,7 @@ def _seed_report(engine, *, create_review=True):
             report_id=report_id,
             run_id=run_id,
             version_no=1,
+            template_id=template_id,
             title="임시 보고서",
             body=body,
             source_refs=[],
@@ -318,7 +322,7 @@ def _runtime(tmp_path, database_url):
 def review_http_case(postgres_database_url, tmp_path):
     runtime = _runtime(tmp_path / "objects", postgres_database_url)
     metadata.create_all(runtime.engine)
-    seeded = _seed_report(runtime.engine, create_review=False)
+    seeded = _seed_report(runtime.engine, create_review=False, storage=runtime.storage)
     with runtime.engine.begin() as connection:
         u = UnitOfWork(connection)
         report.prepare_job(u, {"target_id": seeded["revision_id"]}, runtime)
@@ -470,6 +474,34 @@ def test_승인_http는_고정_pdf를_한_번만_자동_전달한다(review_http
     data = attachment.get_payload(decode=True)
     assert sha256(data).hexdigest() == delivered_pdf["frozen_sha256"]
     assert len(data) == delivered_pdf["frozen_size"]
+
+
+def test_원본이_없는_기존_양식은_정식_본문을_보존하고_신규_출력을_거절한다(
+    postgres_database_url, tmp_path
+):
+    runtime = _runtime(tmp_path, postgres_database_url)
+    metadata.create_all(runtime.engine)
+    try:
+        seeded = _seed_report(runtime.engine, create_review=False)
+        with runtime.engine.begin() as connection:
+            u = UnitOfWork(connection)
+            legacy = u.add(
+                "report_templates",
+                template_key="legacy-report",
+                version=1,
+                schema={"title": "기존 양식", "sections": ["summary"]},
+                enabled=True,
+            )
+            revision_id = seeded["revision_id"]
+            u.change("report_revisions", {"id": revision_id}, template_id=legacy["id"])
+            with pytest.raises(AppError) as blocked:
+                report.prepare_job(u, {"target_id": revision_id}, runtime)
+            assert blocked.value.info["code"] == "INVALID_STATE"
+            assert u.get("report_revisions", revision_id)["body"] == seeded["body"]
+            assert u.rows("report_outputs", revision_id=revision_id) == []
+    finally:
+        runtime.telemetry.shutdown()
+        runtime.engine.dispose()
 
 
 def _draft(text, seeded):
@@ -929,9 +961,9 @@ def test_postgresql_수정후_새_출력으로_새_버전_검토요청을_완료
 ):
     engine = sa.create_engine(postgres_database_url)
     metadata.create_all(engine)
-    seeded = _seed_report(engine)
-    saved = _dirty_draft(engine, seeded)
     app = SimpleNamespace(renderer=_TestRenderer(), storage=LocalStorage(tmp_path))
+    seeded = _seed_report(engine, storage=app.storage)
+    saved = _dirty_draft(engine, seeded)
 
     with engine.begin() as connection:
         u = UnitOfWork(connection)
@@ -1214,7 +1246,7 @@ def test_postgresql_승인이_먼저_끝난_편집경합은_선택에_따라_슬
 ):
     runtime = _runtime(tmp_path, postgres_database_url)
     metadata.create_all(runtime.engine)
-    seeded = _seed_report(runtime.engine, create_review=False)
+    seeded = _seed_report(runtime.engine, create_review=False, storage=runtime.storage)
     with runtime.engine.begin() as connection:
         u = UnitOfWork(connection)
         report.prepare_job(u, {"target_id": seeded["revision_id"]}, runtime)

@@ -490,7 +490,7 @@ def import_backup(
     require(not other or other["id"] == data["report_id"], "BACKUP_CONFLICT")
     from app.modules.settings import template_if_enabled
 
-    template = template_if_enabled(u, template_id)
+    template = template_if_enabled(u, template_id, a)
     # 과거 양식이 더 이상 존재하지 않으면 내용 재등록은 가능하지만 검토·재생성에는 사용할 수 없다.
     template_id = template["id"] if template else None
     try:

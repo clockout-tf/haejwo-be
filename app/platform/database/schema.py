@@ -48,6 +48,15 @@ for name, spec in SPEC.items():
         )
     sa.Table(name, metadata, *cols, *(sa.UniqueConstraint(*u) for u in spec["unique"]))
 CHECKS = {
+    "report_template_assets": [
+        "asset_role IN ('markdown','docx')",
+        "length(object_key) > 0 AND length(filename) > 0 AND length(media_type) > 0",
+        "(asset_role = 'markdown' AND media_type = 'text/markdown') OR "
+        "(asset_role = 'docx' AND media_type = "
+        "'application/vnd.openxmlformats-officedocument.wordprocessingml.document')",
+        "sha256 ~ '^[0-9a-f]{64}$'",
+        "size_bytes > 0",
+    ],
     "service_operator_grants": ["revoked_at IS NULL OR revoked_at >= granted_at"],
     "organizations": [
         "revision >= 1",
@@ -184,6 +193,25 @@ for name, table in metadata.tables.items():
     for col in table.c:
         if col.foreign_keys and not col.primary_key:
             sa.Index(f"ix_{name}_{col.name}", col)
+
+report_templates = metadata.tables["report_templates"]
+sa.Index(
+    "uq_report_templates_public_version",
+    report_templates.c.template_key,
+    report_templates.c.version,
+    unique=True,
+    postgresql_where=report_templates.c.owner_id.is_(None),
+    sqlite_where=report_templates.c.owner_id.is_(None),
+)
+sa.Index(
+    "uq_report_templates_owner_version",
+    report_templates.c.owner_id,
+    report_templates.c.template_key,
+    report_templates.c.version,
+    unique=True,
+    postgresql_where=report_templates.c.owner_id.is_not(None),
+    sqlite_where=report_templates.c.owner_id.is_not(None),
+)
 
 # ERD v1.4 §10: 최소 관계 행과 정상 행의 필수 컬럼을 구분한다.
 MINIMUM_FIELDS = {"id", "created_at", "expires_at", "access_state"}
