@@ -5,6 +5,8 @@ from typing import Literal, Self
 from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from app.core.surface import ApiSurface
+
 
 class Config(BaseSettings):
     model_config = SettingsConfigDict(
@@ -13,6 +15,7 @@ class Config(BaseSettings):
         extra="ignore",
         hide_input_in_errors=True,
     )
+    api_surface: ApiSurface = ApiSurface.MEMBER
     app_env: Literal["test", "development", "staging", "production"] = "production"
     database_url: str = Field(
         default="postgresql+psycopg://haejwo:haejwo@postgres:5432/haejwo",
@@ -31,6 +34,7 @@ class Config(BaseSettings):
     aws_region: str = "ap-northeast-2"
     public_mascot_url: str = ""
     otel_exporter_otlp_endpoint: str = ""
+    member_origin: str = ""
     origin: str = "http://localhost:8000"
     session_secret: str = Field(default="", repr=False)
     google_client_id: str = Field(default="", repr=False)
@@ -121,6 +125,16 @@ class Config(BaseSettings):
                 or self.origin.endswith("/")
             ):
                 raise RuntimeError("운영 ORIGIN은 경로 없는 HTTPS 주소여야 합니다")
+            if self.api_surface is ApiSurface.OPERATOR:
+                member = urlsplit(self.member_origin)
+                if (
+                    member.scheme != "https"
+                    or not member.hostname
+                    or member.hostname == origin.hostname
+                ):
+                    raise RuntimeError(
+                        "운영 콘솔에는 회원 앱과 다른 HTTPS 호스트가 필요합니다"
+                    )
             db = make_url(self.database_url)
             if (
                 db.get_backend_name() != "postgresql"
@@ -138,7 +152,9 @@ class Config(BaseSettings):
             ):
                 raise RuntimeError("운영 Redis는 TLS가 필요합니다")
             search = urlsplit(self.elasticsearch_url)
-            if search.scheme != "https" or not search.hostname:
+            if self.api_surface is ApiSurface.MEMBER and (
+                search.scheme != "https" or not search.hostname
+            ):
                 raise RuntimeError("운영 Elasticsearch는 HTTPS가 필요합니다")
             if not self.google_client_id or not self.google_client_secret:
                 raise RuntimeError("운영 Google OAuth 설정이 필요합니다")
