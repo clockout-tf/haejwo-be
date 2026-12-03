@@ -3,8 +3,8 @@
 import sqlalchemy as sa
 from alembic import op
 
-revision = "0015_personal_template_files"
-down_revision = "0014_report_template_ownership"
+revision = "0016_personal_template_files"
+down_revision = "0015_user_nicknames"
 branch_labels = None
 depends_on = None
 

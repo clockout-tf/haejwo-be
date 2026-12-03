@@ -4,6 +4,7 @@ import importlib.util
 import sys
 from datetime import timedelta
 from pathlib import Path
+from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
@@ -13,7 +14,7 @@ from alembic.config import Config as AlembicConfig
 
 from app.core.exceptions import AppError
 from app.modules.auth import begin_withdrawal
-from app.modules.lifecycle.purge import withdraw
+from app.modules.lifecycle.purge import expire_due, withdraw
 from app.modules.settings.template_assets import (
     TEMPLATE_ASSETS,
     template_asset_snapshot,
@@ -22,7 +23,12 @@ from app.modules.settings.template_assets import (
 from app.platform.database import store
 from app.platform.database.schema import metadata
 from app.platform.database.store import UnitOfWork, create_engine
-from app.platform.storage.files import LocalStorage, create_ref, sha
+from app.platform.storage.files import (
+    LocalStorage,
+    create_ref,
+    purge_pending_blobs,
+    sha,
+)
 from tests.test_service_operator_migration import (
     _assert_postgres_constraints_and_indexes,
 )
@@ -122,6 +128,79 @@ def test_공유바이트를사용하는다른소유자의양식은_계정탈퇴�
         engine.dispose()
 
 
+def test_개인양식원본의_90일만료는_용량을회수하고_다른소유자원본을보존한다(
+    postgres_database_url, tmp_path
+):
+    engine = create_engine(postgres_database_url)
+    metadata.create_all(engine)
+    storage = LocalStorage(tmp_path)
+    runtime = SimpleNamespace(engine=engine, storage=storage)
+    originals = {"markdown": b"shared guide", "docx": b"shared document"}
+    try:
+        with engine.begin() as connection:
+            u = UnitOfWork(connection)
+            first, second = _add_user(u), _add_user(u)
+            now = u.timestamp
+            u.timestamp = now - timedelta(days=91)
+            first_template = _add_template(u, "personal_report", owner_id=first)
+            first_refs = _attach_originals(u, storage, first, first_template, originals)
+            u.timestamp = now
+            second_template = _add_template(u, "personal_report", owner_id=second)
+            second_refs = _attach_originals(
+                u, storage, second, second_template, originals
+            )
+            assert all(
+                first_refs[role]["blob_id"] == second_refs[role]["blob_id"]
+                for role in originals
+            )
+            assert u.one("storage_usage", owner_id=first)["used_bytes"] == sum(
+                len(data) for data in originals.values()
+            )
+
+        with engine.begin() as connection:
+            u = UnitOfWork(connection)
+            expire_due(u, runtime)
+
+        with engine.begin() as connection:
+            u = UnitOfWork(connection)
+            assert not u.rows(
+                "report_template_assets", template_id=first_template["id"]
+            )
+            assert all(
+                u.one("file_refs", id=ref["id"], live=False) is None
+                for ref in first_refs.values()
+            )
+            assert u.one("storage_usage", owner_id=first)["used_bytes"] == 0
+            assert u.one("storage_usage", owner_id=second)["used_bytes"] == sum(
+                len(data) for data in originals.values()
+            )
+            assert (
+                verify_template_assets(
+                    storage, template_asset_snapshot(u, second_template["id"], second)
+                )
+                == originals
+            )
+            with pytest.raises(AppError):
+                verify_template_assets(
+                    storage, template_asset_snapshot(u, first_template["id"], first)
+                )
+        assert purge_pending_blobs(runtime)
+        with engine.begin() as connection:
+            u = UnitOfWork(connection)
+            assert all(
+                u.get("file_blobs", ref["blob_id"])["state"] == "available"
+                for ref in second_refs.values()
+            )
+            assert (
+                verify_template_assets(
+                    storage, template_asset_snapshot(u, second_template["id"], second)
+                )
+                == originals
+            )
+    finally:
+        engine.dispose()
+
+
 def test_타인의파일참조와_만료된원본은_개인양식에서읽지못한다(
     postgres_database_url, tmp_path
 ):
@@ -209,7 +288,7 @@ def test_기존양식마이그레이션은_공용원본을유지하고_개인파
                 ),
                 {"id": asset_id, "template_id": template_id, "digest": "a" * 64},
             )
-        command.upgrade(AlembicConfig("alembic.ini"), "0015_personal_template_files")
+        command.upgrade(AlembicConfig("alembic.ini"), "0016_personal_template_files")
         _assert_postgres_constraints_and_indexes(engine)
         inspector = sa.inspect(engine)
         columns = {

@@ -310,10 +310,13 @@ def expire_due(u: UnitOfWork, runtime: Any) -> None:
             for edit in expiring_edit_sessions(u, table, row["id"]):
                 selected[identity(u, "edit_sessions", edit)] = edit
         if table == "file_refs":
+            from app.modules.settings import template_assets_for_file_ref
             from app.platform.storage.files import grants_for_resource
 
             for grant in grants_for_resource(u, "file_ref", row["id"], live=False):
                 selected[identity(u, "resource_grants", grant)] = grant
+            for asset in template_assets_for_file_ref(u, row["id"]):
+                selected[identity(u, "report_template_assets", asset)] = asset
     if selected:
         purge_rows(u, runtime, selected, independent=True)
     from app.modules.settings import expire_absences

@@ -23,6 +23,11 @@ class TemplateAsset(NamedTuple):
     size_bytes: int
 
 
+def template_assets_for_file_ref(u: UnitOfWork, file_ref_id: str) -> list[dict]:
+    """만료된 개인 파일 참조를 사용하는 양식 원본을 반환한다."""
+    return u.rows("report_template_assets", file_ref_id=file_ref_id, live=False)
+
+
 def template_asset_snapshot(
     u: UnitOfWork,
     template_id: str | None,

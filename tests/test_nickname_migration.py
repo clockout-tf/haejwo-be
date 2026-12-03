@@ -45,6 +45,7 @@ def test_기존가입자는_식별자와표시이름을유지하고_닉네임미
                 {"id": user_id},
             )
         command.upgrade(AlembicConfig("alembic.ini"), "0015_user_nicknames")
+        command.upgrade(AlembicConfig("alembic.ini"), "head")
         _assert_postgres_constraints_and_indexes(engine)
         with engine.begin() as connection:
             user = UnitOfWork(connection).get("users", user_id)

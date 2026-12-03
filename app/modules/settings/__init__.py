@@ -40,6 +40,7 @@ from app.modules.settings.service import (
 )
 from app.modules.settings.template_assets import (
     template_asset_snapshot,
+    template_assets_for_file_ref,
     verify_template_assets,
 )
 from app.modules.settings.template_definition import (
@@ -83,6 +84,7 @@ __all__ = [
     "settings",
     "time_value",
     "template_asset_snapshot",
+    "template_assets_for_file_ref",
     "template_if_enabled",
     "template_writing_guide",
     "template_by_id",
