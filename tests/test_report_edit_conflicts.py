@@ -361,6 +361,150 @@ def review_http_case(postgres_database_url, tmp_path):
         yield runtime, seeded, outputs, blob, post
 
 
+@pytest.fixture
+def review_list_http_case(review_http_case):
+    runtime, seeded, outputs, _, post = review_http_case
+    response = post(
+        "owner",
+        f"/api/v1/reports/{seeded['report_id']}/review-requests",
+        {
+            "expected_revision_id": seeded["revision_id"],
+            "output_ids": [output["id"] for output in outputs],
+        },
+        "review-list-pending",
+    )
+    assert response.status_code == 201, response.json()
+    pending = response.json()["data"]
+    previous_reviewer, outsider = str(uuid4()), str(uuid4())
+    review_ids = {"pending": pending["id"]}
+
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        for user_id in (previous_reviewer, outsider):
+            u.add(
+                "users",
+                id=user_id,
+                google_sub=f"review-list-{user_id}",
+                email=f"review-list-{user_id}@example.test",
+                display_name="검토 목록 테스트",
+                status="active",
+                state_version=1,
+            )
+        sessions = {
+            "owner": issue_session(u, seeded["owner_id"]),
+            "reviewer": issue_session(u, seeded["reviewer_id"]),
+            "previous": issue_session(u, previous_reviewer),
+            "outsider": issue_session(u, outsider),
+        }
+        for name, status, reviewer_id in (
+            ("approved", "approved", seeded["reviewer_id"]),
+            ("rejected", "rejected", seeded["reviewer_id"]),
+            ("previous_rejected", "rejected", previous_reviewer),
+        ):
+            row = u.add(
+                "review_requests",
+                revision_id=seeded["revision_id"],
+                workflow_id=seeded["workflow_id"],
+                reviewer_id=reviewer_id,
+                status=status,
+                assigned_at=u.timestamp,
+                requested_at=u.timestamp,
+                decided_at=u.timestamp,
+                decision_reason={"reason": "테스트", "section_ids": []},
+                config_digest=pending["config_digest"],
+            )
+            for output in outputs:
+                u.add(
+                    "review_request_outputs",
+                    review_request_id=row["id"],
+                    output_id=output["id"],
+                )
+            review_ids[name] = row["id"]
+
+    api = create_app(runtime.config)
+    api.state.runtime = runtime
+    with TestClient(api, raise_server_exceptions=False) as client:
+
+        def get(role: str, **query: object) -> Response:
+            client.cookies.set("haejwo_session", sessions[role])
+            return client.get("/api/v1/review-requests", params=query)
+
+        yield runtime, seeded, review_ids, get
+
+
+def test_검토_목록은_작성자와_검토자_범위와_상태를_구분한다(review_list_http_case):
+    _, _, ids, get = review_list_http_case
+
+    default = get("reviewer")
+    assert default.status_code == 200, default.json()
+    assert [item["id"] for item in default.json()["data"]["items"]] == [ids["pending"]]
+
+    approved = get("reviewer", scope="assigned", status="approved")
+    assert approved.status_code == 200, approved.json()
+    assert [item["id"] for item in approved.json()["data"]["items"]] == [
+        ids["approved"]
+    ]
+
+    owned_pending = get("owner", scope="owned")
+    assert owned_pending.status_code == 200, owned_pending.json()
+    assert [item["id"] for item in owned_pending.json()["data"]["items"]] == [
+        ids["pending"]
+    ]
+
+    first = get("owner", scope="owned", status="rejected", limit=1)
+    assert first.status_code == 200, first.json()
+    first_page = first.json()["data"]
+    assert len(first_page["items"]) == 1
+    assert first_page["next_cursor"]
+    second = get(
+        "owner",
+        scope="owned",
+        status="rejected",
+        limit=1,
+        cursor=first_page["next_cursor"],
+    )
+    assert second.status_code == 200, second.json()
+    second_page = second.json()["data"]
+    assert {first_page["items"][0]["id"], second_page["items"][0]["id"]} == {
+        ids["rejected"],
+        ids["previous_rejected"],
+    }
+    assert second_page["next_cursor"] is None
+
+    for role, scope in (
+        ("outsider", "owned"),
+        ("outsider", "assigned"),
+        ("reviewer", "owned"),
+    ):
+        response = get(role, scope=scope, status="approved")
+        assert response.status_code == 200, response.json()
+        assert response.json()["data"]["items"] == []
+
+
+def test_검토자_배정이_회수되면_이전_검토_이력도_조회할_수_없다(review_list_http_case):
+    runtime, seeded, ids, get = review_list_http_case
+
+    previous = get("previous", scope="assigned", status="rejected")
+    assert previous.status_code == 200, previous.json()
+    assert previous.json()["data"]["items"] == []
+
+    with runtime.engine.begin() as connection:
+        UnitOfWork(connection).remove(
+            "review_assignments",
+            workflow_id=seeded["workflow_id"],
+            reviewer_id=seeded["reviewer_id"],
+        )
+
+    for status in ("pending", "approved", "rejected"):
+        response = get("reviewer", scope="assigned", status=status)
+        assert response.status_code == 200, response.json()
+        assert response.json()["data"]["items"] == []
+
+    owned = get("owner", scope="owned", status="approved")
+    assert owned.status_code == 200, owned.json()
+    assert [item["id"] for item in owned.json()["data"]["items"]] == [ids["approved"]]
+
+
 def test_검토_요청_http는_검증된_출력을_고정한다(review_http_case):
     runtime, seeded, outputs, blob, post = review_http_case
     path = f"/api/v1/reports/{seeded['report_id']}/review-requests"
