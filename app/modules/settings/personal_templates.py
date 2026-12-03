@@ -1,132 +1,99 @@
-"""개인 양식의 원본 확인과 버전 확정을 분리한다."""
+"""개인 양식 원본 확인과 버전 확정."""
 
-from copy import deepcopy
+import json
 from dataclasses import dataclass
 from typing import Any
+from uuid import uuid4
 
+from app.core.contracts import page
 from app.core.exceptions import AppError, require
 from app.modules.settings.service import _template_response
 from app.modules.settings.template_assets import TEMPLATE_ASSETS
-from app.modules.settings.templates import (
-    validate_template_identity,
-    validate_template_registration,
-)
+from app.modules.settings.templates import validate_template_registration
 from app.platform.database.store import UnitOfWork
 from app.platform.storage.files import (
+    MAX_QUOTA,
     ObjectStorage,
     PreparedObject,
-    clear_staged_object,
     create_ref,
     lock_object,
     prepare_object,
     sha,
-    upload_reservation,
+    usage,
 )
 
 
 @dataclass(frozen=True)
 class VerifiedPersonalTemplate:
-    uploads: tuple[dict[str, Any], ...]
     schema: dict[str, Any]
-    contents: tuple[bytes, ...]
-    prepared: tuple[PreparedObject, ...]
+    contents: tuple[bytes, bytes]
+    prepared: tuple[PreparedObject, PreparedObject]
 
 
-def personal_template_uploads(
-    u: UnitOfWork, owner_id: str, body: dict[str, Any], *, lock: bool = False
-) -> tuple[dict[str, Any], ...]:
-    """소유자의 서로 다른 양식 업로드 두 건을 확인한다."""
-    ids = (body["markdown_upload_id"], body["docx_upload_id"])
-    require(len(set(ids)) == 2, "VALIDATION_ERROR", 422)
-    rows = {
-        upload_id: upload_reservation(u, upload_id, owner_id, lock=lock)
-        for upload_id in sorted(ids)
-    }
-    uploads = tuple(rows[upload_id] for upload_id in ids)
+def check_personal_template_capacity(u: UnitOfWork, owner_id: str, size: int) -> None:
+    used = usage(u, owner_id)
     require(
-        all(
-            row["purpose"] == "template"
-            and row["status"] == "staged"
-            and row["staged_object_key"]
-            and row["sha256"]
-            and row["actual_bytes"] == row["declared_bytes"]
-            for row in uploads
-        ),
-        "INVALID_STATE",
-        409,
+        used["used_bytes"] + used["reserved_bytes"] + size <= MAX_QUOTA,
+        "STORAGE_QUOTA_EXCEEDED",
+        413,
     )
-    return uploads
 
 
-def verify_personal_template_uploads(
-    storage: ObjectStorage, uploads: tuple[dict[str, Any], ...], schema: dict[str, Any]
+def owned_personal_template(
+    u: UnitOfWork, owner_id: str, template_id: str, *, lock: bool = False
+) -> dict[str, Any]:
+    """소유자의 개인 버전만 조회한다."""
+    return u.owner("report_templates", template_id, owner_id, lock=lock)
+
+
+def verify_personal_template(
+    storage: ObjectStorage, metadata: str, markdown: bytes, docx: bytes
 ) -> VerifiedPersonalTemplate:
-    """트랜잭션 밖에서 원본 바이트, 구조, 해시를 검증하고 파일을 준비한다."""
-    contents = []
-    for upload in uploads:
-        try:
-            data = storage.read(upload["staged_object_key"])
-        except FileNotFoundError:
-            raise AppError(
-                "INVALID_CONTENT", 422, "양식 원본을 찾을 수 없습니다."
-            ) from None
-        require(
-            len(data) == upload["actual_bytes"] == upload["declared_bytes"]
-            and sha(data) == upload["sha256"],
-            "INVALID_CONTENT",
-            422,
-        )
-        contents.append(data)
-    markdown, docx = contents
+    """DB 트랜잭션 밖에서 양식 구조와 원본을 검증한다."""
+    try:
+        schema = json.loads(metadata)
+    except TypeError, ValueError:
+        raise AppError("VALIDATION_ERROR", 422, "양식 정의를 확인하세요.") from None
     validate_template_registration(
         "personal", 1, schema, markdown_data=markdown, docx_data=docx, storage=storage
     )
-    prepared = tuple(prepare_object(storage, data) for data in contents)
     return VerifiedPersonalTemplate(
-        uploads, deepcopy(schema), tuple(contents), prepared
+        schema,
+        (markdown, docx),
+        (prepare_object(storage, markdown), prepare_object(storage, docx)),
     )
 
 
 def register_personal_template(
     u: UnitOfWork,
     owner_id: str,
-    template_key: str,
-    version: int,
-    schema: dict[str, Any],
-    body: dict[str, Any],
     storage: ObjectStorage,
-    *,
     verified: VerifiedPersonalTemplate,
+    *,
+    previous_id: str | None = None,
 ) -> dict[str, Any]:
-    """양식, 원본 파일 참조와 용량을 같은 트랜잭션에서 확정한다."""
-    validate_template_identity(template_key, version)
+    """양식 버전, 원본 참조와 용량을 한 트랜잭션에서 확정한다."""
     u.lock_users(owner_id)
-    uploads = personal_template_uploads(u, owner_id, body, lock=True)
-    require(
-        uploads == verified.uploads and schema == verified.schema,
-        "INVALID_STATE",
-        409,
-        "검증 중 양식 또는 업로드가 변경되었습니다.",
-    )
+    if previous_id:
+        previous = owned_personal_template(u, owner_id, previous_id, lock=True)
+        template_key = previous["template_key"]
+    else:
+        template_key = "personal_" + uuid4().hex
     lock_object(u, f"personal-template:{owner_id}:{template_key}")
     versions = u.rows(
         "report_templates", owner_id=owner_id, template_key=template_key, lock=True
     )
-    require(
-        not versions or version > max(row["version"] for row in versions),
-        "INVALID_STATE",
-        409,
-    )
+    version = max((row["version"] for row in versions), default=0) + 1
     template = u.add(
         "report_templates",
         owner_id=owner_id,
         template_key=template_key,
         version=version,
-        schema=schema,
+        schema=verified.schema,
         enabled=True,
     )
-    for role, upload, data, prepared in zip(
-        ("markdown", "docx"), uploads, verified.contents, verified.prepared, strict=True
+    for role, data, prepared in zip(
+        ("markdown", "docx"), verified.contents, verified.prepared, strict=True
     ):
         filename, media_type = TEMPLATE_ASSETS[role]
         ref = create_ref(
@@ -138,7 +105,6 @@ def register_personal_template(
             filename,
             media_type,
             data,
-            reservation=upload,
             prepared=prepared,
         )
         u.add(
@@ -151,5 +117,31 @@ def register_personal_template(
             sha256=sha(data),
             size_bytes=len(data),
         )
-        clear_staged_object(u, storage, upload)
     return _template_response(template)
+
+
+def list_personal_templates(
+    u: UnitOfWork, owner_id: str, query: dict[str, Any]
+) -> dict[str, Any]:
+    """사용 중지된 버전을 포함해 본인 양식을 조회한다."""
+    return page(
+        [
+            _template_response(row)
+            for row in u.rows("report_templates", owner_id=owner_id)
+        ],
+        query,
+    )
+
+
+def set_personal_template_enabled(
+    u: UnitOfWork, owner_id: str, template_id: str, enabled: bool
+) -> dict[str, Any]:
+    row = owned_personal_template(u, owner_id, template_id, lock=True)
+    u.change("report_templates", {"id": row["id"]}, enabled=enabled)
+    return _template_response(u.get("report_templates", template_id))
+
+
+def personal_template_response(
+    u: UnitOfWork, owner_id: str, template_id: str
+) -> dict[str, Any]:
+    return _template_response(owned_personal_template(u, owner_id, template_id))

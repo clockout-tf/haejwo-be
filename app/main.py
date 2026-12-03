@@ -458,6 +458,13 @@ def create_app(config: Config | None = None) -> FastAPI:
                                 ]
                             }
                             if actor
+                            and (
+                                not success_schema
+                                or success_schema.get("additionalProperties")
+                                is not False
+                                or "state_version"
+                                in success_schema.get("properties", {})
+                            )
                             else {}
                         ),
                     }

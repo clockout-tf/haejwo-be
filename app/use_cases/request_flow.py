@@ -7,6 +7,7 @@ from typing import Any
 from app.bootstrap import Runtime
 from app.core.exceptions import require
 from app.modules import document, lifecycle, review, transcription
+from app.modules.settings import personal_templates
 from app.platform.database.store import UnitOfWork
 from app.platform.storage.files import (
     PreparedObject,
@@ -25,6 +26,8 @@ VERIFICATION_OPERATIONS = {
     "approveReport",
     "restoreDocument",
     "submitPcResult",
+    "createMyTemplate",
+    "createMyTemplateVersion",
 }
 
 
@@ -40,6 +43,7 @@ class RequestPreparation:
     review: dict | None = None
     pc: dict | None = None
     document: tuple | None = None
+    personal_template: personal_templates.VerifiedPersonalTemplate | None = None
 
 
 def verification_context(
@@ -66,6 +70,13 @@ def verification_context(
         return review.file_verification_context(u, actor, body, path, app, op)
     if op == "importBackup":
         return lifecycle.backup_uploads(u, actor, body)
+    if op in {"createMyTemplate", "createMyTemplateVersion"}:
+        if op == "createMyTemplateVersion":
+            personal_templates.owned_personal_template(u, actor, path["template_id"])
+        personal_templates.check_personal_template_capacity(
+            u, actor, len(body["markdown"]) + len(body["docx"])
+        )
+        return None
     return settings_flow.verification_context(u, op, actor, body)
 
 
@@ -94,6 +105,12 @@ def verify_request(
         )
     if op == "submitPcResult":
         return RequestPreparation(pc=pc_flow.perform_read(app, context))
+    if op in {"createMyTemplate", "createMyTemplateVersion"}:
+        return RequestPreparation(
+            personal_template=personal_templates.verify_personal_template(
+                app.storage, body["metadata"], body["markdown"], body["docx"]
+            )
+        )
     if op in {"requestReview", "approveReport"}:
         return RequestPreparation(review=fetch_refs(app.storage, context))
     if op in settings_flow.REMOTE_OPERATIONS:
@@ -141,6 +158,10 @@ def execute_prepared(
     if op == "submitPcResult":
         return True, pc_flow.result(
             u, actor, body, path, query, app, prepared=prepared.pc
+        )
+    if op in {"createMyTemplate", "createMyTemplateVersion"}:
+        return True, operation(
+            u, actor, body, path, query, app, verified=prepared.personal_template
         )
     if op in {"requestReview", "approveReport"}:
         require(prepared.review is not None)

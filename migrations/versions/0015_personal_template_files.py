@@ -12,20 +12,6 @@ depends_on = None
 def upgrade() -> None:
     bind = op.get_bind()
     inspector = sa.inspect(bind)
-    upload_check = next(
-        item
-        for item in inspector.get_check_constraints("upload_reservations")
-        if item["name"] == "ck_upload_reservations_0"
-    )
-    if "'template'" not in upload_check["sqltext"]:
-        op.drop_constraint(
-            "ck_upload_reservations_0", "upload_reservations", type_="check"
-        )
-        op.create_check_constraint(
-            "ck_upload_reservations_0",
-            "upload_reservations",
-            "purpose IN ('input','backup','pc_result','template')",
-        )
     columns = {item["name"] for item in inspector.get_columns("report_template_assets")}
     if "file_ref_id" not in columns:
         op.add_column(

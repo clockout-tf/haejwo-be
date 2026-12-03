@@ -53,6 +53,13 @@ def replay(
     if op in {"reserveUpload", "uploadContent"} and id:
         return upload_dto(u.owner("upload_reservations", id, a))
     if (
+        op in {"createMyTemplate", "createMyTemplateVersion", "setMyTemplateEnabled"}
+        and id
+    ):
+        from app.modules.settings.personal_templates import personal_template_response
+
+        return personal_template_response(u, a, id)
+    if (
         op
         in {"startRecording", "putAudioChunk", "finishRecording", "interruptRecording"}
         and id

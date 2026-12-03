@@ -101,7 +101,7 @@ CHECKS = {
         "<= 2147483648"
     ],
     "upload_reservations": [
-        "purpose IN ('input','backup','pc_result','template')",
+        "purpose IN ('input','backup','pc_result')",
         "declared_bytes >= 0",
         "actual_bytes >= 0",
     ],

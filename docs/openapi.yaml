@@ -1,13 +1,13 @@
 openapi: 3.1.0
 info:
   title: 해줘 API 계약
-  version: 1.12.3
-  description: 개인별 AI 사용량과 서비스·개인 저장량 및 팀 필터를 구분한 HTTP 설계 계약. 총 133 operation. 운영 API의 구현·런타임 인수 검증은 미완료다.
+  version: 1.13.0
+  description: 개인별 AI 사용량과 서비스·개인 저장량 및 팀 필터를 구분한 HTTP 설계 계약. 총 151 operation. 신규 계약의 구현·런타임 인수 검증은 별도로 확인한다.
   x-document-info:
-    current_version: 1.12.3
+    current_version: 1.13.0
     updated_at: '2026-12-03'
     responsibility: HTTP 기계 판독 계약
-    basis: 상세 기능 · 유스케이스 · 시스템 구조도 · API v1.17 · ADR-018/019/021
+    basis: 상세 기능 · 유스케이스 · 시스템 구조도 · API v1.18 · ADR-018/019/021/022
     status: 현행 설계 기준
 servers:
 - url: /api/v1
@@ -33,6 +33,35 @@ tags:
 security:
 - sessionCookie: []
 paths:
+  /me/nickname:
+    get: {"operationId": "getMyNickname", "summary": "getMyNickname", "responses": {"200": {"description": "성공", "content": {"application/json": {"schema": {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/Nickname"}, "request_id": {"type": "string", "format": "uuid"}, "server_time": {"type": "string", "format": "date-time"}}, "required": ["data", "request_id", "server_time"], "additionalProperties": false}}}}, "401": {"$ref": "#/components/responses/Error401"}, "404": {"$ref": "#/components/responses/Error404"}, "409": {"$ref": "#/components/responses/Error409"}, "422": {"$ref": "#/components/responses/Error422"}}, "parameters": [{"$ref": "#/components/parameters/HeaderExpectedUser"}]}
+    put: {"operationId": "updateMyNickname", "summary": "updateMyNickname", "responses": {"200": {"description": "성공", "content": {"application/json": {"schema": {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/Nickname"}, "request_id": {"type": "string", "format": "uuid"}, "server_time": {"type": "string", "format": "date-time"}}, "required": ["data", "request_id", "server_time"], "additionalProperties": false}}}}, "401": {"$ref": "#/components/responses/Error401"}, "404": {"$ref": "#/components/responses/Error404"}, "409": {"$ref": "#/components/responses/Error409"}, "422": {"$ref": "#/components/responses/Error422"}}, "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/NicknameInput"}}}}, "parameters": [{"$ref": "#/components/parameters/HeaderExpectedUser"}]}
+  /reviewers/lookup:
+    get: {"operationId": "lookupReviewer", "summary": "lookupReviewer", "responses": {"200": {"description": "성공", "content": {"application/json": {"schema": {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/ReviewerLookup"}, "request_id": {"type": "string", "format": "uuid"}, "server_time": {"type": "string", "format": "date-time"}}, "required": ["data", "request_id", "server_time"], "additionalProperties": false}}}}, "401": {"$ref": "#/components/responses/Error401"}, "404": {"$ref": "#/components/responses/Error404"}, "409": {"$ref": "#/components/responses/Error409"}, "422": {"$ref": "#/components/responses/Error422"}}, "parameters": [{"$ref": "#/components/parameters/HeaderExpectedUser"}, {"name": "nickname", "in": "query", "required": true, "schema": {"type": "string", "minLength": 2, "maxLength": 30}}]}
+  /templates/mine:
+    get: {"operationId": "listMyTemplates", "summary": "listMyTemplates", "responses": {"200": {"description": "성공", "content": {"application/json": {"schema": {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/TemplateList"}, "request_id": {"type": "string", "format": "uuid"}, "server_time": {"type": "string", "format": "date-time"}}, "required": ["data", "request_id", "server_time"], "additionalProperties": false}}}}, "401": {"$ref": "#/components/responses/Error401"}, "404": {"$ref": "#/components/responses/Error404"}, "409": {"$ref": "#/components/responses/Error409"}, "422": {"$ref": "#/components/responses/Error422"}}, "parameters": [{"$ref": "#/components/parameters/HeaderExpectedUser"}, {"$ref": "#/components/parameters/QueryCursor"}, {"$ref": "#/components/parameters/QueryLimit"}]}
+    post: {"operationId": "createMyTemplate", "summary": "createMyTemplate", "responses": {"200": {"description": "성공", "content": {"application/json": {"schema": {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/Template"}, "request_id": {"type": "string", "format": "uuid"}, "server_time": {"type": "string", "format": "date-time"}}, "required": ["data", "request_id", "server_time"], "additionalProperties": false}}}}, "401": {"$ref": "#/components/responses/Error401"}, "404": {"$ref": "#/components/responses/Error404"}, "409": {"$ref": "#/components/responses/Error409"}, "422": {"$ref": "#/components/responses/Error422"}}, "requestBody": {"required": true, "content": {"multipart/form-data": {"schema": {"$ref": "#/components/schemas/TemplateUpload"}}}}, "parameters": [{"$ref": "#/components/parameters/HeaderExpectedUser"}, {"$ref": "#/components/parameters/HeaderIdempotencyKey"}]}
+  /templates/mine/{template_id}/versions:
+    post: {"operationId": "createMyTemplateVersion", "summary": "createMyTemplateVersion", "responses": {"200": {"description": "성공", "content": {"application/json": {"schema": {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/Template"}, "request_id": {"type": "string", "format": "uuid"}, "server_time": {"type": "string", "format": "date-time"}}, "required": ["data", "request_id", "server_time"], "additionalProperties": false}}}}, "401": {"$ref": "#/components/responses/Error401"}, "404": {"$ref": "#/components/responses/Error404"}, "409": {"$ref": "#/components/responses/Error409"}, "422": {"$ref": "#/components/responses/Error422"}}, "parameters": [{"$ref": "#/components/parameters/HeaderExpectedUser"}, {"name": "template_id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}, {"$ref": "#/components/parameters/HeaderIdempotencyKey"}], "requestBody": {"required": true, "content": {"multipart/form-data": {"schema": {"$ref": "#/components/schemas/TemplateUpload"}}}}}
+  /templates/mine/{template_id}:
+    patch: {"operationId": "setMyTemplateEnabled", "summary": "setMyTemplateEnabled", "responses": {"200": {"description": "성공", "content": {"application/json": {"schema": {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/Template"}, "request_id": {"type": "string", "format": "uuid"}, "server_time": {"type": "string", "format": "date-time"}}, "required": ["data", "request_id", "server_time"], "additionalProperties": false}}}}, "401": {"$ref": "#/components/responses/Error401"}, "404": {"$ref": "#/components/responses/Error404"}, "409": {"$ref": "#/components/responses/Error409"}, "422": {"$ref": "#/components/responses/Error422"}}, "parameters": [{"$ref": "#/components/parameters/HeaderExpectedUser"}, {"name": "template_id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}, {"$ref": "#/components/parameters/HeaderIdempotencyKey"}], "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/TemplateEnabled"}}}}}
+  /support/tickets:
+    post: {"operationId": "createSupportTicket", "summary": "createSupportTicket", "responses": {"200": {"description": "성공", "content": {"application/json": {"schema": {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/SupportTicket"}, "request_id": {"type": "string", "format": "uuid"}, "server_time": {"type": "string", "format": "date-time"}}, "required": ["data", "request_id", "server_time"], "additionalProperties": false}}}}, "401": {"$ref": "#/components/responses/Error401"}, "404": {"$ref": "#/components/responses/Error404"}, "409": {"$ref": "#/components/responses/Error409"}, "422": {"$ref": "#/components/responses/Error422"}}, "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/SupportInput"}}}}, "parameters": [{"$ref": "#/components/parameters/HeaderExpectedUser"}, {"$ref": "#/components/parameters/HeaderIdempotencyKey"}]}
+    get: {"operationId": "listSupportTickets", "summary": "listSupportTickets", "responses": {"200": {"description": "성공", "content": {"application/json": {"schema": {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/SupportList"}, "request_id": {"type": "string", "format": "uuid"}, "server_time": {"type": "string", "format": "date-time"}}, "required": ["data", "request_id", "server_time"], "additionalProperties": false}}}}, "401": {"$ref": "#/components/responses/Error401"}, "404": {"$ref": "#/components/responses/Error404"}, "409": {"$ref": "#/components/responses/Error409"}, "422": {"$ref": "#/components/responses/Error422"}}, "parameters": [{"$ref": "#/components/parameters/HeaderExpectedUser"}, {"$ref": "#/components/parameters/QueryCursor"}, {"$ref": "#/components/parameters/QueryLimit"}]}
+  /support/tickets/{ticket_id}:
+    get: {"operationId": "getSupportTicket", "summary": "getSupportTicket", "responses": {"200": {"description": "성공", "content": {"application/json": {"schema": {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/SupportTicket"}, "request_id": {"type": "string", "format": "uuid"}, "server_time": {"type": "string", "format": "date-time"}}, "required": ["data", "request_id", "server_time"], "additionalProperties": false}}}}, "401": {"$ref": "#/components/responses/Error401"}, "404": {"$ref": "#/components/responses/Error404"}, "409": {"$ref": "#/components/responses/Error409"}, "422": {"$ref": "#/components/responses/Error422"}}, "parameters": [{"$ref": "#/components/parameters/HeaderExpectedUser"}, {"name": "ticket_id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}]}
+  /ops/support/tickets:
+    get: {"operationId": "listOpsSupportTickets", "summary": "listOpsSupportTickets", "responses": {"200": {"description": "성공", "content": {"application/json": {"schema": {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/SupportList"}, "request_id": {"type": "string", "format": "uuid"}, "server_time": {"type": "string", "format": "date-time"}}, "required": ["data", "request_id", "server_time"], "additionalProperties": false}}}}, "401": {"$ref": "#/components/responses/Error401"}, "404": {"$ref": "#/components/responses/Error404"}, "409": {"$ref": "#/components/responses/Error409"}, "422": {"$ref": "#/components/responses/Error422"}}, "servers": [{"url": "https://operator.example.invalid/api/v1", "description": "운영 API 배포 시 확정할 호스트"}], "security": [{"opsSessionCookie": []}], "parameters": [{"$ref": "#/components/parameters/HeaderExpectedUser"}, {"$ref": "#/components/parameters/QueryCursor"}, {"$ref": "#/components/parameters/QueryLimit"}]}
+  /ops/support/tickets/{ticket_id}:
+    get: {"operationId": "getOpsSupportTicket", "summary": "getOpsSupportTicket", "responses": {"200": {"description": "성공", "content": {"application/json": {"schema": {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/SupportTicket"}, "request_id": {"type": "string", "format": "uuid"}, "server_time": {"type": "string", "format": "date-time"}}, "required": ["data", "request_id", "server_time"], "additionalProperties": false}}}}, "401": {"$ref": "#/components/responses/Error401"}, "404": {"$ref": "#/components/responses/Error404"}, "409": {"$ref": "#/components/responses/Error409"}, "422": {"$ref": "#/components/responses/Error422"}}, "parameters": [{"$ref": "#/components/parameters/HeaderExpectedUser"}, {"name": "ticket_id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}], "servers": [{"url": "https://operator.example.invalid/api/v1", "description": "운영 API 배포 시 확정할 호스트"}], "security": [{"opsSessionCookie": []}]}
+  /ops/support/tickets/{ticket_id}/replies:
+    post: {"operationId": "createOpsSupportReply", "summary": "createOpsSupportReply", "responses": {"200": {"description": "성공", "content": {"application/json": {"schema": {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/SupportReply"}, "request_id": {"type": "string", "format": "uuid"}, "server_time": {"type": "string", "format": "date-time"}}, "required": ["data", "request_id", "server_time"], "additionalProperties": false}}}}, "401": {"$ref": "#/components/responses/Error401"}, "404": {"$ref": "#/components/responses/Error404"}, "409": {"$ref": "#/components/responses/Error409"}, "422": {"$ref": "#/components/responses/Error422"}}, "parameters": [{"$ref": "#/components/parameters/HeaderExpectedUser"}, {"name": "ticket_id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}, {"$ref": "#/components/parameters/HeaderIdempotencyKey"}], "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/SupportReplyInput"}}}}, "servers": [{"url": "https://operator.example.invalid/api/v1", "description": "운영 API 배포 시 확정할 호스트"}], "security": [{"opsSessionCookie": []}]}
+  /ops/auth/google/start:
+    post: {"operationId": "startOpsGoogleLogin", "summary": "startOpsGoogleLogin", "responses": {"200": {"description": "성공", "content": {"application/json": {"schema": {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/Redirect"}, "request_id": {"type": "string", "format": "uuid"}, "server_time": {"type": "string", "format": "date-time"}}, "required": ["data", "request_id", "server_time"], "additionalProperties": false}}}}, "401": {"$ref": "#/components/responses/Error401"}, "404": {"$ref": "#/components/responses/Error404"}, "409": {"$ref": "#/components/responses/Error409"}, "422": {"$ref": "#/components/responses/Error422"}}, "servers": [{"url": "https://operator.example.invalid/api/v1", "description": "운영 API 배포 시 확정할 호스트"}], "security": []}
+  /ops/auth/google/callback:
+    get: {"operationId": "completeOpsGoogleLogin", "summary": "completeOpsGoogleLogin", "responses": {"200": {"description": "성공", "content": {"application/json": {"schema": {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/Empty"}, "request_id": {"type": "string", "format": "uuid"}, "server_time": {"type": "string", "format": "date-time"}}, "required": ["data", "request_id", "server_time"], "additionalProperties": false}}}}, "401": {"$ref": "#/components/responses/Error401"}, "404": {"$ref": "#/components/responses/Error404"}, "409": {"$ref": "#/components/responses/Error409"}, "422": {"$ref": "#/components/responses/Error422"}}, "servers": [{"url": "https://operator.example.invalid/api/v1", "description": "운영 API 배포 시 확정할 호스트"}], "security": [], "parameters": [{"name": "code", "in": "query", "required": false, "schema": {"type": "string"}}, {"name": "state", "in": "query", "required": true, "schema": {"type": "string"}}, {"name": "error", "in": "query", "required": false, "schema": {"type": "string"}}]}
+  /ops/auth/logout:
+    post: {"operationId": "logoutOps", "summary": "logoutOps", "responses": {"200": {"description": "성공", "content": {"application/json": {"schema": {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/Empty"}, "request_id": {"type": "string", "format": "uuid"}, "server_time": {"type": "string", "format": "date-time"}}, "required": ["data", "request_id", "server_time"], "additionalProperties": false}}}}, "401": {"$ref": "#/components/responses/Error401"}, "404": {"$ref": "#/components/responses/Error404"}, "409": {"$ref": "#/components/responses/Error409"}, "422": {"$ref": "#/components/responses/Error422"}}, "servers": [{"url": "https://operator.example.invalid/api/v1", "description": "운영 API 배포 시 확정할 호스트"}], "security": [{"opsSessionCookie": []}], "parameters": [{"$ref": "#/components/parameters/HeaderExpectedUser"}]}
   /auth/google/start:
     post:
       tags:
@@ -7357,6 +7386,113 @@ paths:
         '413':
         - FILE_SIZE_LIMIT
       x-ui-error-action: 정정 대상 기록과 제출 상태를 확인한다.
+  /admin/organizations/{org_id}/members:
+    get:
+      tags:
+      - 관리자
+      summary: 팀 관리 대상 구성원 조회
+      description: '권한: 해당 팀의 활성 팀 관리자. 활성 팀원의 표시 이름과 전체 알림 제외 상태만 반환한다.'
+      operationId: adminListTeamMembers
+      parameters:
+      - $ref: '#/components/parameters/HeaderExpectedUser'
+      - $ref: '#/components/parameters/PathOrgId'
+      - $ref: '#/components/parameters/QueryCursor'
+      - $ref: '#/components/parameters/QueryLimit'
+      responses:
+        '200':
+          description: 관리 대상 구성원 목록
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: '#/components/schemas/AdminTeamMemberList'
+                  request_id:
+                    type: string
+                    format: uuid
+                  server_time:
+                    type: string
+                    format: date-time
+                  state_version:
+                    type: integer
+                    format: int64
+                required: [data, request_id, server_time]
+                additionalProperties: false
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '500':
+          $ref: '#/components/responses/Error500'
+      x-error-codes:
+        '400': [VALIDATION_ERROR]
+        '401': [AUTH_REQUIRED, SESSION_EXPIRED]
+        '404': [RESOURCE_NOT_FOUND]
+        '422': [VALIDATION_ERROR]
+        '500': [INTERNAL_ERROR]
+      x-ui-error-action: 현재 관리 권한과 팀 구성원을 다시 확인한다.
+  /admin/organizations/{org_id}/users/{user_id}/absences:
+    get:
+      tags:
+      - 관리자
+      summary: 팀 구성원 부재 기간 조회
+      description: '권한: 해당 팀의 활성 팀 관리자. 현재 팀에 속한 활성 사용자의 부재 기간만 반환하며 사유와 의료 정보는 수집하지 않는다.'
+      operationId: adminListTeamAbsences
+      parameters:
+      - $ref: '#/components/parameters/HeaderExpectedUser'
+      - $ref: '#/components/parameters/PathOrgId'
+      - name: user_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+        description: 현재 팀에 속한 사용자 식별자
+      - $ref: '#/components/parameters/QueryCursor'
+      - $ref: '#/components/parameters/QueryLimit'
+      responses:
+        '200':
+          description: 팀 구성원의 부재 기간 목록
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: '#/components/schemas/AbsenceList'
+                  request_id:
+                    type: string
+                    format: uuid
+                  server_time:
+                    type: string
+                    format: date-time
+                  state_version:
+                    type: integer
+                    format: int64
+                required: [data, request_id, server_time]
+                additionalProperties: false
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '500':
+          $ref: '#/components/responses/Error500'
+      x-error-codes:
+        '400': [VALIDATION_ERROR]
+        '401': [AUTH_REQUIRED, SESSION_EXPIRED]
+        '404': [RESOURCE_NOT_FOUND]
+        '422': [VALIDATION_ERROR]
+        '500': [INTERNAL_ERROR]
+      x-ui-error-action: 팀 소속과 부재 기간을 다시 확인한다.
   /admin/organizations/{org_id}/confirmations:
     get:
       tags:
@@ -9439,6 +9575,8 @@ paths:
       x-ui-error-action: 검증된 PDF와 해당 버전의 보존 선택을 확인한다.
   /ops/teams:
     get:
+      servers: [{url: "https://operator.example.invalid/api/v1", description: "운영 API 호스트는 배포 시 확정"}]
+      security: [{opsSessionCookie: []}]
       tags:
       - 서비스 운영 관리
       summary: 팀 목록 조회
@@ -9499,6 +9637,8 @@ paths:
         - VALIDATION_ERROR
       x-ui-error-action: 권한·최신 상태·입력 또는 운영 감사 상태를 확인하고, 실패한 변경을 자동 반복하지 않는다.
     post:
+      servers: [{url: "https://operator.example.invalid/api/v1", description: "운영 API 호스트는 배포 시 확정"}]
+      security: [{opsSessionCookie: []}]
       tags:
       - 서비스 운영 관리
       summary: 팀 등록
@@ -9585,6 +9725,8 @@ paths:
       x-request-max-bytes: 16384
   /ops/teams/{org_id}/retire:
     post:
+      servers: [{url: "https://operator.example.invalid/api/v1", description: "운영 API 호스트는 배포 시 확정"}]
+      security: [{opsSessionCookie: []}]
       tags:
       - 서비스 운영 관리
       summary: 팀 제거
@@ -9673,6 +9815,8 @@ paths:
       x-request-max-bytes: 16384
   /ops/teams/{org_id}/members/{user_id}:
     put:
+      servers: [{url: "https://operator.example.invalid/api/v1", description: "운영 API 호스트는 배포 시 확정"}]
+      security: [{opsSessionCookie: []}]
       tags:
       - 서비스 운영 관리
       summary: 팀 구성원·팀 관리자 변경
@@ -9767,6 +9911,8 @@ paths:
       x-request-max-bytes: 16384
   /ops/teams/{org_id}/members:
     get:
+      servers: [{url: "https://operator.example.invalid/api/v1", description: "운영 API 호스트는 배포 시 확정"}]
+      security: [{opsSessionCookie: []}]
       tags:
       - 서비스 운영 관리
       summary: 팀 구성원·소속 조회
@@ -9832,6 +9978,8 @@ paths:
       x-ui-error-action: 팀의 최신 소속과 운영 감사 상태를 다시 확인한다.
   /ops/users/lookup:
     post:
+      servers: [{url: "https://operator.example.invalid/api/v1", description: "운영 API 호스트는 배포 시 확정"}]
+      security: [{opsSessionCookie: []}]
       tags:
       - 서비스 운영 관리
       summary: 정확한 이메일로 가입 사용자 조회
@@ -9911,6 +10059,8 @@ paths:
       x-ui-error-action: 가입·소속 결과와 운영 감사 상태를 확인하고 이메일은 다시 필요할 때만 입력한다.
   /ops/users/{user_id}/ai-usage:
     get:
+      servers: [{url: "https://operator.example.invalid/api/v1", description: "운영 API 호스트는 배포 시 확정"}]
+      security: [{opsSessionCookie: []}]
       x-ui-refresh-policy: 최초 진입·화면 새로고침·브라우저 새로고침 시 요청한다. 사용자와 기간 변경은 다음 새로고침에 적용하고 주기적 자동 조회는 하지 않는다.
       tags:
       - 서비스 운영 관리
@@ -9998,6 +10148,8 @@ paths:
       x-ui-error-action: 사용자와 기간, 서비스 관리자 권한 및 운영 감사 상태를 확인한다.
   /ops/usage:
     get:
+      servers: [{url: "https://operator.example.invalid/api/v1", description: "운영 API 호스트는 배포 시 확정"}]
+      security: [{opsSessionCookie: []}]
       x-ui-refresh-policy: 최초 진입·화면 새로고침·브라우저 새로고침 시 요청한다. 대상 변경은 다음 새로고침에 적용하고 주기적 자동 조회는 하지 않는다.
       tags:
       - 서비스 운영 관리
@@ -10081,11 +10233,23 @@ paths:
       x-ui-error-action: 권한·최신 상태·입력 또는 운영 감사 상태를 확인하고, 실패한 변경을 자동 반복하지 않는다.
 components:
   securitySchemes:
+    opsSessionCookie: {type: apiKey, in: cookie, name: __Host-haejwo_ops}
     sessionCookie:
       type: apiKey
       in: cookie
       name: haejwo_session
   schemas:
+    Nickname: {"type": "object", "properties": {"nickname": {"type": ["string", "null"]}}, "required": ["nickname"], "additionalProperties": false}
+    NicknameInput: {"type": "object", "properties": {"nickname": {"type": "string", "minLength": 2, "maxLength": 30, "description": "NFC 정규화 후 예약어·욕설 차단"}}, "required": ["nickname"], "additionalProperties": false}
+    ReviewerLookup: {"type": "object", "properties": {"user_id": {"type": "string", "format": "uuid"}, "nickname": {"type": "string"}}, "required": ["user_id", "nickname"], "additionalProperties": false}
+    TemplateList: {"type": "object", "properties": {"items": {"type": "array", "items": {"$ref": "#/components/schemas/Template"}}, "next_cursor": {"type": ["string", "null"]}}, "required": ["items", "next_cursor"], "additionalProperties": false}
+    TemplateEnabled: {"type": "object", "properties": {"enabled": {"type": "boolean"}}, "required": ["enabled"], "additionalProperties": false}
+    TemplateUpload: {"type": "object", "properties": {"metadata": {"type": "string", "description": "제목, JSON Schema와 DOCX 매핑을 포함하는 JSON"}, "markdown": {"type": "string", "format": "binary"}, "docx": {"type": "string", "format": "binary"}}, "required": ["metadata", "markdown", "docx"], "additionalProperties": false}
+    SupportInput: {"type": "object", "properties": {"type": {"type": "string"}, "body": {"type": "string"}}, "required": ["type", "body"], "additionalProperties": false}
+    SupportReplyInput: {"type": "object", "properties": {"body": {"type": "string"}}, "required": ["body"], "additionalProperties": false}
+    SupportReply: {"type": "object", "properties": {"id": {"type": "string", "format": "uuid"}, "body": {"type": "string"}, "delivery_status": {"type": "string", "enum": ["pending", "sending", "accepted", "failed", "unknown"]}}, "required": ["id", "body", "delivery_status"], "additionalProperties": false}
+    SupportTicket: {"type": "object", "properties": {"id": {"type": "string", "format": "uuid"}, "type": {"type": "string"}, "body": {"type": "string"}, "status": {"type": "string", "enum": ["open", "answered"]}, "replies": {"type": "array", "items": {"$ref": "#/components/schemas/SupportReply"}}}, "required": ["id", "type", "body", "status", "replies"], "additionalProperties": false}
+    SupportList: {"type": "object", "properties": {"items": {"type": "array", "items": {"$ref": "#/components/schemas/SupportTicket"}}, "next_cursor": {"type": ["string", "null"]}}, "required": ["items", "next_cursor"], "additionalProperties": false}
     Empty:
       type: object
       properties: {}
@@ -10624,6 +10788,36 @@ components:
       - completed
       - skipped
       description: 사용 가이드 진행 상태
+    AdminTeamMember:
+      type: object
+      properties:
+        user_id:
+          type: string
+          format: uuid
+          description: 팀 구성원 식별자
+        display_name:
+          type: string
+          description: 팀 구성원 표시 이름
+        all_alerts_excluded:
+          type: boolean
+          description: 전체 알림 제외 여부
+      required: [user_id, display_name, all_alerts_excluded]
+      additionalProperties: false
+      description: 팀 관리자가 부재와 알림 제외를 관리할 수 있는 활성 구성원
+    AdminTeamMemberList:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/AdminTeamMember'
+        next_cursor:
+          anyOf:
+          - type: string
+          - type: 'null'
+      required: [items, next_cursor]
+      additionalProperties: false
+      description: 팀 관리 대상 구성원 목록
     Absence:
       type: object
       properties:
@@ -16842,6 +17036,9 @@ x-request-body-policy:
   protected_mutations: 경로/쿼리 검증 후 본문 읽기 전에 세션·선택 계정·Origin·CSRF 검사, dispatch 및 TX 확정 시 재검사
   ops_json_max_bytes: 16384
 x-version-history:
+- version: 1.13.0
+  date: '2026-12-03'
+  change: 팀 관리자의 활성 구성원 및 부재 기간 조회 계약 추가
 - version: 1.12.3
   date: '2026-12-03'
   change: SSE 입장 상한, Retry-After 헤더와 429/503 오류 계약 추가
