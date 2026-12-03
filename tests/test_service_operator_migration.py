@@ -168,7 +168,19 @@ def test_기존_시도의_확인된_소유자만_귀속하고_권한_제약을_�
     }
     with engine.begin() as connection:
         u = UnitOfWork(connection)
-        assert u.get("users", ids["author"]) == original_user
+        historical_user = dict(
+            connection.execute(
+                sa.text(
+                    "SELECT id, google_sub, email, display_name, status, state_version, created_at "
+                    "FROM users WHERE id = :id"
+                ),
+                {"id": ids["author"]},
+            )
+            .mappings()
+            .one()
+        )
+        historical_user["id"] = str(historical_user["id"])
+        assert historical_user == original_user
         assert u.get("jobs", job["id"]) == original_job
         preserved_attempt = u.get("job_attempts", attempt["id"])
         assert {

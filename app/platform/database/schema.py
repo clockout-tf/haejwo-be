@@ -48,6 +48,7 @@ for name, spec in SPEC.items():
         )
     sa.Table(name, metadata, *cols, *(sa.UniqueConstraint(*u) for u in spec["unique"]))
 CHECKS = {
+    "users": ["(nickname IS NULL) = (nickname_key IS NULL)"],
     "report_template_assets": [
         "asset_role IN ('markdown','docx')",
         "length(object_key) > 0 AND length(filename) > 0 AND length(media_type) > 0",
@@ -195,6 +196,18 @@ for name, table in metadata.tables.items():
             sa.Index(f"ix_{name}_{col.name}", col)
 
 report_templates = metadata.tables["report_templates"]
+users = metadata.tables["users"]
+sa.Index(
+    "uq_users_active_nickname_key",
+    users.c.nickname_key,
+    unique=True,
+    postgresql_where=sa.and_(
+        users.c.status.in_(["active", "withdrawing"]), users.c.nickname_key.is_not(None)
+    ),
+    sqlite_where=sa.and_(
+        users.c.status.in_(["active", "withdrawing"]), users.c.nickname_key.is_not(None)
+    ),
+)
 sa.Index(
     "uq_report_templates_public_version",
     report_templates.c.template_key,
