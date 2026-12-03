@@ -1,4 +1,4 @@
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 import pytest
@@ -157,6 +157,154 @@ def test_확인_기회가_없던_사용자도_부재가_끝나면_즉시_새_알
         )
         assert len(deliveries) == 1
         assert deliveries[0]["planned_at"] == u.timestamp
+
+
+@pytest.mark.parametrize(
+    "absence_type", ["vacation", "annual_leave", "monthly_leave", "half_day"]
+)
+def test_부재_유형과_겹치는_구간은_복귀까지_알림을_막고_복귀_후_새_기회를_준다(
+    case, absence_type
+):
+    engine, ids = case
+    with engine.begin() as connection:
+        u = UnitOfWork(connection)
+        start = u.timestamp
+        request, confirmation = request_for(
+            u, ids["recipient"], start + timedelta(hours=8)
+        )
+        settings_flow.create_absence(
+            u,
+            ids["recipient"],
+            {
+                "start_at": (start + timedelta(minutes=30)).isoformat(),
+                "end_at": (start + timedelta(hours=1, minutes=30)).isoformat(),
+                "timezone": "UTC",
+                "absence_type": absence_type,
+            },
+            {},
+            {},
+            None,
+        )
+        settings_flow.create_absence(
+            u,
+            ids["recipient"],
+            {
+                "start_at": (start + timedelta(hours=1, minutes=15)).isoformat(),
+                "end_at": (start + timedelta(hours=2)).isoformat(),
+                "timezone": "UTC",
+                "absence_type": absence_type,
+            },
+            {},
+            {},
+            None,
+        )
+        u.change("requests", {"id": request["id"]}, next_notify_at=start)
+
+        u.timestamp = start + timedelta(minutes=30)
+        reminder_tick(u)
+        assert not u.rows("notification_deliveries", request_id=request["id"])
+        assert (
+            u.get("confirmation_records", confirmation["id"])["classification"]
+            == "excluded"
+        )
+
+        u.timestamp = start + timedelta(hours=1, minutes=45)
+        reminder_tick(u)
+
+        assert not u.rows("notification_deliveries", request_id=request["id"])
+        assert (
+            u.get("confirmation_records", confirmation["id"])["classification"]
+            == "excluded"
+        )
+        assert u.get("requests", request["id"])["deadline_at"] == start + timedelta(
+            hours=8
+        )
+
+        u.timestamp = start + timedelta(hours=2)
+        reminder_tick(u)
+
+        deliveries = u.rows(
+            "notification_deliveries",
+            request_id=request["id"],
+            channel="web",
+            status="pending",
+        )
+        assert len(deliveries) == 1
+        assert deliveries[0]["planned_at"] == u.timestamp
+        u.timestamp += timedelta(seconds=1)
+        reminder_tick(u)
+        assert (
+            len(
+                u.rows(
+                    "notification_deliveries",
+                    request_id=request["id"],
+                    channel="web",
+                    status="pending",
+                )
+            )
+            == 1
+        )
+
+
+def test_DST_반복_시각의_연차는_UTC_구간_종료까지_알림을_막는다(case):
+    engine, ids = case
+    with engine.begin() as connection:
+        u = UnitOfWork(connection)
+        start = datetime(2026, 11, 1, 5, 0, tzinfo=UTC)
+        u.timestamp = start
+        request, confirmation = request_for(u, ids["recipient"])
+        settings_flow.create_absence(
+            u,
+            ids["recipient"],
+            {
+                "start_at": "2026-11-01T01:30:00-04:00",
+                "end_at": "2026-11-01T01:30:00-05:00",
+                "timezone": "America/New_York",
+                "absence_type": "annual_leave",
+            },
+            {},
+            {},
+            None,
+        )
+        absence = u.rows("absence_periods", user_id=ids["recipient"])[0]
+        assert absence["end_at"] - absence["start_at"] == timedelta(hours=1)
+        u.change("requests", {"id": request["id"]}, next_notify_at=absence["start_at"])
+
+        u.timestamp = absence["start_at"]
+        reminder_tick(u)
+        current = u.get("confirmation_records", confirmation["id"])
+        assert not u.rows("notification_deliveries", request_id=request["id"])
+        assert current["classification"] == "excluded"
+
+        u.timestamp = absence["end_at"] - timedelta(seconds=1)
+        reminder_tick(u)
+        assert not u.rows("notification_deliveries", request_id=request["id"])
+
+        u.timestamp = absence["end_at"]
+        reminder_tick(u)
+        current = u.one("confirmation_records", request_id=request["id"])
+        assert current["classification"] == "unavailable"
+        deliveries = u.rows(
+            "notification_deliveries",
+            request_id=request["id"],
+            channel="web",
+            status="pending",
+        )
+        assert len(deliveries) == 1
+        assert deliveries[0]["planned_at"] == absence["end_at"]
+        u.timestamp += timedelta(seconds=1)
+        reminder_tick(u)
+        assert (
+            len(
+                u.rows(
+                    "notification_deliveries",
+                    request_id=request["id"],
+                    channel="web",
+                    status="pending",
+                )
+            )
+            == 1
+        )
 
 
 def test_부재가_알림_사이_끝나면_다음_알림_시각을_기다리지_않고_한_번_안내한다(case):
