@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 from app.core.config import Config
 from app.core.contracts import CONTRACT, SCHEMAS, validate
 from app.core.exceptions import AppError
+from app.core.surface import ApiSurface
 from app.main import OPERATIONS, create_app
 from app.modules.auth.service import me
 from app.modules.lifecycle.deletion import preview_response
@@ -33,7 +34,7 @@ class UserStore:
 
 
 def test_최신_api_계약의_서비스_운영_경로를_모두_구현한다():
-    spec = create_app(Config(_env_file=None)).openapi()
+    spec = create_app(Config(_env_file=None, api_surface=ApiSurface.OPERATOR)).openapi()
     operation_ids = {
         operation["operationId"]
         for methods in spec["paths"].values()
@@ -46,7 +47,7 @@ def test_최신_api_계약의_서비스_운영_경로를_모두_구현한다():
         "getOpsUserAiUsage"
         == CONTRACT["paths"]["/ops/users/{user_id}/ai-usage"]["get"]["operationId"]
     )
-    assert operation_ids <= OPERATIONS.keys() | {"logout", "streamEvents"}
+    assert operation_ids <= OPERATIONS.keys() | {"logout", "logoutOps", "streamEvents"}
     assert {
         "createOpsTeam",
         "getOpsUsage",
@@ -78,8 +79,9 @@ def test_sse_입장_429_및_503_응답은_상태_본문_헤더_계약을_노출�
     assert "SSE_ADMISSION_UNAVAILABLE" in events["x-error-codes"]["503"]
 
 
-def test_실제_api_경로와_http_메서드는_공개된_openapi와_일치한다():
-    app = create_app(Config(_env_file=None))
+@pytest.mark.parametrize("surface", list(ApiSurface))
+def test_실제_api_경로와_http_메서드는_공개된_openapi와_일치한다(surface):
+    app = create_app(Config(_env_file=None, api_surface=surface))
     registered = {
         (route.path, method.lower(), route.operation_id)
         for route in app.routes
@@ -95,9 +97,10 @@ def test_실제_api_경로와_http_메서드는_공개된_openapi와_일치한�
     source_implemented = {
         ("/api/v1" + path, method, operation["operationId"])
         for path, methods in CONTRACT["paths"].items()
+        if surface.allows(path)
         for method, operation in methods.items()
         if method in {"get", "post", "put", "patch", "delete"}
-        and operation["operationId"] in OPERATIONS.keys() | {"logout", "streamEvents"}
+        and operation["operationId"] in OPERATIONS.keys() | {"logout", "logoutOps", "streamEvents"}
     }
     assert registered == published == source_implemented
 
