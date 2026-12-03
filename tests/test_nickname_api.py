@@ -124,6 +124,33 @@ def test_닉네임미설정_비로그인_또는_본인검색은_다른회원정�
     assert anonymous.status_code == 401
 
 
+def test_닉네임변경은_CSRF와_허용된_출처를검사한다(clients):
+    app, runtime, ids = clients
+    with runtime.engine.begin() as connection:
+        token = issue_session(UnitOfWork(connection), ids["author"])
+    client = TestClient(app)
+    client.cookies.set("haejwo_session", token)
+    key = str(uuid4())
+    missing = client.put(
+        "/api/v1/me/nickname",
+        headers={"Origin": "http://testserver", "Idempotency-Key": key},
+        json={"nickname": "안전한이름"},
+    )
+    wrong_origin = client.put(
+        "/api/v1/me/nickname",
+        headers={
+            "Origin": "https://other.example.test",
+            "X-CSRF-Token": csrf(runtime.config.session_secret, token),
+            "Idempotency-Key": key,
+        },
+        json={"nickname": "안전한이름"},
+    )
+    assert missing.status_code == 403
+    assert wrong_origin.status_code == 403
+    with runtime.engine.begin() as connection:
+        assert UnitOfWork(connection).get("users", ids["author"])["nickname"] is None
+
+
 @pytest.mark.parametrize(
     "value", ["system", "ADMIN", "가씨발나", "공백 이름", "😀abc", "x"]
 )
