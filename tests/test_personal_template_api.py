@@ -210,3 +210,66 @@ def test_사용중지된양식의_예약은시작하지않고_이미시작한회
         assert run["template_id"] == template_id
         set_personal_template_enabled(u, users["author"], template_id, False)
         assert u.get("workflow_runs", run["id"])["template_id"] == template_id
+
+
+def test_사용중지양식의_대기회차가_다른업무시작을막지않는다(personal_template_case):
+    runtime, users, request = personal_template_case
+    response = request("author", "POST", "/api/v1/templates/mine", files=_originals())
+    assert response.status_code == 200
+    template_id = response.json()["data"]["id"]
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        created = u.timestamp.replace(hour=8, minute=0, second=0, microsecond=0)
+        u.timestamp = created
+        schedule = workflow.create_schedule(
+            u,
+            users["author"],
+            {
+                "frequency": "daily",
+                "timezone": "UTC",
+                "local_time": "09:00",
+                "period_rule": {},
+                "enabled": True,
+                "defaults": {
+                    "input_modes": ["direct"],
+                    "input_source_ids": [],
+                    "template_id": template_id,
+                },
+            },
+            {},
+            {},
+            None,
+        )
+        u.timestamp = created + timedelta(hours=2)
+        workflow.register_occurrences(u)
+        occurrence = u.one("schedule_occurrences", schedule_id=schedule["id"])
+        public_template = u.one("report_templates", owner_id=None, enabled=True)
+    blocked = request(
+        "author",
+        "POST",
+        "/api/v1/workflows",
+        json={
+            "template_id": public_template["id"],
+            "input_modes": ["direct"],
+            "source_ids": [],
+        },
+    )
+    assert blocked.status_code == 409, blocked.json()
+    with runtime.engine.begin() as connection:
+        set_personal_template_enabled(
+            UnitOfWork(connection), users["author"], template_id, False
+        )
+    started = request(
+        "author",
+        "POST",
+        "/api/v1/workflows",
+        json={
+            "template_id": public_template["id"],
+            "input_modes": ["direct"],
+            "source_ids": [],
+        },
+    )
+    assert started.status_code == 201, started.json()
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        assert u.get("schedule_occurrences", occurrence["id"])["status"] == "queued"

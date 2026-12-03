@@ -606,16 +606,40 @@ def waiting_runs(u: UnitOfWork, owner: str) -> list[dict]:
     )
 
 
-def queued_occurrences(u: UnitOfWork, owner: str) -> list[dict]:
-    ids = {s["id"] for s in u.rows("schedules", owner_id=owner)}
-    return sorted(
-        [
-            o
-            for o in u.rows("schedule_occurrences", status="queued")
-            if o["schedule_id"] in ids
-        ],
-        key=lambda o: (o["scheduled_at"], o["registration_order"]),
+def _occurrence_defaults(
+    u: UnitOfWork, schedule: dict, occurrence: dict
+) -> dict | None:
+    if schedule["schedule_version"] == occurrence["schedule_version"]:
+        return schedule["settings_ref"]
+    return schedule_defaults_for_version(
+        u, schedule["owner_id"], schedule["id"], occurrence["schedule_version"]
     )
+
+
+def eligible_queued_occurrences(u: UnitOfWork, owner: str) -> list[dict]:
+    """실행할 수 없는 회차는 보존하되 다른 슬롯 사용을 막지 않는다."""
+    schedules = {s["id"]: s for s in u.rows("schedules", owner_id=owner)}
+    version_defaults = {}
+    available_templates = {}
+    eligible = []
+    for occurrence in u.rows("schedule_occurrences", status="queued"):
+        schedule = schedules.get(occurrence["schedule_id"])
+        if not schedule:
+            continue
+        version = (schedule["id"], occurrence["schedule_version"])
+        if version not in version_defaults:
+            version_defaults[version] = _occurrence_defaults(u, schedule, occurrence)
+        defaults = version_defaults[version]
+        if defaults is None:
+            continue
+        template_id = defaults.get("template_id")
+        if template_id not in available_templates:
+            available_templates[template_id] = (
+                template_if_enabled(u, template_id, owner) is not None
+            )
+        if available_templates[template_id]:
+            eligible.append(occurrence)
+    return sorted(eligible, key=lambda o: (o["scheduled_at"], o["registration_order"]))
 
 
 def queue_sequence(u: UnitOfWork) -> int:
@@ -675,7 +699,7 @@ def register_restored_run(
 ) -> dict:
     if editable:
         require(
-            not waiting_runs(u, actor) and not queued_occurrences(u, actor),
+            not waiting_runs(u, actor) and not eligible_queued_occurrences(u, actor),
             "INVALID_STATE",
         )
     run = u.add(
@@ -704,7 +728,7 @@ def next_report_run(
     waiting = bool(
         u.one("active_slots", owner_id=owner)
         or waiting_runs(u, owner)
-        or queued_occurrences(u, owner)
+        or eligible_queued_occurrences(u, owner)
     )
     require(not waiting or allow_wait, "ACTIVE_SLOT_BUSY")
     run = u.add(
@@ -755,7 +779,10 @@ def start(
 ) -> dict:
     user_by_id(u, a, lock=True)
     require(not u.one("active_slots", owner_id=a), "ACTIVE_SLOT_BUSY")
-    require(not waiting_runs(u, a) and not queued_occurrences(u, a), "ACTIVE_SLOT_BUSY")
+    require(
+        not waiting_runs(u, a) and not eligible_queued_occurrences(u, a),
+        "ACTIVE_SLOT_BUSY",
+    )
     template = template_by_id(u, b["template_id"], a)
     require(template["enabled"], "RESOURCE_NOT_FOUND", 404)
     for sid in b["source_ids"]:
@@ -1191,14 +1218,9 @@ def activate_occurrences(
             continue
         a = s["owner_id"]
         user_by_id(u, a, lock=True)
-        if s["schedule_version"] != o["schedule_version"]:
-            defaults = schedule_defaults_for_version(
-                u, a, s["id"], o["schedule_version"]
-            )
-            if defaults is None:
-                continue
-        else:
-            defaults = s["settings_ref"]
+        defaults = _occurrence_defaults(u, s, o)
+        if defaults is None:
+            continue
         if u.one("active_slots", owner_id=a):
             continue
         waiting = waiting_runs(u, a)
@@ -1273,7 +1295,7 @@ def activate_occurrences(
         u.rows("workflow_runs", status="waiting_slot"),
         key=lambda r: (r["queue_at"], r["queue_order"]),
     ):
-        queued = queued_occurrences(u, run["owner_id"])
+        queued = eligible_queued_occurrences(u, run["owner_id"])
         if queued and (queued[0]["scheduled_at"], queued[0]["registration_order"]) < (
             run["queue_at"],
             run["queue_order"],
