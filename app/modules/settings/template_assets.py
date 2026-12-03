@@ -109,6 +109,18 @@ def _asset_snapshot(
     u: UnitOfWork, template: dict, asset: dict, owner_id: str
 ) -> TemplateAsset:
     object_key = asset["object_key"]
+    if template["owner_id"] is not None:
+        require(
+            object_key is None and asset["file_ref_id"] is not None,
+            "INVALID_STATE",
+            409,
+        )
+    else:
+        require(
+            object_key is not None and asset["file_ref_id"] is None,
+            "INVALID_STATE",
+            409,
+        )
     if asset["file_ref_id"] is not None:
         require(template["owner_id"] == owner_id, "RESOURCE_NOT_FOUND", 404)
         ref = owned_file_ref(u, asset["file_ref_id"], owner_id)

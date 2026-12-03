@@ -42,6 +42,9 @@ for name, spec in SPEC.items():
                     if name == "absence_periods" and key == "absence_type"
                     else {"server_default": "1"}
                     if name == "organizations" and key == "revision"
+                    else {"server_default": sa.false()}
+                    if name == "schedule_occurrences"
+                    and key == "template_override_missing"
                     else {}
                 ),
             )
@@ -58,7 +61,7 @@ CHECKS = {
         "'application/vnd.openxmlformats-officedocument.wordprocessingml.document')",
         "sha256 ~ '^[0-9a-f]{64}$'",
         "size_bytes > 0",
-        "(object_key IS NOT NULL) <> (file_ref_id IS NOT NULL)",
+        "object_key IS NULL OR file_ref_id IS NULL",
     ],
     "service_operator_grants": ["revoked_at IS NULL OR revoked_at >= granted_at"],
     "organizations": [
@@ -198,6 +201,13 @@ for name, table in metadata.tables.items():
             sa.Index(f"ix_{name}_{col.name}", col)
 
 report_templates = metadata.tables["report_templates"]
+template_assets = metadata.tables["report_template_assets"]
+sa.Index(
+    "uq_report_template_assets_object_key",
+    template_assets.c.object_key,
+    unique=True,
+    postgresql_where=template_assets.c.object_key.is_not(None),
+)
 users = metadata.tables["users"]
 sa.Index(
     "uq_users_active_nickname_key",

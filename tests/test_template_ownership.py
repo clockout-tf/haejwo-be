@@ -486,13 +486,21 @@ def test_원본키충돌은_기존바이트를_유지하고_소유자외_읽기�
             other = _add_user(u)
             private = _add_template(u, "user_private_report", owner_id=owner)
             data = b"owner only"
-            key = "private-template.md"
-            storage.put_if_absent(key, data)
+            ref = create_ref(
+                u,
+                storage,
+                owner,
+                "report_template",
+                private["id"],
+                "template.md",
+                "text/markdown",
+                data,
+            )
             u.add(
                 "report_template_assets",
                 template_id=private["id"],
                 asset_role="markdown",
-                object_key=key,
+                file_ref_id=ref["id"],
                 filename="template.md",
                 media_type="text/markdown",
                 sha256=hashlib.sha256(data).hexdigest(),

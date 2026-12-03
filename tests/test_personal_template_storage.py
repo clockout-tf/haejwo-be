@@ -317,6 +317,37 @@ def test_타인의파일참조와_만료된원본은_개인양식에서읽지못
         engine.dispose()
 
 
+@pytest.mark.parametrize("object_key", [None, "system/templates/incorrect/template.md"])
+def test_참조없는개인양식이력은_객체키로원본을읽지못한다(
+    postgres_database_url, tmp_path, object_key
+):
+    engine = create_engine(postgres_database_url)
+    metadata.create_all(engine)
+    try:
+        with engine.begin() as connection:
+            u = UnitOfWork(connection)
+            owner = _add_user(u)
+            template = _add_template(u, "personal_report", owner_id=owner)
+            _attach_originals(
+                u,
+                LocalStorage(tmp_path),
+                owner,
+                template,
+                {"markdown": b"guide", "docx": b"document"},
+            )
+            u.change(
+                "report_template_assets",
+                {"template_id": template["id"], "asset_role": "markdown"},
+                file_ref_id=None,
+                object_key=object_key,
+            )
+            with pytest.raises(AppError) as denied:
+                template_asset_snapshot(u, template["id"], owner)
+            assert denied.value.info["code"] == "INVALID_STATE"
+    finally:
+        engine.dispose()
+
+
 def test_기존양식마이그레이션은_공용원본을유지하고_개인파일참조를추가한다(
     postgres_database_url, monkeypatch
 ):
@@ -357,6 +388,34 @@ def test_기존양식마이그레이션은_공용원본을유지하고_개인파
                 {"id": asset_id, "template_id": template_id, "digest": "a" * 64},
             )
         command.upgrade(AlembicConfig("alembic.ini"), "0016_personal_template_files")
+        user_id, schedule_id, occurrence_id = str(uuid4()), str(uuid4()), str(uuid4())
+        with engine.begin() as connection:
+            connection.execute(
+                sa.text(
+                    "INSERT INTO users (id, google_sub, email, display_name, status, state_version, created_at) "
+                    "VALUES (:id, 'legacy-google', 'legacy@example.test', 'legacy', 'active', 1, now())"
+                ),
+                {"id": user_id},
+            )
+            connection.execute(
+                sa.text(
+                    "INSERT INTO schedules (id, owner_id, enabled, schedule_version, frequency, local_rule, "
+                    "timezone, period_rule, settings_ref, created_at, updated_at) VALUES "
+                    "(:id, :owner_id, true, 1, 'daily', '{}'::jsonb, 'UTC', '{}'::jsonb, "
+                    "jsonb_build_object('template_id', CAST(:template_id AS text)), now(), now())"
+                ),
+                {"id": schedule_id, "owner_id": user_id, "template_id": template_id},
+            )
+            connection.execute(
+                sa.text(
+                    "INSERT INTO schedule_occurrences (id, schedule_id, scheduled_at, timezone, period_start, "
+                    "period_end, registration_order, status, schedule_version, created_at, expires_at, access_state) "
+                    "VALUES (:id, :schedule_id, now(), 'UTC', now() - interval '1 day', now(), 1, "
+                    "'queued', 1, now(), now() + interval '90 days', 'active')"
+                ),
+                {"id": occurrence_id, "schedule_id": schedule_id},
+            )
+        command.upgrade(AlembicConfig("alembic.ini"), "head")
         _assert_postgres_constraints_and_indexes(engine)
         inspector = sa.inspect(engine)
         columns = {
@@ -379,5 +438,14 @@ def test_기존양식마이그레이션은_공용원본을유지하고_개인파
                 {"id": asset_id},
             ).one()
             assert original == ("system/templates/legacy/v1/template.md", None)
+            occurrence = connection.execute(
+                sa.text(
+                    "SELECT schedule_id, status, schedule_version, template_override_id, "
+                    "template_override_missing FROM schedule_occurrences WHERE id=:id"
+                ),
+                {"id": occurrence_id},
+            ).one()
+            assert str(occurrence.schedule_id) == schedule_id
+            assert tuple(occurrence[1:]) == ("queued", 1, None, False)
     finally:
         engine.dispose()
