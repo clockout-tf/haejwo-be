@@ -42,7 +42,7 @@ def test_기존가입자보존과_문의테이블및제약조건이관(postgres_
                 ),
                 {"id": user_id},
             )
-        command.upgrade(AlembicConfig("alembic.ini"), "0015_support_tickets")
+        command.upgrade(AlembicConfig("alembic.ini"), "0016_support_tickets")
         _assert_postgres_constraints_and_indexes(engine)
         with engine.begin() as connection:
             user = UnitOfWork(connection).get("users", user_id)

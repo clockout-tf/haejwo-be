@@ -5,8 +5,8 @@ from alembic import op
 
 from app.platform.database.schema import metadata
 
-revision = "0015_support_tickets"
-down_revision = "0014_report_template_ownership"
+revision = "0016_support_tickets"
+down_revision = "0015_user_nicknames"
 branch_labels = None
 depends_on = None
 
