@@ -1,0 +1,92 @@
+"""회원이 선택한 고유 닉네임과 정확한 검토자 검색."""
+
+import re
+import unicodedata
+from typing import TYPE_CHECKING, Any
+
+from app.core.exceptions import require
+from app.platform.database.store import UnitOfWork
+
+if TYPE_CHECKING:
+    from app.bootstrap import Runtime
+
+
+_VALID_NICKNAME = re.compile(r"[A-Za-z0-9가-힣ㄱ-ㅎㅏ-ㅣ_-]{2,30}\Z")
+
+
+def normalize_nickname(value: str) -> tuple[str, str]:
+    """표시 이름을 보존하고 중복 비교 키를 만든다."""
+    nickname = unicodedata.normalize("NFC", value.strip())
+    require(
+        bool(_VALID_NICKNAME.fullmatch(nickname)),
+        "VALIDATION_ERROR",
+        422,
+        "닉네임 형식을 확인하세요.",
+    )
+    return nickname, nickname.lower()
+
+
+def _normalized_words(value: str) -> set[str]:
+    return {
+        unicodedata.normalize("NFC", word.strip()).lower()
+        for word in value.split(",")
+        if word.strip()
+    }
+
+
+def get_my_nickname(
+    u: UnitOfWork, actor: str, body: dict, path: dict, query: dict, app: "Runtime"
+) -> dict[str, str | None]:
+    return {"nickname": u.get("users", actor)["nickname"]}
+
+
+def update_my_nickname(
+    u: UnitOfWork, actor: str, body: dict, path: dict, query: dict, app: "Runtime"
+) -> dict[str, str]:
+    nickname, key = normalize_nickname(body["nickname"])
+    reserved = {"system", "admin"} | _normalized_words(
+        app.config.nickname_reserved_words
+    )
+    prohibited = {"씨발"} | _normalized_words(app.config.nickname_blocked_fragments)
+    require(
+        key not in reserved and not any(word in key for word in prohibited),
+        "VALIDATION_ERROR",
+        422,
+        "사용할 수 없는 닉네임입니다.",
+    )
+    existing = u.one("users", nickname_key=key, live=False)
+    require(
+        existing is None or existing["id"] == actor,
+        "INVALID_STATE",
+        409,
+        "이미 사용 중인 닉네임입니다.",
+    )
+    u.change("users", {"id": actor}, nickname=nickname, nickname_key=key)
+    return {"nickname": nickname}
+
+
+def lookup_reviewer(
+    u: UnitOfWork,
+    actor: str,
+    body: dict,
+    path: dict,
+    query: dict[str, Any],
+    app: "Runtime",
+) -> dict[str, str]:
+    require(
+        u.get("users", actor)["nickname"] is not None,
+        "INVALID_STATE",
+        409,
+        "닉네임을 먼저 설정하세요.",
+    )
+    _, key = normalize_nickname(query["nickname"])
+    user = u.one("users", nickname_key=key, status="active")
+    require(user is not None and user["id"] != actor, "RESOURCE_NOT_FOUND", 404)
+    return {"user_id": user["id"], "nickname": user["nickname"]}
+
+
+OPERATIONS = {
+    "getMyNickname": get_my_nickname,
+    "updateMyNickname": update_my_nickname,
+    "lookupReviewer": lookup_reviewer,
+}
