@@ -1,13 +1,13 @@
 openapi: 3.1.0
 info:
   title: 해줘 API 계약
-  version: 1.12.3
-  description: 개인별 AI 사용량과 서비스·개인 저장량 및 팀 필터를 구분한 HTTP 설계 계약. 총 133 operation. 운영 API의 구현·런타임 인수 검증은 미완료다.
+  version: 1.12.4
+  description: 개인별 AI 사용량과 서비스·개인 저장량 및 팀 필터를 구분한 HTTP 설계 계약. 총 135 operation. 신규 계약의 구현·런타임 인수 검증은 별도로 확인한다.
   x-document-info:
-    current_version: 1.12.3
+    current_version: 1.12.4
     updated_at: '2026-12-03'
     responsibility: HTTP 기계 판독 계약
-    basis: 상세 기능 · 유스케이스 · 시스템 구조도 · API v1.17 · ADR-018/019/021
+    basis: 상세 기능 · 유스케이스 · 시스템 구조도 · API v1.18 · ADR-018/019/021/022
     status: 현행 설계 기준
 servers:
 - url: /api/v1
@@ -7357,6 +7357,113 @@ paths:
         '413':
         - FILE_SIZE_LIMIT
       x-ui-error-action: 정정 대상 기록과 제출 상태를 확인한다.
+  /admin/organizations/{org_id}/members:
+    get:
+      tags:
+      - 관리자
+      summary: 팀 관리 대상 구성원 조회
+      description: '권한: 해당 팀의 활성 팀 관리자. 활성 팀원의 표시 이름과 전체 알림 제외 상태만 반환한다.'
+      operationId: adminListTeamMembers
+      parameters:
+      - $ref: '#/components/parameters/HeaderExpectedUser'
+      - $ref: '#/components/parameters/PathOrgId'
+      - $ref: '#/components/parameters/QueryCursor'
+      - $ref: '#/components/parameters/QueryLimit'
+      responses:
+        '200':
+          description: 관리 대상 구성원 목록
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: '#/components/schemas/AdminTeamMemberList'
+                  request_id:
+                    type: string
+                    format: uuid
+                  server_time:
+                    type: string
+                    format: date-time
+                  state_version:
+                    type: integer
+                    format: int64
+                required: [data, request_id, server_time]
+                additionalProperties: false
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '500':
+          $ref: '#/components/responses/Error500'
+      x-error-codes:
+        '400': [VALIDATION_ERROR]
+        '401': [AUTH_REQUIRED, SESSION_EXPIRED]
+        '404': [RESOURCE_NOT_FOUND]
+        '422': [VALIDATION_ERROR]
+        '500': [INTERNAL_ERROR]
+      x-ui-error-action: 현재 관리 권한과 팀 구성원을 다시 확인한다.
+  /admin/organizations/{org_id}/users/{user_id}/absences:
+    get:
+      tags:
+      - 관리자
+      summary: 팀 구성원 부재 기간 조회
+      description: '권한: 해당 팀의 활성 팀 관리자. 현재 팀에 속한 활성 사용자의 부재 기간만 반환하며 사유와 의료 정보는 수집하지 않는다.'
+      operationId: adminListTeamAbsences
+      parameters:
+      - $ref: '#/components/parameters/HeaderExpectedUser'
+      - $ref: '#/components/parameters/PathOrgId'
+      - name: user_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+        description: 현재 팀에 속한 사용자 식별자
+      - $ref: '#/components/parameters/QueryCursor'
+      - $ref: '#/components/parameters/QueryLimit'
+      responses:
+        '200':
+          description: 팀 구성원의 부재 기간 목록
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: '#/components/schemas/AbsenceList'
+                  request_id:
+                    type: string
+                    format: uuid
+                  server_time:
+                    type: string
+                    format: date-time
+                  state_version:
+                    type: integer
+                    format: int64
+                required: [data, request_id, server_time]
+                additionalProperties: false
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '500':
+          $ref: '#/components/responses/Error500'
+      x-error-codes:
+        '400': [VALIDATION_ERROR]
+        '401': [AUTH_REQUIRED, SESSION_EXPIRED]
+        '404': [RESOURCE_NOT_FOUND]
+        '422': [VALIDATION_ERROR]
+        '500': [INTERNAL_ERROR]
+      x-ui-error-action: 팀 소속과 부재 기간을 다시 확인한다.
   /admin/organizations/{org_id}/confirmations:
     get:
       tags:
@@ -10624,6 +10731,36 @@ components:
       - completed
       - skipped
       description: 사용 가이드 진행 상태
+    AdminTeamMember:
+      type: object
+      properties:
+        user_id:
+          type: string
+          format: uuid
+          description: 팀 구성원 식별자
+        display_name:
+          type: string
+          description: 팀 구성원 표시 이름
+        all_alerts_excluded:
+          type: boolean
+          description: 전체 알림 제외 여부
+      required: [user_id, display_name, all_alerts_excluded]
+      additionalProperties: false
+      description: 팀 관리자가 부재와 알림 제외를 관리할 수 있는 활성 구성원
+    AdminTeamMemberList:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/AdminTeamMember'
+        next_cursor:
+          anyOf:
+          - type: string
+          - type: 'null'
+      required: [items, next_cursor]
+      additionalProperties: false
+      description: 팀 관리 대상 구성원 목록
     Absence:
       type: object
       properties:
@@ -16842,6 +16979,9 @@ x-request-body-policy:
   protected_mutations: 경로/쿼리 검증 후 본문 읽기 전에 세션·선택 계정·Origin·CSRF 검사, dispatch 및 TX 확정 시 재검사
   ops_json_max_bytes: 16384
 x-version-history:
+- version: 1.12.4
+  date: '2026-12-03'
+  change: 팀 관리자의 활성 구성원 및 부재 기간 조회 계약 추가
 - version: 1.12.3
   date: '2026-12-03'
   change: SSE 입장 상한, Retry-After 헤더와 429/503 오류 계약 추가

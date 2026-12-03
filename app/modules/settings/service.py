@@ -6,7 +6,13 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from app.core.contracts import dto, page
 from app.core.exceptions import AppError, require
-from app.modules.auth import admin, integration, owned_integration
+from app.modules.auth import (
+    active_member_user_ids,
+    active_user_by_id,
+    admin,
+    integration,
+    owned_integration,
+)
 from app.modules.settings.template_definition import PRIVATE_TEMPLATE_KEYS
 from app.platform.database.store import UnitOfWork
 
@@ -281,6 +287,37 @@ def list_absences(
     return page([dto("Absence", r) for r in u.rows("absence_periods", user_id=a)], q)
 
 
+def admin_list_team_members(
+    u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime
+) -> dict:
+    admin(u, a, p["org_id"])
+    members = []
+    for user_id in sorted(active_member_user_ids(u, p["org_id"])):
+        user = active_user_by_id(u, user_id)
+        if user is None:
+            continue
+        preferences = u.one("user_settings", user_id=user_id)
+        members.append(
+            {
+                "user_id": user_id,
+                "display_name": user["display_name"],
+                "all_alerts_excluded": bool(
+                    preferences and preferences["all_alerts_excluded"]
+                ),
+            }
+        )
+    return page(members, q, key="user_id")
+
+
+def admin_list_team_absences(
+    u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime
+) -> dict:
+    user_id = p["user_id"]
+    admin(u, a, p["org_id"], user_id)
+    require(active_user_by_id(u, user_id) is not None, "RESOURCE_NOT_FOUND", 404)
+    return page([dto("Absence", row) for row in absences_for_user(u, user_id)], q)
+
+
 def absence_values(b: dict, previous_type: str = "unspecified") -> dict:
     tz(b["timezone"])
     start, end = time_value(b["start_at"]), time_value(b["end_at"])
@@ -460,6 +497,8 @@ OPERATIONS = {
     "updateSettings": update_settings,
     "saveGuideProgress": save_guide,
     "listAbsences": list_absences,
+    "adminListTeamMembers": admin_list_team_members,
+    "adminListTeamAbsences": admin_list_team_absences,
     "getTemplate": get_template,
     "listSources": list_sources,
     "registerSource": register_source,
