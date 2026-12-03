@@ -9,7 +9,7 @@ from uuid import UUID
 from fastapi import FastAPI, Request
 from fastapi.encoders import jsonable_encoder
 from fastapi.exception_handlers import http_exception_handler
-from fastapi.responses import JSONResponse, Response
+from fastapi.responses import JSONResponse, RedirectResponse, Response
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from starlette.concurrency import run_in_threadpool
@@ -25,10 +25,11 @@ from app.api.events import stream_events
 from app.api.operations_audit import audit_backup_failure, audit_ops_failure
 from app.api.request_body import read_request_body
 from app.api.testing import create_test_router
-from app.bootstrap import COMMAND_KEY, Runtime
+from app.bootstrap import COMMAND_KEY, ApiRuntime, Runtime
 from app.core.config import Config
 from app.core.contracts import CONTRACT, digest, resolve, validate
 from app.core.exceptions import AppError, require
+from app.core.surface import ApiSurface
 from app.modules import (
     auth,
     delivery,
@@ -114,9 +115,16 @@ MODULES = [
 OPERATIONS = {
     key: value for module in MODULES for key, value in module.OPERATIONS.items()
 }
-PUBLIC = {"startGoogleLogin", "completeGoogleLogin", "getHealth"}
+PUBLIC = {
+    "startGoogleLogin",
+    "completeGoogleLogin",
+    "startOpsGoogleLogin",
+    "completeOpsGoogleLogin",
+    "getHealth",
+}
 NO_KEY = PUBLIC | {
     "logout",
+    "logoutOps",
     "heartbeatDevice",
     "heartbeatEdit",
     "exportTeamBackup",
@@ -169,7 +177,11 @@ def create_app(config: Config | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app):
         if not hasattr(app.state, "runtime"):
-            app.state.runtime = Runtime(config)
+            app.state.runtime = (
+                ApiRuntime(config)
+                if config.api_surface is ApiSurface.OPERATOR
+                else Runtime(config)
+            )
         yield
         app.state.runtime.telemetry.shutdown()
         app.state.runtime.engine.dispose()
@@ -178,8 +190,9 @@ def create_app(config: Config | None = None) -> FastAPI:
         title="해줘 backend",
         version="0.1.0",
         lifespan=lifespan,
-        docs_url="/docs",
-        openapi_url="/openapi.json",
+        docs_url=None,
+        redoc_url=None,
+        openapi_url=None,
     )
 
     def runtime():
@@ -203,6 +216,13 @@ def create_app(config: Config | None = None) -> FastAPI:
             exc = AppError("INTERNAL_ERROR", 500, owner="backend")
         request.scope["haejwo_error_code"] = exc.info["code"]
         headers = {"Cache-Control": "no-store"}
+        if config.api_surface is ApiSurface.OPERATOR and request.scope.get(
+            "haejwo_operation"
+        ) in {"completeGoogleLogin", "completeOpsGoogleLogin"}:
+            reason = {"ACCESS_DENIED": "denied", "OAUTH_STATE_INVALID": "expired"}.get(
+                exc.info["code"], "unavailable"
+            )
+            return RedirectResponse(f"/?login={reason}", 303, headers=headers)
         if (
             exc.status == 429
             and exc.info["code"] in {"REQUEST_RATE_LIMIT", "SSE_CONNECTION_LIMIT"}
@@ -241,7 +261,11 @@ def create_app(config: Config | None = None) -> FastAPI:
 
     def dispatch(request, op, body, path, query, status, success_schema):
         rt = runtime()
-        cookie = request.cookies.get("haejwo_session")
+        cookie = config.api_surface.session_token(
+            request.cookies,
+            test_mode=config.app_env == "test",
+            secure=config.cookie_secure,
+        )
         expected_user = request.headers.get("X-Haejwo-User")
         method = request.method
         is_mutation = method not in {"GET", "HEAD"}
@@ -251,15 +275,17 @@ def create_app(config: Config | None = None) -> FastAPI:
         binding_name = (
             "haejwo_test_oauth"
             if rt.config.app_env == "test"
-            else "__Host-haejwo_oauth"
+            else ("__Host-haejwo_oauth" if rt.config.cookie_secure else "haejwo_oauth")
         )
+        if config.api_surface is ApiSurface.OPERATOR:
+            binding_name += "_operator"
         binding = request.cookies.get(binding_name, "")
-        if op == "startGoogleLogin" and not re.fullmatch(
+        if op in {"startGoogleLogin", "startOpsGoogleLogin"} and not re.fullmatch(
             r"[A-Za-z0-9_-]{32,128}", binding
         ):
             binding = secrets.token_urlsafe(32)
         try:
-            if op == "completeGoogleLogin":
+            if op in {"completeGoogleLogin", "completeOpsGoogleLogin"}:
                 return auth_flow.complete_google_login(
                     rt,
                     query,
@@ -311,6 +337,8 @@ def create_app(config: Config | None = None) -> FastAPI:
                 if op not in PUBLIC:
                     user = authenticate_request(u, cookie, expected_user)
                     actor = user["id"]
+                    if config.api_surface is ApiSurface.OPERATOR and op == "getMe":
+                        auth.require_service_admin(u, actor)
                     request.scope["haejwo_actor_id"] = actor
                     if op == "getRequest":
                         # An authenticated detail retrieval is an opportunity,
@@ -385,12 +413,23 @@ def create_app(config: Config | None = None) -> FastAPI:
                 if not record:
                     token = COMMAND_KEY.set(key)
                     try:
-                        if op == "logout":
+                        if op in {"logout", "logoutOps"}:
                             revoke_session(u, cookie)
                             value = {}
-                        elif op == "startGoogleLogin":
+                        elif op in {"startGoogleLogin", "startOpsGoogleLogin"}:
+                            login_body = (
+                                {"requested_scopes": ["identity"], "return_to": "/"}
+                                if op == "startOpsGoogleLogin"
+                                else body
+                            )
                             value = oauth.start(
-                                u, actor, body, path, query, rt, browser_binding=binding
+                                u,
+                                actor,
+                                login_body,
+                                path,
+                                query,
+                                rt,
+                                browser_binding=binding,
                             )
                         else:
                             handled, value = request_flow.execute_prepared(
@@ -458,13 +497,9 @@ def create_app(config: Config | None = None) -> FastAPI:
                                 ]
                             }
                             if actor
-                            and (
-                                not success_schema
-                                or success_schema.get("additionalProperties")
-                                is not False
-                                or "state_version"
-                                in success_schema.get("properties", {})
-                            )
+                            and success_schema
+                            and "state_version"
+                            in resolve(success_schema).get("properties", {})
                             else {}
                         ),
                     }
@@ -485,7 +520,7 @@ def create_app(config: Config | None = None) -> FastAPI:
                 response = JSONResponse(
                     payload, status_code=status, headers={"Cache-Control": "no-store"}
                 )
-                if op == "startGoogleLogin":
+                if op in {"startGoogleLogin", "startOpsGoogleLogin"}:
                     response.set_cookie(
                         binding_name,
                         binding,
@@ -499,8 +534,14 @@ def create_app(config: Config | None = None) -> FastAPI:
                     response.headers["X-CSRF-Token"] = csrf(
                         rt.config.session_secret, cookie
                     )
-                if op == "logout":
-                    response.delete_cookie("haejwo_session", path="/")
+                if op in {"logout", "logoutOps"}:
+                    response.delete_cookie(
+                        config.session_cookie_name,
+                        path="/",
+                        secure=config.cookie_secure,
+                        httponly=True,
+                        samesite="lax",
+                    )
                 return response
 
             return run_uow_transaction(
@@ -561,7 +602,11 @@ def create_app(config: Config | None = None) -> FastAPI:
                         validate(schema, value)
                         query[name] = value
             if op not in PUBLIC and request.method not in {"GET", "HEAD"}:
-                cookie = request.cookies.get("haejwo_session")
+                cookie = config.api_surface.session_token(
+                    request.cookies,
+                    test_mode=config.app_env == "test",
+                    secure=config.cookie_secure,
+                )
                 require(bool(cookie), "AUTH_REQUIRED", 401, "로그인이 필요합니다.")
                 rt = runtime()
 
@@ -592,9 +637,11 @@ def create_app(config: Config | None = None) -> FastAPI:
     # 구현된 경로만 공개한다. 미구현 경로는 계약 원본에 남겨 추적한다.
     active = {}
     for path, methods in CONTRACT["paths"].items():
+        if not config.api_surface.allows(path):
+            continue
         for method, op in methods.items():
             if not isinstance(op, dict) or op.get("operationId") not in (
-                OPERATIONS.keys() | {"logout"}
+                OPERATIONS.keys() | {"logout", "logoutOps"}
             ):
                 continue
             status = int(
@@ -615,11 +662,15 @@ def create_app(config: Config | None = None) -> FastAPI:
             )
             active.setdefault("/api/v1" + path, {})[method] = op
 
-    app.add_api_route(
-        "/api/v1/events", stream_events, methods=["GET"], operation_id="streamEvents"
-    )
+    if config.api_surface is ApiSurface.MEMBER:
+        app.add_api_route(
+            "/api/v1/events",
+            stream_events,
+            methods=["GET"],
+            operation_id="streamEvents",
+        )
 
-    active["/api/v1/events"] = CONTRACT["paths"]["/events"]
+        active["/api/v1/events"] = CONTRACT["paths"]["/events"]
     if config.app_env == "test" and config.use_test_adapters:
         app.include_router(create_test_router(config))
 

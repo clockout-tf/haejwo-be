@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 from app import main as app_main
 from app.bootstrap import Runtime
 from app.core.config import Config
+from app.core.surface import ApiSurface
 from app.main import create_app
 from app.modules.auth.service import csrf, issue_session
 from app.modules.service_ops import service as service_ops
@@ -25,6 +26,7 @@ def ops_case(postgres_database_url, tmp_path, validate_pdf_test_fonts):
     config = Config(
         _env_file=None,
         app_env="test",
+        api_surface=ApiSurface.OPERATOR,
         use_test_adapters=True,
         cookie_secure=False,
         database_url=postgres_database_url,
@@ -60,7 +62,7 @@ def ops_case(postgres_database_url, tmp_path, validate_pdf_test_fonts):
             revoked_at=None,
         )
         for key in ("operator", "outsider"):
-            sessions[key] = issue_session(u, ids[key])
+            sessions[key] = issue_session(u, ids[key], surface=config.api_surface)
 
     app = create_app(config)
     app.state.runtime = runtime
@@ -76,7 +78,7 @@ def _headers(config, session, *, mutation=False):
 
 
 def _login(client, config, session):
-    client.cookies.set("haejwo_session", session)
+    client.cookies.set(config.session_cookie_name, session)
     return _headers(config, session)
 
 
