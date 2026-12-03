@@ -158,10 +158,22 @@ uv run python scripts/manage_service_operator.py revoke USER_UUID
   "sections": ["summary", "items"],
   "x-docx-mapping": {
     "fields": [
-      {"source": "section", "section_id": "summary", "table": 1, "row": 1, "column": 2}
+      {
+        "source": "section",
+        "section_id": "summary",
+        "table": 1,
+        "row": 1,
+        "column": 2
+      }
     ],
     "repeats": [
-      {"section_id": "items", "table": 2, "first_row": 2, "last_row": 4, "headers": ["항목", "결과"]}
+      {
+        "section_id": "items",
+        "table": 2,
+        "first_row": 2,
+        "last_row": 4,
+        "headers": ["항목", "결과"]
+      }
     ]
   }
 }
@@ -206,4 +218,4 @@ Compose가 요구하는 `HAEJWO_*` 변수에는 이미지 이름, 네트워크 �
 
 회원 API와 사내 운영 API는 같은 DB를 사용하며 프로세스, 호스트, OAuth 클라이언트와 세션을 분리합니다. 회원 API에는 운영 경로가 등록되지 않습니다. 운영 API에서는 활성 운영 권한이 있는 기존 계정만 Google 신원 확인 후 로그인할 수 있습니다. 사업용 Drive/Gmail 연결과 계정 생성은 회원 앱에서 처리합니다.
 
-운영 Compose의 `operator-api`에는 내부 HTTPS 원점(`HAEJWO_OPERATOR_ORIGIN`), 내부 네트워크(`HAEJWO_OPERATOR_NETWORK`), 운영 전용 Google 클라이언트 ID·시크릿 및 세션 키 파일을 지정합니다. Google에는 내부 호스트의 `/api/v1/auth/google/callback`을 등록합니다. 내부 네트워크는 DB와 Redis에 접근할 수 있어야 합니다. 외부 회원 도메인으로 운영 서비스를 라우팅하지 않습니다. 운영자 권한을 부여하고 회수하는 기존 배포 절차와 감사 기록이 적용됩니다.
+운영 Compose의 `operator-api`에는 내부 HTTPS 원점(`HAEJWO_OPERATOR_ORIGIN`), 내부 네트워크(`HAEJWO_OPERATOR_NETWORK`), 운영 전용 Google 클라이언트 ID·시크릿 및 세션 키 파일을 지정합니다. Google에는 내부 호스트의 `/api/v1/ops/auth/google/callback`을 등록합니다. 내부 네트워크는 DB와 Redis에 접근할 수 있어야 합니다. 외부 회원 도메인으로 운영 서비스를 라우팅하지 않습니다. 운영자 권한을 부여하고 회수하는 기존 배포 절차와 감사 기록이 적용됩니다.
