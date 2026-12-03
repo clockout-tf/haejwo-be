@@ -47,6 +47,21 @@ for name, spec in SPEC.items():
             )
         )
     sa.Table(name, metadata, *cols, *(sa.UniqueConstraint(*u) for u in spec["unique"]))
+users = metadata.tables["users"]
+nickname_filter = sa.and_(users.c.status == "active", users.c.nickname_key.is_not(None))
+sa.Index(
+    "uq_users_active_nickname",
+    users.c.nickname_key,
+    unique=True,
+    postgresql_where=nickname_filter,
+    sqlite_where=nickname_filter,
+)
+users.append_constraint(
+    sa.CheckConstraint(
+        "(nickname IS NULL) = (nickname_key IS NULL)", name="ck_users_nickname_pair"
+    )
+)
+
 CHECKS = {
     "report_template_assets": [
         "asset_role IN ('markdown','docx')",

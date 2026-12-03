@@ -33,6 +33,11 @@ tags:
 security:
 - sessionCookie: []
 paths:
+  /me/nickname:
+    get: {"operationId": "getMyNickname", "summary": "getMyNickname", "responses": {"200": {"description": "성공", "content": {"application/json": {"schema": {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/Nickname"}, "request_id": {"type": "string", "format": "uuid"}, "server_time": {"type": "string", "format": "date-time"}}, "required": ["data", "request_id", "server_time"], "additionalProperties": false}}}}, "401": {"$ref": "#/components/responses/Error401"}, "404": {"$ref": "#/components/responses/Error404"}, "409": {"$ref": "#/components/responses/Error409"}, "422": {"$ref": "#/components/responses/Error422"}}, "parameters": [{"$ref": "#/components/parameters/HeaderExpectedUser"}]}
+    put: {"operationId": "updateMyNickname", "summary": "updateMyNickname", "responses": {"200": {"description": "성공", "content": {"application/json": {"schema": {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/Nickname"}, "request_id": {"type": "string", "format": "uuid"}, "server_time": {"type": "string", "format": "date-time"}}, "required": ["data", "request_id", "server_time"], "additionalProperties": false}}}}, "401": {"$ref": "#/components/responses/Error401"}, "404": {"$ref": "#/components/responses/Error404"}, "409": {"$ref": "#/components/responses/Error409"}, "422": {"$ref": "#/components/responses/Error422"}}, "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/NicknameInput"}}}}, "parameters": [{"$ref": "#/components/parameters/HeaderExpectedUser"}]}
+  /reviewers/lookup:
+    get: {"operationId": "lookupReviewer", "summary": "lookupReviewer", "responses": {"200": {"description": "성공", "content": {"application/json": {"schema": {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/ReviewerLookup"}, "request_id": {"type": "string", "format": "uuid"}, "server_time": {"type": "string", "format": "date-time"}}, "required": ["data", "request_id", "server_time"], "additionalProperties": false}}}}, "401": {"$ref": "#/components/responses/Error401"}, "404": {"$ref": "#/components/responses/Error404"}, "409": {"$ref": "#/components/responses/Error409"}, "422": {"$ref": "#/components/responses/Error422"}}, "parameters": [{"$ref": "#/components/parameters/HeaderExpectedUser"}, {"name": "nickname", "in": "query", "required": true, "schema": {"type": "string", "minLength": 2, "maxLength": 30}}]}
   /auth/google/start:
     post:
       tags:
@@ -10086,6 +10091,9 @@ components:
       in: cookie
       name: haejwo_session
   schemas:
+    Nickname: {"type": "object", "properties": {"nickname": {"type": ["string", "null"]}}, "required": ["nickname"], "additionalProperties": false}
+    NicknameInput: {"type": "object", "properties": {"nickname": {"type": "string", "minLength": 2, "maxLength": 30, "description": "NFC 정규화 후 예약어·욕설 차단"}}, "required": ["nickname"], "additionalProperties": false}
+    ReviewerLookup: {"type": "object", "properties": {"user_id": {"type": "string", "format": "uuid"}, "nickname": {"type": "string"}}, "required": ["user_id", "nickname"], "additionalProperties": false}
     Empty:
       type: object
       properties: {}

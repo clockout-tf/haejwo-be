@@ -42,6 +42,18 @@
         "pk": false,
         "unique": false,
         "nullable": false
+      },
+      "nickname": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "nickname_key": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": true
       }
     },
     "unique": []

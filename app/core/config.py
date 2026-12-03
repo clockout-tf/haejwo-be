@@ -29,6 +29,8 @@ class Config(BaseSettings):
     backup_verify_key_ids: str = ""
     legacy_backup_verify_key: str = Field(default="", repr=False)
     aws_region: str = "ap-northeast-2"
+    nickname_reserved: str = "system,admin"
+    nickname_prohibited: str = "씨발"
     public_mascot_url: str = ""
     otel_exporter_otlp_endpoint: str = ""
     origin: str = "http://localhost:8000"

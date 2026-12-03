@@ -45,6 +45,7 @@ from app.modules import (
 )
 from app.modules.auth import (
     csrf,
+    nickname,
     oauth,
     revoke_session,
     touch_session,
@@ -83,6 +84,7 @@ from app.use_cases import (
 
 MODULES = [
     dashboard_api,
+    nickname,
     auth_flow,
     pc_flow,
     document_flow,
@@ -117,6 +119,7 @@ OPERATIONS = {
 PUBLIC = {"startGoogleLogin", "completeGoogleLogin", "getHealth"}
 NO_KEY = PUBLIC | {
     "logout",
+    "updateMyNickname",
     "heartbeatDevice",
     "heartbeatEdit",
     "exportTeamBackup",
@@ -458,6 +461,9 @@ def create_app(config: Config | None = None) -> FastAPI:
                                 ]
                             }
                             if actor
+                            and success_schema
+                            and "state_version"
+                            in resolve(success_schema).get("properties", {})
                             else {}
                         ),
                     }
