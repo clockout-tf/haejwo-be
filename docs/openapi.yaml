@@ -33,6 +33,81 @@ tags:
 security:
 - sessionCookie: []
 paths:
+  /ops/auth/google/start:
+    post:
+      summary: 운영자 Google 로그인 시작
+      operationId: startOpsGoogleLogin
+      responses:
+        '200':
+          description: 로그인 제공자 이동 URL
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: {$ref: '#/components/schemas/Redirect'}
+                  request_id: {type: string, format: uuid}
+                  server_time: {type: string, format: date-time}
+                required: [data, request_id, server_time]
+                additionalProperties: false
+        '401': {$ref: '#/components/responses/Error401'}
+        '404': {$ref: '#/components/responses/Error404'}
+        '409': {$ref: '#/components/responses/Error409'}
+        '422': {$ref: '#/components/responses/Error422'}
+      servers: [{url: https://operator.example.invalid/api/v1, description: 독립 운영 API}]
+      security: []
+  /ops/auth/google/callback:
+    get:
+      summary: 운영자 Google 로그인 완료
+      operationId: completeOpsGoogleLogin
+      parameters:
+        - {name: code, in: query, required: false, schema: {type: string}}
+        - {name: state, in: query, required: true, schema: {type: string}}
+        - {name: error, in: query, required: false, schema: {type: string}}
+      responses:
+        '200':
+          description: 로그인 완료
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: {$ref: '#/components/schemas/Empty'}
+                  request_id: {type: string, format: uuid}
+                  server_time: {type: string, format: date-time}
+                required: [data, request_id, server_time]
+                additionalProperties: false
+        '401': {$ref: '#/components/responses/Error401'}
+        '404': {$ref: '#/components/responses/Error404'}
+        '409': {$ref: '#/components/responses/Error409'}
+        '422': {$ref: '#/components/responses/Error422'}
+      servers: [{url: https://operator.example.invalid/api/v1, description: 독립 운영 API}]
+      security: []
+  /ops/auth/logout:
+    post:
+      summary: 운영자 로그아웃
+      operationId: logoutOps
+      parameters:
+        - {$ref: '#/components/parameters/HeaderExpectedUser'}
+      responses:
+        '200':
+          description: 로그아웃 완료
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: {$ref: '#/components/schemas/Empty'}
+                  request_id: {type: string, format: uuid}
+                  server_time: {type: string, format: date-time}
+                required: [data, request_id, server_time]
+                additionalProperties: false
+        '401': {$ref: '#/components/responses/Error401'}
+        '404': {$ref: '#/components/responses/Error404'}
+        '409': {$ref: '#/components/responses/Error409'}
+        '422': {$ref: '#/components/responses/Error422'}
+      servers: [{url: https://operator.example.invalid/api/v1, description: 독립 운영 API}]
+      security: [{opsSessionCookie: []}]
   /auth/google/start:
     post:
       tags:
@@ -10085,6 +10160,10 @@ components:
       type: apiKey
       in: cookie
       name: haejwo_session
+    opsSessionCookie:
+      type: apiKey
+      in: cookie
+      name: __Host-haejwo_ops
   schemas:
     Empty:
       type: object

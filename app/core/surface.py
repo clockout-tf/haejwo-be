@@ -11,10 +11,24 @@ class ApiSurface(StrEnum):
 
     @property
     def cookie_name(self) -> str:
-        return "haejwo_operator_session" if self is self.OPERATOR else "haejwo_session"
+        return "__Host-haejwo_ops" if self is self.OPERATOR else "haejwo_session"
 
-    def session_token(self, cookies: dict[str, str]) -> str | None:
-        token = cookies.get(self.cookie_name)
+    def cookie_name_for(self, *, test_mode: bool, secure: bool = True) -> str:
+        if self is self.OPERATOR:
+            if test_mode:
+                return "haejwo_test_ops_session"
+            if not secure:
+                return "haejwo_ops_session"
+        return self.cookie_name
+
+    def session_token(
+        self,
+        cookies: dict[str, str],
+        *,
+        test_mode: bool = False,
+        secure: bool = True,
+    ) -> str | None:
+        token = cookies.get(self.cookie_name_for(test_mode=test_mode, secure=secure))
         if not token or token.startswith(OPERATOR_TOKEN_PREFIX) != (
             self is self.OPERATOR
         ):
@@ -22,12 +36,6 @@ class ApiSurface(StrEnum):
         return token
 
     def allows(self, path: str) -> bool:
-        if path.startswith("/ops/"):
-            return self is self.OPERATOR
-        return self is self.MEMBER or path in {
-            "/health",
-            "/me",
-            "/auth/google/start",
-            "/auth/google/callback",
-            "/auth/logout",
-        }
+        if self is self.OPERATOR:
+            return path.startswith("/ops/") or path in {"/health", "/me"}
+        return not path.startswith("/ops/")

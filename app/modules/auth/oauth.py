@@ -48,6 +48,15 @@ def _state_key(surface: ApiSurface, state: str) -> str:
     return ("operator-oauth:" if surface is ApiSurface.OPERATOR else "oauth:") + state
 
 
+def _callback_uri(config: Config) -> str:
+    route = (
+        "/ops/auth/google/callback"
+        if config.api_surface is ApiSurface.OPERATOR
+        else "/auth/google/callback"
+    )
+    return config.origin + "/api/v1" + route
+
+
 def start(
     u: UnitOfWork,
     a: str,
@@ -110,7 +119,7 @@ def start(
     query = urlencode(
         {
             "client_id": c.google_client_id,
-            "redirect_uri": c.origin + "/api/v1/auth/google/callback",
+            "redirect_uri": _callback_uri(c),
             "response_type": "code",
             "scope": scopes,
             "state": state,
@@ -174,7 +183,7 @@ def exchange_callback(
             "grant_type": "authorization_code",
             "client_id": c.google_client_id,
             "client_secret": c.google_client_secret,
-            "redirect_uri": c.origin + "/api/v1/auth/google/callback",
+            "redirect_uri": _callback_uri(c),
             "code_verifier": state["verifier"],
         },
         timeout=15,
@@ -383,7 +392,7 @@ def _callback_locked(
 def _login_response(config: Config, target: str, token: str) -> RedirectResponse:
     response = RedirectResponse(target, 303)
     response.set_cookie(
-        config.api_surface.cookie_name,
+        config.session_cookie_name,
         token,
         httponly=True,
         secure=config.cookie_secure,
@@ -441,4 +450,9 @@ def callback(
         )
 
 
-OPERATIONS = {"startGoogleLogin": start, "completeGoogleLogin": callback}
+OPERATIONS = {
+    "startGoogleLogin": start,
+    "completeGoogleLogin": callback,
+    "startOpsGoogleLogin": start,
+    "completeOpsGoogleLogin": callback,
+}

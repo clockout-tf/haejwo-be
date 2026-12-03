@@ -115,9 +115,16 @@ MODULES = [
 OPERATIONS = {
     key: value for module in MODULES for key, value in module.OPERATIONS.items()
 }
-PUBLIC = {"startGoogleLogin", "completeGoogleLogin", "getHealth"}
+PUBLIC = {
+    "startGoogleLogin",
+    "completeGoogleLogin",
+    "startOpsGoogleLogin",
+    "completeOpsGoogleLogin",
+    "getHealth",
+}
 NO_KEY = PUBLIC | {
     "logout",
+    "logoutOps",
     "heartbeatDevice",
     "heartbeatEdit",
     "exportTeamBackup",
@@ -209,10 +216,9 @@ def create_app(config: Config | None = None) -> FastAPI:
             exc = AppError("INTERNAL_ERROR", 500, owner="backend")
         request.scope["haejwo_error_code"] = exc.info["code"]
         headers = {"Cache-Control": "no-store"}
-        if (
-            config.api_surface is ApiSurface.OPERATOR
-            and request.scope.get("haejwo_operation") == "completeGoogleLogin"
-        ):
+        if config.api_surface is ApiSurface.OPERATOR and request.scope.get(
+            "haejwo_operation"
+        ) in {"completeGoogleLogin", "completeOpsGoogleLogin"}:
             reason = {"ACCESS_DENIED": "denied", "OAUTH_STATE_INVALID": "expired"}.get(
                 exc.info["code"], "unavailable"
             )
@@ -255,7 +261,11 @@ def create_app(config: Config | None = None) -> FastAPI:
 
     def dispatch(request, op, body, path, query, status, success_schema):
         rt = runtime()
-        cookie = config.api_surface.session_token(request.cookies)
+        cookie = config.api_surface.session_token(
+            request.cookies,
+            test_mode=config.app_env == "test",
+            secure=config.cookie_secure,
+        )
         expected_user = request.headers.get("X-Haejwo-User")
         method = request.method
         is_mutation = method not in {"GET", "HEAD"}
@@ -265,17 +275,17 @@ def create_app(config: Config | None = None) -> FastAPI:
         binding_name = (
             "haejwo_test_oauth"
             if rt.config.app_env == "test"
-            else "__Host-haejwo_oauth"
+            else ("__Host-haejwo_oauth" if rt.config.cookie_secure else "haejwo_oauth")
         )
         if config.api_surface is ApiSurface.OPERATOR:
             binding_name += "_operator"
         binding = request.cookies.get(binding_name, "")
-        if op == "startGoogleLogin" and not re.fullmatch(
+        if op in {"startGoogleLogin", "startOpsGoogleLogin"} and not re.fullmatch(
             r"[A-Za-z0-9_-]{32,128}", binding
         ):
             binding = secrets.token_urlsafe(32)
         try:
-            if op == "completeGoogleLogin":
+            if op in {"completeGoogleLogin", "completeOpsGoogleLogin"}:
                 return auth_flow.complete_google_login(
                     rt,
                     query,
@@ -403,12 +413,23 @@ def create_app(config: Config | None = None) -> FastAPI:
                 if not record:
                     token = COMMAND_KEY.set(key)
                     try:
-                        if op == "logout":
+                        if op in {"logout", "logoutOps"}:
                             revoke_session(u, cookie)
                             value = {}
-                        elif op == "startGoogleLogin":
+                        elif op in {"startGoogleLogin", "startOpsGoogleLogin"}:
+                            login_body = (
+                                {"requested_scopes": ["identity"], "return_to": "/"}
+                                if op == "startOpsGoogleLogin"
+                                else body
+                            )
                             value = oauth.start(
-                                u, actor, body, path, query, rt, browser_binding=binding
+                                u,
+                                actor,
+                                login_body,
+                                path,
+                                query,
+                                rt,
+                                browser_binding=binding,
                             )
                         else:
                             handled, value = request_flow.execute_prepared(
@@ -476,6 +497,9 @@ def create_app(config: Config | None = None) -> FastAPI:
                                 ]
                             }
                             if actor
+                            and success_schema
+                            and "state_version"
+                            in resolve(success_schema).get("properties", {})
                             else {}
                         ),
                     }
@@ -496,7 +520,7 @@ def create_app(config: Config | None = None) -> FastAPI:
                 response = JSONResponse(
                     payload, status_code=status, headers={"Cache-Control": "no-store"}
                 )
-                if op == "startGoogleLogin":
+                if op in {"startGoogleLogin", "startOpsGoogleLogin"}:
                     response.set_cookie(
                         binding_name,
                         binding,
@@ -510,8 +534,14 @@ def create_app(config: Config | None = None) -> FastAPI:
                     response.headers["X-CSRF-Token"] = csrf(
                         rt.config.session_secret, cookie
                     )
-                if op == "logout":
-                    response.delete_cookie(config.api_surface.cookie_name, path="/")
+                if op in {"logout", "logoutOps"}:
+                    response.delete_cookie(
+                        config.session_cookie_name,
+                        path="/",
+                        secure=config.cookie_secure,
+                        httponly=True,
+                        samesite="lax",
+                    )
                 return response
 
             return run_uow_transaction(
@@ -572,7 +602,11 @@ def create_app(config: Config | None = None) -> FastAPI:
                         validate(schema, value)
                         query[name] = value
             if op not in PUBLIC and request.method not in {"GET", "HEAD"}:
-                cookie = config.api_surface.session_token(request.cookies)
+                cookie = config.api_surface.session_token(
+                    request.cookies,
+                    test_mode=config.app_env == "test",
+                    secure=config.cookie_secure,
+                )
                 require(bool(cookie), "AUTH_REQUIRED", 401, "로그인이 필요합니다.")
                 rt = runtime()
 
@@ -607,7 +641,7 @@ def create_app(config: Config | None = None) -> FastAPI:
             continue
         for method, op in methods.items():
             if not isinstance(op, dict) or op.get("operationId") not in (
-                OPERATIONS.keys() | {"logout"}
+                OPERATIONS.keys() | {"logout", "logoutOps"}
             ):
                 continue
             status = int(
