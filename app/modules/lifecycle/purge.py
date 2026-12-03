@@ -71,6 +71,9 @@ KINDS.update(
         "absence_period": "absence_periods",
         "report_template": "report_templates",
         "report_template_asset": "report_template_assets",
+        "support_ticket": "support_tickets",
+        "support_message": "support_messages",
+        "support_email_delivery": "support_email_deliveries",
         "org_membership": "org_memberships",
         "settings_change_record": "settings_change_records",
     }
@@ -142,6 +145,30 @@ def expand(u: UnitOfWork, roots: list) -> dict:
                 ("resource_grants", r)
                 for r in grants_for_resource(u, "file_ref", rid, live=False)
             )
+        if table == "support_messages":
+            from app.modules.support import SUPPORT_MESSAGE_RESOURCE
+            from app.platform.storage.files import grants_for_resource
+
+            pending.extend(
+                ("resource_grants", r)
+                for r in grants_for_resource(
+                    u, SUPPORT_MESSAGE_RESOURCE, rid, live=False
+                )
+            )
+        if table == "resource_grants":
+            from app.modules.support import (
+                SUPPORT_MESSAGE_RESOURCE,
+                SUPPORT_OWNER_ROLE,
+                reply_for_retention,
+            )
+
+            if (
+                row["resource_kind"] == SUPPORT_MESSAGE_RESOURCE
+                and row["role"] == SUPPORT_OWNER_ROLE
+            ):
+                reply = reply_for_retention(u, row["resource_id"])
+                if reply:
+                    pending.append(("support_messages", reply))
         if table == "schedules":
             from app.modules.workflow import schedule_occurrences_for_schedule
 
@@ -312,6 +339,14 @@ def expire_due(u: UnitOfWork, runtime: Any) -> None:
             from app.platform.storage.files import grants_for_resource
 
             for grant in grants_for_resource(u, "file_ref", row["id"], live=False):
+                selected[identity(u, "resource_grants", grant)] = grant
+        if table == "support_messages":
+            from app.modules.support import SUPPORT_MESSAGE_RESOURCE
+            from app.platform.storage.files import grants_for_resource
+
+            for grant in grants_for_resource(
+                u, SUPPORT_MESSAGE_RESOURCE, row["id"], live=False
+            ):
                 selected[identity(u, "resource_grants", grant)] = grant
     if selected:
         purge_rows(u, runtime, selected, independent=True)

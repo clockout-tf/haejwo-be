@@ -6,8 +6,10 @@ from app.core.contracts import page
 from app.core.exceptions import require
 from app.modules import auth, workflow
 from app.platform.database.store import UnitOfWork
+from app.platform.storage.files import grant
 
 from .address import protect_address
+from .retention import SUPPORT_MESSAGE_RESOURCE, SUPPORT_OWNER_ROLE
 
 if TYPE_CHECKING:
     from app.bootstrap import ApiRuntime
@@ -102,6 +104,13 @@ def create_reply(
         author_kind="operator",
         body=text,
     )
+    grant(
+        u,
+        message,
+        owner["id"],
+        SUPPORT_OWNER_ROLE,
+        resource_kind=SUPPORT_MESSAGE_RESOURCE,
+    )
     delivery = u.add(
         "support_email_deliveries",
         message_id=message["id"],
@@ -113,3 +122,8 @@ def create_reply(
     if owner["id"] != actor:
         u.bump(owner["id"])
     return reply_dto(u, message)
+
+
+def reply_for_retention(u: UnitOfWork, message_id: str) -> dict | None:
+    """직접 소유 권한이 가리키는 답변을 삭제 범위에 포함한다."""
+    return u.one("support_messages", id=message_id, author_kind="operator", live=False)
