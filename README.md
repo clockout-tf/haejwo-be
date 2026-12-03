@@ -87,15 +87,21 @@ PDF 테스트는 두 경로가 실제 NanumGothic 일반·굵은 파일인지 �
 
 ## 테스트
 
-개발 Docker 이미지에는 테스트 도구와 기존 음성·관측 선택 패키지가 포함됩니다. 전체 회귀는 별도의 PostgreSQL과 Redis를 사용하는 아래 명령으로 실행할 수 있습니다.
+개발 Docker 이미지에는 테스트 도구와 기존 음성·관측 선택 패키지가 포함됩니다. 전체 회귀는 격리된 PostgreSQL·Redis·Elasticsearch를 사용하는 아래 명령으로 실행합니다.
 
 ```sh
 python3 scripts/run_isolated_tests.py
 ```
 
-이 명령은 각 실행마다 독립된 Docker 프로젝트와 임시 데이터베이스·Redis를 만들고 종료 시 정리합니다. 기존 개발 환경과 `.env`의 자격증명은 사용하지 않습니다. 테스트 결과에 건너뛴 항목이 있으면 원인을 확인하세요. 음성 모델 패키지 설치와 실제 모델의 품질 검증은 별개입니다.
+이 명령은 기존 Nori Docker 이미지 구성으로 실행마다 전용 Elasticsearch를 띄우며, 문서 검색 회귀를 전체 테스트에 포함합니다. 테스트는 루프백 주소와 현재 격리 프로젝트의 클러스터 이름을 확인한 뒤에만 색인에 씁니다. Docker 프로젝트와 임시 데이터는 실행 종료 시 정리합니다. 기존 개발 환경과 `.env`의 자격증명은 사용하지 않습니다. 음성 모델 패키지 설치와 실제 모델의 품질 검증은 별개입니다.
 
-DB가 필요한 테스트는 격리된 PostgreSQL을 사용합니다. 예를 들어 다음 명령으로 테스트 전용 DB를 실행하고 전체 테스트를 수행할 수 있습니다.
+문서 검색 회귀만 같은 환경에서 실행하려면 아래 명령을 사용합니다.
+
+```sh
+python3 scripts/run_isolated_tests.py --search-only
+```
+
+PostgreSQL만 필요한 테스트는 다음과 같이 전용 DB를 준비하고, 실행할 파일을 지정할 수 있습니다.
 
 ```sh
 docker run -d --rm --name haejwo-test-postgres \
@@ -104,7 +110,7 @@ docker run -d --rm --name haejwo-test-postgres \
 
 until docker exec haejwo-test-postgres pg_isready -U haejwo_test -d haejwo_test; do sleep 1; done
 
-HAEJWO_TEST_DATABASE_URL='postgresql+psycopg://haejwo_test:local-test-only@127.0.0.1:55439/haejwo_test' uv run pytest
+HAEJWO_TEST_DATABASE_URL='postgresql+psycopg://haejwo_test:local-test-only@127.0.0.1:55439/haejwo_test' uv run pytest tests/test_service_ops_api.py
 
 docker stop haejwo-test-postgres
 ```

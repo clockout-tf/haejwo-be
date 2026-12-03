@@ -1,6 +1,7 @@
 """Run explicitly with PostgreSQL and the Nori-enabled Elasticsearch service."""
 
 import os
+import re
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from uuid import uuid4
@@ -15,22 +16,38 @@ from app.platform.storage.files import LocalStorage, create_ref
 from scripts.seed import seed
 
 
-@pytest.fixture
-def document_search_case(postgres_database_url, tmp_path):
-    search_url = os.environ.get("HAEJWO_TEST_ELASTICSEARCH_URL")
-    if not search_url:
+def _isolated_document_index() -> DocumentIndex:
+    url = os.environ.get("HAEJWO_TEST_ELASTICSEARCH_URL")
+    cluster = os.environ.get("HAEJWO_TEST_ELASTICSEARCH_CLUSTER", "")
+    if url != "http://127.0.0.1:9200" or not re.fullmatch(
+        r"haejwo-test-[0-9a-f]{12}", cluster
+    ):
         pytest.fail(
-            "HAEJWO_TEST_ELASTICSEARCH_URL에 격리된 Elasticsearch를 지정하세요.",
+            "격리된 Elasticsearch만 사용할 수 있습니다. 격리 테스트 스크립트를 실행하세요.",
             pytrace=False,
         )
 
-    engine = create_engine(postgres_database_url)
-    metadata.create_all(engine)
-    users = seed(engine)
-    search = DocumentIndex(search_url)
-    projections = []
-    case = {"engine": engine, "users": users, "search": search}
+    search = DocumentIndex(url)
     try:
+        if search.client.info()["cluster_name"] != cluster:
+            pytest.fail(
+                "Elasticsearch 클러스터 이름이 격리 실행과 다릅니다.", pytrace=False
+            )
+    except BaseException:
+        search.client.close()
+        raise
+    return search
+
+
+@pytest.fixture
+def document_search_case(postgres_database_url, tmp_path):
+    search = _isolated_document_index()
+    engine = create_engine(postgres_database_url)
+    projections = []
+    try:
+        metadata.create_all(engine)
+        users = seed(engine)
+        case = {"engine": engine, "users": users, "search": search}
         with engine.begin() as connection:
             u = UnitOfWork(connection)
             storage = LocalStorage(tmp_path / "objects")
@@ -98,9 +115,12 @@ def document_search_case(postgres_database_url, tmp_path):
             search.put(version_id, projection)
         yield case
     finally:
-        for version_id, _ in projections:
-            search.remove(version_id)
-        engine.dispose()
+        try:
+            for version_id, _ in projections:
+                search.remove(version_id)
+        finally:
+            search.client.close()
+            engine.dispose()
 
 
 def test_소유자검색은실제색인히트를반환하고접근불가와만료문서를제외한다(
