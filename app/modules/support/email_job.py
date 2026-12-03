@@ -4,9 +4,6 @@ from typing import NamedTuple
 
 from app.core.exceptions import require
 from app.platform.database.store import UnitOfWork
-from app.platform.storage.files import has_resource_grant
-
-from .retention import SUPPORT_MESSAGE_RESOURCE, SUPPORT_OWNER_ROLE
 
 
 class EmailSnapshot(NamedTuple):
@@ -21,24 +18,19 @@ class EmailSnapshot(NamedTuple):
 def email_snapshot(u: UnitOfWork, job: dict, *, lock: bool = False) -> EmailSnapshot:
     delivery = u.get("support_email_deliveries", job["target_id"], lock=lock)
     message = u.get("support_messages", delivery["message_id"])
+    ticket = u.get("support_tickets", message["ticket_id"])
     require(
-        message["author_kind"] == "operator"
-        and has_resource_grant(
-            u,
-            SUPPORT_MESSAGE_RESOURCE,
-            message["id"],
-            job["owner_id"],
-            SUPPORT_OWNER_ROLE,
-            lock=lock,
-        )
+        ticket["owner_id"] == job["owner_id"]
+        and ticket["status"] == "answered"
+        and message["author_kind"] == "operator"
         and delivery["status"] == "pending",
         "INVALID_STATE",
     )
     return EmailSnapshot(
         delivery["id"],
         message["id"],
-        message["ticket_id"],
-        job["owner_id"],
+        ticket["id"],
+        ticket["owner_id"],
         delivery["recipient_ciphertext"],
         message["body"],
     )

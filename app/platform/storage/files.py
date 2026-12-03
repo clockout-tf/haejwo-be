@@ -734,35 +734,12 @@ def grants_for_resource(
     *,
     live: bool = False,
 ) -> list[dict]:
-    """자원에 직접 부여된 접근 권한 행을 반환한다."""
+    """파일 자원 접근 권한 행을 반환한다."""
     return u.rows(
         "resource_grants",
         resource_kind=resource_kind,
         resource_id=resource_id,
         live=live,
-    )
-
-
-def has_resource_grant(
-    u: UnitOfWork,
-    resource_kind: str,
-    resource_id: str,
-    user_id: str,
-    role: str,
-    *,
-    lock: bool = False,
-) -> bool:
-    """직접 부여된 자원 권한의 회수와 유효 기간을 확인한다."""
-    grant = u.one(
-        "resource_grants",
-        resource_kind=resource_kind,
-        resource_id=resource_id,
-        user_id=user_id,
-        role=role,
-        lock=lock,
-    )
-    return bool(
-        grant and grant["revoked_at"] is None and grant["valid_until"] > u.timestamp
     )
 
 
@@ -848,19 +825,11 @@ def file_dto_for_id(u: UnitOfWork, ref_id: str) -> dict | None:
     return file_dto(u, u.one("file_refs", id=ref_id))
 
 
-def grant(
-    u: UnitOfWork,
-    resource: dict,
-    actor: str,
-    role: str,
-    *,
-    resource_kind: str = "file_ref",
-) -> None:
-    """자원 자체의 보존 기간을 넘지 않는 직접 접근 권한을 기록한다."""
+def grant(u: UnitOfWork, ref: dict, actor: str, role: str) -> None:
     existing = u.one(
         "resource_grants",
-        resource_kind=resource_kind,
-        resource_id=resource["id"],
+        resource_kind="file_ref",
+        resource_id=ref["id"],
         user_id=actor,
         role=role,
         live=False,
@@ -868,13 +837,13 @@ def grant(
     if not existing:
         u.add(
             "resource_grants",
-            resource_kind=resource_kind,
-            resource_id=resource["id"],
+            resource_kind="file_ref",
+            resource_id=ref["id"],
             user_id=actor,
             role=role,
             scope={},
-            valid_until=resource["expires_at"],
-            expires_at=resource["expires_at"],
+            valid_until=ref["expires_at"],
+            expires_at=ref["expires_at"],
         )
     else:
         u.change(
@@ -882,8 +851,8 @@ def grant(
             {"id": existing["id"]},
             revoked_at=None,
             access_state="active",
-            valid_until=resource["expires_at"],
-            expires_at=resource["expires_at"],
+            valid_until=ref["expires_at"],
+            expires_at=ref["expires_at"],
         )
 
 

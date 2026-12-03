@@ -145,30 +145,6 @@ def expand(u: UnitOfWork, roots: list) -> dict:
                 ("resource_grants", r)
                 for r in grants_for_resource(u, "file_ref", rid, live=False)
             )
-        if table == "support_messages":
-            from app.modules.support import SUPPORT_MESSAGE_RESOURCE
-            from app.platform.storage.files import grants_for_resource
-
-            pending.extend(
-                ("resource_grants", r)
-                for r in grants_for_resource(
-                    u, SUPPORT_MESSAGE_RESOURCE, rid, live=False
-                )
-            )
-        if table == "resource_grants":
-            from app.modules.support import (
-                SUPPORT_MESSAGE_RESOURCE,
-                SUPPORT_OWNER_ROLE,
-                reply_for_retention,
-            )
-
-            if (
-                row["resource_kind"] == SUPPORT_MESSAGE_RESOURCE
-                and row["role"] == SUPPORT_OWNER_ROLE
-            ):
-                reply = reply_for_retention(u, row["resource_id"])
-                if reply:
-                    pending.append(("support_messages", reply))
         if table == "schedules":
             from app.modules.workflow import schedule_occurrences_for_schedule
 
@@ -328,8 +304,23 @@ def expire_due(u: UnitOfWork, runtime: Any) -> None:
                 "purged",
             }:
                 selected[identity(u, table, row)] = row
+    # 답변 등록이 먼저 시작됐다면 완료를 기다린 후 자식 관계를 다시 읽는다.
+    u.lock_users(
+        *(
+            row["owner_id"]
+            for (table, _), row in selected.items()
+            if table == "support_tickets"
+        )
+    )
     # 임시 편집 및 슬롯은 부모 기한을 넘어 실행할 수 없다.
     for (table, _), row in list(selected.items()):
+        if table == "support_tickets":
+            # 문의에 종속된 답변과 발송 정보는 남은 기한과 관계없이 함께 삭제한다.
+            current = u.one(table, id=row["id"], live=False, lock=True)
+            if current and current["expires_at"] <= u.timestamp:
+                selected.update(expand(u, [(table, current)]))
+            else:
+                selected.pop(identity(u, table, row), None)
         if table in {"report_revisions", "reports", "workflow_runs"}:
             from app.modules.report import expiring_edit_sessions
 
@@ -339,14 +330,6 @@ def expire_due(u: UnitOfWork, runtime: Any) -> None:
             from app.platform.storage.files import grants_for_resource
 
             for grant in grants_for_resource(u, "file_ref", row["id"], live=False):
-                selected[identity(u, "resource_grants", grant)] = grant
-        if table == "support_messages":
-            from app.modules.support import SUPPORT_MESSAGE_RESOURCE
-            from app.platform.storage.files import grants_for_resource
-
-            for grant in grants_for_resource(
-                u, SUPPORT_MESSAGE_RESOURCE, row["id"], live=False
-            ):
                 selected[identity(u, "resource_grants", grant)] = grant
     if selected:
         purge_rows(u, runtime, selected, independent=True)

@@ -6,10 +6,8 @@ from app.core.contracts import page
 from app.core.exceptions import require
 from app.modules import auth, workflow
 from app.platform.database.store import UnitOfWork
-from app.platform.storage.files import grant
 
 from .address import protect_address
-from .retention import SUPPORT_MESSAGE_RESOURCE, SUPPORT_OWNER_ROLE
 
 if TYPE_CHECKING:
     from app.bootstrap import ApiRuntime
@@ -65,6 +63,7 @@ def create_ticket(
         author_id=actor,
         author_kind="user",
         body=text,
+        expires_at=ticket["expires_at"],
     )
     return ticket_dto(u, ticket)
 
@@ -103,27 +102,17 @@ def create_reply(
         author_id=actor,
         author_kind="operator",
         body=text,
-    )
-    grant(
-        u,
-        message,
-        owner["id"],
-        SUPPORT_OWNER_ROLE,
-        resource_kind=SUPPORT_MESSAGE_RESOURCE,
+        expires_at=ticket["expires_at"],
     )
     delivery = u.add(
         "support_email_deliveries",
         message_id=message["id"],
         recipient_ciphertext=ciphertext,
         status="pending",
+        expires_at=ticket["expires_at"],
     )
     workflow.register_job(u, "send_support_email", delivery["id"], owner["id"])
     u.change("support_tickets", {"id": ticket["id"]}, status="answered")
     if owner["id"] != actor:
         u.bump(owner["id"])
     return reply_dto(u, message)
-
-
-def reply_for_retention(u: UnitOfWork, message_id: str) -> dict | None:
-    """직접 소유 권한이 가리키는 답변을 삭제 범위에 포함한다."""
-    return u.one("support_messages", id=message_id, author_kind="operator", live=False)
