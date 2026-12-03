@@ -93,6 +93,10 @@ def update_failure_target(
         record_storage_failure(u, job["target_id"], status, info["code"])
     elif kind == "purge_data":
         record_purge_failure(u, job["target_id"], status)
+    elif kind == "send_support_email":
+        from app.modules.support import record_failure
+
+        record_failure(u, job["target_id"], status)
     elif status not in {"pending", "retry_wait"}:
         if job["input_ref"].get("discover"):
             block_job_run(u, job["run_id"], "input_collection")
@@ -194,6 +198,38 @@ def _execute_claimed(runtime, j, before_claim):
                 record_backup_check,
                 owned_backup_package,
             )
+        elif j["kind"] == "send_support_email":
+            from app.modules.support import (
+                email_snapshot,
+                mark_accepted,
+                mark_sending,
+                reveal_address,
+            )
+
+            with runtime.engine.begin() as conn:
+                u = UnitOfWork(conn)
+                live_job(u, j)
+                snapshot = email_snapshot(u, j)
+            recipient = reveal_address(runtime.config, snapshot.recipient_ciphertext)
+            with renewal(runtime, j):
+                token = runtime.support_gmail.access_token()
+            with runtime.engine.begin() as conn:
+                u = UnitOfWork(conn)
+                live_job(u, j)
+                mark_sending(u, j, snapshot)
+                record_external_effect_start(u, j["attempt_id"])
+            started = True
+            with renewal(runtime, j):
+                provider = runtime.support_gmail.send(token, recipient, snapshot.body)
+            with runtime.engine.begin() as conn:
+                u = UnitOfWork(conn)
+                live_job(u, j)
+                record_external_receipt(u, j["attempt_id"], provider)
+            with runtime.engine.begin() as conn:
+                u = UnitOfWork(conn)
+                live_job(u, j)
+                mark_accepted(u, snapshot.delivery_id, provider)
+                success(u, j, snapshot.delivery_id)
         elif j["kind"] == "send_message":
             with runtime.engine.begin() as conn:
                 u = UnitOfWork(conn)
@@ -355,6 +391,12 @@ def _execute_claimed(runtime, j, before_claim):
             )
         return True
     except AppError as exc:
+        if (
+            j["kind"] == "send_support_email"
+            and started
+            and exc.info["external_result"] == "not_applicable"
+        ):
+            exc = AppError("RESULT_UNKNOWN", 409, external_result="unknown")
         fail(runtime, j, exc)
         return False
     except Exception as exc:

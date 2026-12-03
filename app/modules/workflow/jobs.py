@@ -15,11 +15,18 @@ from app.platform.database.store import UnitOfWork, utc
 if TYPE_CHECKING:
     from app.bootstrap import Runtime
 
-EXTERNAL = {"send_message", "generate_report", "check_report", "store_backup", "notify"}
+EXTERNAL = {
+    "send_message",
+    "send_support_email",
+    "generate_report",
+    "check_report",
+    "store_backup",
+    "notify",
+}
 # (시도 최대 시간, 실행권, 갱신 간격) — 상태 전이 6.3
 JOB_LIMITS = {
     **{k: (60, 60, 15) for k in ("notify", "validate_evidence", "index_document")},
-    "send_message": (90, 120, 30),
+    **{kind: (90, 120, 30) for kind in ("send_message", "send_support_email")},
     **{
         k: (300, 180, 45)
         for k in (
@@ -50,7 +57,7 @@ RECONCILE_DELAYS = (30, 120, 600)
 def first_check(kind: str, now: datetime) -> datetime | None:
     return (
         now + timedelta(seconds=RECONCILE_DELAYS[0])
-        if kind in {"send_message", "store_backup", "notify"}
+        if kind in {"send_message", "send_support_email", "store_backup", "notify"}
         else None
     )
 

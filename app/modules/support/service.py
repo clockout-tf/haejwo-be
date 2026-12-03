@@ -4,7 +4,7 @@ from typing import TYPE_CHECKING
 
 from app.core.contracts import page
 from app.core.exceptions import require
-from app.modules import auth
+from app.modules import auth, workflow
 from app.platform.database.store import UnitOfWork
 
 from .address import protect_address
@@ -81,6 +81,10 @@ def get_ticket(
     return ticket_dto(u, ticket)
 
 
+def ticket_owner_id(u: UnitOfWork, ticket_id: str) -> str:
+    return u.get("support_tickets", ticket_id)["owner_id"]
+
+
 def create_reply(
     u: UnitOfWork, actor: str, body: dict, path: dict, query: dict, app: "ApiRuntime"
 ) -> dict:
@@ -88,7 +92,7 @@ def create_reply(
     require(text, "VALIDATION_ERROR", 422, "답변 내용을 입력하세요.")
     ticket = u.get("support_tickets", path["ticket_id"], lock=True)
     require(ticket["status"] == "open", "INVALID_STATE", 409, "이미 답변한 문의입니다.")
-    owner = auth.active_user_by_id(u, ticket["owner_id"])
+    owner = auth.active_user_by_id(u, ticket["owner_id"], lock=True)
     require(owner is not None, "RESOURCE_NOT_FOUND", 404)
     ciphertext = protect_address(app.config, owner["email"])
     message = u.add(
@@ -98,11 +102,14 @@ def create_reply(
         author_kind="operator",
         body=text,
     )
-    u.add(
+    delivery = u.add(
         "support_email_deliveries",
         message_id=message["id"],
         recipient_ciphertext=ciphertext,
         status="pending",
     )
+    workflow.register_job(u, "send_support_email", delivery["id"], owner["id"])
     u.change("support_tickets", {"id": ticket["id"]}, status="answered")
+    if owner["id"] != actor:
+        u.bump(owner["id"])
     return reply_dto(u, message)

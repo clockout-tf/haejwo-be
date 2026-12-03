@@ -30,6 +30,9 @@ class Runtime(ApiRuntime):
 
     def __init__(self, config: Config):
         super().__init__(config)
+        from app.platform.support_gmail import SupportGmail
+
+        self.support_gmail = SupportGmail(config)
         if config.use_test_adapters:
             from app.platform.google_adapter import GoogleAdapter
             from tests.fixtures.adapters import TestAdapters

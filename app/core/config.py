@@ -33,6 +33,8 @@ class Config(BaseSettings):
     legacy_backup_verify_key: str = Field(default="", repr=False)
     aws_region: str = "ap-northeast-2"
     support_recipient_key: str = Field(default="", repr=False)
+    support_gmail_credentials_file: str = Field(default="", repr=False)
+    support_gmail_sender: str = Field(default="", repr=False)
     public_mascot_url: str = ""
     otel_exporter_otlp_endpoint: str = ""
     member_origin: str = ""

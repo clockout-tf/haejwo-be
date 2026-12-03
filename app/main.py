@@ -377,6 +377,10 @@ def create_app(config: Config | None = None) -> FastAPI:
                             participants = review_flow.mutation_users(
                                 u, actor, op, body, path
                             )
+                        elif op == "createOpsSupportReply":
+                            participants = support_flow.reply_participants(
+                                u, actor, path
+                            )
                         if participants is not None:
                             u.lock_users(*participants)
                         auth.user_by_id(u, actor, lock=True)
@@ -384,15 +388,20 @@ def create_app(config: Config | None = None) -> FastAPI:
                         u.timestamp = u.clock()
                         authenticate_request(u, cookie, expected_user)
                         if participants is not None:
-                            current_participants = (
-                                auth.service_operator_mutation_users(
+                            if op in service_ops.MUTATIONS:
+                                current_participants = (
+                                    auth.service_operator_mutation_users(
+                                        u, actor, op, body, path
+                                    )
+                                )
+                            elif op == "createOpsSupportReply":
+                                current_participants = support_flow.reply_participants(
+                                    u, actor, path
+                                )
+                            else:
+                                current_participants = review_flow.mutation_users(
                                     u, actor, op, body, path
                                 )
-                                if op in service_ops.MUTATIONS
-                                else review_flow.mutation_users(
-                                    u, actor, op, body, path
-                                )
-                            )
                             require(
                                 set(current_participants) <= set(participants),
                                 "INVALID_STATE",

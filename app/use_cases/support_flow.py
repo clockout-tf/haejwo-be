@@ -11,6 +11,12 @@ if TYPE_CHECKING:
     from app.bootstrap import ApiRuntime
 
 
+def reply_participants(u: UnitOfWork, actor: str, path: dict) -> list[str]:
+    """운영 권한을 먼저 확인하고 문의자와 운영자를 같은 순서로 잠근다."""
+    auth.require_service_admin(u, actor)
+    return [actor, support.ticket_owner_id(u, path["ticket_id"])]
+
+
 def ops_support(
     u: UnitOfWork,
     actor: str,
