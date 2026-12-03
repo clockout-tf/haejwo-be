@@ -14,6 +14,12 @@ def install_effect_barrier(sender=None, **kwargs):
     from app.workers import celery_app as worker_module
     from app.workers import engine as engine_module
 
+    if os.environ.get("HAEJWO_TEST_VISIBILITY_TIMEOUT"):
+        worker_module.celery_app.conf.broker_transport_options = {
+            **worker_module.celery_app.conf.broker_transport_options,
+            "visibility_timeout": int(os.environ["HAEJWO_TEST_VISIBILITY_TIMEOUT"]),
+        }
+
     original_runtime = worker_module.runtime
     original_execute = worker_module.execute
     pre_effect_jobs = set(

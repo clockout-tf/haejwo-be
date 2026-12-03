@@ -766,3 +766,170 @@ def test_celery_worker_crash_late_result_and_restart_never_repeat_external_effec
             assert attempts[0]["outcome"] == "unknown"
     finally:
         _stop_workers(workers)
+
+
+def test_redis가_미확인_작업을_재전달해도_외부_효과를_반복하지_않는다(
+    celery_runtime,
+):
+    runtime, ids, control, storage_root, env, celery = celery_runtime
+    queue = f"issue5-{uuid4().hex}"
+    owner = ids["author"]
+    workflow_id = str(uuid4())
+    env["HAEJWO_TEST_VISIBILITY_TIMEOUT"] = "1"
+    env["HAEJWO_TEST_PAUSE_REQUEST_IDS"] = ""
+    requests = {}
+    jobs = {}
+
+    from app.modules.reminder.service import create_request
+
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        u.add("workflows", id=workflow_id, owner_id=owner, start_key=str(uuid4()))
+        integration = u.add(
+            "integrations",
+            user_id=owner,
+            provider="slack",
+            account_ref="test-slack-workspace",
+            granted_scopes=["slack_send"],
+            encrypted_credentials={"fixture": True},
+            status="active",
+        )
+        destination = u.add(
+            "channel_destinations",
+            user_id=owner,
+            integration_id=integration["id"],
+            provider="slack",
+            target_ref="private",
+            enabled=True,
+        )
+        for name in ("before-effect", "after-effect"):
+            request = create_request(u, owner, workflow_id, "receipt", str(uuid4()))
+            delivery = u.add(
+                "notification_deliveries",
+                request_id=request["id"],
+                destination_id=destination["id"],
+                channel="slack",
+                notification_key=f"issue5:{request['id']}",
+                status="pending",
+                planned_at=u.timestamp,
+            )
+            job = register_job(
+                u, "notify", delivery["id"], owner, workflow_id=workflow_id
+            )
+            requests[name] = request["id"]
+            jobs[name] = {"id": job["id"], "delivery_id": delivery["id"]}
+
+    env["HAEJWO_TEST_PRE_EFFECT_JOB_IDS"] = jobs["before-effect"]["id"]
+    env["HAEJWO_TEST_PAUSE_REQUEST_IDS"] = requests["after-effect"]
+    workers: list[subprocess.Popen] = []
+    try:
+        worker1 = _start_worker(
+            env=env, name="issue5-worker-1", queue=queue, control=control
+        )
+        workers.append(worker1)
+        celery.tasks["haejwo.execute"].apply_async(
+            args=[jobs["before-effect"]["id"]],
+            task_id=jobs["before-effect"]["id"],
+            queue=queue,
+        )
+        _wait_for(
+            control / f"{jobs['before-effect']['id']}.claimed-before-effect", worker1
+        )
+        _stop_worker(worker1, hard=True)
+        with runtime.engine.begin() as connection:
+            u = UnitOfWork(connection)
+            job = u.get("jobs", jobs["before-effect"]["id"])
+            u.change("jobs", {"id": job["id"]}, lease_until=u.timestamp)
+        recover(runtime)
+        (control / f"{jobs['before-effect']['id']}.release-before-effect").touch()
+
+        worker2 = _start_worker(
+            env=env, name="issue5-worker-2", queue=queue, control=control
+        )
+        workers.append(worker2)
+        _wait_for_task(control, worker2, "issue5-worker-2", jobs["before-effect"]["id"])
+        assert (control / "issue5-worker-2.tasks").read_text(
+            encoding="ascii"
+        ).splitlines().count(jobs["before-effect"]["id"]) == 1
+        with runtime.engine.begin() as connection:
+            u = UnitOfWork(connection)
+            job = u.get("jobs", jobs["before-effect"]["id"])
+            attempts = sorted(
+                u.rows("job_attempts", job_id=job["id"]),
+                key=lambda attempt: attempt["lease_epoch"],
+            )
+            assert job["status"] == "succeeded"
+            assert job["lease_epoch"] == 2
+            assert len(attempts) == 2
+            assert attempts[0]["effect_started_at"] is None
+            assert attempts[1]["effect_started_at"] is not None
+        assert len(_effect_files(storage_root)) == 1
+
+        celery.tasks["haejwo.execute"].apply_async(
+            args=[jobs["after-effect"]["id"]],
+            task_id=jobs["after-effect"]["id"],
+            queue=queue,
+        )
+        _wait_for(control / f"{requests['after-effect']}.effect", worker2)
+        _stop_worker(worker2, hard=True)
+        with runtime.engine.begin() as connection:
+            u = UnitOfWork(connection)
+            job = u.get("jobs", jobs["after-effect"]["id"])
+            u.change("jobs", {"id": job["id"]}, lease_until=u.timestamp)
+        recover(runtime)
+        with runtime.engine.begin() as connection:
+            u = UnitOfWork(connection)
+            assert u.get("jobs", jobs["after-effect"]["id"])["status"] == "unknown"
+
+        worker3 = _start_worker(
+            env=env, name="issue5-worker-3", queue=queue, control=control
+        )
+        workers.append(worker3)
+        _wait_for_task(control, worker3, "issue5-worker-3", jobs["after-effect"]["id"])
+        assert (control / "issue5-worker-3.tasks").read_text(
+            encoding="ascii"
+        ).splitlines().count(jobs["after-effect"]["id"]) == 1
+        with runtime.engine.begin() as connection:
+            u = UnitOfWork(connection)
+            job = u.get("jobs", jobs["after-effect"]["id"])
+            attempt = u.one("job_attempts", job_id=job["id"])
+            assert job["status"] == "unknown"
+            assert len(u.rows("job_attempts", job_id=job["id"])) == 1
+            assert attempt["outcome"] == "unknown"
+            assert attempt["effect_started_at"] is not None
+            assert attempt["provider_result_ref"] is None
+            assert job["next_reconcile_at"] == job["unknown_since"] + timedelta(
+                seconds=30
+            )
+            assert (
+                u.get("notification_deliveries", jobs["after-effect"]["delivery_id"])[
+                    "status"
+                ]
+                == "unknown"
+            )
+            delivery = u.get(
+                "notification_deliveries", jobs["after-effect"]["delivery_id"]
+            )
+            assert delivery["provider_ref"] is None
+        assert len(_effect_files(storage_root)) == 2
+
+        # 첫 대조 시점에도 제공자 참조가 없어 자동 대조를 진행할 수 없고,
+        # 작업은 unknown으로 남아 추가 예약 없이 수동 확인이 필요하다.
+        with runtime.engine.begin() as connection:
+            u = UnitOfWork(connection)
+            u.change(
+                "jobs",
+                {"id": jobs["after-effect"]["id"]},
+                next_reconcile_at=u.timestamp,
+            )
+        from app.workers.reconciliation import reconcile_due
+
+        reconcile_due(runtime)
+        with runtime.engine.begin() as connection:
+            u = UnitOfWork(connection)
+            job = u.get("jobs", jobs["after-effect"]["id"])
+            assert job["status"] == "unknown"
+            assert job["reconcile_count"] == 0
+            assert job["next_reconcile_at"] is None
+    finally:
+        _stop_workers(workers)
