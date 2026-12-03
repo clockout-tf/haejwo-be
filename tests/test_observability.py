@@ -27,6 +27,7 @@ from app.platform.observability import (
 from app.workers.engine import execute
 from scripts.seed import seed
 from tests.fixtures.pdf_fonts import nanum_font_paths
+from tests.fixtures.template_assets import seed_template_assets
 
 
 @pytest.fixture
@@ -244,7 +245,8 @@ def test_api에서_등록한_작업의_추적이_실제_워커까지_이어진�
     runtime = Runtime(config)
     runtime.telemetry = instance
     metadata.create_all(runtime.engine)
-    owner = seed(runtime.engine)["author"]
+    seeded = seed(runtime.engine)
+    owner = seeded["author"]
     document_body = "내부 문서 내용 비밀값 DOC-BODY-741"
     sql_parameter = "실제 SQL 바인드 비밀값 SQL-BIND-852"
     external_argument = "외부 호출 인자 비밀값 PROVIDER-ARG-963"
@@ -268,6 +270,7 @@ def test_api에서_등록한_작업의_추적이_실제_워커까지_이어진�
     workflow_id, run_id, report_id, revision_id = (str(uuid4()) for _ in range(4))
     with runtime.engine.begin() as connection:
         u = UnitOfWork(connection)
+        template_id = seed_template_assets(u, runtime.storage, seeded["template"])
         u.add("workflows", id=workflow_id, owner_id=owner, start_key=str(uuid4()))
         u.add(
             "workflow_runs",
@@ -276,6 +279,7 @@ def test_api에서_등록한_작업의_추적이_실제_워커까지_이어진�
             owner_id=owner,
             kind="manual",
             status="editing",
+            template_id=template_id,
             settings_snapshot={},
             period_start=u.timestamp - timedelta(days=1),
             period_end=u.timestamp,
@@ -299,10 +303,11 @@ def test_api에서_등록한_작업의_추적이_실제_워커까지_이어진�
             run_id=run_id,
             version_no=1,
             title="테스트",
+            template_id=template_id,
             body={
                 "sections": [
                     {
-                        "id": "sensitive-section",
+                        "id": "summary",
                         "order": 1,
                         "title": "내부 문서",
                         "text": document_body,

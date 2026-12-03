@@ -30,7 +30,9 @@ from app.modules.reminder import (
 )
 from app.modules.report import AIResponse
 from app.modules.settings import (
+    USER_AUTHORED_SECTIONS,
     template_asset_snapshot,
+    template_writing_guide,
     verify_template_assets,
 )
 from app.modules.workflow import (
@@ -51,6 +53,7 @@ from app.modules.workflow import (
     success,
 )
 from app.platform.database.store import UnitOfWork, run_uow_transaction
+from app.platform.docx_output import DOCX_MAPPING
 from app.use_cases.delivery_flow import finalize_send
 from app.use_cases.review_flow import finish_outputs, output_review_inputs
 from app.workers.reconciliation import reconcile_due
@@ -227,6 +230,7 @@ def _execute_claimed(runtime, j, before_claim):
             from app.workers.processing import finish_call, perform_call, prepare_call
 
             verified_assets = None
+            generation_template = None
             if j["kind"] == "generate_report":
                 with runtime.engine.begin() as conn:
                     u = UnitOfWork(conn)
@@ -235,7 +239,8 @@ def _execute_claimed(runtime, j, before_claim):
                         u, j["input_ref"].get("template_id"), j["owner_id"]
                     )
                 with renewal(runtime, j):
-                    verify_template_assets(runtime.storage, verified_assets)
+                    originals = verify_template_assets(runtime.storage, verified_assets)
+                    writing_guide = template_writing_guide(originals["markdown"])
 
             with runtime.engine.begin() as conn:
                 u = UnitOfWork(conn)
@@ -245,6 +250,26 @@ def _execute_claimed(runtime, j, before_claim):
                     require(
                         prepared["template_assets"] == verified_assets, "INVALID_STATE"
                     )
+                    definition = prepared["template_definition"]
+                    repeated_tables = definition.get(DOCX_MAPPING, {}).get(
+                        "repeats", []
+                    )
+                    generation_template = {
+                        **prepared["template"],
+                        "writing_guide": writing_guide,
+                        "user_authored_section_ids": definition.get(
+                            USER_AUTHORED_SECTIONS, []
+                        ),
+                        "table_columns": [
+                            {
+                                "section_id": table["section_id"],
+                                "table": table.get("source_table", 1),
+                                "headers": table["headers"],
+                            }
+                            for table in repeated_tables
+                            if not table.get("from_followups")
+                        ],
+                    }
                 if (
                     j["kind"] in {"generate_report", "check_report"}
                     and not runtime.config.use_test_adapters
@@ -254,7 +279,7 @@ def _execute_claimed(runtime, j, before_claim):
                     llm = runtime.adapters.llm
                     estimate = (
                         llm.estimate_generation(
-                            runtime.config, prepared["sources"], prepared["template"]
+                            runtime.config, prepared["sources"], generation_template
                         )
                         if j["kind"] == "generate_report"
                         else llm.estimate_review(
@@ -266,7 +291,9 @@ def _execute_claimed(runtime, j, before_claim):
                     record_external_effect_start(u, j["attempt_id"])
             started = j["kind"] in EXTERNAL
             with renewal(runtime, j):
-                result = perform_call(j, prepared, runtime)
+                result = perform_call(
+                    j, prepared, runtime, generation_template=generation_template
+                )
             if (
                 j["kind"] in {"generate_report", "check_report"}
                 and not runtime.config.use_test_adapters

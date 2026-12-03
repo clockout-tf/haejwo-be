@@ -3,6 +3,10 @@ from io import BytesIO
 from pathlib import Path
 from xml.sax.saxutils import escape
 
+from docx.document import Document as DocxDocument
+from docx.table import Table as DocxTable
+from docx.table import _Cell
+from docx.text.paragraph import Paragraph as DocxParagraph
 from reportlab.lib import colors
 from reportlab.lib.enums import TA_RIGHT
 from reportlab.lib.pagesizes import A4
@@ -70,7 +74,15 @@ class PdfRenderer:
         )
         return Paragraph(escape(text).replace("\n", "<br/>"), style)
 
-    def render(self, title: str, body: dict, author: str) -> bytes:
+    def render(
+        self,
+        title: str,
+        body: dict,
+        author: str,
+        *,
+        template_document: DocxDocument | None = None,
+        table_header_rows: dict[int, int] | None = None,
+    ) -> bytes:
         require(bool(author.strip()), "REQUIRED_FIELDS_UNCONFIRMED", 422)
         out = BytesIO()
         normal = ParagraphStyle(
@@ -107,15 +119,18 @@ class PdfRenderer:
             title="Report",
             author="",
         )
-        story = [self.paragraph(title, heading), Spacer(1, 6)]
-        for sec in sorted(body["sections"], key=lambda s: s["order"]):
-            story.extend(
-                [
-                    self.paragraph(sec["title"], heading),
-                    self.paragraph(sec["text"], normal),
-                    Spacer(1, 10),
-                ]
+        story = (
+            self._template_story(
+                template_document, width, normal, heading, table_header_rows or {}
             )
+            if template_document is not None
+            else [self.paragraph(title, heading), Spacer(1, 6)]
+        )
+        for sec in sorted(body["sections"], key=lambda s: s["order"]):
+            story.append(self.paragraph(sec["title"], heading))
+            if sec["text"] or template_document is None:
+                story.append(self.paragraph(sec["text"], normal))
+            story.append(Spacer(1, 10))
             tables = sec.get("tables", [])
             validate_tables(tables)
             for table in tables:
@@ -164,3 +179,80 @@ class PdfRenderer:
 
         doc.build(story, onFirstPage=footer, onLaterPages=footer)
         return out.getvalue()
+
+    def _template_story(
+        self,
+        document: DocxDocument,
+        width: float,
+        normal: ParagraphStyle,
+        heading: ParagraphStyle,
+        header_rows: dict[int, int],
+    ) -> list:
+        story = []
+        table_number = 0
+        for block in document.iter_inner_content():
+            if isinstance(block, DocxParagraph):
+                if block.text.strip():
+                    name = block.style.name
+                    style = (
+                        heading
+                        if name == "Title" or name.startswith("Heading")
+                        else normal
+                    )
+                    story.extend([self.paragraph(block.text, style), Spacer(1, 6)])
+            else:
+                table_number += 1
+                story.extend(
+                    [
+                        self._template_table(
+                            block, width, normal, heading, header_rows.get(table_number)
+                        ),
+                        Spacer(1, 10),
+                    ]
+                )
+        return story
+
+    def _template_table(
+        self,
+        table: DocxTable,
+        width: float,
+        normal: ParagraphStyle,
+        heading: ParagraphStyle,
+        header_row: int | None,
+    ) -> LongTable:
+        weights = [column.width or 1 for column in table.columns]
+        total = sum(weights)
+        rows = []
+        commands = [
+            ("GRID", (0, 0), (-1, -1), 0.4, colors.grey),
+            ("VALIGN", (0, 0), (-1, -1), "TOP"),
+            ("LEFTPADDING", (0, 0), (-1, -1), 4),
+            ("RIGHTPADDING", (0, 0), (-1, -1), 4),
+        ]
+        for row_number, row in enumerate(table.rows):
+            values = [""] * len(weights)
+            column = row.grid_cols_before
+            for xml_cell in row._tr.tc_lst:
+                cell = _Cell(xml_cell, table)
+                is_heading = row_number == (header_row if header_row is not None else 0)
+                values[column] = self.paragraph(
+                    cell.text, heading if is_heading else normal
+                )
+                if cell.grid_span > 1:
+                    commands.append(
+                        (
+                            "SPAN",
+                            (column, row_number),
+                            (column + cell.grid_span - 1, row_number),
+                        )
+                    )
+                column += cell.grid_span
+            rows.append(values)
+        return LongTable(
+            rows,
+            colWidths=[(width - 12) * column / total for column in weights],
+            repeatRows=(header_row,) if header_row is not None else 0,
+            splitByRow=1,
+            splitInRow=1,
+            style=TableStyle(commands),
+        )

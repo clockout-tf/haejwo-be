@@ -144,6 +144,52 @@ uv run python scripts/manage_service_operator.py revoke USER_UUID
 
 운영 API는 명세된 팀 관리 정보와 사용량 집계를 제공합니다. 개인 업무의 비공개 문서·보고서 본문과 파일 내용은 제공하지 않습니다.
 
+## 보고서 양식 원본 등록 및 복구
+
+양식 원본 검증과 등록 스크립트는 같은 배포에 포함합니다. 운영 Worker를 교체하기 전에 양식 자산 테이블 마이그레이션을 적용하고, 현재 사용하는 공용 양식과 진행 중인 업무가 참조하는 양식 버전에 승인된 원본과 DOCX 매핑을 연결합니다. 등록 명령으로 모든 대상 버전의 두 원본과 매핑을 연결한 뒤 기존 버전 ID를 확인합니다. 알 수 없는 버전, 누락 원본, 배포에 사용할 격리 S3·KMS 검증이 남아 있으면 Worker를 교체하지 않습니다. 신규 생성에는 두 원본이 필요하며 검증한 MD를 작성 기준으로 사용합니다. PDF 렌더링에는 원본과 매핑이 필요하고, 이미 확정된 본문과 승인 PDF는 기존 저장본을 사용합니다.
+
+승인된 공용 양식의 정의 JSON은 `template_key`, `version`, `schema`를 포함합니다. 신규 버전은 MD 작성 기준과 DOCX 원본을 함께 등록합니다.
+
+`schema.x-docx-mapping`에는 비공개 출력 정의를 넣습니다. 표·행·열 번호는 1부터 시작합니다. `fields`는 확인된 항목을 원본의 빈 셀에 연결합니다. `repeats`는 `section_id`와 `source_table`(기본 1), 원본 표 번호, 머리글, 교체할 빈 행 범위를 지정합니다. 예를 들어 다음 정의는 요약을 첫 번째 표에 넣고 두 번째 표의 2~4행을 보고서 표의 실제 행으로 교체합니다.
+
+```json
+{
+  "title": "업무 보고서",
+  "sections": ["summary", "items"],
+  "x-docx-mapping": {
+    "fields": [
+      {"source": "section", "section_id": "summary", "table": 1, "row": 1, "column": 2}
+    ],
+    "repeats": [
+      {"section_id": "items", "table": 2, "first_row": 2, "last_row": 4, "headers": ["항목", "결과"]}
+    ]
+  }
+}
+```
+
+작성자·제목·작성일·기간은 각각 `author`, `title`, `created_date`, `period_start`, `period_end`, `period`로 연결할 수 있습니다. 후속 조치용 3열 반복표는 `from_followups: true`로 지정합니다. 지출 표의 `expense_totals`는 `supply_column`, `tax_column`, `amount_column`, `total_row`를 지정합니다. 서버가 정식 본문을 저장할 때 원 단위 합계를 확정합니다. PDF, 승인 및 백업은 같은 본문을 사용하고, 미확인 금액은 확인 필요로 표시합니다. 출력은 기존 나눔고딕으로 DOCX 본문의 문단과 표 구조를 재현하며 PDF 렌더러가 페이지를 나눕니다.
+
+`schema.x-report-body-schema`는 고정 버전으로 만든 정식 본문에 적용하는 검증 규칙입니다. JSON Schema Draft 2020-12의 인라인 규칙을 사용합니다. 승인 전에 추가로 확정해야 하는 값은 `schema.x-report-approval-schema`로 지정합니다. 지출 표의 공급가액·부가세는 저장할 때 미확정 상태로 둘 수 있고, 승인할 때는 두 값과 확정 합계를 검증합니다. `schema.x-user-authored-sections`에 직접 작성할 항목 ID를 지정하면 생성 시 빈칸으로 남기고 편집 시 입력한 값을 보존합니다. 소속부서도 사용자가 확인해 입력한 항목으로 연결할 수 있습니다.
+
+반복 범위에는 빈 셀과 지출 합계 칸의 승인된 기본 수식만 허용합니다. 표가 여러 페이지에 걸칠 때는 등록한 머리글을 반복합니다. 독립 결재란은 `approval_table`로 지정하며, 출력 시 승인 날짜·결과·의견을 앞서 기록하지 않습니다. 실제 검토자와 판정은 승인 이력에 남습니다.
+
+```sh
+uv run python scripts/register_template.py definition.json \
+  --apply-approved --markdown template.md --docx template.docx
+```
+
+두 파일 중 하나만 먼저 저장된 뒤 등록이 실패하면, 정의와 두 파일을 바꾸지 말고 같은 명령을 다시 실행합니다. 기존 키가 있으면 서버가 예상한 경로의 실제 바이트·크기·SHA-256을 확인합니다. 모두 일치하면 남은 파일 등록을 재개하고, 하나라도 다르면 `IDEMPOTENCY_CONFLICT`로 중단합니다. 충돌 시 원본 파일과 DB 자산 참조를 확인하기 전에는 키를 삭제하거나 다른 내용으로 재시도하지 않습니다. 기존 버전에 원본과 매핑을 처음 연결할 때는 공개 정의가 같아야 하며 기존 ID·버전·최초 등록 시각을 유지합니다. 매핑을 바꿀 때는 새 버전을 등록합니다. 등록된 자산이 이미 있는 버전은 다른 바이트로 교체할 수 없습니다.
+
+DB에 연결되지 않은 중단 객체를 정리하려면 동일한 정의와 해당 원본 파일을 지정하고 명시적으로 확인합니다. 이 작업은 버전 등록과 같은 잠금으로 직렬화되고, 객체 키·파일 바이트·크기·SHA-256을 확인합니다. 버전에 연결된 자산이 하나라도 있거나 DB에서 객체 키를 참조하면 삭제를 거부합니다.
+
+```sh
+uv run python scripts/register_template.py definition.json \
+  --apply-approved --cleanup-unlinked markdown --markdown template.md \
+  --confirm-cleanup
+```
+
+DOCX 원본 정리에는 `--cleanup-unlinked docx --docx template.docx`를 사용합니다. 파일이 없거나 예상 바이트와 다르면 정리하지 않습니다. 실제 S3의 권한과 버전 삭제 동작은 격리된 테스트 자원으로 별도 검증해야 합니다.
+
 ## 운영 배포
 
 `compose.production.yaml`은 운영용 구성입니다. 기본 `compose.yaml`과 테스트 로그인, 가상 계정, 테스트 비밀키를 운영에 사용하지 마세요. 운영 이미지를 별도 태그로 빌드하고, 백엔드와 프런트엔드가 공유할 외부 Docker 네트워크를 준비하세요. HTTPS 종료와 공개 도메인 연결은 별도 인그레스에서 처리합니다. 백엔드 API 포트는 로컬 호스트에만 바인딩됩니다.

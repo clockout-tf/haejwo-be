@@ -3,7 +3,7 @@ import os
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Iterator, Protocol
 from uuid import UUID
 
@@ -97,7 +97,13 @@ def lock_object(u: UnitOfWork, key: str, *, wait: bool = True) -> bool:
 
 class ObjectStorage(Protocol):
     def put(self, key: str, data: bytes) -> None: ...
+
+    def put_if_absent(self, key: str, data: bytes) -> bool: ...
+
     def read(self, key: str) -> bytes: ...
+
+    def read_if_exists(self, key: str) -> bytes | None: ...
+
     def delete(self, key: str) -> None: ...
     def old_objects(self, cutoff: datetime) -> Iterator[str]: ...
 
@@ -108,17 +114,57 @@ class LocalStorage:
         root.mkdir(parents=True, exist_ok=True)
 
     def _path(self, key: str) -> Path:
-        require("/" not in key and ".." not in key, "INVALID_STATE")
-        return self.root / key
+        path = PurePosixPath(key)
+        template_asset_key = (
+            len(path.parts) == 5
+            and path.parts[:2] == ("system", "templates")
+            and bool(path.parts[2])
+            and path.parts[3].startswith("v")
+            and path.parts[3][1:].isdigit()
+            and path.parts[4] in {"template.md", "template.docx"}
+        )
+        flat_key = "/" not in key and ".." not in key
+        require(
+            bool(key)
+            and not path.is_absolute()
+            and "\\" not in key
+            and all(part not in {"", ".", ".."} for part in path.parts),
+            "INVALID_STATE",
+        )
+        require(template_asset_key or flat_key, "INVALID_STATE")
+        root = self.root.resolve()
+        target = root.joinpath(*path.parts).resolve()
+        require(root in target.parents, "INVALID_STATE")
+        return target
 
     def put(self, key: str, data: bytes) -> None:
         target = self._path(key)
+        target.parent.mkdir(parents=True, exist_ok=True)
         tmp = self._path(object_key())
+        tmp.parent.mkdir(parents=True, exist_ok=True)
         tmp.write_bytes(data)
         os.replace(tmp, target)
 
+    def put_if_absent(self, key: str, data: bytes) -> bool:
+        target = self._path(key)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        tmp = self._path(object_key())
+        tmp.parent.mkdir(parents=True, exist_ok=True)
+        tmp.write_bytes(data)
+        try:
+            os.link(tmp, target)
+        except FileExistsError:
+            return False
+        finally:
+            tmp.unlink(missing_ok=True)
+        return True
+
     def read(self, key: str) -> bytes:
         return self._path(key).read_bytes()
+
+    def read_if_exists(self, key: str) -> bytes | None:
+        path = self._path(key)
+        return path.read_bytes() if path.is_file() else None
 
     def delete(self, key: str) -> None:
         self._path(key).unlink(missing_ok=True)
@@ -128,6 +174,19 @@ class LocalStorage:
             if managed_object(path.name) and path.is_file() and not path.is_symlink():
                 if datetime.fromtimestamp(path.stat().st_mtime, timezone.utc) <= cutoff:
                     yield path.name
+
+
+def _storage_read_error(*, retryable: bool) -> AppError:
+    return AppError(
+        "INTEGRATION_UNAVAILABLE",
+        503,
+        "파일 저장소에 접근할 수 없습니다.",
+        stage="storage",
+        origin="external_service",
+        owner="backend",
+        external_result="confirmed_failure",
+        retryable=retryable,
+    )
 
 
 class S3Storage:
@@ -147,8 +206,68 @@ class S3Storage:
             SSEKMSKeyId=self.key_id,
         )
 
+    def put_if_absent(self, key: str, data: bytes) -> bool:
+        from botocore.exceptions import ClientError
+
+        try:
+            self.client.put_object(
+                Bucket=self.bucket,
+                Key=key,
+                Body=data,
+                ServerSideEncryption="aws:kms",
+                SSEKMSKeyId=self.key_id,
+                IfNoneMatch="*",
+            )
+        except ClientError as error:
+            status = error.response.get("ResponseMetadata", {}).get("HTTPStatusCode")
+            code = error.response.get("Error", {}).get("Code")
+            if status in {409, 412} or code in {
+                "ConditionalRequestConflict",
+                "PreconditionFailed",
+            }:
+                return False
+            raise
+        return True
+
     def read(self, key: str) -> bytes:
         return self.client.get_object(Bucket=self.bucket, Key=key)["Body"].read()
+
+    def read_if_exists(self, key: str) -> bytes | None:
+        from botocore.exceptions import (
+            BotoCoreError,
+            ClientError,
+            HTTPClientError,
+            IncompleteReadError,
+        )
+        from botocore.exceptions import ConnectionError as BotocoreConnectionError
+
+        try:
+            return self.read(key)
+        except ClientError as error:
+            response = error.response
+            code = response.get("Error", {}).get("Code")
+            if code in {"NoSuchKey", "NotFound", "404"}:
+                return None
+            status = response.get("ResponseMetadata", {}).get("HTTPStatusCode")
+            retryable = (
+                status in {408, 429}
+                or (status is not None and status >= 500)
+                or code
+                in {
+                    "RequestTimeout",
+                    "RequestTimeoutException",
+                    "SlowDown",
+                    "Throttling",
+                    "ThrottlingException",
+                    "InternalError",
+                    "ServiceUnavailable",
+                }
+            )
+            raise _storage_read_error(retryable=retryable) from None
+        except BotocoreConnectionError, HTTPClientError, IncompleteReadError:
+            raise _storage_read_error(retryable=True) from None
+        except BotoCoreError:
+            raise _storage_read_error(retryable=False) from None
 
     def delete(self, key: str) -> None:
         # A plain DELETE in a versioned or suspended bucket can leave all

@@ -21,11 +21,13 @@ from app.modules.report import (
     outputs_for_revision,
     report_access,
     report_by_id,
+    require_confirmed_template_fields,
     revision_by_id,
     revision_dto,
     revisions_for_report,
     validate_followup_keys,
 )
+from app.modules.settings import template_by_id
 from app.modules.workflow import (
     active_slot_for_run,
     await_review,
@@ -521,6 +523,9 @@ def approval_context(
         "INVALID_STATE",
     )
     check_config(u, v, app, verified=verified, metadata_only=metadata_only)
+    if v["template_id"]:
+        version = template_by_id(u, v["template_id"], v["owner_id"])
+        require_confirmed_template_fields(v["body"], version["schema"])
     return r, v, rep, output_rows(u, r)
 
 

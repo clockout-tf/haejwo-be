@@ -22,6 +22,7 @@ from app.modules.settings.service import (
     initialize,
     is_pc_source,
     owned_source,
+    public_template_schema,
     record_schedule_version,
     remember_deletion_scope,
     schedule_defaults_for_version,
@@ -41,9 +42,19 @@ from app.modules.settings.template_assets import (
     template_asset_snapshot,
     verify_template_assets,
 )
+from app.modules.settings.template_definition import (
+    REPORT_APPROVAL_SCHEMA,
+    REPORT_BODY_SCHEMA,
+    USER_AUTHORED_SECTIONS,
+    template_writing_guide,
+)
+from app.modules.settings.templates import read_template_asset
 
 __all__ = [
     "RETENTION",
+    "REPORT_APPROVAL_SCHEMA",
+    "REPORT_BODY_SCHEMA",
+    "USER_AUTHORED_SECTIONS",
     "OPERATIONS",
     "admin_exclude",
     "absences_for_user",
@@ -64,13 +75,16 @@ __all__ = [
     "get_settings",
     "initialize",
     "owned_source",
+    "public_template_schema",
     "remember_deletion_scope",
     "record_schedule_version",
+    "read_template_asset",
     "schedule_defaults_for_version",
     "settings",
     "time_value",
     "template_asset_snapshot",
     "template_if_enabled",
+    "template_writing_guide",
     "template_by_id",
     "tz",
     "update_absence",

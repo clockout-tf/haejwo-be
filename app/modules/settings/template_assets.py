@@ -2,7 +2,7 @@
 
 from typing import NamedTuple
 
-from app.core.exceptions import AppError, require
+from app.core.exceptions import require
 from app.modules.settings.service import template_by_id
 from app.platform.database.store import UnitOfWork
 from app.platform.storage.files import ObjectStorage, sha
@@ -42,8 +42,8 @@ def template_asset_snapshot(
 
 def verify_template_assets(
     storage: ObjectStorage, assets: tuple[TemplateAsset, ...]
-) -> None:
-    """Reject new work unless both pinned originals are readable and unchanged."""
+) -> dict[str, bytes]:
+    """Return the exact verified originals to avoid reopening mutable storage."""
     require(
         {asset.role for asset in assets} == TEMPLATE_ASSETS.keys()
         and len(assets) == len(TEMPLATE_ASSETS),
@@ -51,16 +51,16 @@ def verify_template_assets(
         409,
         "검증된 보고서 양식 원본 두 개가 필요합니다.",
     )
+    originals = {}
     for asset in assets:
-        try:
-            data = storage.read(asset.object_key)
-        except FileNotFoundError:
-            raise AppError(
-                "INVALID_STATE", 409, "양식 원본을 찾을 수 없습니다."
-            ) from None
+        data = storage.read_if_exists(asset.object_key)
+        require(data is not None, "INVALID_STATE", 409, "양식 원본을 찾을 수 없습니다.")
         require(
             len(data) == asset.size_bytes and sha(data) == asset.sha256,
             "INVALID_CONTENT",
             422,
             "양식 원본의 크기 또는 해시가 일치하지 않습니다.",
         )
+
+        originals[asset.role] = data
+    return originals

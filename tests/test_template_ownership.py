@@ -1,5 +1,6 @@
 """공용·개인 양식의 소유 범위와 자산 관계를 검증한다."""
 
+import hashlib
 from uuid import uuid4
 
 import pytest
@@ -13,10 +14,15 @@ from app.modules.auth import begin_withdrawal
 from app.modules.lifecycle.deletion import impact
 from app.modules.lifecycle.purge import withdraw
 from app.modules.settings import service as settings
-from app.modules.settings.service import initialize
+from app.modules.settings.service import (
+    initialize,
+)
+from app.modules.settings.templates import read_template_asset, register_template
 from app.modules.workflow import service as workflow
 from app.platform.database.schema import metadata
 from app.platform.database.store import UnitOfWork, create_engine
+from app.platform.storage.files import LocalStorage
+from tests.fixtures.template_assets import mapped_schema, template_docx
 
 
 def _add_user(u: UnitOfWork) -> str:
@@ -330,3 +336,156 @@ def test_개인양식과_원본자산은_계정영향에포함되고_탈퇴시_�
             assert u.one("pending_object_deletions", object_key=object_key) is not None
     finally:
         engine.dispose()
+
+
+def test_신규양식등록은_두원본을_검증하고_부분업로드를_덮어쓰지않고_재개한다(
+    postgres_database_url, tmp_path
+):
+    class CountingStorage(LocalStorage):
+        def __init__(self, root):
+            super().__init__(root)
+            self.put_keys = []
+
+        def put_if_absent(self, key, data):
+            self.put_keys.append(key)
+            return super().put_if_absent(key, data)
+
+    engine = create_engine(postgres_database_url)
+    metadata.create_all(engine)
+    storage = CountingStorage(tmp_path / "template-assets")
+    schema = mapped_schema({"title": "Operator report", "sections": ["summary"]})
+    markdown_data = b"# Synthetic approved guide\n"
+    docx_data = template_docx()
+    markdown_key = "system/templates/operator_report/v1/template.md"
+    docx_key = "system/templates/operator_report/v1/template.docx"
+    try:
+        with engine.begin() as connection:
+            u = UnitOfWork(connection)
+            storage.put_if_absent(markdown_key, markdown_data)
+            result = register_template(
+                u,
+                "operator_report",
+                1,
+                schema,
+                markdown_data=markdown_data,
+                docx_data=docx_data,
+                storage=storage,
+            )
+            template_id = result["id"]
+            assets = {
+                row["asset_role"]: row
+                for row in u.rows("report_template_assets", template_id=template_id)
+            }
+            assert set(assets) == {"markdown", "docx"}
+            assert assets["markdown"]["object_key"] == markdown_key
+            assert assets["docx"]["object_key"] == docx_key
+            assert assets["markdown"]["size_bytes"] == len(markdown_data)
+            assert storage.read(markdown_key) == markdown_data
+            assert storage.read(docx_key) == docx_data
+            assert (
+                register_template(
+                    u,
+                    "operator_report",
+                    1,
+                    schema,
+                    markdown_data=markdown_data,
+                    docx_data=docx_data,
+                    storage=storage,
+                )["id"]
+                == template_id
+            )
+            assert register_template(u, "operator_report", 1, schema)["id"] == (
+                template_id
+            )
+            assert storage.put_keys.count(markdown_key) == 2
+            assert storage.put_keys.count(docx_key) == 1
+            with pytest.raises(AppError) as denied:
+                register_template(u, "operator_report", 2, schema)
+            assert denied.value.info["code"] == "VALIDATION_ERROR"
+
+        with engine.begin() as connection:
+            u = UnitOfWork(connection)
+            owner = _add_user(u)
+            assert (
+                read_template_asset(u, template_id, owner, "markdown", storage)
+                == markdown_data
+            )
+            storage.put(markdown_key, b"tampered guide")
+            with pytest.raises(AppError) as invalid:
+                read_template_asset(u, template_id, owner, "markdown", storage)
+            assert invalid.value.info["code"] == "INVALID_STATE"
+    finally:
+        engine.dispose()
+
+
+def test_원본키충돌은_기존바이트를_유지하고_소유자외_읽기를_거부한다(
+    postgres_database_url, tmp_path
+):
+    engine = create_engine(postgres_database_url)
+    metadata.create_all(engine)
+    storage = LocalStorage(tmp_path / "template-assets")
+    schema = mapped_schema({"title": "Private report", "sections": ["summary"]})
+    markdown_data = b"# Private guide\n"
+    docx_data = template_docx()
+    markdown_key = "system/templates/private_report/v1/template.md"
+    conflict_bytes = b"someone else's bytes"
+    storage.put_if_absent(markdown_key, conflict_bytes)
+    try:
+        with engine.begin() as connection:
+            u = UnitOfWork(connection)
+            with pytest.raises(AppError) as conflict:
+                register_template(
+                    u,
+                    "private_report",
+                    1,
+                    schema,
+                    markdown_data=markdown_data,
+                    docx_data=docx_data,
+                    storage=storage,
+                )
+            assert conflict.value.info["code"] == "IDEMPOTENCY_CONFLICT"
+            assert storage.read(markdown_key) == conflict_bytes
+            assert (
+                u.one("report_templates", template_key="private_report", owner_id=None)
+                is None
+            )
+
+            owner = _add_user(u)
+            other = _add_user(u)
+            private = _add_template(u, "user_private_report", owner_id=owner)
+            data = b"owner only"
+            key = "private-template.md"
+            storage.put_if_absent(key, data)
+            u.add(
+                "report_template_assets",
+                template_id=private["id"],
+                asset_role="markdown",
+                object_key=key,
+                filename="template.md",
+                media_type="text/markdown",
+                sha256=hashlib.sha256(data).hexdigest(),
+                size_bytes=len(data),
+            )
+            assert (
+                read_template_asset(u, private["id"], owner, "markdown", storage)
+                == data
+            )
+            with pytest.raises(AppError) as denied:
+                read_template_asset(u, private["id"], other, "markdown", storage)
+            assert denied.value.info["code"] == "RESOURCE_NOT_FOUND"
+    finally:
+        engine.dispose()
+
+
+def test_로컬저장은_공용양식자산경로와_기존단일키만_허용한다(tmp_path):
+    storage = LocalStorage(tmp_path / "template-assets")
+    template_key = "system/templates/operator_report/v2/template.md"
+    storage.put_if_absent(template_key, b"synthetic")
+    storage.put("existing-flat-key", b"legacy")
+
+    assert storage.read(template_key) == b"synthetic"
+    assert storage.read("existing-flat-key") == b"legacy"
+    with pytest.raises(AppError):
+        storage.put("users/owner/private.docx", b"private")
+    with pytest.raises(AppError):
+        storage.put("system/templates/../escape/v2/template.md", b"escape")

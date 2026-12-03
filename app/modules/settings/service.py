@@ -7,6 +7,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from app.core.contracts import dto, page
 from app.core.exceptions import AppError, require
 from app.modules.auth import admin, integration, owned_integration
+from app.modules.settings.template_definition import PRIVATE_TEMPLATE_KEYS
 from app.platform.database.store import UnitOfWork
 
 if TYPE_CHECKING:
@@ -216,9 +217,15 @@ def template_by_id(u: UnitOfWork, template_id: str, owner_id: str) -> dict:
     return template
 
 
+def public_template_schema(schema: dict) -> dict:
+    """Exclude the private rendering definition from public data and generation."""
+    return {
+        key: value for key, value in schema.items() if key not in PRIVATE_TEMPLATE_KEYS
+    }
+
+
 def _template_response(row: dict) -> dict:
-    public_schema = row["schema"].copy()
-    public_schema.pop("x-docx-mapping", None)
+    public_schema = public_template_schema(row["schema"])
     return dto(
         "Template",
         row,
@@ -340,77 +347,6 @@ def delete_absence(
     u.remove("absence_periods", id=p["absence_id"])
     absence_history(u, a, a, row, "absence_remove")
     return {}
-
-
-def register_template(
-    u: UnitOfWork, template_key: str, version: int, schema: dict
-) -> dict:
-    """Register an operator-approved definition, without modifying prior versions."""
-    import re
-
-    from app.platform.storage.files import lock_object
-
-    def text(value, maximum):
-        return isinstance(value, str) and bool(value.strip()) and len(value) <= maximum
-
-    require(
-        isinstance(template_key, str)
-        and bool(re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,63}", template_key))
-        and type(version) is int
-        and 1 <= version <= 2147483647,
-        "VALIDATION_ERROR",
-        422,
-    )
-    require(
-        isinstance(schema, dict)
-        and set(schema) == {"title", "sections"}
-        and text(schema["title"], 200)
-        and isinstance(schema["sections"], list)
-        and 1 <= len(schema["sections"]) <= 100,
-        "VALIDATION_ERROR",
-        422,
-    )
-    section_ids = []
-    for section in schema["sections"]:
-        if isinstance(section, str):
-            identifier = section
-        else:
-            require(
-                isinstance(section, dict)
-                and set(section) == {"id", "title"}
-                and text(section["title"], 200),
-                "VALIDATION_ERROR",
-                422,
-            )
-            identifier = section["id"]
-        require(
-            text(identifier, 128) and identifier not in section_ids,
-            "VALIDATION_ERROR",
-            422,
-        )
-        section_ids.append(identifier)
-    lock_object(u, "template:" + template_key)
-    versions = u.rows(
-        "report_templates", template_key=template_key, owner_id=None, lock=True
-    )
-    existing = next((row for row in versions if row["version"] == version), None)
-    if existing:
-        require(existing["schema"] == schema, "IDEMPOTENCY_CONFLICT", 409)
-        return _template_response(existing)
-    require(
-        not versions or version > max(row["version"] for row in versions),
-        "INVALID_STATE",
-        409,
-    )
-    row = u.add(
-        "report_templates",
-        template_key=template_key,
-        owner_id=None,
-        version=version,
-        schema=schema,
-        enabled=True,
-    )
-    return _template_response(row)
 
 
 def get_template(
