@@ -65,7 +65,7 @@ async def read_request_body(request: Request, operation: dict[str, Any]) -> Any:
             raise AppError("FILE_SIZE_LIMIT", 413) from None
         except MultiPartException:
             raise AppError("VALIDATION_ERROR", 400) from None
-        async with form:
+        try:
             body = dict(form)
             for key in ("seq", "offset_ms", "duration_ms"):
                 try:
@@ -79,4 +79,6 @@ async def read_request_body(request: Request, operation: dict[str, Any]) -> Any:
             )
             body["file"] = await body["file"].read(MAX_FILE_BYTES + 1)
             require(len(body["file"]) <= MAX_FILE_BYTES, "FILE_SIZE_LIMIT", 413)
+        finally:
+            await form.close()
     return body
