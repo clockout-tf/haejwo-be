@@ -52,6 +52,8 @@ def replay(
         return approval_dto(u, u.get("approvals", id))
     if op in {"reserveUpload", "uploadContent"} and id:
         return upload_dto(u.owner("upload_reservations", id, a))
+    if op == "updateMyNickname":
+        return {"nickname": u.get("users", a)["nickname"]}
     if (
         op
         in {"startRecording", "putAudioChunk", "finishRecording", "interruptRecording"}

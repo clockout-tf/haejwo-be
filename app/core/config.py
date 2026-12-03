@@ -33,6 +33,8 @@ class Config(BaseSettings):
     otel_exporter_otlp_endpoint: str = ""
     origin: str = "http://localhost:8000"
     session_secret: str = Field(default="", repr=False)
+    nickname_reserved_words: str = "system,admin"
+    nickname_blocked_fragments: str = "씨발"
     google_client_id: str = Field(default="", repr=False)
     google_client_secret: str = Field(default="", repr=False)
     google_oauth_client_file: str = Field(default="", repr=False)

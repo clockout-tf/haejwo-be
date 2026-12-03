@@ -9,6 +9,7 @@ from app.modules.auth.credentials import (
     principal,
     same_credential,
 )
+from app.modules.auth.nicknames import OPERATIONS as NICKNAME_OPERATIONS
 from app.modules.auth.oauth import (
     callback as complete_oauth_callback,
 )
@@ -83,6 +84,8 @@ from app.modules.auth.service import (
     users_by_ids,
     withdrawing_user_ids_for_update,
 )
+
+OPERATIONS = {**OPERATIONS, **NICKNAME_OPERATIONS}
 
 __all__ = [
     "RETENTION",

@@ -1,0 +1,230 @@
+"""고유 닉네임 설정과 검토자 검색을 HTTP 및 PostgreSQL로 검증한다."""
+
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
+from uuid import uuid4
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.modules.auth import begin_withdrawal
+from app.modules.auth.service import csrf, issue_session
+from app.modules.lifecycle.purge import withdraw
+from app.platform.database.store import UnitOfWork
+
+pytest_plugins = ("tests.test_security_boundaries",)
+
+
+@pytest.fixture
+def nicknames(clients):
+    app, runtime, ids = clients
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        tokens = {role: issue_session(u, ids[role]) for role in ("author", "outsider")}
+
+    def request(role, method, path, *, key=None, **kwargs):
+        client = TestClient(app)
+        token = tokens.get(role)
+        if token:
+            client.cookies.set("haejwo_session", token)
+        headers = {"Origin": "http://testserver"}
+        if method != "GET":
+            headers.update(
+                {
+                    "X-CSRF-Token": csrf(runtime.config.session_secret, token),
+                    "Idempotency-Key": key or str(uuid4()),
+                }
+            )
+        return client.request(method, path, headers=headers, **kwargs)
+
+    return runtime, ids, request
+
+
+def test_닉네임을정확검색하고_이름을변경해도_기존검토배정의UUID를유지한다(nicknames):
+    runtime, ids, request = nicknames
+    assert request("author", "GET", "/api/v1/me/nickname").json()["data"] == {
+        "nickname": None
+    }
+    created = request(
+        "author", "PUT", "/api/v1/me/nickname", json={"nickname": "  하늘_01  "}
+    )
+    assert created.status_code == 200, created.json()
+    assert created.json()["data"]["nickname"] == "하늘_01"
+    assert (
+        request(
+            "outsider", "PUT", "/api/v1/me/nickname", json={"nickname": "찾는이"}
+        ).status_code
+        == 200
+    )
+    found = request(
+        "outsider", "GET", "/api/v1/reviewers/lookup", params={"nickname": "하늘_01"}
+    )
+    assert found.status_code == 200, found.json()
+    assert found.json()["data"] == {"user_id": ids["author"], "nickname": "하늘_01"}
+    assert (
+        request(
+            "author", "GET", "/api/v1/reviewers/lookup", params={"nickname": "하늘_01"}
+        ).status_code
+        == 404
+    )
+    assert (
+        request(
+            "outsider", "GET", "/api/v1/reviewers/lookup", params={"nickname": "하늘"}
+        ).status_code
+        == 404
+    )
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        workflow = u.add("workflows", owner_id=ids["outsider"], start_key=str(uuid4()))
+        u.add(
+            "review_assignments",
+            workflow_id=workflow["id"],
+            reviewer_id=ids["author"],
+            assigned_by=ids["outsider"],
+            assigned_at=u.timestamp,
+        )
+    changed = request(
+        "author", "PUT", "/api/v1/me/nickname", json={"nickname": "새이름"}
+    )
+    assert changed.status_code == 200, changed.json()
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        assert (
+            u.one("review_assignments", workflow_id=workflow["id"])["reviewer_id"]
+            == ids["author"]
+        )
+    assert (
+        request(
+            "outsider",
+            "GET",
+            "/api/v1/reviewers/lookup",
+            params={"nickname": "하늘_01"},
+        ).status_code
+        == 404
+    )
+    assert (
+        request(
+            "outsider", "GET", "/api/v1/reviewers/lookup", params={"nickname": "새이름"}
+        ).json()["data"]["user_id"]
+        == ids["author"]
+    )
+
+
+def test_닉네임미설정_비로그인_또는_본인검색은_다른회원정보를돌려주지않는다(nicknames):
+    _, _, request = nicknames
+    assert request("author", "GET", "/api/v1/me").status_code == 200
+    missing = request(
+        "author", "GET", "/api/v1/reviewers/lookup", params={"nickname": "사용자"}
+    )
+    assert missing.status_code == 409
+    anonymous = request(
+        "anonymous", "GET", "/api/v1/reviewers/lookup", params={"nickname": "사용자"}
+    )
+    assert anonymous.status_code == 401
+
+
+@pytest.mark.parametrize(
+    "value", ["system", "ADMIN", "가씨발나", "공백 이름", "😀abc", "x"]
+)
+def test_금지되거나_형식에맞지않는닉네임은_등록하지않는다(nicknames, value):
+    _, _, request = nicknames
+    response = request("author", "PUT", "/api/v1/me/nickname", json={"nickname": value})
+    assert response.status_code == 422, response.json()
+
+
+def test_정규화한같은닉네임을_동시에등록하면_한명만성공한다(nicknames):
+    runtime, ids, request = nicknames
+    barrier = Barrier(2)
+
+    def register(role):
+        barrier.wait(timeout=10)
+        return request(
+            role,
+            "PUT",
+            "/api/v1/me/nickname",
+            json={"nickname": "BlueCat" if role == "author" else "bluecat"},
+        )
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        responses = list(executor.map(register, ("author", "outsider")))
+    assert sorted(response.status_code for response in responses) == [200, 409]
+    with runtime.engine.begin() as connection:
+        rows = UnitOfWork(connection).rows(
+            "users", nickname_key="bluecat", status="active"
+        )
+        assert len(rows) == 1
+        assert rows[0]["id"] in {ids["author"], ids["outsider"]}
+
+
+def test_한글정규화_운영금지어와_멱등요청을검증한다(nicknames):
+    runtime, _, request = nicknames
+    runtime.config.nickname_reserved_words = "운영자"
+    assert (
+        request(
+            "author", "PUT", "/api/v1/me/nickname", json={"nickname": "운영자"}
+        ).status_code
+        == 422
+    )
+    assert (
+        request(
+            "author", "PUT", "/api/v1/me/nickname", json={"nickname": "ADMIN"}
+        ).status_code
+        == 422
+    )
+    key = str(uuid4())
+    body = {"nickname": "가나"}
+    first = request("author", "PUT", "/api/v1/me/nickname", key=key, json=body)
+    assert first.status_code == 200, first.json()
+    assert first.json()["data"]["nickname"] == "가나"
+    retry = request("author", "PUT", "/api/v1/me/nickname", key=key, json=body)
+    assert retry.status_code == 200
+    assert retry.json()["data"] == first.json()["data"]
+    changed_body = request(
+        "author", "PUT", "/api/v1/me/nickname", key=key, json={"nickname": "다른이름"}
+    )
+    assert changed_body.status_code == 409
+    assert (
+        request(
+            "outsider", "PUT", "/api/v1/me/nickname", json={"nickname": "가나"}
+        ).status_code
+        == 409
+    )
+
+
+def test_탈퇴처리중인닉네임은보호하고_계정삭제완료후_재사용한다(nicknames):
+    runtime, ids, request = nicknames
+    assert (
+        request(
+            "author", "PUT", "/api/v1/me/nickname", json={"nickname": "양도대상"}
+        ).status_code
+        == 200
+    )
+    with runtime.engine.begin() as connection:
+        begin_withdrawal(UnitOfWork(connection), ids["author"])
+    assert (
+        request(
+            "outsider", "PUT", "/api/v1/me/nickname", json={"nickname": "양도대상"}
+        ).status_code
+        == 409
+    )
+    assert (
+        request(
+            "outsider", "PUT", "/api/v1/me/nickname", json={"nickname": "찾는이"}
+        ).status_code
+        == 200
+    )
+    assert (
+        request(
+            "outsider",
+            "GET",
+            "/api/v1/reviewers/lookup",
+            params={"nickname": "양도대상"},
+        ).status_code
+        == 404
+    )
+    with runtime.engine.begin() as connection:
+        withdraw(UnitOfWork(connection), runtime, ids["author"])
+    result = request(
+        "outsider", "PUT", "/api/v1/me/nickname", json={"nickname": "양도대상"}
+    )
+    assert result.status_code == 200, result.json()
