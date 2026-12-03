@@ -453,6 +453,7 @@ paths:
     get:
       {
         "operationId": "listSupportTickets",
+        "description": "만료된 문의는 목록에서 제외한다. 문의는 최초 등록부터 90일 보존하며 답변으로 기한을 연장하지 않는다.",
         "summary": "listSupportTickets",
         "responses":
           {
@@ -499,6 +500,7 @@ paths:
     get:
       {
         "operationId": "getSupportTicket",
+        "description": "만료된 문의는 404 RESOURCE_NOT_FOUND를 반환한다. 문의 만료·삭제 또는 작성자 탈퇴 시 답변과 수신 주소 및 관련 발송 작업을 정리한다.",
         "summary": "getSupportTicket",
         "responses":
           {
@@ -549,6 +551,7 @@ paths:
     get:
       {
         "operationId": "listOpsSupportTickets",
+        "description": "만료된 문의는 목록에서 제외한다. 문의는 최초 등록부터 90일 보존하며 답변으로 기한을 연장하지 않는다.",
         "summary": "listOpsSupportTickets",
         "responses":
           {
@@ -603,6 +606,7 @@ paths:
     get:
       {
         "operationId": "getOpsSupportTicket",
+        "description": "만료된 문의는 404 RESOURCE_NOT_FOUND를 반환한다. 문의 만료·삭제 또는 작성자 탈퇴 시 답변과 수신 주소 및 관련 발송 작업을 정리한다.",
         "summary": "getOpsSupportTicket",
         "responses":
           {
