@@ -50,12 +50,14 @@ for name, spec in SPEC.items():
 CHECKS = {
     "report_template_assets": [
         "asset_role IN ('markdown','docx')",
-        "length(object_key) > 0 AND length(filename) > 0 AND length(media_type) > 0",
+        "(object_key IS NULL OR length(object_key) > 0) AND length(filename) > 0 "
+        "AND length(media_type) > 0",
         "(asset_role = 'markdown' AND media_type = 'text/markdown') OR "
         "(asset_role = 'docx' AND media_type = "
         "'application/vnd.openxmlformats-officedocument.wordprocessingml.document')",
         "sha256 ~ '^[0-9a-f]{64}$'",
         "size_bytes > 0",
+        "(object_key IS NOT NULL) <> (file_ref_id IS NOT NULL)",
     ],
     "service_operator_grants": ["revoked_at IS NULL OR revoked_at >= granted_at"],
     "organizations": [
@@ -99,7 +101,7 @@ CHECKS = {
         "<= 2147483648"
     ],
     "upload_reservations": [
-        "purpose IN ('input','backup','pc_result')",
+        "purpose IN ('input','backup','pc_result','template')",
         "declared_bytes >= 0",
         "actual_bytes >= 0",
     ],

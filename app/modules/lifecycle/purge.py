@@ -120,6 +120,7 @@ def expand(u: UnitOfWork, roots: list) -> dict:
             "audio_chunks",
             "recordings",
             "backup_packages",
+            "report_template_assets",
         }:
             from app.platform.storage.files import file_ref_record
 
@@ -267,7 +268,7 @@ def purge_rows(
                 from app.platform.storage.files import queue_object_deletion
 
                 queue_object_deletion(u, row["staged_object_key"])
-            if table == "report_template_assets":
+            if table == "report_template_assets" and row["object_key"]:
                 from app.platform.storage.files import queue_object_deletion
 
                 queue_object_deletion(u, row["object_key"])

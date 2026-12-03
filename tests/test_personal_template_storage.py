@@ -1,0 +1,236 @@
+"""개인 양식 원본의 소유권과 파일 보존을 검증한다."""
+
+import importlib.util
+import sys
+from datetime import timedelta
+from pathlib import Path
+from uuid import uuid4
+
+import pytest
+import sqlalchemy as sa
+from alembic import command
+from alembic.config import Config as AlembicConfig
+
+from app.core.exceptions import AppError
+from app.modules.auth import begin_withdrawal
+from app.modules.lifecycle.purge import withdraw
+from app.modules.settings.template_assets import (
+    TEMPLATE_ASSETS,
+    template_asset_snapshot,
+    verify_template_assets,
+)
+from app.platform.database import store
+from app.platform.database.schema import metadata
+from app.platform.database.store import UnitOfWork, create_engine
+from app.platform.storage.files import LocalStorage, create_ref, sha
+from tests.test_service_operator_migration import (
+    _assert_postgres_constraints_and_indexes,
+)
+from tests.test_template_ownership import _add_template, _add_user
+
+
+def _attach_originals(u, storage, owner, template, originals):
+    refs = {}
+    for role, data in originals.items():
+        filename, media_type = TEMPLATE_ASSETS[role]
+        ref = create_ref(
+            u,
+            storage,
+            owner,
+            "report_template",
+            template["id"],
+            filename,
+            media_type,
+            data,
+        )
+        u.add(
+            "report_template_assets",
+            template_id=template["id"],
+            asset_role=role,
+            file_ref_id=ref["id"],
+            filename=filename,
+            media_type=media_type,
+            sha256=sha(data),
+            size_bytes=len(data),
+        )
+        refs[role] = ref
+    return refs
+
+
+def test_개인양식원본은_소유자파일참조와_저장량에연결된다(
+    postgres_database_url, tmp_path
+):
+    engine = create_engine(postgres_database_url)
+    metadata.create_all(engine)
+    storage = LocalStorage(tmp_path)
+    originals = {"markdown": b"guide", "docx": b"document"}
+    try:
+        with engine.begin() as connection:
+            u = UnitOfWork(connection)
+            owner = _add_user(u)
+            stranger = _add_user(u)
+            template = _add_template(u, "personal_report", owner_id=owner)
+            _attach_originals(u, storage, owner, template, originals)
+
+            assets = template_asset_snapshot(u, template["id"], owner)
+            assert verify_template_assets(storage, assets) == originals
+            assert u.one("storage_usage", owner_id=owner)["used_bytes"] == sum(
+                len(value) for value in originals.values()
+            )
+            with pytest.raises(AppError) as denied:
+                template_asset_snapshot(u, template["id"], stranger)
+            assert denied.value.info["code"] == "RESOURCE_NOT_FOUND"
+    finally:
+        engine.dispose()
+
+
+def test_공유바이트를사용하는다른소유자의양식은_계정탈퇴후에도보존된다(
+    postgres_database_url, tmp_path
+):
+    engine = create_engine(postgres_database_url)
+    metadata.create_all(engine)
+    storage = LocalStorage(tmp_path)
+    originals = {"markdown": b"guide", "docx": b"document"}
+    try:
+        with engine.begin() as connection:
+            u = UnitOfWork(connection)
+            first, second = _add_user(u), _add_user(u)
+            first_template = _add_template(u, "personal_report", owner_id=first)
+            second_template = _add_template(u, "personal_report", owner_id=second)
+            first_refs = _attach_originals(u, storage, first, first_template, originals)
+            second_refs = _attach_originals(
+                u, storage, second, second_template, originals
+            )
+            assert first_refs["docx"]["blob_id"] == second_refs["docx"]["blob_id"]
+
+            begin_withdrawal(u, first)
+            withdraw(u, None, first)
+
+            assert u.one("users", id=first, live=False) is None
+            assert u.one("file_refs", id=first_refs["docx"]["id"], live=False) is None
+            assert (
+                u.get("file_blobs", second_refs["docx"]["blob_id"])["state"]
+                == "available"
+            )
+            assert (
+                verify_template_assets(
+                    storage, template_asset_snapshot(u, second_template["id"], second)
+                )
+                == originals
+            )
+    finally:
+        engine.dispose()
+
+
+def test_타인의파일참조와_만료된원본은_개인양식에서읽지못한다(
+    postgres_database_url, tmp_path
+):
+    engine = create_engine(postgres_database_url)
+    metadata.create_all(engine)
+    storage = LocalStorage(tmp_path)
+    originals = {"markdown": b"guide", "docx": b"document"}
+    try:
+        with engine.begin() as connection:
+            u = UnitOfWork(connection)
+            owner, stranger = _add_user(u), _add_user(u)
+            template = _add_template(u, "personal_report", owner_id=owner)
+            refs = _attach_originals(u, storage, owner, template, originals)
+            foreign_ref = create_ref(
+                u,
+                storage,
+                stranger,
+                "report_template",
+                template["id"],
+                "template.md",
+                "text/markdown",
+                originals["markdown"],
+            )
+            u.change(
+                "report_template_assets",
+                {"template_id": template["id"], "asset_role": "markdown"},
+                file_ref_id=foreign_ref["id"],
+            )
+            with pytest.raises(AppError) as denied:
+                template_asset_snapshot(u, template["id"], owner)
+            assert denied.value.info["code"] == "RESOURCE_NOT_FOUND"
+            u.change(
+                "report_template_assets",
+                {"template_id": template["id"], "asset_role": "markdown"},
+                file_ref_id=refs["markdown"]["id"],
+            )
+            u.change(
+                "file_refs",
+                {"id": refs["docx"]["id"]},
+                expires_at=u.timestamp - timedelta(seconds=1),
+            )
+            with pytest.raises(AppError) as expired:
+                template_asset_snapshot(u, template["id"], owner)
+            assert expired.value.info["code"] == "RESOURCE_NOT_FOUND"
+    finally:
+        engine.dispose()
+
+
+def test_기존양식마이그레이션은_공용원본을유지하고_개인파일참조를추가한다(
+    postgres_database_url, monkeypatch
+):
+    engine = create_engine(postgres_database_url)
+    snapshot = Path(__file__).parent / "fixtures/migration_0012/schema.py"
+    spec = importlib.util.spec_from_file_location("historical_schema_0012", snapshot)
+    historical_schema = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(historical_schema)
+    monkeypatch.setenv("DATABASE_URL", postgres_database_url)
+    template_id, asset_id = str(uuid4()), str(uuid4())
+    try:
+        with monkeypatch.context() as previous:
+            previous.setitem(
+                sys.modules, "app.platform.database.schema", historical_schema
+            )
+            previous.setattr(store, "metadata", historical_schema.metadata)
+            command.upgrade(
+                AlembicConfig("alembic.ini"), "0012_document_tracking_success"
+            )
+        command.upgrade(AlembicConfig("alembic.ini"), "0014_report_template_ownership")
+        with engine.begin() as connection:
+            connection.execute(
+                sa.text(
+                    "INSERT INTO report_templates "
+                    "(id, template_key, owner_id, version, schema, enabled, created_at) "
+                    "VALUES (:id, 'legacy', NULL, 1, '{}'::jsonb, true, now())"
+                ),
+                {"id": template_id},
+            )
+            connection.execute(
+                sa.text(
+                    "INSERT INTO report_template_assets "
+                    "(id, template_id, asset_role, object_key, filename, media_type, "
+                    "sha256, size_bytes, created_at) VALUES "
+                    "(:id, :template_id, 'markdown', 'system/templates/legacy/v1/template.md', "
+                    "'template.md', 'text/markdown', :digest, 1, now())"
+                ),
+                {"id": asset_id, "template_id": template_id, "digest": "a" * 64},
+            )
+        command.upgrade(AlembicConfig("alembic.ini"), "0015_personal_template_files")
+        _assert_postgres_constraints_and_indexes(engine)
+        inspector = sa.inspect(engine)
+        columns = {
+            item["name"]: item
+            for item in inspector.get_columns("report_template_assets")
+        }
+        assert columns["object_key"]["nullable"] is True
+        assert columns["file_ref_id"]["nullable"] is True
+        assert any(
+            item["constrained_columns"] == ["file_ref_id"]
+            and item["referred_table"] == "file_refs"
+            and item["options"].get("ondelete") == "RESTRICT"
+            for item in inspector.get_foreign_keys("report_template_assets")
+        )
+        with engine.begin() as connection:
+            original = connection.execute(
+                sa.text(
+                    "SELECT object_key, file_ref_id FROM report_template_assets WHERE id=:id"
+                ),
+                {"id": asset_id},
+            ).one()
+            assert original == ("system/templates/legacy/v1/template.md", None)
+    finally:
+        engine.dispose()

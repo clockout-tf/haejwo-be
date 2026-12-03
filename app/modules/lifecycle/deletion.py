@@ -425,7 +425,7 @@ def purge_job(u: UnitOfWork, j: Row, app: Runtime) -> tuple[set[str], set[str]]:
     staged_keys.update(
         row["object_key"]
         for (table, _), row in selected.items()
-        if table == "report_template_assets"
+        if table == "report_template_assets" and row["object_key"]
     )
     pending = purge_rows(u, app, selected, independent=False)
     pending.update(j["input_ref"].get("purge_blob_ids", []))

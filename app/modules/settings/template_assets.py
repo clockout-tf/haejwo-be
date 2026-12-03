@@ -5,7 +5,7 @@ from typing import NamedTuple
 from app.core.exceptions import require
 from app.modules.settings.service import template_by_id
 from app.platform.database.store import UnitOfWork
-from app.platform.storage.files import ObjectStorage, sha
+from app.platform.storage.files import ObjectStorage, owned_file_ref, ref_snapshot, sha
 
 TEMPLATE_ASSETS = {
     "markdown": ("template.md", "text/markdown"),
@@ -24,19 +24,46 @@ class TemplateAsset(NamedTuple):
 
 
 def template_asset_snapshot(
-    u: UnitOfWork, template_id: str | None, owner_id: str
+    u: UnitOfWork,
+    template_id: str | None,
+    owner_id: str,
+    *,
+    role: str | None = None,
 ) -> tuple[TemplateAsset, ...]:
     """Read an owned or public template's fixed source references."""
     if template_id is None:
         return ()
-    template_by_id(u, template_id, owner_id)
+    template = template_by_id(u, template_id, owner_id)
     return tuple(
         sorted(
-            TemplateAsset(
-                row["asset_role"], row["object_key"], row["sha256"], row["size_bytes"]
-            )
+            _asset_snapshot(u, template, row, owner_id)
             for row in u.rows("report_template_assets", template_id=template_id)
+            if role is None or row["asset_role"] == role
         )
+    )
+
+
+def _asset_snapshot(
+    u: UnitOfWork, template: dict, asset: dict, owner_id: str
+) -> TemplateAsset:
+    object_key = asset["object_key"]
+    if asset["file_ref_id"] is not None:
+        require(template["owner_id"] == owner_id, "RESOURCE_NOT_FOUND", 404)
+        ref = owned_file_ref(u, asset["file_ref_id"], owner_id)
+        require(
+            ref["kind"] == "report_template" and ref["resource_id"] == template["id"],
+            "INVALID_STATE",
+            409,
+        )
+        _, _, _, object_key, digest, size = ref_snapshot(u, ref)
+        require(
+            digest == asset["sha256"] and size == asset["size_bytes"],
+            "INVALID_CONTENT",
+            422,
+        )
+    require(object_key is not None, "INVALID_STATE", 409)
+    return TemplateAsset(
+        asset["asset_role"], object_key, asset["sha256"], asset["size_bytes"]
     )
 
 

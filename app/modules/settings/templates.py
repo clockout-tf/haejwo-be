@@ -11,6 +11,7 @@ from app.modules.settings.service import (
 )
 from app.modules.settings.template_assets import (
     TEMPLATE_ASSETS,
+    template_asset_snapshot,
 )
 from app.modules.settings.template_definition import (
     template_writing_guide,
@@ -21,21 +22,8 @@ from app.platform.docx_output import DOCX_MAPPING, open_docx, parse_mapping
 from app.platform.storage.files import MAX_FILE, ObjectStorage, lock_object
 
 
-def register_template(
-    u: UnitOfWork,
-    template_key: str,
-    version: int,
-    schema: dict,
-    *,
-    markdown_data: bytes | None = None,
-    docx_data: bytes | None = None,
-    storage: ObjectStorage | None = None,
-) -> dict:
-    """Register an immutable public version and its verified source assets."""
-
-    def text(value, maximum):
-        return isinstance(value, str) and bool(value.strip()) and len(value) <= maximum
-
+def validate_template_identity(template_key: str, version: int) -> None:
+    """Validate the scope-independent version identifier."""
     require(
         isinstance(template_key, str)
         and bool(re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,63}", template_key))
@@ -44,6 +32,23 @@ def register_template(
         "VALIDATION_ERROR",
         422,
     )
+
+
+def validate_template_registration(
+    template_key: str,
+    version: int,
+    schema: dict,
+    *,
+    markdown_data: bytes | None = None,
+    docx_data: bytes | None = None,
+    storage: ObjectStorage | None = None,
+) -> bool:
+    """Validate the definition and originals used by public and personal templates."""
+
+    def text(value, maximum):
+        return isinstance(value, str) and bool(value.strip()) and len(value) <= maximum
+
+    validate_template_identity(template_key, version)
     require(
         isinstance(schema, dict)
         and set(public_template_schema(schema)) == {"title", "sections"}
@@ -90,6 +95,28 @@ def register_template(
     if docx_data is not None:
         template_writing_guide(markdown_data)
         parse_mapping(open_docx(docx_data), schema.get(DOCX_MAPPING), set(section_ids))
+    return assets_supplied
+
+
+def register_template(
+    u: UnitOfWork,
+    template_key: str,
+    version: int,
+    schema: dict,
+    *,
+    markdown_data: bytes | None = None,
+    docx_data: bytes | None = None,
+    storage: ObjectStorage | None = None,
+) -> dict:
+    """Register an immutable public version and its verified source assets."""
+    assets_supplied = validate_template_registration(
+        template_key,
+        version,
+        schema,
+        markdown_data=markdown_data,
+        docx_data=docx_data,
+        storage=storage,
+    )
     lock_object(u, "template:" + template_key)
     versions = u.rows(
         "report_templates", template_key=template_key, owner_id=None, lock=True
@@ -307,8 +334,9 @@ def read_template_asset(
         "INVALID_STATE",
         409,
     )
+    (snapshot,) = template_asset_snapshot(u, template_id, owner_id, role=asset_role)
     return _read_verified_template_asset(
-        storage, asset["object_key"], asset["sha256"], asset["size_bytes"]
+        storage, snapshot.object_key, snapshot.sha256, snapshot.size_bytes
     )
 
 

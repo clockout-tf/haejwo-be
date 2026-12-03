@@ -284,7 +284,15 @@ def test_0014는_기존공용양식의_ID와버전을_유지하고_자산행은_
         migrated = u.get("report_templates", legacy["id"])
         assert migrated["owner_id"] is None
         assert migrated["version"] == legacy["version"]
-        assert u.rows("report_template_assets", template_id=legacy["id"]) == []
+        assert (
+            connection.execute(
+                sa.text(
+                    "SELECT count(*) FROM report_template_assets WHERE template_id = :id"
+                ),
+                {"id": legacy["id"]},
+            ).scalar_one()
+            == 0
+        )
         indexes = {
             index["name"]
             for index in sa.inspect(connection).get_indexes("report_templates")
