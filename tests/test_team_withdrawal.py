@@ -994,6 +994,17 @@ def test_http_탈퇴_미리보기와_팀_백업이_실제_계약을_따른다(da
     assert forbidden.status_code == 403
     assert forbidden.json()["error"]["code"] == "CSRF_INVALID"
     validate(SCHEMAS["ErrorResponse"], forbidden.json())
+    missing_key = client.post(
+        "/api/v1/deletions/preview",
+        headers={
+            "Origin": "http://testserver",
+            "X-CSRF-Token": csrf(config.session_secret, token),
+        },
+        json={"target_kind": "account", "target_id": user["id"], "scope": "account"},
+    )
+    assert missing_key.status_code == 422
+    assert missing_key.json()["error"]["code"] == "VALIDATION_ERROR"
+    validate(SCHEMAS["ErrorResponse"], missing_key.json())
     preview = client.post(
         "/api/v1/deletions/preview",
         headers=headers,
