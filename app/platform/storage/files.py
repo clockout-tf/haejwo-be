@@ -638,10 +638,19 @@ def create_ref(
     return ref
 
 
+def _require_template_owner(ref: dict, actor: str) -> None:
+    require(
+        ref["kind"] != "report_template" or ref["owner_id"] == actor,
+        "RESOURCE_NOT_FOUND",
+        404,
+    )
+
+
 def file_access(
     u: UnitOfWork, actor: str, ref_id: str, *, required_role: str | None = None
 ) -> dict:
     ref = u.get("file_refs", ref_id)
+    _require_template_owner(ref, actor)
     require(
         u.one("users", id=ref["owner_id"], status="active"), "RESOURCE_NOT_FOUND", 404
     )
@@ -826,6 +835,7 @@ def file_dto_for_id(u: UnitOfWork, ref_id: str) -> dict | None:
 
 
 def grant(u: UnitOfWork, ref: dict, actor: str, role: str) -> None:
+    _require_template_owner(ref, actor)
     existing = u.one(
         "resource_grants",
         resource_kind="file_ref",

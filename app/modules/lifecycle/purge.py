@@ -206,6 +206,10 @@ def disable_reference(u: UnitOfWork, table: str, row: dict) -> None:
 
         disable_personal_templates_for_file_ref(u, rid)
         revoke_file_grants(u, rid)
+    elif table == "report_templates":
+        from app.modules.workflow import invalidate_template_overrides
+
+        invalidate_template_overrides(u, rid)
     elif table == "review_requests":
         close_request(u, "review", rid)
         close_request(u, "revision", rid)
@@ -239,6 +243,15 @@ def purge_rows(
     u: UnitOfWork, runtime: Any, selected: dict, *, independent: bool
 ) -> set[str]:
     """삭제 가능한 자식부터 반복 정리. 독립 유효 자식이 있을 때만 최소 행 유지."""
+    # 양식 선택은 사용자 → 양식 순서로 잠근다. 만료 정리도 같은 순서를
+    # 사용해야 양식 참조 FK 검사와 사용자 상태 갱신이 서로 기다리지 않는다.
+    u.lock_users(
+        *(
+            row["owner_id"]
+            for (table, _), row in selected.items()
+            if table == "file_refs" and row["kind"] == "report_template"
+        )
+    )
     affected_blobs = {
         row["blob_id"] for (table, _), row in selected.items() if table == "file_refs"
     }

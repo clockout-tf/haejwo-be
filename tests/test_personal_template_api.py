@@ -13,6 +13,7 @@ from fastapi.testclient import TestClient
 
 from app.bootstrap import Runtime
 from app.core.config import Config
+from app.core.exceptions import AppError
 from app.main import create_app
 from app.modules.auth.service import csrf, issue_session
 from app.modules.lifecycle.purge import expire_due
@@ -21,7 +22,12 @@ from app.modules.settings.service import enabled_templates, template_if_enabled
 from app.modules.workflow import service as workflow
 from app.platform.database.schema import metadata
 from app.platform.database.store import UnitOfWork
-from app.platform.storage.files import MAX_QUOTA
+from app.platform.storage.files import (
+    MAX_QUOTA,
+    create_ref,
+    grant,
+    revoke_review_grants,
+)
 from scripts.seed import seed
 from tests.fixtures.template_assets import mapped_schema, template_docx
 
@@ -101,6 +107,23 @@ def _expire_personal_original(runtime, template_id, *, cleanup):
         )
         if cleanup:
             expire_due(u, runtime)
+
+
+def _wait_for_lock(engine, blocker, *, timeout):
+    deadline = monotonic() + timeout
+    while monotonic() < deadline:
+        with engine.connect() as connection:
+            blocked = connection.execute(
+                sa.text(
+                    "SELECT EXISTS (SELECT 1 FROM pg_stat_activity "
+                    "WHERE :blocker = ANY(pg_blocking_pids(pid)))"
+                ),
+                {"blocker": blocker},
+            ).scalar_one()
+        if blocked:
+            return
+        Event().wait(0.01)
+    pytest.fail("다른 트랜잭션의 잠금 대기를 확인하지 못했습니다.")
 
 
 @pytest.mark.parametrize("cleanup", [False, True])
@@ -382,7 +405,7 @@ def test_예약실행이사용자잠금을기다리는동안_원본이만료되�
         asset = u.one(
             "report_template_assets", template_id=template_id, asset_role="docx"
         )
-    worker_started, poll_delay = Event(), Event()
+    worker_started = Event()
 
     def activate():
         with runtime.engine.begin() as connection:
@@ -405,21 +428,7 @@ def test_예약실행이사용자잠금을기다리는동안_원본이만료되�
             u.change("file_refs", {"id": asset["file_ref_id"]}, expires_at=expires_at)
             future = pool.submit(activate)
             assert worker_started.wait(timeout=5)
-            deadline = monotonic() + 2
-            blocked = False
-            while monotonic() < deadline:
-                with runtime.engine.connect() as other:
-                    blocked = other.execute(
-                        sa.text(
-                            "SELECT EXISTS (SELECT 1 FROM pg_stat_activity "
-                            "WHERE :blocker = ANY(pg_blocking_pids(pid)))"
-                        ),
-                        {"blocker": blocker},
-                    ).scalar_one()
-                if blocked:
-                    break
-                poll_delay.wait(timeout=0.01)
-            assert blocked
+            _wait_for_lock(runtime.engine, blocker, timeout=2)
             assert (
                 connection.execute(sa.select(sa.func.clock_timestamp())).scalar_one()
                 < expires_at
@@ -436,6 +445,89 @@ def test_예약실행이사용자잠금을기다리는동안_원본이만료되�
         u = UnitOfWork(connection)
         assert u.one("workflows", occurrence_id=occurrence["id"]) is None
         assert u.get("schedule_occurrences", occurrence["id"])["status"] == "queued"
+
+
+def test_양식선택과_원본만료정리가겹쳐도_교착되지않는다(personal_template_case):
+    runtime, users, request = personal_template_case
+    response = request("author", "POST", "/api/v1/templates/mine", files=_originals())
+    assert response.status_code == 200, response.json()
+    template_id = response.json()["data"]["id"]
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        public = u.one("report_templates", owner_id=None, enabled=True)
+        config = {
+            "frequency": "daily",
+            "timezone": "UTC",
+            "local_time": "09:00",
+            "period_rule": {},
+            "enabled": False,
+            "defaults": {
+                "input_modes": ["direct"],
+                "input_source_ids": [],
+                "template_id": public["id"],
+            },
+        }
+        schedule = workflow.create_schedule(u, users["author"], config, {}, {}, None)
+        occurrence = u.add(
+            "schedule_occurrences",
+            schedule_id=schedule["id"],
+            scheduled_at=u.timestamp - timedelta(minutes=1),
+            timezone="UTC",
+            period_start=u.timestamp - timedelta(days=1),
+            period_end=u.timestamp - timedelta(minutes=1),
+            registration_order=1,
+            status="queued",
+            schedule_version=1,
+        )
+        asset = u.one(
+            "report_template_assets", template_id=template_id, asset_role="docx"
+        )
+    cleaning = Event()
+
+    def expire():
+        with runtime.engine.begin() as connection:
+            connection.execute(sa.text("SET LOCAL statement_timeout = '5s'"))
+            u = UnitOfWork(connection)
+            u.change(
+                "file_refs",
+                {"id": asset["file_ref_id"]},
+                expires_at=u.timestamp - timedelta(seconds=1),
+            )
+            cleaning.set()
+            expire_due(u, runtime)
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        with runtime.engine.begin() as connection:
+            connection.execute(sa.text("SET LOCAL statement_timeout = '5s'"))
+            u = UnitOfWork(connection)
+            u.lock_users(users["author"])
+            blocker = connection.execute(
+                sa.text("SELECT pg_backend_pid()")
+            ).scalar_one()
+            future = pool.submit(expire)
+            assert cleaning.wait(timeout=5)
+            _wait_for_lock(runtime.engine, blocker, timeout=5)
+            workflow.update_schedule(
+                u,
+                users["author"],
+                {
+                    "expected_schedule_version": 1,
+                    "config": {
+                        **config,
+                        "defaults": {**config["defaults"], "template_id": template_id},
+                    },
+                    "apply_template_to_pending": True,
+                },
+                {"schedule_id": schedule["id"]},
+                {},
+                None,
+            )
+        future.result(timeout=10)
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        row = u.get("schedule_occurrences", occurrence["id"])
+        assert row["template_override_id"] == template_id
+        assert workflow.occurrence_dto(u, row)["template_action_required"] is True
 
 
 def test_원본만료정리는_이미시작한업무의_고정양식버전을보존한다(personal_template_case):
@@ -474,16 +566,27 @@ def test_개인양식의_등록_재전송_새버전_사용중지는_소유자에
     )
     assert first.status_code == 200, first.json()
     template = first.json()["data"]
+    assert set(template) == {
+        "id",
+        "template_key",
+        "version",
+        "title",
+        "schema",
+        "enabled",
+    }
     assert template["version"] == 1
+    assert template["enabled"] is True
     assert "x-docx-mapping" not in template["schema"]
     retry = request(
         "author", "POST", "/api/v1/templates/mine", key=key, files=_originals()
     )
     assert retry.status_code == 200, retry.json()
     assert retry.json()["data"]["id"] == template["id"]
+    assert retry.json()["data"]["enabled"] is True
     listed = request("author", "GET", "/api/v1/templates/mine")
     assert listed.status_code == 200, listed.json()
     assert [item["id"] for item in listed.json()["data"]["items"]] == [template["id"]]
+    assert listed.json()["data"]["items"][0]["enabled"] is True
     outsider_list = request("outsider", "GET", "/api/v1/templates/mine")
     assert outsider_list.status_code == 200, outsider_list.json()
     assert outsider_list.json()["data"]["items"] == []
@@ -499,9 +602,11 @@ def test_개인양식의_등록_재전송_새버전_사용중지는_소유자에
     second = request("author", "POST", path + "/versions", files=_originals())
     assert second.status_code == 200, second.json()
     assert second.json()["data"]["version"] == 2
+    assert second.json()["data"]["enabled"] is True
     assert second.json()["data"]["template_key"] == template["template_key"]
     paused = request("author", "PATCH", path, json={"enabled": False})
     assert paused.status_code == 200, paused.json()
+    assert paused.json()["data"]["enabled"] is False
     with runtime.engine.begin() as connection:
         u = UnitOfWork(connection)
         assert u.get("report_templates", template["id"])["enabled"] is False
@@ -511,6 +616,292 @@ def test_개인양식의_등록_재전송_새버전_사용중지는_소유자에
         assert second.json()["data"]["id"] in {
             item["id"] for item in enabled_templates(u, users["author"])
         }
+
+
+def test_만료정리전에도_개인양식목록은_사용불가를표시한다(personal_template_case):
+    runtime, _, request = personal_template_case
+    response = request("author", "POST", "/api/v1/templates/mine", files=_originals())
+    assert response.status_code == 200, response.json()
+    template_id = response.json()["data"]["id"]
+    _expire_personal_original(runtime, template_id, cleanup=False)
+    listed = request("author", "GET", "/api/v1/templates/mine")
+    assert listed.status_code == 200, listed.json()
+    assert listed.json()["data"]["items"][0]["enabled"] is False
+
+
+@pytest.mark.parametrize("grant_role", ["review", "recipient"])
+@pytest.mark.parametrize("asset_role", ["markdown", "docx"])
+def test_개인양식원본은_타인에게파일권한이잘못생겨도_소유자만다운로드한다(
+    personal_template_case,
+    grant_role,
+    asset_role,
+):
+    runtime, users, request = personal_template_case
+    response = request("author", "POST", "/api/v1/templates/mine", files=_originals())
+    assert response.status_code == 200, response.json()
+    template_id = response.json()["data"]["id"]
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        asset = u.one(
+            "report_template_assets", template_id=template_id, asset_role=asset_role
+        )
+        ref = u.get("file_refs", asset["file_ref_id"])
+        work = u.add("workflows", owner_id=users["author"], start_key=str(uuid4()))
+        u.add(
+            "review_assignments",
+            workflow_id=work["id"],
+            reviewer_id=users["outsider"],
+            assigned_by=users["author"],
+            assigned_at=u.timestamp,
+        )
+        role = (
+            f"review:{work['id']}" if grant_role == "review" else f"recipient:{uuid4()}"
+        )
+        with pytest.raises(AppError) as denied:
+            grant(u, ref, users["outsider"], role)
+        assert denied.value.info["code"] == "RESOURCE_NOT_FOUND"
+        # 이미 잘못 저장된 권한이 있더라도 다운로드 시 다시 차단한다.
+        u.add(
+            "resource_grants",
+            resource_kind="file_ref",
+            resource_id=ref["id"],
+            user_id=users["outsider"],
+            role=role,
+            scope={},
+            valid_until=ref["expires_at"],
+            expires_at=ref["expires_at"],
+        )
+    path = f"/api/v1/files/{ref['id']}"
+    owner = request("author", "GET", path)
+    assert owner.status_code == 200
+    if asset_role == "markdown":
+        assert owner.content == "작성 기준".encode()
+    else:
+        assert owner.content.startswith(b"PK")
+    other = request("outsider", "GET", path)
+    assert other.status_code == 404, f"status={other.status_code}"
+    assert other.json()["error"]["code"] == "RESOURCE_NOT_FOUND"
+
+
+def test_공유하지않은개인문서는_타인의조회와변경을http에서차단한다(
+    personal_template_case,
+):
+    runtime, users, request = personal_template_case
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        document = u.add(
+            "documents",
+            owner_id=users["author"],
+            source_id=None,
+            external_id=None,
+            title="개인 문서",
+            latest_version_id=None,
+            tracked=False,
+        )
+        version_id = str(uuid4())
+        ref = create_ref(
+            u,
+            runtime.storage,
+            users["author"],
+            "source",
+            version_id,
+            "personal.txt",
+            "text/plain",
+            b"private test document",
+        )
+        other_ref = create_ref(
+            u,
+            runtime.storage,
+            users["author"],
+            "source",
+            str(uuid4()),
+            "other.txt",
+            "text/plain",
+            b"other private document",
+        )
+        u.add(
+            "document_versions",
+            id=version_id,
+            owner_id=users["author"],
+            document_id=document["id"],
+            version_no=1,
+            parent_version_id=None,
+            source_version_ref=None,
+            file_ref_id=ref["id"],
+            extraction_version="test",
+            extracted_text="private test document",
+            extraction_metadata={},
+            source_modified_at=None,
+        )
+        u.change("documents", {"id": document["id"]}, latest_version_id=version_id)
+    document_path = f"/api/v1/documents/{document['id']}"
+    file_path = f"/api/v1/files/{ref['id']}"
+    owner_versions = request("author", "GET", document_path + "/versions")
+    assert owner_versions.status_code == 200, owner_versions.json()
+    assert request("author", "GET", file_path).content == b"private test document"
+    listing = request("outsider", "GET", "/api/v1/documents", params={"q": "개인 문서"})
+    assert listing.status_code == 200, listing.json()
+    assert document["id"] not in {row["id"] for row in listing.json()["data"]["items"]}
+    denied = [
+        request("outsider", "GET", document_path + "/versions"),
+        request(
+            "outsider",
+            "GET",
+            document_path + "/diff",
+            params={"left_id": version_id, "right_id": version_id},
+        ),
+        request("outsider", "GET", file_path),
+        request(
+            "outsider", "PATCH", document_path + "/tracking", json={"tracked": True}
+        ),
+        request(
+            "outsider",
+            "POST",
+            document_path + "/restore",
+            json={"source_version_id": version_id, "expected_latest_id": version_id},
+        ),
+    ]
+    assert [response.status_code for response in denied] == [404] * len(denied)
+    assert all(
+        response.json()["error"]["code"] == "RESOURCE_NOT_FOUND" for response in denied
+    )
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        work = u.add("workflows", owner_id=users["author"], start_key=str(uuid4()))
+        u.add(
+            "review_assignments",
+            workflow_id=work["id"],
+            reviewer_id=users["outsider"],
+            assigned_by=users["author"],
+            assigned_at=u.timestamp,
+        )
+        grant(u, ref, users["outsider"], f"review:{work['id']}")
+    shared_versions = request("outsider", "GET", document_path + "/versions")
+    assert shared_versions.status_code == 200, shared_versions.json()
+    assert request("outsider", "GET", file_path).content == b"private test document"
+    assert (
+        request("outsider", "GET", f"/api/v1/files/{other_ref['id']}").status_code
+        == 404
+    )
+    with runtime.engine.begin() as connection:
+        revoke_review_grants(UnitOfWork(connection), users["outsider"], work["id"])
+    assert request("outsider", "GET", document_path + "/versions").status_code == 404
+    assert request("outsider", "GET", file_path).status_code == 404
+
+
+def test_예약의_양식재선택은_http에서_동의한미실행회차만변경한다(
+    personal_template_case,
+):
+    runtime, _, request = personal_template_case
+    personal = request("author", "POST", "/api/v1/templates/mine", files=_originals())
+    other = request("outsider", "POST", "/api/v1/templates/mine", files=_originals())
+    assert personal.status_code == other.status_code == 200
+    template_id = personal.json()["data"]["id"]
+    config = {
+        "frequency": "daily",
+        "timezone": "UTC",
+        "local_time": "09:00",
+        "period_rule": {},
+        "enabled": True,
+        "defaults": {
+            "template_id": template_id,
+            "recipients": [],
+            "input_source_ids": [],
+            "output_source_ids": [],
+            "input_modes": ["direct"],
+        },
+    }
+    created = request("author", "POST", "/api/v1/schedules", json=config)
+    assert created.status_code == 201, created.json()
+    schedule_id = created.json()["data"]["id"]
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        occurrence = u.add(
+            "schedule_occurrences",
+            schedule_id=schedule_id,
+            scheduled_at=u.timestamp - timedelta(minutes=1),
+            timezone="UTC",
+            period_start=u.timestamp - timedelta(days=1),
+            period_end=u.timestamp - timedelta(minutes=1),
+            registration_order=100000,
+            status="queued",
+            schedule_version=1,
+        )
+        public = u.one("report_templates", owner_id=None, enabled=True)
+    _expire_personal_original(runtime, template_id, cleanup=False)
+    path = f"/api/v1/schedules/{schedule_id}"
+
+    def occurrence_response():
+        response = request("author", "GET", path + "/occurrences")
+        assert response.status_code == 200, response.json()
+        return next(
+            item
+            for item in response.json()["data"]["items"]
+            if item["id"] == occurrence["id"]
+        )
+
+    assert occurrence_response()["template_action_required"] is True
+    expired = request(
+        "author",
+        "PATCH",
+        path,
+        json={
+            "expected_schedule_version": 1,
+            "config": config,
+            "apply_template_to_pending": True,
+        },
+    )
+    assert expired.status_code == 404, expired.json()
+    forbidden_config = {
+        **config,
+        "defaults": {**config["defaults"], "template_id": other.json()["data"]["id"]},
+    }
+    denied = request(
+        "author",
+        "PATCH",
+        path,
+        json={
+            "expected_schedule_version": 1,
+            "config": forbidden_config,
+            "apply_template_to_pending": True,
+        },
+    )
+    assert denied.status_code == 404, denied.json()
+    selected_config = {
+        **config,
+        "defaults": {**config["defaults"], "template_id": public["id"]},
+    }
+    changed = request(
+        "author",
+        "PATCH",
+        path,
+        json={"expected_schedule_version": 1, "config": selected_config},
+    )
+    assert changed.status_code == 200, changed.json()
+    assert occurrence_response()["template_action_required"] is True
+    applied = request(
+        "author",
+        "PATCH",
+        path,
+        json={
+            "expected_schedule_version": 2,
+            "config": selected_config,
+            "apply_template_to_pending": True,
+        },
+    )
+    assert applied.status_code == 200, applied.json()
+    assert occurrence_response()["template_action_required"] is False
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        workflow.activate_occurrences(
+            u, None, lambda *_: False, lambda *_: None, lambda *_: None
+        )
+        work = u.one("workflows", occurrence_id=occurrence["id"])
+        assert work is not None
+        run = u.one("workflow_runs", workflow_id=work["id"])
+        assert run["template_id"] == public["id"]
+        assert run["period_start"] == occurrence["period_start"]
+        assert run["period_end"] == occurrence["period_end"]
 
 
 def test_손상된원본은_개인양식이나_저장용량을확정하지않는다(personal_template_case):

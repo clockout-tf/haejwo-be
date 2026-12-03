@@ -33,6 +33,13 @@ class VerifiedPersonalTemplate:
     prepared: tuple[PreparedObject, PreparedObject]
 
 
+def _personal_template_response(u: UnitOfWork, row: dict[str, Any]) -> dict[str, Any]:
+    return {
+        **_template_response(row),
+        "enabled": row["enabled"] and has_personal_template_originals(u, row),
+    }
+
+
 def check_personal_template_capacity(u: UnitOfWork, owner_id: str, size: int) -> None:
     used = usage(u, owner_id)
     require(
@@ -120,7 +127,7 @@ def register_personal_template(
             sha256=sha(data),
             size_bytes=len(data),
         )
-    return _template_response(template)
+    return _personal_template_response(u, template)
 
 
 def list_personal_templates(
@@ -129,7 +136,7 @@ def list_personal_templates(
     """사용 중지된 버전을 포함해 본인 양식을 조회한다."""
     return page(
         [
-            _template_response(row)
+            _personal_template_response(u, row)
             for row in u.rows("report_templates", owner_id=owner_id)
         ],
         query,
@@ -143,7 +150,7 @@ def set_personal_template_enabled(
     if enabled:
         require_personal_template_originals(u, row)
     u.change("report_templates", {"id": row["id"]}, enabled=enabled)
-    return _template_response(u.get("report_templates", template_id))
+    return _personal_template_response(u, u.get("report_templates", template_id))
 
 
 def require_personal_template_originals(
@@ -168,4 +175,4 @@ def personal_template_response(
     row = owned_personal_template(u, owner_id, template_id)
     if require_originals:
         require_personal_template_originals(u, row)
-    return _template_response(row)
+    return _personal_template_response(u, row)

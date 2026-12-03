@@ -29,7 +29,7 @@ from app.modules.workflow import register_job
 from app.platform.database.schema import metadata
 from app.platform.database.store import UnitOfWork
 from app.platform.observability import Telemetry
-from app.platform.storage.files import LocalStorage
+from app.platform.storage.files import LocalStorage, create_ref
 from app.use_cases import (
     dashboard_flow,
     input_flow,
@@ -532,6 +532,80 @@ def test_검토_요청_http는_검증된_출력을_고정한다(review_http_case
         u = UnitOfWork(connection)
         requests = u.rows("review_requests", revision_id=seeded["revision_id"])
         assert [row["id"] for row in requests] == [summary["id"]]
+
+
+def test_실제검토요청은_공유한문서근거만_검토자에게허용한다(review_http_case):
+    runtime, seeded, _, _, post = review_http_case
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        refs = []
+        for title in ("공유 근거", "비공개 문서"):
+            document = u.add(
+                "documents",
+                owner_id=seeded["owner_id"],
+                source_id=None,
+                external_id=None,
+                title=title,
+                latest_version_id=None,
+                tracked=False,
+            )
+            version_id = str(uuid4())
+            ref = create_ref(
+                u,
+                runtime.storage,
+                seeded["owner_id"],
+                "source",
+                version_id,
+                "source.txt",
+                "text/plain",
+                title.encode(),
+            )
+            u.add(
+                "document_versions",
+                id=version_id,
+                owner_id=seeded["owner_id"],
+                document_id=document["id"],
+                version_no=1,
+                parent_version_id=None,
+                source_version_ref=None,
+                file_ref_id=ref["id"],
+                extraction_version="test",
+                extracted_text=title,
+                extraction_metadata={},
+                source_modified_at=None,
+            )
+            u.change("documents", {"id": document["id"]}, latest_version_id=version_id)
+            refs.append((version_id, ref))
+        source = {"kind": "document", "version_id": refs[0][0], "locator": "본문"}
+        revision = u.get("report_revisions", seeded["revision_id"])
+        body = revision["body"]
+        body["sections"][0]["source_refs"] = [source]
+        u.change(
+            "report_revisions", {"id": revision["id"]}, body=body, source_refs=[source]
+        )
+        u.remove("report_outputs", revision_id=revision["id"])
+        report.prepare_job(u, {"target_id": revision["id"]}, runtime)
+        outputs = u.rows("report_outputs", revision_id=revision["id"])
+        reviewer_session = issue_session(u, seeded["reviewer_id"])
+    response = post(
+        "owner",
+        f"/api/v1/reports/{seeded['report_id']}/review-requests",
+        {
+            "expected_revision_id": seeded["revision_id"],
+            "output_ids": [output["id"] for output in outputs],
+        },
+        "review-shared-evidence",
+    )
+    assert response.status_code == 201, response.json()
+    application = create_app(runtime.config)
+    application.state.runtime = runtime
+    with TestClient(application) as client:
+        client.cookies.set("haejwo_session", reviewer_session)
+        shared = client.get(f"/api/v1/files/{refs[0][1]['id']}")
+        private = client.get(f"/api/v1/files/{refs[1][1]['id']}")
+        assert shared.status_code == 200
+        assert shared.content == "공유 근거".encode()
+        assert private.status_code == 404
 
 
 def test_승인_http는_고정_pdf를_한_번만_자동_전달한다(review_http_case):
