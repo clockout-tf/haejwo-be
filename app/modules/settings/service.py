@@ -7,6 +7,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from app.core.contracts import dto, page
 from app.core.exceptions import AppError, require
 from app.modules.auth import admin, integration, owned_integration
+from app.modules.settings.template_definition import PRIVATE_TEMPLATE_KEYS
 from app.platform.database.store import UnitOfWork
 
 if TYPE_CHECKING:
@@ -197,21 +198,48 @@ def time_value(s: str) -> datetime:
     return datetime.fromisoformat(s.replace("Z", "+00:00"))
 
 
-def template_if_enabled(u: UnitOfWork, template_id: str) -> dict | None:
-    """활성 상태인 보고서 양식을 반환한다."""
-    return u.one("report_templates", id=template_id, enabled=True)
+def template_if_enabled(u: UnitOfWork, template_id: str, owner_id: str) -> dict | None:
+    """사용자가 선택할 수 있는 활성 공용 또는 본인 양식을 반환한다."""
+    template = u.one("report_templates", id=template_id, enabled=True)
+    if template and template["owner_id"] in {None, owner_id}:
+        return template
+    return None
 
 
-def template_by_id(u: UnitOfWork, template_id: str) -> dict:
-    """보고서 양식 원본 행을 조회한다."""
-    return u.get("report_templates", template_id)
+def template_by_id(u: UnitOfWork, template_id: str, owner_id: str) -> dict:
+    """사용자가 접근할 수 있는 보고서 양식 원본 행을 조회한다."""
+    template = u.one("report_templates", id=template_id)
+    require(
+        template is not None and template["owner_id"] in {None, owner_id},
+        "RESOURCE_NOT_FOUND",
+        404,
+    )
+    return template
 
 
-def enabled_templates(u: UnitOfWork) -> list[dict]:
-    return [
-        dto("Template", row, title=row["schema"].get("title", row["template_key"]))
-        for row in u.rows("report_templates", enabled=True)
+def public_template_schema(schema: dict) -> dict:
+    """Exclude the private rendering definition from public data and generation."""
+    return {
+        key: value for key, value in schema.items() if key not in PRIVATE_TEMPLATE_KEYS
+    }
+
+
+def _template_response(row: dict) -> dict:
+    public_schema = public_template_schema(row["schema"])
+    return dto(
+        "Template",
+        row,
+        schema=public_schema,
+        title=public_schema.get("title", row["template_key"]),
+    )
+
+
+def enabled_templates(u: UnitOfWork, owner_id: str) -> list[dict]:
+    rows = [
+        *u.rows("report_templates", enabled=True, owner_id=None),
+        *u.rows("report_templates", enabled=True, owner_id=owner_id),
     ]
+    return [_template_response(row) for row in rows]
 
 
 def get_settings(
@@ -231,6 +259,13 @@ def update_settings(
     values = {k: v for k, v in b.items() if k != "expected_settings_version"}
     if "timezone" in values:
         tz(values["timezone"])
+    if defaults := values.get("defaults"):
+        template_id = defaults.get("template_id")
+        require(
+            not template_id or template_if_enabled(u, template_id, a) is not None,
+            "RESOURCE_NOT_FOUND",
+            404,
+        )
     _change_settings(u, a, old, **values)
     return get_settings(u, a, b, p, q, app)
 
@@ -314,86 +349,23 @@ def delete_absence(
     return {}
 
 
-def register_template(
-    u: UnitOfWork, template_key: str, version: int, schema: dict
-) -> dict:
-    """Register an operator-approved definition, without modifying prior versions."""
-    import re
-
-    from app.platform.storage.files import lock_object
-
-    def text(value, maximum):
-        return isinstance(value, str) and bool(value.strip()) and len(value) <= maximum
-
-    require(
-        isinstance(template_key, str)
-        and bool(re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,63}", template_key))
-        and type(version) is int
-        and 1 <= version <= 2147483647,
-        "VALIDATION_ERROR",
-        422,
-    )
-    require(
-        isinstance(schema, dict)
-        and set(schema) == {"title", "sections"}
-        and text(schema["title"], 200)
-        and isinstance(schema["sections"], list)
-        and 1 <= len(schema["sections"]) <= 100,
-        "VALIDATION_ERROR",
-        422,
-    )
-    section_ids = []
-    for section in schema["sections"]:
-        if isinstance(section, str):
-            identifier = section
-        else:
-            require(
-                isinstance(section, dict)
-                and set(section) == {"id", "title"}
-                and text(section["title"], 200),
-                "VALIDATION_ERROR",
-                422,
-            )
-            identifier = section["id"]
-        require(
-            text(identifier, 128) and identifier not in section_ids,
-            "VALIDATION_ERROR",
-            422,
-        )
-        section_ids.append(identifier)
-    lock_object(u, "template:" + template_key)
-    versions = u.rows("report_templates", template_key=template_key, lock=True)
-    existing = next((row for row in versions if row["version"] == version), None)
-    if existing:
-        require(existing["schema"] == schema, "IDEMPOTENCY_CONFLICT", 409)
-        return dto("Template", existing, title=schema["title"])
-    require(
-        not versions or version > max(row["version"] for row in versions),
-        "INVALID_STATE",
-        409,
-    )
-    row = u.add(
-        "report_templates",
-        template_key=template_key,
-        version=version,
-        schema=schema,
-        enabled=True,
-    )
-    return dto("Template", row, title=schema["title"])
-
-
 def get_template(
     u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime
 ) -> dict:
-    row = u.get("report_templates", p["template_id"])
+    row = template_by_id(u, p["template_id"], a)
     require(row["enabled"], "RESOURCE_NOT_FOUND", 404)
-    return dto("Template", row, title=row["schema"].get("title", row["template_key"]))
+    return _template_response(row)
 
 
 def list_sources(
     u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime
 ) -> dict:
-    return page([dto("Source", r) for r in u.rows("sources", user_id=a)], q)
+    visible_sources = [
+        dto("Source", source)
+        for source in sources_for_user(u, a)
+        if source["kind"] != "drive" or source["status"] != "disconnected"
+    ]
+    return page(visible_sources, q)
 
 
 def source_integration(u: UnitOfWork, actor: str, body: dict) -> dict:

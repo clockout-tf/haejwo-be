@@ -8,6 +8,7 @@ from app.core.exceptions import AppError, require
 from app.modules.auth import user_by_id
 from app.modules.settings import (
     owned_source,
+    public_template_schema,
     record_schedule_version,
     schedule_defaults_for_version,
     settings,
@@ -573,7 +574,7 @@ def register_frozen_generation(
         "inputs": frozen_inputs,
         "template_id": template["id"],
         "template_version": template["version"],
-        "template_digest": digest(template["schema"]),
+        "template_digest": digest(public_template_schema(template["schema"])),
         "generation_model": app.config.generation_model,
         "review_model": app.config.review_model,
         "prompt_version": "1",
@@ -755,7 +756,7 @@ def start(
     user_by_id(u, a, lock=True)
     require(not u.one("active_slots", owner_id=a), "ACTIVE_SLOT_BUSY")
     require(not waiting_runs(u, a) and not queued_occurrences(u, a), "ACTIVE_SLOT_BUSY")
-    template = template_by_id(u, b["template_id"])
+    template = template_by_id(u, b["template_id"], a)
     require(template["enabled"], "RESOURCE_NOT_FOUND", 404)
     for sid in b["source_ids"]:
         source = owned_source(u, a, sid)
@@ -930,12 +931,18 @@ def schedule_dto(r: dict) -> dict:
     }
 
 
-def schedule_values(b: dict) -> dict:
+def schedule_values(u: UnitOfWork, owner_id: str, b: dict) -> dict:
     tz(b["timezone"])
     from datetime import time
 
     require(b["frequency"] != "weekly" or "weekday" in b, "VALIDATION_ERROR", 422)
     require(b["frequency"] != "monthly" or "month_day" in b, "VALIDATION_ERROR", 422)
+    template_id = b["defaults"].get("template_id")
+    require(
+        not template_id or template_if_enabled(u, template_id, owner_id) is not None,
+        "RESOURCE_NOT_FOUND",
+        404,
+    )
     try:
         time.fromisoformat(b["local_time"])
     except ValueError:
@@ -965,7 +972,7 @@ def save_schedule_version(u: UnitOfWork, row: dict) -> None:
 def create_schedule(
     u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime
 ) -> dict:
-    row = u.add("schedules", owner_id=a, schedule_version=1, **schedule_values(b))
+    row = u.add("schedules", owner_id=a, schedule_version=1, **schedule_values(u, a, b))
     save_schedule_version(u, row)
     return schedule_dto(row)
 
@@ -986,7 +993,7 @@ def update_schedule(
         "schedules",
         {"id": r["id"]},
         schedule_version=r["schedule_version"] + 1,
-        **schedule_values(b["config"]),
+        **schedule_values(u, a, b["config"]),
     )
     row = u.get("schedules", r["id"])
     save_schedule_version(u, row)
@@ -1181,7 +1188,7 @@ def activate_occurrences(
         ):
             if activate_edit(u, waiting[0]):
                 continue
-        template = template_if_enabled(u, defaults.get("template_id"))
+        template = template_if_enabled(u, defaults.get("template_id"), a)
         if not template:
             continue
         w = u.add(

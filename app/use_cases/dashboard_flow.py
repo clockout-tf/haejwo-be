@@ -16,7 +16,7 @@ def dashboard(u: UnitOfWork, actor: str) -> dict[str, Any]:
         "checklist": reminder.open_requests_for_user(u, actor),
         "review_pending": page(review.pending_reviews_for_user(u, actor), {})["items"],
         "defaults": settings.settings(u, actor)["defaults"],
-        "templates": settings.enabled_templates(u),
+        "templates": settings.enabled_templates(u, actor),
     }
 
 

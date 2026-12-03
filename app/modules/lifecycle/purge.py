@@ -69,6 +69,8 @@ KINDS.update(
         "device": "devices",
         "channel_destination": "channel_destinations",
         "absence_period": "absence_periods",
+        "report_template": "report_templates",
+        "report_template_asset": "report_template_assets",
         "org_membership": "org_memberships",
         "settings_change_record": "settings_change_records",
     }
@@ -265,6 +267,10 @@ def purge_rows(
                 from app.platform.storage.files import queue_object_deletion
 
                 queue_object_deletion(u, row["staged_object_key"])
+            if table == "report_template_assets":
+                from app.platform.storage.files import queue_object_deletion
+
+                queue_object_deletion(u, row["object_key"])
             retention_owners()[table].remove(u, table, dict(pk))
             del remaining[key]
             progressed = True
