@@ -172,8 +172,9 @@ def mark_pc_write_unknown(u: UnitOfWork, job: Row, item_id: str, code: str) -> N
 
 
 def refresh_pc_storage_status(
-    u: UnitOfWork, job: Row, task: Row, code: str = "RESULT_UNKNOWN"
+    u: UnitOfWork, job: Row, task: Row, code: str | None = "RESULT_UNKNOWN"
 ) -> None:
+    error_code = code or "RESULT_UNKNOWN"
     states = {i["status"] for i in u.rows("storage_items", storage_task_id=task["id"])}
     status = (
         "unknown"
@@ -188,12 +189,12 @@ def refresh_pc_storage_status(
         "storage_tasks",
         {"id": task["id"]},
         status=status,
-        error_code=code if status in {"failed", "unknown"} else None,
+        error_code=error_code if status in {"failed", "unknown"} else None,
     )
     if status != "writing":
         from app.modules.workflow import record_storage_outcome
 
-        record_storage_outcome(u, job, task["id"], status, code)
+        record_storage_outcome(u, job, task["id"], status, error_code)
     elif job["status"] == "unknown":
         from app.modules.workflow import resume_pc_unstarted
 
@@ -202,7 +203,7 @@ def refresh_pc_storage_status(
 
 
 def refresh_pc_job_storage_status(
-    u: UnitOfWork, job: Row, code: str = "RESULT_UNKNOWN"
+    u: UnitOfWork, job: Row, code: str | None = "RESULT_UNKNOWN"
 ) -> None:
     """Worker job 기준으로 저장 작업을 찾아 외부 결과 상태를 갱신한다."""
     task = u.one("storage_tasks", id=job["target_id"], lock=True)

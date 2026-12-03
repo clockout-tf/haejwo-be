@@ -85,6 +85,24 @@ services:
       interval: 5s
       timeout: 3s
       retries: 20
+  operator-api:
+    <<: *app
+    environment:
+      <<: *env
+      API_SURFACE: operator
+      ORIGIN: ${OPERATOR_ORIGIN:-http://localhost:3150}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    networks:
+      default:
+      integration:
+        aliases: [haejwo-operator-api]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/v1/health', timeout=2).close()"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
   worker:
     <<: *app
     depends_on:

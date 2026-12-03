@@ -144,7 +144,12 @@ class _SseStreamingResponse(StreamingResponse):
 
 async def stream_events(request: Request) -> StreamingResponse:
     request.scope["haejwo_operation"] = "streamEvents"
-    cookie = request.cookies.get("haejwo_session")
+    config = request.app.state.runtime.config
+    cookie = config.api_surface.session_token(
+        request.cookies,
+        test_mode=config.app_env == "test",
+        secure=config.cookie_secure,
+    )
 
     def read_state() -> tuple[str, int]:
         with request.app.state.runtime.engine.begin() as conn:
