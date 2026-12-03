@@ -8,7 +8,10 @@ from uuid import uuid4
 from app.core.contracts import page
 from app.core.exceptions import AppError, require
 from app.modules.settings.service import _template_response
-from app.modules.settings.template_assets import TEMPLATE_ASSETS
+from app.modules.settings.template_assets import (
+    TEMPLATE_ASSETS,
+    has_personal_template_originals,
+)
 from app.modules.settings.templates import validate_template_registration
 from app.platform.database.store import UnitOfWork
 from app.platform.storage.files import (
@@ -137,11 +140,32 @@ def set_personal_template_enabled(
     u: UnitOfWork, owner_id: str, template_id: str, enabled: bool
 ) -> dict[str, Any]:
     row = owned_personal_template(u, owner_id, template_id, lock=True)
+    if enabled:
+        require_personal_template_originals(u, row)
     u.change("report_templates", {"id": row["id"]}, enabled=enabled)
     return _template_response(u.get("report_templates", template_id))
 
 
+def require_personal_template_originals(
+    u: UnitOfWork, template: dict[str, Any]
+) -> None:
+    """활성화와 기존 활성화 요청 재전송에서 원본의 현재 상태를 검사한다."""
+    require(
+        has_personal_template_originals(u, template),
+        "INVALID_STATE",
+        409,
+        "사용할 수 있는 양식 원본이 필요합니다.",
+    )
+
+
 def personal_template_response(
-    u: UnitOfWork, owner_id: str, template_id: str
+    u: UnitOfWork,
+    owner_id: str,
+    template_id: str,
+    *,
+    require_originals: bool = False,
 ) -> dict[str, Any]:
-    return _template_response(owned_personal_template(u, owner_id, template_id))
+    row = owned_personal_template(u, owner_id, template_id)
+    if require_originals:
+        require_personal_template_originals(u, row)
+    return _template_response(row)

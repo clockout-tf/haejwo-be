@@ -7,11 +7,11 @@ from app.core.exceptions import AppError, require
 from app.modules.settings.service import (
     _template_response,
     public_template_schema,
-    template_by_id,
 )
 from app.modules.settings.template_assets import (
     TEMPLATE_ASSETS,
     template_asset_snapshot,
+    template_by_id,
 )
 from app.modules.settings.template_definition import (
     template_writing_guide,

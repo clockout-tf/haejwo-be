@@ -60,7 +60,12 @@ def replay(
     ):
         from app.modules.settings.personal_templates import personal_template_response
 
-        return personal_template_response(u, a, id)
+        return personal_template_response(
+            u,
+            a,
+            id,
+            require_originals=op == "setMyTemplateEnabled" and b.get("enabled") is True,
+        )
     if (
         op
         in {"startRecording", "putAudioChunk", "finishRecording", "interruptRecording"}

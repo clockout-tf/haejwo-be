@@ -13,7 +13,6 @@ from app.modules.settings import (
     schedule_defaults_for_version,
     settings,
     source_for_user,
-    template_by_id,
     template_if_enabled,
     time_value,
     tz,
@@ -783,8 +782,8 @@ def start(
         not waiting_runs(u, a) and not eligible_queued_occurrences(u, a),
         "ACTIVE_SLOT_BUSY",
     )
-    template = template_by_id(u, b["template_id"], a)
-    require(template["enabled"], "RESOURCE_NOT_FOUND", 404)
+    template = template_if_enabled(u, b["template_id"], a)
+    require(template is not None, "RESOURCE_NOT_FOUND", 404)
     for sid in b["source_ids"]:
         source = owned_source(u, a, sid)
         require(

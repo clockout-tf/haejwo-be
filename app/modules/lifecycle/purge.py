@@ -202,6 +202,9 @@ def disable_reference(u: UnitOfWork, table: str, row: dict) -> None:
         release_run_slot(u, rid)
         close_request(u, "input_recovery", rid)
     elif table == "file_refs":
+        from app.modules.settings import disable_personal_templates_for_file_ref
+
+        disable_personal_templates_for_file_ref(u, rid)
         revoke_file_grants(u, rid)
     elif table == "review_requests":
         close_request(u, "review", rid)

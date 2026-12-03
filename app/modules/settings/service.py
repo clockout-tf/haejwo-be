@@ -13,6 +13,10 @@ from app.modules.auth import (
     integration,
     owned_integration,
 )
+from app.modules.settings.template_assets import (
+    has_personal_template_originals,
+    template_by_id,
+)
 from app.modules.settings.template_definition import PRIVATE_TEMPLATE_KEYS
 from app.platform.database.store import UnitOfWork
 
@@ -207,20 +211,15 @@ def time_value(s: str) -> datetime:
 def template_if_enabled(u: UnitOfWork, template_id: str, owner_id: str) -> dict | None:
     """사용자가 선택할 수 있는 활성 공용 또는 본인 양식을 반환한다."""
     template = u.one("report_templates", id=template_id, enabled=True)
-    if template and template["owner_id"] in {None, owner_id}:
+    if (
+        template
+        and template["owner_id"] in {None, owner_id}
+        and (
+            template["owner_id"] is None or has_personal_template_originals(u, template)
+        )
+    ):
         return template
     return None
-
-
-def template_by_id(u: UnitOfWork, template_id: str, owner_id: str) -> dict:
-    """사용자가 접근할 수 있는 보고서 양식 원본 행을 조회한다."""
-    template = u.one("report_templates", id=template_id)
-    require(
-        template is not None and template["owner_id"] in {None, owner_id},
-        "RESOURCE_NOT_FOUND",
-        404,
-    )
-    return template
 
 
 def public_template_schema(schema: dict) -> dict:
@@ -245,7 +244,11 @@ def enabled_templates(u: UnitOfWork, owner_id: str) -> list[dict]:
         *u.rows("report_templates", enabled=True, owner_id=None),
         *u.rows("report_templates", enabled=True, owner_id=owner_id),
     ]
-    return [_template_response(row) for row in rows]
+    return [
+        _template_response(row)
+        for row in rows
+        if row["owner_id"] is None or has_personal_template_originals(u, row)
+    ]
 
 
 def get_settings(

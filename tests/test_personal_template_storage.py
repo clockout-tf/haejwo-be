@@ -29,6 +29,8 @@ from app.platform.storage.files import (
     purge_pending_blobs,
     sha,
 )
+from tests.fixtures.template_assets import template_docx
+from tests.test_report_edit_conflicts import review_http_case as review_http_case
 from tests.test_service_operator_migration import (
     _assert_postgres_constraints_and_indexes,
 )
@@ -199,6 +201,72 @@ def test_개인양식원본의_90일만료는_용량을회수하고_다른소유
             )
     finally:
         engine.dispose()
+
+
+def test_개인양식원본만료후에도_승인본과_고정버전을보존한다(review_http_case):
+    runtime, seeded, outputs, _, post = review_http_case
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        template = _add_template(u, "personal_approved", owner_id=seeded["owner_id"])
+        refs = _attach_originals(
+            u,
+            runtime.storage,
+            seeded["owner_id"],
+            template,
+            {"markdown": b"writing guide", "docx": template_docx()},
+        )
+        u.change("workflow_runs", {"id": seeded["run_id"]}, template_id=template["id"])
+        u.change(
+            "report_revisions",
+            {"id": seeded["revision_id"]},
+            template_id=template["id"],
+        )
+    review = post(
+        "owner",
+        f"/api/v1/reports/{seeded['report_id']}/review-requests",
+        {
+            "expected_revision_id": seeded["revision_id"],
+            "output_ids": [output["id"] for output in outputs],
+        },
+        "personal-template-review",
+    )
+    assert review.status_code == 201, review.json()
+    review_data = review.json()["data"]
+    approved = post(
+        "reviewer",
+        f"/api/v1/review-requests/{review_data['id']}/approve",
+        {
+            "expected_revision_id": seeded["revision_id"],
+            "expected_config_digest": review_data["config_digest"],
+        },
+        "personal-template-approval",
+    )
+    assert approved.status_code == 201, approved.json()
+    approval_id = approved.json()["data"]["id"]
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        frozen = u.one("approval_files", approval_id=approval_id, audience_key="full")
+        pdf_ref = u.get("file_refs", frozen["file_ref_id"])
+        pdf_blob = u.get("file_blobs", pdf_ref["blob_id"])
+        pdf_bytes = runtime.storage.read(pdf_blob["object_key"])
+        u.change(
+            "file_refs",
+            {"id": refs["markdown"]["id"]},
+            expires_at=u.timestamp - timedelta(seconds=1),
+        )
+        expire_due(u, runtime)
+        assert u.get("report_templates", template["id"])["enabled"] is False
+        assert u.get("workflow_runs", seeded["run_id"])["template_id"] == template["id"]
+        assert (
+            u.get("report_revisions", seeded["revision_id"])["template_id"]
+            == template["id"]
+        )
+        assert u.get("approvals", approval_id)["revision_id"] == seeded["revision_id"]
+        remaining = u.get("approval_files", frozen["id"])
+        assert remaining["file_ref_id"] == pdf_ref["id"]
+        assert remaining["frozen_sha256"] == frozen["frozen_sha256"] == sha(pdf_bytes)
+        assert remaining["frozen_size"] == len(pdf_bytes)
+        assert runtime.storage.read(pdf_blob["object_key"]) == pdf_bytes
 
 
 def test_타인의파일참조와_만료된원본은_개인양식에서읽지못한다(
