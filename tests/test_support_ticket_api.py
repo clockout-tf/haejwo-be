@@ -12,7 +12,7 @@ pytest_plugins = ["tests.test_service_ops_api"]
 
 
 def authorize(client, config, token):
-    client.cookies.set(config.api_surface.cookie_name, token)
+    client.cookies.set(config.session_cookie_name, token)
     return {
         "Origin": config.origin,
         "X-CSRF-Token": csrf(config.session_secret, token),

@@ -60,6 +60,12 @@ class Config(BaseSettings):
     pdf_font_regular: str = "/usr/share/fonts/truetype/nanum/NanumGothic.ttf"
     pdf_font_bold: str = "/usr/share/fonts/truetype/nanum/NanumGothicBold.ttf"
 
+    @property
+    def session_cookie_name(self) -> str:
+        return self.api_surface.cookie_name_for(
+            test_mode=self.app_env == "test", secure=self.cookie_secure
+        )
+
     @model_validator(mode="after")
     def load_google_oauth_file(self) -> Self:
         """명시한 Google 웹 OAuth 파일을 프로세스 시작 시에만 읽는다."""

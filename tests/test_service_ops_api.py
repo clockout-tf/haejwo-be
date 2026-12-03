@@ -78,7 +78,7 @@ def _headers(config, session, *, mutation=False):
 
 
 def _login(client, config, session):
-    client.cookies.set(config.api_surface.cookie_name, session)
+    client.cookies.set(config.session_cookie_name, session)
     return _headers(config, session)
 
 

@@ -6,7 +6,10 @@ from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
+from fastapi.encoders import jsonable_encoder
+from jsonschema import Draft202012Validator, FormatChecker
 
+from app.core.contracts import CONTRACT, resolve
 from app.core.exceptions import AppError
 from app.modules.auth.service import token_digest
 from app.modules.delivery.storage_jobs import (
@@ -15,6 +18,7 @@ from app.modules.delivery.storage_jobs import (
     pc_result,
     queue_pc,
     queue_pc_reconciliation,
+    refresh_pc_storage_status,
 )
 from app.modules.lifecycle.maintenance import expire_temporary
 from app.modules.workflow.jobs import RECONCILE_DELAYS
@@ -224,6 +228,75 @@ def test_PC_저장_대조는_소유자만_요청하고_새_쓰기없이_확인�
             for command in commands
             if command["action"] == "write" and command["status"] == "pending"
         ]
+
+
+def test_PC_대조_재시도는_누락된_오류코드를_정상화하고_응답계약을_지킨다(
+    pc_storage_case,
+):
+    from app.modules.workflow.service import job_dto
+
+    engine, case = pc_storage_case
+    with engine.begin() as connection:
+        u = UnitOfWork(connection)
+        job = u.get("jobs", case["job"]["id"])
+        task = u.get("storage_tasks", case["task"]["id"])
+        u.change(
+            "jobs",
+            {"id": job["id"]},
+            error_code=None,
+            error_info=AppError(
+                None, 409, stage="storage", external_result="unknown"
+            ).info,
+        )
+        legacy = u.get("jobs", job["id"])
+        legacy_dto = job_dto(legacy)
+        assert legacy_dto["error_code"] == "RESULT_UNKNOWN"
+        assert legacy_dto["error"]["code"] == "RESULT_UNKNOWN"
+        schema = resolve(
+            CONTRACT["paths"]["/jobs/{job_id}/reconcile"]["post"]["responses"]["202"]
+        )["content"]["application/json"]["schema"]
+
+        def validate_job_response(data):
+            response = {
+                "data": data,
+                "request_id": str(uuid4()),
+                "server_time": u.timestamp,
+                "state_version": 1,
+            }
+            Draft202012Validator(
+                {**schema, "components": CONTRACT["components"]},
+                format_checker=FormatChecker(),
+            ).validate(jsonable_encoder(response))
+
+        validate_job_response(legacy_dto)
+
+        result = reconcile_unknown(
+            u,
+            case["ids"]["author"],
+            {"resolution": "request_reconciliation"},
+            {"job_id": job["id"]},
+            {},
+            SimpleNamespace(),
+        )
+        assert result["status"] == "unknown"
+        validate_job_response(result)
+
+        commands = u.rows("pc_commands", job_id=job["id"])
+        assert (
+            len([command for command in commands if command["action"] == "check"]) == 1
+        )
+        assert not [
+            command
+            for command in commands
+            if command["action"] == "write" and command["status"] == "pending"
+        ]
+
+        refresh_pc_storage_status(u, job, task, None)
+        refreshed = u.get("jobs", job["id"])
+        assert refreshed["error_code"] == "RESULT_UNKNOWN"
+        assert refreshed["error_info"]["code"] == "RESULT_UNKNOWN"
+
+        validate_job_response(job_dto(refreshed))
 
 
 def test_unknown_write_queues_only_idempotent_read_checks(pc_storage_case):

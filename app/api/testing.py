@@ -57,12 +57,14 @@ def create_test_router(config: Config) -> APIRouter:
             require(user and email.endswith("@example.test"), "RESOURCE_NOT_FOUND", 404)
             if config.api_surface is ApiSurface.OPERATOR:
                 require_service_admin(u, user["id"], lock=True)
-            previous = config.api_surface.session_token(request.cookies)
+            previous = config.api_surface.session_token(
+                request.cookies, test_mode=config.app_env == "test"
+            )
             revoke_session(u, previous)
             token = issue_session(u, user["id"], surface=config.api_surface)
         response = JSONResponse({"user_id": user["id"]})
         response.set_cookie(
-            config.api_surface.cookie_name,
+            config.session_cookie_name,
             token,
             httponly=True,
             secure=config.cookie_secure,
