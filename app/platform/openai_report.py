@@ -9,7 +9,7 @@ from uuid import uuid4
 
 from app.core.ai_budget import AIConfig, PricingSnapshot, estimate_request
 from app.core.deadlines import http_timeout
-from app.core.exceptions import rate_limit_error
+from app.core.exceptions import AppError, rate_limit_error
 from app.modules.report import (
     AIResponse,
     JsonObject,
@@ -168,7 +168,7 @@ class OpenAIReportAdapter(ReportGenerator, ReportInspector):
         *,
         budget_role: str = "generation",
     ) -> AIResponse:
-        from openai import OpenAI, RateLimitError
+        from openai import AuthenticationError, OpenAI, RateLimitError
 
         estimate_request(
             self.config, model, payload, schema, instruction, role=budget_role
@@ -196,6 +196,18 @@ class OpenAIReportAdapter(ReportGenerator, ReportInspector):
             )
         except RateLimitError as exc:
             raise rate_limit_error(exc.response.headers) from None
+        except AuthenticationError:
+            raise AppError(
+                "INTEGRATION_UNAVAILABLE",
+                503,
+                "AI 제공자 인증 설정을 확인하세요.",
+                stage="check" if budget_role == "review" else "generation",
+                origin="external_service",
+                owner="operator",
+                external_result="confirmed_failure",
+                retryable=True,
+                auto_retry=False,
+            ) from None
         try:
             value = json.loads(response.output_text)
         except ValueError, TypeError:

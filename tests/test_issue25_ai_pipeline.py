@@ -1,8 +1,11 @@
 """PostgreSQL 회귀: 준비된 입력에서 분리된 AI 생성·검수 및 비용 가드."""
 
 from datetime import timedelta
+from types import SimpleNamespace
 from uuid import UUID, uuid4
 
+import httpx
+import openai
 import pytest
 from botocore.exceptions import ClientError, EndpointConnectionError
 from fastapi.testclient import TestClient
@@ -10,6 +13,7 @@ from fastapi.testclient import TestClient
 from app.bootstrap import Runtime
 from app.core.ai_budget import AIConfig, PricingSnapshot
 from app.core.config import Config
+from app.core.contracts import SCHEMAS, validate
 from app.core.exceptions import AppError, rate_limit_error
 from app.main import create_app
 from app.modules.auth.service import csrf, issue_session
@@ -21,7 +25,7 @@ from app.platform.openai_report import OpenAIReportAdapter
 from app.platform.storage.files import create_ref, prepare_object
 from app.use_cases.input_flow import try_generation
 from app.use_cases.report_flow import start_edit
-from app.workers.engine import execute
+from app.workers.engine import claim, execute
 from scripts.seed import seed
 from tests.fixtures.template_assets import s3_with_failed_reads, seed_template_assets
 
@@ -435,6 +439,140 @@ def test_worker는_생성과_검수의_비용_계약만으로_예약하고_완�
             u.one("report_checks", revision_id=revision["id"])["status"] == "succeeded"
         )
         assert u.one("job_attempts", job_id=check_id)["reserved_cost_microusd"] > 0
+
+
+@pytest.mark.parametrize("failure", ["authentication", "timeout"])
+def test_ai_인증거부와_응답유실은_작업상태와_후속실행을_구분한다(
+    ai_case, monkeypatch, caplog, failure
+):
+    runtime, (run_id, owner_id) = ai_case
+    runtime.adapters.llm = OpenAIReportAdapter(runtime.config)
+    request = httpx.Request("POST", "https://api.openai.com/v1/responses")
+
+    def raise_provider_error(**kwargs):
+        if failure == "authentication":
+            raise openai.AuthenticationError(
+                "fixture-sensitive-message",
+                response=httpx.Response(401, request=request),
+                body={"detail": "fixture-sensitive-message"},
+            )
+        raise openai.APITimeoutError(request=request)
+
+    monkeypatch.setattr(
+        openai,
+        "OpenAI",
+        lambda **kwargs: SimpleNamespace(
+            responses=SimpleNamespace(create=raise_provider_error)
+        ),
+    )
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        job = u.one("jobs", run_id=run_id, kind="generate_report")
+
+    assert execute(runtime, job["id"]) is False
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        job = u.get("jobs", job["id"])
+        attempt = u.one("job_attempts", job_id=job["id"])
+        assert attempt["usage_state"] == "unknown"
+        assert attempt["reserved_cost_microusd"] > 0
+        assert "fixture-sensitive-message" not in repr(job["error_info"])
+        assert "fixture-sensitive-message" not in caplog.text
+        validate(SCHEMAS["ErrorResponse"], {"error": job["error_info"]})
+        if failure == "authentication":
+            assert job["status"] == "failed"
+            assert job["error_code"] == "INTEGRATION_UNAVAILABLE"
+            assert job["error_info"]["external_result"] == "confirmed_failure"
+            assert job["error_info"]["retryable"] is True
+            assert job["next_attempt_at"] is None
+        else:
+            assert job["status"] == "unknown"
+            assert job["error_info"]["external_result"] == "unknown"
+        from app.modules.workflow.service import register_job
+
+        next_job = register_job(
+            u,
+            "generate_report",
+            str(uuid4()),
+            owner_id,
+            effect_key=f"test-next-generation:{uuid4()}",
+        )
+
+    next_claim = claim(runtime, next_job["id"], "test-worker")
+    if failure == "authentication":
+        assert next_claim is not None
+    else:
+        assert next_claim is None
+        from app.modules.workflow.service import retry_job
+
+        with pytest.raises(AppError, match="JOB_NOT_RETRYABLE"):
+            with runtime.engine.begin() as connection:
+                retry_job(
+                    UnitOfWork(connection),
+                    owner_id,
+                    {},
+                    {"job_id": job["id"]},
+                    {},
+                    runtime,
+                )
+
+
+@pytest.mark.parametrize("phase", ["generation", "review"])
+def test_ai_인증거부_해결후_명시적_재시도로만_작업을_완료한다(
+    ai_case, monkeypatch, phase
+):
+    from app.modules.workflow.service import retry_job
+
+    runtime, (run_id, owner_id) = ai_case
+    successful_provider = runtime.adapters.llm
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        generation_id = u.one("jobs", run_id=run_id, kind="generate_report")["id"]
+    if phase == "review":
+        assert execute(runtime, generation_id) is True
+    runtime.adapters.llm = OpenAIReportAdapter(runtime.config)
+    request = httpx.Request("POST", "https://api.openai.com/v1/responses")
+
+    def reject(**kwargs):
+        raise openai.AuthenticationError(
+            "fixture-authentication-error",
+            response=httpx.Response(401, request=request),
+            body=None,
+        )
+
+    monkeypatch.setattr(
+        openai,
+        "OpenAI",
+        lambda **kwargs: SimpleNamespace(responses=SimpleNamespace(create=reject)),
+    )
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        kind = "generate_report" if phase == "generation" else "check_report"
+        job_id = u.one("jobs", run_id=run_id, kind=kind)["id"]
+
+    assert execute(runtime, job_id) is False
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        error = u.get("jobs", job_id)["error_info"]
+        assert error["stage"] == ("generation" if phase == "generation" else "check")
+    runtime.adapters.llm = successful_provider
+    assert execute(runtime, job_id) is False
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        assert len(u.rows("job_attempts", job_id=job_id)) == 1
+        retry_job(u, owner_id, {}, {"job_id": job_id}, {}, runtime)
+
+    assert execute(runtime, job_id) is True
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        attempts = sorted(
+            u.rows("job_attempts", job_id=job_id), key=lambda row: row["lease_epoch"]
+        )
+        assert len(attempts) == 2
+        assert attempts[0]["usage_state"] == "unknown"
+        assert attempts[0]["reserved_cost_microusd"] > 0
+        assert attempts[1]["outcome"] == "succeeded"
+        assert len(u.rows("report_revisions", run_id=run_id)) == 1
 
 
 @pytest.mark.parametrize(
