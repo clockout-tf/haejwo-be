@@ -1,10 +1,10 @@
 openapi: 3.1.0
 info:
   title: 해줘 API 계약
-  version: 1.13.1
+  version: 1.13.2
   description: 개인별 AI 사용량과 서비스·개인 저장량 및 팀 필터를 구분한 HTTP 설계 계약. 총 151 operation. 신규 계약의 구현·런타임 인수 검증은 별도로 확인한다.
   x-document-info:
-    current_version: 1.13.1
+    current_version: 1.13.2
     updated_at: "2026-12-03"
     responsibility: HTTP 기계 판독 계약
     basis: 상세 기능 · 유스케이스 · 시스템 구조도 · API v1.18 · ADR-018/019/021/022
@@ -17159,6 +17159,18 @@ components:
             multi_team: { $ref: "#/components/schemas/OpsStorageUsage" }
           additionalProperties: false
   responses:
+    Error405:
+      description: 등록된 경로에서 허용하지 않는 HTTP 메서드
+      headers:
+        Allow:
+          required: true
+          description: 해당 경로에서 허용하는 HTTP 메서드 목록
+          schema:
+            type: string
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
     Error400:
       description: 잘못된 요청
       content:
@@ -17820,7 +17832,23 @@ components:
         type: string
         format: uuid
       description: 팀 식별자
+x-routing-error-responses:
+  method_not_allowed:
+    status: 405
+    code: METHOD_NOT_ALLOWED
+    response:
+      $ref: "#/components/responses/Error405"
+    description: 등록된 경로에 허용되지 않은 HTTP 메서드를 요청할 때 적용한다. 백엔드 공통 오류 본문 정합화는 구현 후 검증한다.
 x-error-catalog:
+  METHOD_NOT_ALLOWED:
+    http_statuses:
+      - 405
+    description: 등록된 경로에서 허용하지 않는 HTTP 메서드
+    origin:
+      - backend
+    resolution_owner:
+      - undetermined
+    action: 해당 경로의 허용 메서드를 확인한다.
   ACCESS_DENIED:
     http_statuses:
       - 403
@@ -18123,7 +18151,7 @@ x-request-body-policy:
   protected_mutations: 경로/쿼리 검증 후 본문 읽기 전에 세션·선택 계정·Origin·CSRF 검사, dispatch 및 TX 확정 시 재검사
   ops_json_max_bytes: 16384
 x-version-history:
-  - version: 1.13.1
+  - version: 1.13.2
     date: "2026-12-03"
     change: 팀 관리자의 활성 구성원 및 부재 기간 조회 계약 추가
   - version: 1.12.3

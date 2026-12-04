@@ -14,6 +14,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException as StarletteHTTPException
+from starlette.routing import Match
 
 from app.api import dashboard as dashboard_api
 from app.api.authentication import (
@@ -254,6 +255,26 @@ def create_app(config: Config | None = None) -> FastAPI:
             return await app_error(
                 request, AppError("RESOURCE_NOT_FOUND", 404, "대상을 찾을 수 없습니다.")
             )
+        if exc.status_code == 405 and request.url.path.startswith("/api/v1/"):
+            allowed = set()
+            for route in app.routes:
+                match, _ = route.matches(request.scope)
+                if match is Match.PARTIAL:
+                    allowed.update(getattr(route, "methods", None) or ())
+            response = await app_error(
+                request,
+                AppError(
+                    "METHOD_NOT_ALLOWED",
+                    405,
+                    "허용된 HTTP 메서드를 확인하세요.",
+                    owner="undetermined",
+                ),
+            )
+            if response.status_code == 405:
+                response.headers["Allow"] = ", ".join(sorted(allowed)) or (
+                    exc.headers or {}
+                ).get("Allow", "")
+            return response
         return await http_exception_handler(request, exc)
 
     @app.exception_handler(Exception)
