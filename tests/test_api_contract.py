@@ -42,7 +42,7 @@ def test_최신_api_계약의_서비스_운영_경로를_모두_구현한다():
         if "operationId" in operation
     }
 
-    assert spec["info"]["version"] == "1.13.1"
+    assert spec["info"]["version"] == "1.13.2"
     assert (
         "getOpsUserAiUsage"
         == CONTRACT["paths"]["/ops/users/{user_id}/ai-usage"]["get"]["operationId"]
@@ -204,6 +204,88 @@ def test_없는_api_경로는_공통_오류_형식으로_응답한다():
     assert response.json()["error"]["code"] == "RESOURCE_NOT_FOUND"
     assert response.json()["error"]["request_id"] == response.headers["X-Request-ID"]
     validate(SCHEMAS["ErrorResponse"], response.json())
+
+
+@pytest.mark.parametrize(
+    ("surface", "path", "allowed"),
+    [
+        (ApiSurface.MEMBER, "/api/v1/auth/google/start", {"POST"}),
+        (ApiSurface.MEMBER, "/api/v1/settings/absences", {"GET", "POST"}),
+        (ApiSurface.MEMBER, f"/api/v1/recordings/{uuid4()}/chunks/0", {"PUT"}),
+        (ApiSurface.OPERATOR, "/api/v1/ops/teams", {"GET", "POST"}),
+    ],
+)
+def test_허용되지_않은_메서드는_공통_오류와_전체_허용_메서드를_반환한다(
+    surface, path, allowed
+):
+    config = Config(_env_file=None, api_surface=surface)
+    app = create_app(config)
+    app.state.runtime = SimpleNamespace(telemetry=Telemetry(config))
+
+    response = TestClient(app).delete(path)
+
+    assert response.status_code == 405
+    assert {
+        method.strip() for method in response.headers["Allow"].split(",")
+    } == allowed
+    assert response.headers["Cache-Control"] == "no-store"
+    error = response.json()["error"]
+    assert error["code"] == "METHOD_NOT_ALLOWED"
+    assert error["origin"] == "backend"
+    assert error["resolution_owner"] == "undetermined"
+    assert error["retryable"] is False
+    assert error["request_id"] == response.headers["X-Request-ID"]
+    validate(SCHEMAS["ErrorResponse"], response.json())
+
+
+@pytest.mark.parametrize(
+    ("surface", "path"),
+    [
+        (ApiSurface.MEMBER, "/api/v1/ops/teams"),
+        (ApiSurface.OPERATOR, "/api/v1/settings/absences"),
+    ],
+)
+def test_다른_서버에서만_제공하는_경로는_405가_아닌_404를_반환한다(surface, path):
+    config = Config(_env_file=None, api_surface=surface)
+    app = create_app(config)
+    app.state.runtime = SimpleNamespace(telemetry=Telemetry(config))
+
+    response = TestClient(app).delete(path)
+
+    assert response.status_code == 404
+    assert response.json()["error"]["code"] == "RESOURCE_NOT_FOUND"
+
+
+def test_api가_아닌_경로의_메서드_오류는_기존_응답을_유지한다():
+    config = Config(_env_file=None)
+    app = create_app(config)
+    app.state.runtime = SimpleNamespace(telemetry=Telemetry(config))
+    app.add_api_route("/outside-api", lambda: {}, methods=["GET"])
+
+    response = TestClient(app).post("/outside-api")
+
+    assert response.status_code == 405
+    assert response.headers["Allow"] == "GET"
+    assert response.json() == {"detail": "Method Not Allowed"}
+
+
+def test_405_라우팅_오류는_openapi_공통_계약으로_정의된다():
+    error = CONTRACT["x-routing-error-responses"]["method_not_allowed"]
+    response = CONTRACT["components"]["responses"]["Error405"]
+
+    assert error["status"] == 405
+    assert error["code"] == "METHOD_NOT_ALLOWED"
+    assert CONTRACT["x-error-catalog"][error["code"]]["http_statuses"] == [405]
+    assert set(CONTRACT["x-error-catalog"][error["code"]]["resolution_owner"]) <= set(
+        SCHEMAS["Error"]["properties"]["resolution_owner"]["enum"]
+    )
+    assert CONTRACT["x-error-catalog"][error["code"]]["resolution_owner"] == [
+        "undetermined"
+    ]
+    assert response["headers"]["Allow"]["required"] is True
+    assert response["content"]["application/json"]["schema"]["$ref"] == (
+        "#/components/schemas/ErrorResponse"
+    )
 
 
 def test_일반_삭제_미리보기는_계약의_필수_팀_목록을_포함한다():
