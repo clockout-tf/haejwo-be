@@ -9,6 +9,9 @@ from app.platform.database.store import UnitOfWork, uid
 from app.platform.storage.files import service_logical_usage
 
 AUDIT_ACTIONS = {
+    "listOpsSupportTickets": "support_read",
+    "getOpsSupportTicket": "support_read",
+    "createOpsSupportReply": "support_reply",
     "listOpsTeams": "teams_read",
     "listOpsTeamMembers": "members_read",
     "lookupOpsUser": "user_lookup",

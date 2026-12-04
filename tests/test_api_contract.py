@@ -42,7 +42,7 @@ def test_최신_api_계약의_서비스_운영_경로를_모두_구현한다():
         if "operationId" in operation
     }
 
-    assert spec["info"]["version"] == "1.13.0"
+    assert spec["info"]["version"] == "1.13.1"
     assert (
         "getOpsUserAiUsage"
         == CONTRACT["paths"]["/ops/users/{user_id}/ai-usage"]["get"]["operationId"]
@@ -100,7 +100,8 @@ def test_실제_api_경로와_http_메서드는_공개된_openapi와_일치한�
         if surface.allows(path)
         for method, operation in methods.items()
         if method in {"get", "post", "put", "patch", "delete"}
-        and operation["operationId"] in OPERATIONS.keys() | {"logout", "logoutOps", "streamEvents"}
+        and operation["operationId"]
+        in OPERATIONS.keys() | {"logout", "logoutOps", "streamEvents"}
     }
     assert registered == published == source_implemented
 

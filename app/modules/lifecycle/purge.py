@@ -71,6 +71,9 @@ KINDS.update(
         "absence_period": "absence_periods",
         "report_template": "report_templates",
         "report_template_asset": "report_template_assets",
+        "support_ticket": "support_tickets",
+        "support_message": "support_messages",
+        "support_email_delivery": "support_email_deliveries",
         "org_membership": "org_memberships",
         "settings_change_record": "settings_change_records",
     }
@@ -301,8 +304,23 @@ def expire_due(u: UnitOfWork, runtime: Any) -> None:
                 "purged",
             }:
                 selected[identity(u, table, row)] = row
+    # 답변 등록이 먼저 시작됐다면 완료를 기다린 후 자식 관계를 다시 읽는다.
+    u.lock_users(
+        *(
+            row["owner_id"]
+            for (table, _), row in selected.items()
+            if table == "support_tickets"
+        )
+    )
     # 임시 편집 및 슬롯은 부모 기한을 넘어 실행할 수 없다.
     for (table, _), row in list(selected.items()):
+        if table == "support_tickets":
+            # 문의에 종속된 답변과 발송 정보는 남은 기한과 관계없이 함께 삭제한다.
+            current = u.one(table, id=row["id"], live=False, lock=True)
+            if current and current["expires_at"] <= u.timestamp:
+                selected.update(expand(u, [(table, current)]))
+            else:
+                selected.pop(identity(u, table, row), None)
         if table in {"report_revisions", "reports", "workflow_runs"}:
             from app.modules.report import expiring_edit_sessions
 

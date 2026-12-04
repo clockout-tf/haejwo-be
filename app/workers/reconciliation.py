@@ -38,6 +38,12 @@ def prepare(
     attempt = job_attempt_for_lease(u, job["id"], job["lease_epoch"])
     if not attempt or not is_active_user(u, job["owner_id"]):
         return None
+    if job["kind"] == "send_support_email":
+        return (
+            ("support_email", attempt["provider_result_ref"])
+            if attempt["provider_result_ref"]
+            else None
+        )
     if job["kind"] == "send_message":
         # gmail.send cannot read the mailbox; a durably recorded response is sufficient.
         if attempt["provider_result_ref"]:
@@ -124,7 +130,7 @@ def observe(runtime: Runtime, proof: tuple[Any, ...]) -> Any:
         )
     if kind == "send":
         return proof[1:]
-    if kind == "notify":
+    if kind in {"notify", "support_email"}:
         return proof[1]
 
 
@@ -152,6 +158,10 @@ def finish(
         from app.modules.reminder import record_reconciled_notification
 
         record_reconciled_notification(u, job["target_id"], observed)
+    elif proof[0] == "support_email":
+        from app.modules.support import mark_accepted
+
+        mark_accepted(u, job["target_id"], observed)
     record_reconciled_job(u, job)
 
 

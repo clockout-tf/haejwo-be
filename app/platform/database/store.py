@@ -176,7 +176,7 @@ class UnitOfWork:
     def change(self, name: str, filters: dict, **values: Any) -> None:
         table = self.table(name)
         stmt = table.update().where(*(table.c[k] == v for k, v in filters.items()))
-        if "updated_at" in table.c:
+        if "updated_at" in table.c and "updated_at" not in values:
             values["updated_at"] = self.timestamp
         self.connection.execute(stmt.values(**values))
 

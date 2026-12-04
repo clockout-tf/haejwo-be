@@ -41,6 +41,7 @@ from app.modules import (
     review,
     service_ops,
     settings,
+    support,
     transcription,
     workflow,
 )
@@ -78,6 +79,7 @@ from app.use_cases import (
     review_flow,
     service_ops_flow,
     settings_flow,
+    support_flow,
     transcription_flow,
     workflow_flow,
 )
@@ -94,6 +96,7 @@ MODULES = [
     delivery_flow,
     settings_flow,
     review_flow,
+    support_flow,
     service_ops_flow,
     transcription_flow,
     pc,
@@ -110,6 +113,7 @@ MODULES = [
     evidence,
     reminder,
     lifecycle,
+    support,
     service_ops,
 ]
 OPERATIONS = {
@@ -219,6 +223,14 @@ def create_app(config: Config | None = None) -> FastAPI:
         if config.api_surface is ApiSurface.OPERATOR and request.scope.get(
             "haejwo_operation"
         ) in {"completeGoogleLogin", "completeOpsGoogleLogin"}:
+            reason = {"ACCESS_DENIED": "denied", "OAUTH_STATE_INVALID": "expired"}.get(
+                exc.info["code"], "unavailable"
+            )
+            return RedirectResponse(f"/?login={reason}", 303, headers=headers)
+        if (
+            config.api_surface is ApiSurface.OPERATOR
+            and request.scope.get("haejwo_operation") == "completeGoogleLogin"
+        ):
             reason = {"ACCESS_DENIED": "denied", "OAUTH_STATE_INVALID": "expired"}.get(
                 exc.info["code"], "unavailable"
             )
@@ -365,6 +377,10 @@ def create_app(config: Config | None = None) -> FastAPI:
                             participants = review_flow.mutation_users(
                                 u, actor, op, body, path
                             )
+                        elif op == "createOpsSupportReply":
+                            participants = support_flow.reply_participants(
+                                u, actor, path
+                            )
                         if participants is not None:
                             u.lock_users(*participants)
                         auth.user_by_id(u, actor, lock=True)
@@ -372,15 +388,20 @@ def create_app(config: Config | None = None) -> FastAPI:
                         u.timestamp = u.clock()
                         authenticate_request(u, cookie, expected_user)
                         if participants is not None:
-                            current_participants = (
-                                auth.service_operator_mutation_users(
+                            if op in service_ops.MUTATIONS:
+                                current_participants = (
+                                    auth.service_operator_mutation_users(
+                                        u, actor, op, body, path
+                                    )
+                                )
+                            elif op == "createOpsSupportReply":
+                                current_participants = support_flow.reply_participants(
+                                    u, actor, path
+                                )
+                            else:
+                                current_participants = review_flow.mutation_users(
                                     u, actor, op, body, path
                                 )
-                                if op in service_ops.MUTATIONS
-                                else review_flow.mutation_users(
-                                    u, actor, op, body, path
-                                )
-                            )
                             require(
                                 set(current_participants) <= set(participants),
                                 "INVALID_STATE",
