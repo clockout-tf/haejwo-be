@@ -387,7 +387,7 @@ def test_기존양식마이그레이션은_공용원본을유지하고_개인파
                 ),
                 {"id": asset_id, "template_id": template_id, "digest": "a" * 64},
             )
-        command.upgrade(AlembicConfig("alembic.ini"), "0016_personal_template_files")
+        command.upgrade(AlembicConfig("alembic.ini"), "0017_personal_template_files")
         user_id, schedule_id, occurrence_id = str(uuid4()), str(uuid4()), str(uuid4())
         with engine.begin() as connection:
             connection.execute(

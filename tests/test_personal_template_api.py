@@ -341,7 +341,7 @@ def test_원본만료된예약회차는_시작하지않고_다른업무를막지
         u.change(
             "file_refs",
             {"id": asset["file_ref_id"]},
-            expires_at=created - timedelta(seconds=1),
+            expires_at=u.clock() - timedelta(seconds=1),
         )
         workflow.activate_occurrences(
             u, None, lambda *_: False, lambda *_: None, lambda *_: None

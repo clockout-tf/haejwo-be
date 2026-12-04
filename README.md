@@ -17,6 +17,17 @@ sh scripts/run_integrated.sh
 
 ## 실제 연동 테스트 환경
 
+문의 답변 발송을 사용하는 환경은 운영 API와 Worker가 있는 Compose 설정(예:
+`compose.production.yaml`)에 `compose.support-secrets.yaml`을 추가한다.
+`SUPPORT_RECIPIENT_KEY_FILE`에는 수신 주소 보호 키 파일 경로를,
+`SUPPORT_GMAIL_CREDENTIALS_FILE`에는 Gmail OAuth JSON 파일 경로를 지정한다.
+`SUPPORT_GMAIL_SENDER`는 권한을 승인한 발신 계정이다. 운영 API와 발송 Worker에
+같은 보호 키가 전달되며 Gmail 자격증명은 발송 Worker에만 전달된다. 키와 JSON은
+저장소 밖에 보관하고 기존 보호 키를 임의로 교체하지 않는다.
+파일 기반 Secret을 사용하는 Linux 환경에서는 컨테이너 사용자 UID 10001이 해당
+파일만 읽을 수 있도록 소유권 또는 접근 제어를 설정한다.
+비로그인 사용자에게 안내할 문의 주소는 `haejwo.help@gmail.com`이다.
+
 AWS가 없어도 개발 환경에서 실제 Google 로그인, Drive 읽기, 첨부 메일 발송과 Slack·Discord 알림을 시험할 수 있습니다. PostgreSQL·Redis·Elasticsearch는 로컬 Docker를 사용하고, 연결 정보는 개발 전용 키로 암호화하며 파일은 로컬 볼륨에 저장합니다. 이 구성에서는 AWS S3·KMS 동작을 검증하지 않습니다.
 
 기존 `.env`의 `GOOGLE_OAUTH_JSON_PATH`, `SLACK_CLIENT_ID`, `SLACK_CLIENT_SECRET`을 확인합니다. `INTEGRATION_ORIGIN`은 프런트엔드의 로컬 주소를 HTTPS로 제공하는 `https://localhost:3000`으로 지정합니다. 개발 Compose는 이 주소에서 프런트엔드를 제공하고 `/api/v1/` 요청을 개발 백엔드로 전달합니다. 기존 프런트엔드 Compose와 3000번 포트를 동시에 사용할 수 없습니다.
