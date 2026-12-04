@@ -177,6 +177,49 @@ def mark_job_published(u: UnitOfWork, job_id: str) -> None:
         )
 
 
+def _blocks_ai_job(u: UnitOfWork, current: dict, other: dict) -> bool:
+    """종료한 별도 업무의 불명확 결과는 보존하되 새 업무 실행은 허용한다."""
+    if other["status"] == "running":
+        return True
+    if (
+        not current["run_id"]
+        or not other["run_id"]
+        or current["run_id"] == other["run_id"]
+        or not current["workflow_id"]
+        or not other["workflow_id"]
+        or current["workflow_id"] == other["workflow_id"]
+    ):
+        return True
+    previous_run = u.one(
+        "workflow_runs", id=other["run_id"], owner_id=current["owner_id"]
+    )
+    if (
+        previous_run is None
+        or previous_run["status"] != "ended"
+        or previous_run["workflow_id"] != other["workflow_id"]
+    ):
+        return True
+    if current["kind"] == "check_report":
+        if not other["unknown_since"]:
+            return True
+        for generation in u.rows(
+            "jobs", run_id=current["run_id"], kind="generate_report", status="succeeded"
+        ):
+            attempt = u.one(
+                "job_attempts",
+                job_id=generation["id"],
+                lease_epoch=generation["lease_epoch"],
+            )
+            if (
+                attempt
+                and attempt["outcome"] == "succeeded"
+                and utc(attempt["started_at"]) >= utc(other["unknown_since"])
+            ):
+                return False
+        return True
+    return False
+
+
 def claim_job(u: UnitOfWork, job_id: str, worker: str) -> dict | None:
     j = u.one("jobs", id=job_id)
     if not j:
@@ -195,6 +238,7 @@ def claim_job(u: UnitOfWork, job_id: str, worker: str) -> dict | None:
         x["id"] != job_id
         and x["kind"] in {"generate_report", "check_report"}
         and x["status"] in {"running", "unknown"}
+        and _blocks_ai_job(u, j, x)
         for x in u.rows("jobs", owner_id=j["owner_id"])
     ):
         return None

@@ -1,6 +1,8 @@
 """PostgreSQL 회귀: 준비된 입력에서 분리된 AI 생성·검수 및 비용 가드."""
 
+from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
+from threading import Barrier
 from types import SimpleNamespace
 from uuid import UUID, uuid4
 
@@ -202,7 +204,8 @@ def _prepared_run(runtime):
     content = f"결정: 예산 확인이 필요합니다.\n{INJECTION}".encode()
     with runtime.engine.begin() as connection:
         u = UnitOfWork(connection)
-        seed_template_assets(u, runtime.storage, seeded["template"])
+        if not u.one("report_template_assets", template_id=seeded["template"]):
+            seed_template_assets(u, runtime.storage, seeded["template"])
         workflow = u.add("workflows", owner_id=owner_id, start_key=str(uuid4()))
         run = u.add(
             "workflow_runs",
@@ -573,6 +576,129 @@ def test_ai_인증거부_해결후_명시적_재시도로만_작업을_완료한
         assert attempts[0]["reserved_cost_microusd"] > 0
         assert attempts[1]["outcome"] == "succeeded"
         assert len(u.rows("report_revisions", run_id=run_id)) == 1
+
+
+def test_종료된_업무의_결과불명을_유지하고_별도_업무를_생성한다(ai_case, monkeypatch):
+    from app.modules.workflow.service import end_run
+
+    runtime, (old_run_id, owner_id) = ai_case
+    provider = runtime.adapters.llm
+    original_call = provider._call
+
+    def lost_response(*args, **kwargs):
+        raise TimeoutError("fixture response lost")
+
+    monkeypatch.setattr(provider, "_call", lost_response)
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        old_job_id = u.one("jobs", run_id=old_run_id, kind="generate_report")["id"]
+    assert execute(runtime, old_job_id) is False
+    monkeypatch.setattr(provider, "_call", original_call)
+
+    new_run_id, _ = _prepared_run(runtime)
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        old = u.get("jobs", old_job_id)
+        old_attempt = u.one("job_attempts", job_id=old_job_id)
+        old_reserved = old_attempt["reserved_cost_microusd"]
+        new_job_id = u.one("jobs", run_id=new_run_id, kind="generate_report")["id"]
+        assert old["status"] == "unknown"
+
+    assert execute(runtime, new_job_id) is False
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        assert u.get("jobs", new_job_id)["status"] == "pending"
+        end_run(u, owner_id, {}, {"run_id": old_run_id}, {}, runtime)
+
+    assert execute(runtime, new_job_id) is True
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        revision = u.one("report_revisions", run_id=new_run_id)
+        check_id = u.one("jobs", target_id=revision["id"], kind="check_report")["id"]
+    assert execute(runtime, check_id) is True
+    assert execute(runtime, old_job_id) is False
+    assert execute(runtime, new_job_id) is False
+
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        assert u.get("jobs", old_job_id)["status"] == "unknown"
+        old_attempt = u.one("job_attempts", job_id=old_job_id)
+        assert old_attempt["usage_state"] == "unknown"
+        assert old_attempt["reserved_cost_microusd"] == old_reserved
+        assert len(u.rows("job_attempts", job_id=old_job_id)) == 1
+        assert len(u.rows("job_attempts", job_id=new_job_id)) == 1
+        assert (
+            u.one("report_checks", revision_id=revision["id"])["status"] == "succeeded"
+        )
+
+
+def test_종료된_불명확_작업이_있어도_동시_ai_실행권은_하나만_허용한다(
+    ai_case, monkeypatch
+):
+    from app.modules.workflow.service import end_run, register_job
+
+    runtime, (old_run_id, owner_id) = ai_case
+    provider = runtime.adapters.llm
+    original_call = provider._call
+
+    def lost_response(*args, **kwargs):
+        raise TimeoutError("fixture response lost")
+
+    monkeypatch.setattr(provider, "_call", lost_response)
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        old_job = u.one("jobs", run_id=old_run_id, kind="generate_report")
+    assert execute(runtime, old_job["id"]) is False
+    monkeypatch.setattr(provider, "_call", original_call)
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        end_run(u, owner_id, {}, {"run_id": old_run_id}, {}, runtime)
+        duplicate = register_job(
+            u,
+            "generate_report",
+            str(uuid4()),
+            owner_id,
+            workflow_id=old_job["workflow_id"],
+            run_id=old_run_id,
+            effect_key=f"old-run:{uuid4()}",
+        )
+    assert claim(runtime, duplicate["id"], "test-worker") is None
+
+    first_run, _ = _prepared_run(runtime)
+    second_run, _ = _prepared_run(runtime)
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        first = u.get("workflow_runs", first_run)
+        unrelated_check = register_job(
+            u,
+            "check_report",
+            str(uuid4()),
+            owner_id,
+            workflow_id=first["workflow_id"],
+            run_id=first_run,
+            effect_key=f"unrelated-check:{uuid4()}",
+        )
+        ids = [
+            u.one("jobs", run_id=run_id, kind="generate_report")["id"]
+            for run_id in (first_run, second_run)
+        ]
+    assert claim(runtime, unrelated_check["id"], "test-worker") is None
+    start = Barrier(2)
+
+    def claim_simultaneously(job_id):
+        start.wait(timeout=5)
+        return claim(runtime, job_id, "test-worker")
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        outcomes = list(pool.map(claim_simultaneously, ids))
+    assert sum(result is not None for result in outcomes) == 1
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        assert sorted(u.get("jobs", job_id)["status"] for job_id in ids) == [
+            "pending",
+            "running",
+        ]
+        assert u.get("jobs", old_job["id"])["status"] == "unknown"
 
 
 @pytest.mark.parametrize(
