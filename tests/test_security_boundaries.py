@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 
 from app.bootstrap import Runtime
 from app.core.config import Config
+from app.core.contracts import SCHEMAS, validate
 from app.main import create_app
 from app.modules.auth import oauth
 from app.modules.auth.service import csrf, issue_session
@@ -70,6 +71,10 @@ def test_public_json_is_stream_limited(clients, monkeypatch):
         json={"requested_scopes": [], "return_to": "/" + "x" * 2048},
     )
     assert response.status_code == 413
+    assert response.json()["error"]["code"] == "FILE_SIZE_LIMIT"
+    assert response.json()["error"]["request_id"] == response.headers["X-Request-ID"]
+    assert response.headers["Cache-Control"] == "no-store"
+    validate(SCHEMAS["ErrorResponse"], response.json())
 
 
 def test_authenticated_multipart_is_stream_limited(clients, monkeypatch):
@@ -91,6 +96,10 @@ def test_authenticated_multipart_is_stream_limited(clients, monkeypatch):
         },
     )
     assert response.status_code == 413
+    assert response.json()["error"]["code"] == "FILE_SIZE_LIMIT"
+    assert response.json()["error"]["request_id"] == response.headers["X-Request-ID"]
+    assert response.headers["Cache-Control"] == "no-store"
+    validate(SCHEMAS["ErrorResponse"], response.json())
 
 
 def test_google_state_is_bound_to_initiating_browser(clients, monkeypatch):

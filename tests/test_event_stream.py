@@ -21,6 +21,7 @@ from starlette.requests import ClientDisconnect, Request
 
 from app.api import events
 from app.core.config import Config
+from app.core.contracts import SCHEMAS, validate
 from app.core.exceptions import AppError
 from app.main import create_app
 from app.modules.auth import issue_session, revoke_session
@@ -286,8 +287,14 @@ async def test_http_sse_429는_두_오류코드에_정수_retry_after를_반환�
         assert token_limited.json()["error"]["code"] == "SSE_CONNECTION_LIMIT"
         assert rate_limited.status_code == 429
         assert rate_limited.json()["error"]["code"] == "REQUEST_RATE_LIMIT"
-        for response in (token_limited, rate_limited):
+        for response in (connection_limited, token_limited, rate_limited):
             assert response.headers["retry-after"].isdigit()
+            assert (
+                response.json()["error"]["request_id"]
+                == response.headers["X-Request-ID"]
+            )
+            assert response.headers["Cache-Control"] == "no-store"
+            validate(SCHEMAS["ErrorResponse"], response.json())
     finally:
         for lease_id in lease_ids:
             await admission.release(user_id, lease_id)
@@ -372,6 +379,11 @@ def test_http_redis_연결실패는_sse_unavailable_503_json으로_응답한다(
         assert response.json()["error"]["code"] == "SSE_ADMISSION_UNAVAILABLE"
         assert response.headers["content-type"].startswith("application/json")
         assert "text/event-stream" not in response.headers["content-type"]
+        assert (
+            response.json()["error"]["request_id"] == response.headers["X-Request-ID"]
+        )
+        assert response.headers["Cache-Control"] == "no-store"
+        validate(SCHEMAS["ErrorResponse"], response.json())
     finally:
         engine.dispose()
 
