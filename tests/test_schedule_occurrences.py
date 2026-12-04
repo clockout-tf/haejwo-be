@@ -1,11 +1,13 @@
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
-from threading import Barrier
+from threading import Barrier, Event
+from time import monotonic
 from uuid import uuid4
 
 import pytest
 import sqlalchemy as sa
 
+from app.modules.lifecycle.purge import disable_reference
 from app.modules.workflow import service
 from app.platform.database.schema import metadata
 from app.platform.database.store import UnitOfWork, run_db_transaction
@@ -51,6 +53,60 @@ def occurrences(u, schedule_id):
         u.rows("schedule_occurrences", schedule_id=schedule_id, live=False),
         key=lambda row: row["scheduled_at"],
     )
+
+
+def _pending_template_race(database):
+    with database.begin() as connection:
+        u = UnitOfWork(connection)
+        now = u.timestamp
+        old = u.add(
+            "report_templates", template_key="old", version=1, schema={}, enabled=True
+        )
+        new = u.add(
+            "report_templates", template_key="new", version=1, schema={}, enabled=True
+        )
+        user, schedule, config = make_schedule(
+            u,
+            created=now - timedelta(minutes=2),
+            frequency="daily",
+            zone="UTC",
+            local_time="09:00",
+            defaults={
+                "input_modes": ["direct"],
+                "input_source_ids": [],
+                "template_id": old["id"],
+            },
+        )
+        u.change("schedules", {"id": schedule["id"]}, enabled=False)
+        occurrence = u.add(
+            "schedule_occurrences",
+            schedule_id=schedule["id"],
+            scheduled_at=now - timedelta(minutes=1),
+            timezone="UTC",
+            period_start=now - timedelta(days=1),
+            period_end=now - timedelta(minutes=1),
+            registration_order=1,
+            status="queued",
+            schedule_version=1,
+        )
+    return user, schedule, config, occurrence, old, new
+
+
+def _wait_for_database_lock(database, blocker):
+    deadline = monotonic() + 5
+    while monotonic() < deadline:
+        with database.connect() as connection:
+            blocked = connection.execute(
+                sa.text(
+                    "SELECT EXISTS (SELECT 1 FROM pg_stat_activity "
+                    "WHERE :blocker = ANY(pg_blocking_pids(pid)))"
+                ),
+                {"blocker": blocker},
+            ).scalar_one()
+        if blocked:
+            return
+        Event().wait(0.01)
+    pytest.fail("다른 트랜잭션의 잠금 대기를 확인하지 못했습니다.")
 
 
 @pytest.mark.parametrize(
@@ -259,6 +315,285 @@ def test_대기_회차가_시작될_때_등록_시점의_설정과_기간을_사
         assert run["period_end"] == rows[0]["period_end"]
         assert u.get("schedule_occurrences", rows[0]["id"])["status"] == "started"
         assert u.get("schedule_occurrences", rows[1]["id"])["status"] == "queued"
+
+
+def test_양식재선택은_미실행회차에만적용하고_기간과다른설정을보존한다(database):
+    with database.begin() as connection:
+        u = UnitOfWork(connection)
+        old = u.add(
+            "report_templates", template_key="old", version=1, schema={}, enabled=True
+        )
+        new = u.add(
+            "report_templates", template_key="new", version=1, schema={}, enabled=True
+        )
+        user, schedule, config = make_schedule(
+            u,
+            created=at(2026, 1, 1, 8),
+            frequency="daily",
+            zone="UTC",
+            local_time="09:00",
+            defaults={
+                "input_modes": ["direct"],
+                "input_source_ids": [],
+                "template_id": old["id"],
+            },
+        )
+        u.timestamp = at(2026, 1, 3, 10)
+        service.register_occurrences(u)
+        u.add(
+            "schedule_occurrences",
+            schedule_id=schedule["id"],
+            scheduled_at=at(2026, 1, 4, 9),
+            timezone="UTC",
+            period_start=at(2026, 1, 3, 9),
+            period_end=at(2026, 1, 4, 9),
+            registration_order=100,
+            status="scheduled",
+            schedule_version=1,
+        )
+        before = occurrences(u, schedule["id"])
+        u.change("schedule_occurrences", {"id": before[0]["id"]}, status="started")
+        u.change("schedule_occurrences", {"id": before[1]["id"]}, status="cancelled")
+        service.update_schedule(
+            u,
+            user["id"],
+            {
+                "expected_schedule_version": 1,
+                "config": {
+                    **config,
+                    "defaults": {
+                        **config["defaults"],
+                        "template_id": new["id"],
+                        "input_modes": ["automatic"],
+                    },
+                },
+                "apply_template_to_pending": True,
+            },
+            {"schedule_id": schedule["id"]},
+            {},
+            None,
+        )
+        after = occurrences(u, schedule["id"])
+        assert [row["template_override_id"] for row in after] == [
+            None,
+            None,
+            new["id"],
+            new["id"],
+        ]
+        assert after[2]["template_override_missing"] is False
+        assert (
+            after[2]["period_start"],
+            after[2]["period_end"],
+            after[2]["schedule_version"],
+            after[2]["registration_order"],
+        ) == (
+            before[2]["period_start"],
+            before[2]["period_end"],
+            before[2]["schedule_version"],
+            before[2]["registration_order"],
+        )
+        service.activate_occurrences(
+            u, None, lambda *_: False, lambda *_: None, lambda *_: None
+        )
+        workflow = u.one("workflows", occurrence_id=after[2]["id"])
+        run = u.one("workflow_runs", workflow_id=workflow["id"])
+        assert run["template_id"] == new["id"]
+        assert run["settings_snapshot"]["input_modes"] == ["direct"]
+
+
+def test_사용할수없는양식의_미실행회차에_재선택을안내한다(database):
+    with database.begin() as connection:
+        u = UnitOfWork(connection)
+        template = u.add(
+            "report_templates", template_key="old", version=1, schema={}, enabled=True
+        )
+        user, schedule, _ = make_schedule(
+            u,
+            created=at(2026, 1, 1, 8),
+            frequency="daily",
+            zone="UTC",
+            local_time="09:00",
+            defaults={
+                "input_modes": ["direct"],
+                "input_source_ids": [],
+                "template_id": template["id"],
+            },
+        )
+        u.timestamp = at(2026, 1, 1, 10)
+        service.register_occurrences(u)
+        occurrence = occurrences(u, schedule["id"])[0]
+        assert (
+            service.occurrence_dto(u, occurrence)["template_action_required"] is False
+        )
+        u.change("report_templates", {"id": template["id"]}, enabled=False)
+        assert service.occurrence_dto(u, occurrence)["template_action_required"] is True
+        assert not service.eligible_queued_occurrences(u, user["id"])
+
+
+def test_변경한양식이삭제돼도_이전양식으로자동복구하지않는다(database):
+    with database.begin() as connection:
+        u = UnitOfWork(connection)
+        old = u.add(
+            "report_templates", template_key="old", version=1, schema={}, enabled=True
+        )
+        new = u.add(
+            "report_templates", template_key="new", version=1, schema={}, enabled=True
+        )
+        user, schedule, config = make_schedule(
+            u,
+            created=at(2026, 1, 1, 8),
+            frequency="daily",
+            zone="UTC",
+            local_time="09:00",
+            defaults={
+                "input_modes": ["direct"],
+                "input_source_ids": [],
+                "template_id": old["id"],
+            },
+        )
+        u.timestamp = at(2026, 1, 1, 10)
+        service.register_occurrences(u)
+        occurrence = occurrences(u, schedule["id"])[0]
+        new_config = {
+            **config,
+            "defaults": {**config["defaults"], "template_id": new["id"]},
+        }
+        service.update_schedule(
+            u,
+            user["id"],
+            {
+                "expected_schedule_version": 1,
+                "config": new_config,
+                "apply_template_to_pending": True,
+            },
+            {"schedule_id": schedule["id"]},
+            {},
+            None,
+        )
+        disable_reference(u, "report_templates", new)
+        u.remove("report_templates", id=new["id"])
+        missing = u.get("schedule_occurrences", occurrence["id"])
+        assert missing["template_override_id"] is None
+        assert missing["template_override_missing"] is True
+        assert service.occurrence_dto(u, missing)["template_action_required"] is True
+        assert not service.eligible_queued_occurrences(u, user["id"])
+        service.update_schedule(
+            u,
+            user["id"],
+            {
+                "expected_schedule_version": 2,
+                "config": config,
+                "apply_template_to_pending": True,
+            },
+            {"schedule_id": schedule["id"]},
+            {},
+            None,
+        )
+        restored = u.get("schedule_occurrences", occurrence["id"])
+        assert restored["template_override_id"] == old["id"]
+        assert restored["template_override_missing"] is False
+        assert service.occurrence_dto(u, restored)["template_action_required"] is False
+        assert (
+            service.eligible_queued_occurrences(u, user["id"])[0]["id"]
+            == occurrence["id"]
+        )
+
+
+def test_예약시작이잠금대기중이면_확정된양식변경을다시읽는다(database):
+    user, schedule, config, occurrence, _, new = _pending_template_race(database)
+    started = Event()
+
+    def activate():
+        with database.begin() as connection:
+            u = UnitOfWork(connection)
+            started.set()
+            service.activate_occurrences(
+                u, None, lambda *_: False, lambda *_: None, lambda *_: None
+            )
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        with database.begin() as connection:
+            u = UnitOfWork(connection)
+            u.lock_users(user["id"])
+            blocker = connection.execute(
+                sa.text("SELECT pg_backend_pid()")
+            ).scalar_one()
+            future = pool.submit(activate)
+            assert started.wait(timeout=5)
+            _wait_for_database_lock(database, blocker)
+            service.update_schedule(
+                u,
+                user["id"],
+                {
+                    "expected_schedule_version": 1,
+                    "config": {
+                        **config,
+                        "enabled": False,
+                        "defaults": {**config["defaults"], "template_id": new["id"]},
+                    },
+                    "apply_template_to_pending": True,
+                },
+                {"schedule_id": schedule["id"]},
+                {},
+                None,
+            )
+        future.result(timeout=10)
+    with database.begin() as connection:
+        u = UnitOfWork(connection)
+        work = u.one("workflows", occurrence_id=occurrence["id"])
+        assert work is not None
+        run = u.one("workflow_runs", workflow_id=work["id"])
+        assert run["template_id"] == new["id"]
+        assert run["period_start"] == occurrence["period_start"]
+        assert run["period_end"] == occurrence["period_end"]
+
+
+def test_이미시작한회차는_대기중인일정변경으로바뀌지않는다(database):
+    user, schedule, config, occurrence, old, new = _pending_template_race(database)
+    started = Event()
+
+    def change_schedule():
+        with database.begin() as connection:
+            u = UnitOfWork(connection)
+            started.set()
+            service.update_schedule(
+                u,
+                user["id"],
+                {
+                    "expected_schedule_version": 1,
+                    "config": {
+                        **config,
+                        "enabled": False,
+                        "defaults": {**config["defaults"], "template_id": new["id"]},
+                    },
+                    "apply_template_to_pending": True,
+                },
+                {"schedule_id": schedule["id"]},
+                {},
+                None,
+            )
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        with database.begin() as connection:
+            u = UnitOfWork(connection)
+            service.activate_occurrences(
+                u, None, lambda *_: False, lambda *_: None, lambda *_: None
+            )
+            blocker = connection.execute(
+                sa.text("SELECT pg_backend_pid()")
+            ).scalar_one()
+            future = pool.submit(change_schedule)
+            assert started.wait(timeout=5)
+            _wait_for_database_lock(database, blocker)
+        future.result(timeout=10)
+    with database.begin() as connection:
+        u = UnitOfWork(connection)
+        saved = u.get("schedule_occurrences", occurrence["id"])
+        work = u.one("workflows", occurrence_id=occurrence["id"])
+        run = u.one("workflow_runs", workflow_id=work["id"])
+        assert saved["status"] == "started"
+        assert saved["template_override_id"] is None
+        assert run["template_id"] == old["id"]
 
 
 def test_같은_일정을_두_worker가_동시에_처리해도_회차는_중복되지_않는다(database):

@@ -59,6 +59,18 @@ def replay(
     if op == "updateMyNickname":
         return {"nickname": auth.normalize_nickname(b["nickname"])[0]}
     if (
+        op in {"createMyTemplate", "createMyTemplateVersion", "setMyTemplateEnabled"}
+        and id
+    ):
+        from app.modules.settings.personal_templates import personal_template_response
+
+        return personal_template_response(
+            u,
+            a,
+            id,
+            require_originals=op == "setMyTemplateEnabled" and b.get("enabled") is True,
+        )
+    if (
         op
         in {"startRecording", "putAudioChunk", "finishRecording", "interruptRecording"}
         and id

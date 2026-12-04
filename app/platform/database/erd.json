@@ -592,7 +592,11 @@
         "fk": ["report_templates", "id", "RESTRICT"]
       },
       "asset_role": {"type": "text", "pk": false, "unique": false, "nullable": false},
-      "object_key": {"type": "text", "pk": false, "unique": true, "nullable": false},
+      "object_key": {"type": "text", "pk": false, "unique": false, "nullable": true},
+      "file_ref_id": {
+        "type": "uuid", "pk": false, "unique": true, "nullable": true,
+        "fk": ["file_refs", "id", "RESTRICT"]
+      },
       "filename": {"type": "text", "pk": false, "unique": false, "nullable": false},
       "media_type": {"type": "text", "pk": false, "unique": false, "nullable": false},
       "sha256": {"type": "text", "pk": false, "unique": false, "nullable": false},
@@ -1153,6 +1157,19 @@
       },
       "schedule_version": {
         "type": "bigint",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "template_override_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": true,
+        "fk": ["report_templates", "id", "SET NULL"]
+      },
+      "template_override_missing": {
+        "type": "boolean",
         "pk": false,
         "unique": false,
         "nullable": false

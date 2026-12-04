@@ -43,6 +43,27 @@ def test_기존가입자보존과_문의테이블및제약조건이관(postgres_
                 {"id": user_id},
             )
         command.upgrade(AlembicConfig("alembic.ini"), "0016_support_tickets")
+        with engine.begin() as connection:
+            u = UnitOfWork(connection)
+            ticket = u.add(
+                "support_tickets", owner_id=user_id, type="이관 확인", status="answered"
+            )
+            message = u.add(
+                "support_messages",
+                ticket_id=ticket["id"],
+                author_id=user_id,
+                author_kind="operator",
+                body="기존 답변",
+                expires_at=ticket["expires_at"],
+            )
+            delivery = u.add(
+                "support_email_deliveries",
+                message_id=message["id"],
+                recipient_ciphertext="기존 보호 주소",
+                status="accepted",
+                expires_at=ticket["expires_at"],
+            )
+        command.upgrade(AlembicConfig("alembic.ini"), "head")
         _assert_postgres_constraints_and_indexes(engine)
         with engine.begin() as connection:
             user = UnitOfWork(connection).get("users", user_id)
@@ -50,6 +71,13 @@ def test_기존가입자보존과_문의테이블및제약조건이관(postgres_
                 user_id,
                 "기존 이름",
                 7,
+            )
+            u = UnitOfWork(connection)
+            assert u.get("support_tickets", ticket["id"])["status"] == "answered"
+            assert u.get("support_messages", message["id"])["body"] == "기존 답변"
+            assert (
+                u.get("support_email_deliveries", delivery["id"])["status"]
+                == "accepted"
             )
         assert {
             "support_tickets",

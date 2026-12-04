@@ -123,6 +123,7 @@ def expand(u: UnitOfWork, roots: list) -> dict:
             "audio_chunks",
             "recordings",
             "backup_packages",
+            "report_template_assets",
         }:
             from app.platform.storage.files import file_ref_record
 
@@ -204,7 +205,14 @@ def disable_reference(u: UnitOfWork, table: str, row: dict) -> None:
         release_run_slot(u, rid)
         close_request(u, "input_recovery", rid)
     elif table == "file_refs":
+        from app.modules.settings import disable_personal_templates_for_file_ref
+
+        disable_personal_templates_for_file_ref(u, rid)
         revoke_file_grants(u, rid)
+    elif table == "report_templates":
+        from app.modules.workflow import invalidate_template_overrides
+
+        invalidate_template_overrides(u, rid)
     elif table == "review_requests":
         close_request(u, "review", rid)
         close_request(u, "revision", rid)
@@ -238,6 +246,15 @@ def purge_rows(
     u: UnitOfWork, runtime: Any, selected: dict, *, independent: bool
 ) -> set[str]:
     """삭제 가능한 자식부터 반복 정리. 독립 유효 자식이 있을 때만 최소 행 유지."""
+    # 양식 선택은 사용자 → 양식 순서로 잠근다. 만료 정리도 같은 순서를
+    # 사용해야 양식 참조 FK 검사와 사용자 상태 갱신이 서로 기다리지 않는다.
+    u.lock_users(
+        *(
+            row["owner_id"]
+            for (table, _), row in selected.items()
+            if table == "file_refs" and row["kind"] == "report_template"
+        )
+    )
     affected_blobs = {
         row["blob_id"] for (table, _), row in selected.items() if table == "file_refs"
     }
@@ -270,7 +287,7 @@ def purge_rows(
                 from app.platform.storage.files import queue_object_deletion
 
                 queue_object_deletion(u, row["staged_object_key"])
-            if table == "report_template_assets":
+            if table == "report_template_assets" and row["object_key"]:
                 from app.platform.storage.files import queue_object_deletion
 
                 queue_object_deletion(u, row["object_key"])
@@ -327,10 +344,13 @@ def expire_due(u: UnitOfWork, runtime: Any) -> None:
             for edit in expiring_edit_sessions(u, table, row["id"]):
                 selected[identity(u, "edit_sessions", edit)] = edit
         if table == "file_refs":
+            from app.modules.settings import template_assets_for_file_ref
             from app.platform.storage.files import grants_for_resource
 
             for grant in grants_for_resource(u, "file_ref", row["id"], live=False):
                 selected[identity(u, "resource_grants", grant)] = grant
+            for asset in template_assets_for_file_ref(u, row["id"]):
+                selected[identity(u, "report_template_assets", asset)] = asset
     if selected:
         purge_rows(u, runtime, selected, independent=True)
     from app.modules.settings import expire_absences

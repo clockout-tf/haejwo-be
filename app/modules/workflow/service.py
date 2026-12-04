@@ -13,7 +13,6 @@ from app.modules.settings import (
     schedule_defaults_for_version,
     settings,
     source_for_user,
-    template_by_id,
     template_if_enabled,
     time_value,
     tz,
@@ -606,16 +605,51 @@ def waiting_runs(u: UnitOfWork, owner: str) -> list[dict]:
     )
 
 
-def queued_occurrences(u: UnitOfWork, owner: str) -> list[dict]:
-    ids = {s["id"] for s in u.rows("schedules", owner_id=owner)}
-    return sorted(
-        [
-            o
-            for o in u.rows("schedule_occurrences", status="queued")
-            if o["schedule_id"] in ids
-        ],
-        key=lambda o: (o["scheduled_at"], o["registration_order"]),
-    )
+def _occurrence_defaults(
+    u: UnitOfWork, schedule: dict, occurrence: dict
+) -> dict | None:
+    if occurrence["template_override_missing"]:
+        return None
+    if schedule["schedule_version"] == occurrence["schedule_version"]:
+        defaults = schedule["settings_ref"]
+    else:
+        defaults = schedule_defaults_for_version(
+            u, schedule["owner_id"], schedule["id"], occurrence["schedule_version"]
+        )
+    if defaults is not None and occurrence["template_override_id"] is not None:
+        return {**defaults, "template_id": occurrence["template_override_id"]}
+    return defaults
+
+
+def eligible_queued_occurrences(u: UnitOfWork, owner: str) -> list[dict]:
+    """실행할 수 없는 회차는 보존하되 다른 슬롯 사용을 막지 않는다."""
+    schedules = {s["id"]: s for s in u.rows("schedules", owner_id=owner)}
+    version_defaults = {}
+    available_templates = {}
+    eligible = []
+    for occurrence in u.rows("schedule_occurrences", status="queued"):
+        schedule = schedules.get(occurrence["schedule_id"])
+        if not schedule:
+            continue
+        version = (
+            schedule["id"],
+            occurrence["schedule_version"],
+            occurrence["template_override_id"],
+            occurrence["template_override_missing"],
+        )
+        if version not in version_defaults:
+            version_defaults[version] = _occurrence_defaults(u, schedule, occurrence)
+        defaults = version_defaults[version]
+        if defaults is None:
+            continue
+        template_id = defaults.get("template_id")
+        if template_id not in available_templates:
+            available_templates[template_id] = (
+                template_if_enabled(u, template_id, owner) is not None
+            )
+        if available_templates[template_id]:
+            eligible.append(occurrence)
+    return sorted(eligible, key=lambda o: (o["scheduled_at"], o["registration_order"]))
 
 
 def queue_sequence(u: UnitOfWork) -> int:
@@ -675,7 +709,7 @@ def register_restored_run(
 ) -> dict:
     if editable:
         require(
-            not waiting_runs(u, actor) and not queued_occurrences(u, actor),
+            not waiting_runs(u, actor) and not eligible_queued_occurrences(u, actor),
             "INVALID_STATE",
         )
     run = u.add(
@@ -704,7 +738,7 @@ def next_report_run(
     waiting = bool(
         u.one("active_slots", owner_id=owner)
         or waiting_runs(u, owner)
-        or queued_occurrences(u, owner)
+        or eligible_queued_occurrences(u, owner)
     )
     require(not waiting or allow_wait, "ACTIVE_SLOT_BUSY")
     run = u.add(
@@ -755,9 +789,12 @@ def start(
 ) -> dict:
     user_by_id(u, a, lock=True)
     require(not u.one("active_slots", owner_id=a), "ACTIVE_SLOT_BUSY")
-    require(not waiting_runs(u, a) and not queued_occurrences(u, a), "ACTIVE_SLOT_BUSY")
-    template = template_by_id(u, b["template_id"], a)
-    require(template["enabled"], "RESOURCE_NOT_FOUND", 404)
+    require(
+        not waiting_runs(u, a) and not eligible_queued_occurrences(u, a),
+        "ACTIVE_SLOT_BUSY",
+    )
+    template = template_if_enabled(u, b["template_id"], a)
+    require(template is not None, "RESOURCE_NOT_FOUND", 404)
     for sid in b["source_ids"]:
         source = owned_source(u, a, sid)
         require(
@@ -1007,14 +1044,29 @@ def update_schedule(
         r["schedule_version"] == b["expected_schedule_version"],
         "SCHEDULE_VERSION_CONFLICT",
     )
+    values = schedule_values(u, a, b["config"])
+    selected_template = b["config"]["defaults"].get("template_id")
+    if b.get("apply_template_to_pending", False):
+        require(bool(selected_template), "VALIDATION_ERROR", 422)
     save_schedule_version(u, r)
     register_occurrences(u, owner_id=a)
     u.change(
         "schedules",
         {"id": r["id"]},
         schedule_version=r["schedule_version"] + 1,
-        **schedule_values(u, a, b["config"]),
+        **values,
     )
+    if b.get("apply_template_to_pending", False):
+        for occurrence in u.rows(
+            "schedule_occurrences", schedule_id=r["id"], lock=True
+        ):
+            if occurrence["status"] in {"scheduled", "queued"}:
+                u.change(
+                    "schedule_occurrences",
+                    {"id": occurrence["id"]},
+                    template_override_id=selected_template,
+                    template_override_missing=False,
+                )
     row = u.get("schedules", r["id"])
     save_schedule_version(u, row)
     return schedule_dto(row)
@@ -1028,7 +1080,22 @@ def list_schedules(
 
 def occurrence_dto(u: UnitOfWork, r: dict) -> dict:
     w = u.one("workflows", occurrence_id=r["id"])
-    return dto("Occurrence", r, workflow_id=w["id"] if w else None)
+    needs_template = False
+    if r["status"] in {"scheduled", "queued"}:
+        schedule = u.one("schedules", id=r["schedule_id"])
+        defaults = _occurrence_defaults(u, schedule, r) if schedule else None
+        needs_template = not (
+            defaults
+            and template_if_enabled(
+                u, defaults.get("template_id"), schedule["owner_id"]
+            )
+        )
+    return dto(
+        "Occurrence",
+        r,
+        workflow_id=w["id"] if w else None,
+        template_action_required=needs_template,
+    )
 
 
 def list_occurrences(
@@ -1069,6 +1136,19 @@ def schedule_occurrences_for_schedule(
 ) -> list[dict]:
     """예약 삭제 범위 계산을 위한 연결 회차를 반환한다."""
     return u.rows("schedule_occurrences", schedule_id=schedule_id, live=live)
+
+
+def invalidate_template_overrides(u: UnitOfWork, template_id: str) -> None:
+    """삭제될 양식의 대기 회차가 이전 양식으로 되돌아가지 않도록 표시한다."""
+    for occurrence in u.rows(
+        "schedule_occurrences", template_override_id=template_id, live=False, lock=True
+    ):
+        if occurrence["status"] in {"scheduled", "queued"}:
+            u.change(
+                "schedule_occurrences",
+                {"id": occurrence["id"]},
+                template_override_missing=True,
+            )
 
 
 def register_occurrences(u: UnitOfWork, *, owner_id: str | None = None) -> None:
@@ -1191,14 +1271,13 @@ def activate_occurrences(
             continue
         a = s["owner_id"]
         user_by_id(u, a, lock=True)
-        if s["schedule_version"] != o["schedule_version"]:
-            defaults = schedule_defaults_for_version(
-                u, a, s["id"], o["schedule_version"]
-            )
-            if defaults is None:
-                continue
-        else:
-            defaults = s["settings_ref"]
+        s = u.one("schedules", id=o["schedule_id"], lock=True)
+        o = u.one("schedule_occurrences", id=o["id"], lock=True)
+        if not s or not o or o["status"] != "queued":
+            continue
+        defaults = _occurrence_defaults(u, s, o)
+        if defaults is None:
+            continue
         if u.one("active_slots", owner_id=a):
             continue
         waiting = waiting_runs(u, a)
@@ -1273,7 +1352,7 @@ def activate_occurrences(
         u.rows("workflow_runs", status="waiting_slot"),
         key=lambda r: (r["queue_at"], r["queue_order"]),
     ):
-        queued = queued_occurrences(u, run["owner_id"])
+        queued = eligible_queued_occurrences(u, run["owner_id"])
         if queued and (queued[0]["scheduled_at"], queued[0]["registration_order"]) < (
             run["queue_at"],
             run["queue_order"],

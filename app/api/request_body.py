@@ -54,11 +54,15 @@ async def read_request_body(request: Request, operation: dict[str, Any]) -> Any:
             require(len(buf) <= MAX_FILE_BYTES, "FILE_SIZE_LIMIT", 413)
         return bytes(buf)
     elif "multipart/form-data" in content:
+        template_upload = operation.get("operationId") in {
+            "createMyTemplate",
+            "createMyTemplateVersion",
+        }
         try:
             form = await MultiPartParser(
                 request.headers,
                 bounded_stream(request, MAX_MULTIPART_BYTES, multipart=True),
-                max_files=1,
+                max_files=2 if template_upload else 1,
                 max_fields=20,
             ).parse()
         except MultipartLimit:
@@ -67,6 +71,23 @@ async def read_request_body(request: Request, operation: dict[str, Any]) -> Any:
             raise AppError("VALIDATION_ERROR", 400) from None
         try:
             body = dict(form)
+            if template_upload:
+                require(
+                    set(body) == {"metadata", "markdown", "docx"}
+                    and all(len(form.getlist(key)) == 1 for key in body)
+                    and isinstance(body["metadata"], str)
+                    and all(hasattr(body[key], "read") for key in ("markdown", "docx")),
+                    "VALIDATION_ERROR",
+                    422,
+                )
+                validate(
+                    content["multipart/form-data"]["schema"],
+                    {**body, "markdown": "binary", "docx": "binary"},
+                )
+                for key in ("markdown", "docx"):
+                    body[key] = await body[key].read(MAX_FILE_BYTES + 1)
+                    require(len(body[key]) <= MAX_FILE_BYTES, "FILE_SIZE_LIMIT", 413)
+                return body
             for key in ("seq", "offset_ms", "duration_ms"):
                 try:
                     body[key] = int(body[key])

@@ -30,7 +30,6 @@ from app.modules.settings.service import (
     source_for_user,
     source_integration,
     sources_for_user,
-    template_by_id,
     template_if_enabled,
     time_value,
     tz,
@@ -39,7 +38,10 @@ from app.modules.settings.service import (
     verify_connection,
 )
 from app.modules.settings.template_assets import (
+    disable_personal_templates_for_file_ref,
     template_asset_snapshot,
+    template_assets_for_file_ref,
+    template_by_id,
     verify_template_assets,
 )
 from app.modules.settings.template_definition import (
@@ -65,6 +67,7 @@ __all__ = [
     "device_for_user",
     "is_pc_source",
     "disable_integration_channels",
+    "disable_personal_templates_for_file_ref",
     "enabled_channel_destination",
     "enabled_channel_destinations",
     "enabled_templates",
@@ -83,6 +86,7 @@ __all__ = [
     "settings",
     "time_value",
     "template_asset_snapshot",
+    "template_assets_for_file_ref",
     "template_if_enabled",
     "template_writing_guide",
     "template_by_id",

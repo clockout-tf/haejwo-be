@@ -17,11 +17,12 @@ from app.modules.settings import service as settings
 from app.modules.settings.service import (
     initialize,
 )
+from app.modules.settings.template_assets import TEMPLATE_ASSETS
 from app.modules.settings.templates import read_template_asset, register_template
 from app.modules.workflow import service as workflow
 from app.platform.database.schema import metadata
 from app.platform.database.store import UnitOfWork, create_engine
-from app.platform.storage.files import LocalStorage
+from app.platform.storage.files import LocalStorage, create_ref
 from tests.fixtures.template_assets import mapped_schema, template_docx
 
 
@@ -54,9 +55,10 @@ def _add_template(
 
 
 def test_양식목록_상세조회와_즉시실행은_공용또는_소유자양식만허용한다(
-    postgres_database_url,
+    postgres_database_url, tmp_path
 ):
     engine = create_engine(postgres_database_url)
+    storage = LocalStorage(tmp_path)
     metadata.create_all(engine)
     try:
         with engine.begin() as connection:
@@ -66,6 +68,28 @@ def test_양식목록_상세조회와_즉시실행은_공용또는_소유자양�
             public = _add_template(u, "weekly_report")
             private = _add_template(u, "weekly_report", owner_id=owner)
             other_private = _add_template(u, "weekly_report", owner_id=other)
+            for role, content in (("markdown", b"guide"), ("docx", template_docx())):
+                filename, media_type = TEMPLATE_ASSETS[role]
+                ref = create_ref(
+                    u,
+                    storage,
+                    owner,
+                    "report_template",
+                    private["id"],
+                    filename,
+                    media_type,
+                    content,
+                )
+                u.add(
+                    "report_template_assets",
+                    template_id=private["id"],
+                    asset_role=role,
+                    file_ref_id=ref["id"],
+                    filename=filename,
+                    media_type=media_type,
+                    sha256=hashlib.sha256(content).hexdigest(),
+                    size_bytes=len(content),
+                )
 
             mapping = {"layout": "private-template-layout"}
             u.change(
@@ -284,7 +308,15 @@ def test_0014는_기존공용양식의_ID와버전을_유지하고_자산행은_
         migrated = u.get("report_templates", legacy["id"])
         assert migrated["owner_id"] is None
         assert migrated["version"] == legacy["version"]
-        assert u.rows("report_template_assets", template_id=legacy["id"]) == []
+        assert (
+            connection.execute(
+                sa.text(
+                    "SELECT count(*) FROM report_template_assets WHERE template_id = :id"
+                ),
+                {"id": legacy["id"]},
+            ).scalar_one()
+            == 0
+        )
         indexes = {
             index["name"]
             for index in sa.inspect(connection).get_indexes("report_templates")
@@ -454,13 +486,21 @@ def test_원본키충돌은_기존바이트를_유지하고_소유자외_읽기�
             other = _add_user(u)
             private = _add_template(u, "user_private_report", owner_id=owner)
             data = b"owner only"
-            key = "private-template.md"
-            storage.put_if_absent(key, data)
+            ref = create_ref(
+                u,
+                storage,
+                owner,
+                "report_template",
+                private["id"],
+                "template.md",
+                "text/markdown",
+                data,
+            )
             u.add(
                 "report_template_assets",
                 template_id=private["id"],
                 asset_role="markdown",
-                object_key=key,
+                file_ref_id=ref["id"],
                 filename="template.md",
                 media_type="text/markdown",
                 sha256=hashlib.sha256(data).hexdigest(),
