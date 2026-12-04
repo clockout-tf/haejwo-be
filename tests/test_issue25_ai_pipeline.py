@@ -2,7 +2,8 @@
 
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
-from threading import Barrier
+from threading import Barrier, Event
+from time import monotonic
 from types import SimpleNamespace
 from uuid import UUID, uuid4
 
@@ -699,6 +700,108 @@ def test_종료된_불명확_작업이_있어도_동시_ai_실행권은_하나�
             "running",
         ]
         assert u.get("jobs", old_job["id"])["status"] == "unknown"
+
+
+def test_실행권_잠금_대기_후_시각으로_생성하고_검수를_진행한다(ai_case):
+    from app.modules.workflow.jobs import claim_job, fail_job
+    from app.modules.workflow.service import end_run, record_external_effect_start
+    from app.workers.engine import _execute_claimed
+
+    runtime, (old_run_id, owner_id) = ai_case
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        old_job_id = u.one("jobs", run_id=old_run_id, kind="generate_report")["id"]
+    old_claim = claim(runtime, old_job_id, "old-worker")
+    new_run_id, _ = _prepared_run(runtime)
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        new_job_id = u.one("jobs", run_id=new_run_id, kind="generate_report")["id"]
+
+    ready = Event()
+    started = []
+
+    def claim_after_wait():
+        with runtime.engine.begin() as connection:
+            u = UnitOfWork(connection)
+            started.append(u.timestamp)
+            ready.set()
+            return claim_job(u, new_job_id, "new-worker")
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        with runtime.engine.begin() as connection:
+            u = UnitOfWork(connection)
+            u.lock_users(owner_id)
+            future = pool.submit(claim_after_wait)
+            assert ready.wait(5)
+            u.timestamp = u.clock()
+            record_external_effect_start(u, old_claim["attempt_id"])
+            fail_job(
+                u,
+                old_claim,
+                AppError("RESULT_UNKNOWN", 409, external_result="unknown"),
+                use_test_adapters=False,
+            )
+            end_run(u, owner_id, {}, {"run_id": old_run_id}, {}, runtime)
+            unknown_since = u.get("jobs", old_job_id)["unknown_since"]
+            assert started[0] < unknown_since
+        new_claim = future.result(timeout=10)
+
+    assert new_claim is not None
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        attempt = u.get("job_attempts", new_claim["attempt_id"])
+        assert attempt["started_at"] >= unknown_since
+    assert _execute_claimed(runtime, new_claim, monotonic()) is True
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        revision = u.one("report_revisions", run_id=new_run_id)
+        check_id = u.one("jobs", target_id=revision["id"], kind="check_report")["id"]
+    assert execute(runtime, check_id) is True
+
+
+def test_ai_실행_중_업무_종료_뒤_늦은_실패가_종료상태를_유지한다(ai_case, monkeypatch):
+    from app.modules.workflow.service import end_run
+
+    runtime, (old_run_id, owner_id) = ai_case
+    provider = runtime.adapters.llm
+    original_call = provider._call
+    started, release = Event(), Event()
+
+    def fail_after_end(*args, **kwargs):
+        started.set()
+        assert release.wait(10)
+        raise TimeoutError("fixture response lost")
+
+    monkeypatch.setattr(provider, "_call", fail_after_end)
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        old_job_id = u.one("jobs", run_id=old_run_id, kind="generate_report")["id"]
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        future = pool.submit(execute, runtime, old_job_id)
+        try:
+            assert started.wait(5)
+            with runtime.engine.begin() as connection:
+                u = UnitOfWork(connection)
+                end_run(u, owner_id, {}, {"run_id": old_run_id}, {}, runtime)
+        finally:
+            release.set()
+        assert future.result(timeout=10) is False
+    monkeypatch.setattr(provider, "_call", original_call)
+
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        assert u.get("workflow_runs", old_run_id)["status"] == "ended"
+        assert u.get("jobs", old_job_id)["status"] == "unknown"
+        assert u.one("job_attempts", job_id=old_job_id)["usage_state"] == "unknown"
+    new_run_id, _ = _prepared_run(runtime)
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        new_job_id = u.one("jobs", run_id=new_run_id, kind="generate_report")["id"]
+    assert execute(runtime, new_job_id) is True
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        assert u.get("workflow_runs", old_run_id)["status"] == "ended"
+        assert u.get("jobs", old_job_id)["status"] == "unknown"
 
 
 @pytest.mark.parametrize(

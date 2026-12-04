@@ -224,8 +224,15 @@ def claim_job(u: UnitOfWork, job_id: str, worker: str) -> dict | None:
     j = u.one("jobs", id=job_id)
     if not j:
         return None
-    owner = user_if_exists(u, j["owner_id"], lock=True)
+    owner_id = j["owner_id"]
+    owner = user_if_exists(u, owner_id, lock=True)
     j = u.one("jobs", id=job_id, lock=True)
+    # 사용자나 작업 잠금을 기다린 시간은 실행권의 시작 시각이 아니다.
+    u.timestamp = u.clock()
+    if not j or j["owner_id"] != owner_id:
+        return None
+    owner = user_if_exists(u, owner_id) if owner else None
+    j = u.one("jobs", id=job_id)
     if (
         not j
         or j["status"] not in {"pending", "retry_wait"}
@@ -449,7 +456,9 @@ def record_send_start(u: UnitOfWork, attempt_id: str, members: dict) -> None:
 
 def block_job_run(u: UnitOfWork, run_id: str, stage: str) -> None:
     require(stage in {"input_collection", "generation", "check"})
-    u.change("workflow_runs", {"id": run_id}, status="blocked", blocked_stage=stage)
+    run = u.one("workflow_runs", id=run_id, lock=True)
+    if run and run["status"] != "ended":
+        u.change("workflow_runs", {"id": run_id}, status="blocked", blocked_stage=stage)
 
 
 def schedule_reconciliation(
