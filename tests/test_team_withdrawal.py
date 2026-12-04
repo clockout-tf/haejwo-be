@@ -782,9 +782,34 @@ def test_개인_탈퇴_정리_실패가_팀_삭제를_막지_않는다(database,
 
 
 def test_팀_백업은_팀_정보만_담고_감사_기록을_남긴다(database):
+    from app.modules.transcription.service import create_dict
+
     with database.begin() as conn:
         u = UnitOfWork(conn)
         user, org = add_user(u, admin=True)
+        other_user, other_org = add_user(u, admin=True)
+        u.add(
+            "org_memberships",
+            org_id=org["id"],
+            user_id=other_user["id"],
+            is_admin=False,
+            active=True,
+        )
+        private_document = u.add(
+            "documents", owner_id=other_user["id"], title="개인 문서", tracked=False
+        )
+        for owner, team, scope in (
+            (user, org, "백업 대상 단어집"),
+            (other_user, other_org, "다른 팀 단어집"),
+        ):
+            create_dict(
+                u,
+                owner["id"],
+                {"expected_version_id": None, "scope": scope, "entries": []},
+                {"org_id": team["id"]},
+                {},
+                None,
+            )
         preview = deletion.preview(
             u,
             user["id"],
@@ -796,15 +821,30 @@ def test_팀_백업은_팀_정보만_담고_감사_기록을_남긴다(database)
         response = deletion.export_team_backup(
             u,
             user["id"],
-            {"impact_digest": preview["impact_digest"], "expected_revision": 1},
+            {"impact_digest": preview["impact_digest"], "expected_revision": 2},
             {"deletion_id": preview["id"], "org_id": org["id"]},
             {},
             None,
         )
         with ZipFile(BytesIO(response.body)) as archive:
-            team = json.loads(archive.read("team.json"))
+            assert archive.namelist() == ["team.json"]
+            team_json = archive.read("team.json").decode()
+            team = json.loads(team_json)
             assert team["id"] == org["id"]
-            assert "email" not in archive.read("team.json").decode()
+            assert team["active_member_count"] == 2
+            assert team["active_admin_count"] == 1
+            assert [item["scope"] for item in team["dictionaries"]] == [
+                "백업 대상 단어집"
+            ]
+            for private_value in (
+                user["email"],
+                other_user["email"],
+                other_user["id"],
+                private_document["id"],
+                private_document["title"],
+                "다른 팀 단어집",
+            ):
+                assert private_value not in team_json
         assert response.headers["cache-control"] == "no-store"
         audit = u.one(
             "service_operator_audit_events",
