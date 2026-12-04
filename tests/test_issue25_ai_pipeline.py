@@ -1,7 +1,7 @@
 """PostgreSQL 회귀: 준비된 입력에서 분리된 AI 생성·검수 및 비용 가드."""
 
 from datetime import timedelta
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from botocore.exceptions import ClientError, EndpointConnectionError
@@ -14,6 +14,7 @@ from app.core.exceptions import AppError, rate_limit_error
 from app.main import create_app
 from app.modules.auth.service import csrf, issue_session
 from app.modules.report import AIResponse, JsonObject, Source
+from app.platform import openai_report
 from app.platform.database.schema import metadata
 from app.platform.database.store import UnitOfWork
 from app.platform.openai_report import OpenAIReportAdapter
@@ -434,6 +435,63 @@ def test_worker는_생성과_검수의_비용_계약만으로_예약하고_완�
             u.one("report_checks", revision_id=revision["id"])["status"] == "succeeded"
         )
         assert u.one("job_attempts", job_id=check_id)["reserved_cost_microusd"] > 0
+
+
+@pytest.mark.parametrize(
+    "keys",
+    [
+        [""],
+        ["", "  ", "existing", "existing", "other"],
+        ["", "00000000-0000-0000-0000-000000000001"],
+    ],
+)
+def test_ai_후속업무_빈키와_중복키는_고유키로_저장하고_검수한다(
+    ai_case, monkeypatch, keys
+):
+    runtime, (run_id, _) = ai_case
+    provider = runtime.adapters.llm
+    original_call = provider._call
+    if keys[-1] == "00000000-0000-0000-0000-000000000001":
+        identifiers = iter(
+            [UUID(int=1), UUID(int=2)]
+        )  # 첫 서버 식별자는 이후 후보와 충돌한다.
+        monkeypatch.setattr(openai_report, "uuid4", lambda: next(identifiers))
+
+    def call_with_keys(*args, **kwargs):
+        response = original_call(*args, **kwargs)
+        if kwargs.get("budget_role") == "generation":
+            example = response.value["followups"][0]
+            response.value["followups"] = [
+                {**example, "action_key": key} for key in keys
+            ]
+        return response
+
+    monkeypatch.setattr(provider, "_call", call_with_keys)
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        generation_id = u.one("jobs", run_id=run_id, kind="generate_report")["id"]
+
+    assert execute(runtime, generation_id) is True
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        revision = u.one("report_revisions", run_id=run_id)
+        saved = [item["action_key"] for item in revision["body"]["followups"]]
+        assert len(saved) == len(keys)
+        assert all(key.strip() for key in saved)
+        assert len(set(saved)) == len(saved)
+        for index, key in enumerate(keys):
+            if key.strip() and key not in keys[:index]:
+                assert saved[index] == key
+        check_id = u.one("jobs", target_id=revision["id"], kind="check_report")["id"]
+
+    assert execute(runtime, check_id) is True
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        assert (
+            u.one("report_checks", revision_id=revision["id"])["status"] == "succeeded"
+        )
+        stored = u.get("report_revisions", revision["id"])["body"]["followups"]
+        assert [item["action_key"] for item in stored] == saved
 
 
 def test_postgresql_준비된_입력으로_초안과_별도_검수를_저장하고_unknown_비용을_유지한다(
