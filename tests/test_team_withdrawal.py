@@ -1073,6 +1073,8 @@ def test_http_탈퇴_미리보기와_팀_백업이_실제_계약을_따른다(da
     )
     assert conflict.status_code == 409
     assert conflict.json()["error"]["code"] == "DELETE_IMPACT_CHANGED"
+    assert conflict.json()["error"]["request_id"] == conflict.headers["X-Request-ID"]
+    assert conflict.headers["Cache-Control"] == "no-store"
     validate(SCHEMAS["ErrorResponse"], conflict.json())
     confirmed = client.post(
         f"/api/v1/deletions/{data['id']}/confirm",

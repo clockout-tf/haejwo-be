@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 from app import main as app_main
 from app.bootstrap import Runtime
 from app.core.config import Config
+from app.core.contracts import SCHEMAS, validate
 from app.core.surface import ApiSurface
 from app.main import create_app
 from app.modules.auth.service import csrf, issue_session
@@ -218,6 +219,9 @@ def test_서비스_관리자만_팀을_조회하고_일반_사용자의_거부�
 
     assert denied.status_code == 403
     assert denied.json()["error"]["code"] == "ACCESS_DENIED"
+    assert denied.json()["error"]["request_id"] == denied.headers["X-Request-ID"]
+    assert denied.headers["Cache-Control"] == "no-store"
+    validate(SCHEMAS["ErrorResponse"], denied.json())
     with runtime.engine.begin() as connection:
         events = UnitOfWork(connection).rows(
             "service_operator_audit_events",
@@ -753,6 +757,10 @@ def test_감사기록을저장하지못하면_팀생성도롤백한다(ops_case,
     )
 
     assert response.status_code == 500
+    assert response.json()["error"]["code"] == "INTERNAL_ERROR"
+    assert response.json()["error"]["request_id"] == response.headers["X-Request-ID"]
+    assert response.headers["Cache-Control"] == "no-store"
+    validate(SCHEMAS["ErrorResponse"], response.json())
     with runtime.engine.begin() as connection:
         u = UnitOfWork(connection)
         assert not [
