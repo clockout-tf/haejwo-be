@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from dataclasses import replace
 from typing import TYPE_CHECKING
+from uuid import uuid4
 
 from app.core.ai_budget import AIConfig, PricingSnapshot, estimate_request
 from app.core.deadlines import http_timeout
@@ -29,6 +30,27 @@ def strict_object(properties: JsonObject) -> JsonObject:
         "required": list(properties),
         "additionalProperties": False,
     }
+
+
+def normalize_generated_followup_keys(followups: list[JsonObject]) -> None:
+    """생성된 후보의 빈 식별자와 중복 식별자만 서버에서 보완한다."""
+    existing = {
+        key
+        for item in followups
+        if isinstance(key := item["action_key"], str) and key.strip()
+    }
+    used: set[str] = set()
+    for item in followups:
+        key = item["action_key"]
+        if not isinstance(key, str):
+            continue
+        if not key.strip() or key in used:
+            key = str(uuid4())
+            while key in existing:
+                key = str(uuid4())
+            item["action_key"] = key
+            existing.add(key)
+        used.add(key)
 
 
 class OpenAIReportAdapter(ReportGenerator, ReportInspector):
@@ -216,6 +238,7 @@ class OpenAIReportAdapter(ReportGenerator, ReportInspector):
                     for f in body["followups"]
                 ],
             }
+            normalize_generated_followup_keys(body["followups"])
             allowed = {
                 (row["kind"], row["version_id"], row["locator"])
                 for row in args[1]["sources"]
