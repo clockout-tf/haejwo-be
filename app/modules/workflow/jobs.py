@@ -275,7 +275,12 @@ def fail_job(
         return
     info = error.info
     unknown = info["external_result"] == "unknown"
-    retry = info["retryable"] and not unknown and row["attempt_count"] < 3
+    retry = (
+        info["retryable"]
+        and error.auto_retry
+        and not unknown
+        and row["attempt_count"] < 3
+    )
     status = (
         "unknown"
         if unknown
