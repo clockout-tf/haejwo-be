@@ -42,7 +42,7 @@ def test_최신_api_계약의_서비스_운영_경로를_모두_구현한다():
         if "operationId" in operation
     }
 
-    assert spec["info"]["version"] == "1.13.0"
+    assert spec["info"]["version"] == "1.13.1"
     assert (
         "getOpsUserAiUsage"
         == CONTRACT["paths"]["/ops/users/{user_id}/ai-usage"]["get"]["operationId"]
