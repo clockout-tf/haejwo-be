@@ -1,0 +1,65 @@
+"""확인 기록 정정과 알림 제외의 HTTP 계약을 검증한다."""
+
+from app.platform.database.store import UnitOfWork
+from tests.api_contract_checks import assert_error, assert_success
+from tests.test_reminder_confirmation_policy import request_for
+
+pytest_plugins = ("tests.test_team_absence_api",)
+
+
+def test_확인_정정은_본인이_요청하고_팀_관리자만_처리한다(team_absence_case):
+    runtime, ids, request = team_absence_case
+    with runtime.engine.begin() as connection:
+        record, confirmation = request_for(UnitOfWork(connection), ids["author"])
+
+    path = f"/api/v1/requests/{record['id']}"
+    result = assert_success(
+        "/requests/{request_id}", "get", request("author", "GET", path)
+    )
+    assert result["id"] == record["id"]
+    assert_error(request("outsider", "GET", path), 404, "RESOURCE_NOT_FOUND")
+
+    correction_path = f"/api/v1/confirmations/{confirmation['id']}/correction-requests"
+    submitted = request(
+        "author", "POST", correction_path, json={"reason": "확인할 수 없었습니다"}
+    )
+    correction = assert_success(
+        "/confirmations/{confirmation_id}/correction-requests", "post", submitted, 202
+    )
+    assert correction["status"] == "pending"
+
+    base = f"/api/v1/admin/organizations/{ids['org']}"
+    list_route = "/admin/organizations/{org_id}/confirmations"
+    listing = assert_success(
+        list_route, "get", request("admin", "GET", base + "/confirmations")
+    )
+    assert confirmation["id"] in {item["id"] for item in listing["items"]}
+    decision_path = base + f"/confirmations/{confirmation['id']}/decisions"
+    decision = {"classification": "excluded", "reason": "접근 오류 확인"}
+    assert_error(
+        request("author", "POST", decision_path, json=decision),
+        404,
+        "RESOURCE_NOT_FOUND",
+    )
+    corrected = assert_success(
+        list_route + "/{confirmation_id}/decisions",
+        "post",
+        request("admin", "POST", decision_path, json=decision),
+    )
+    assert corrected["classification"] == "excluded"
+    with runtime.engine.begin() as connection:
+        unit_of_work = UnitOfWork(connection)
+        assert (
+            unit_of_work.get("confirmation_corrections", correction["id"])["status"]
+            == "resolved"
+        )
+        assert unit_of_work.get("requests", record["id"])["status"] == "open"
+
+    exclusion = {"user_id": ids["author"], "excluded": True, "reason": "테스트"}
+    denied = request("outsider", "POST", base + "/alert-exclusions", json=exclusion)
+    assert_error(denied, 404, "RESOURCE_NOT_FOUND")
+    changed = request("admin", "POST", base + "/alert-exclusions", json=exclusion)
+    assert_success("/admin/organizations/{org_id}/alert-exclusions", "post", changed)
+    with runtime.engine.begin() as connection:
+        settings = UnitOfWork(connection).one("user_settings", user_id=ids["author"])
+        assert settings["all_alerts_excluded"] is True

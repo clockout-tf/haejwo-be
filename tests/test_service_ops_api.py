@@ -19,6 +19,7 @@ from app.modules.service_ops import service as service_ops
 from app.platform.database.schema import metadata
 from app.platform.database.store import UnitOfWork
 from scripts.manage_service_operator import change_grant
+from tests.api_contract_checks import assert_success
 
 
 @pytest.fixture
@@ -313,6 +314,10 @@ def test_팀_변경은_revision을_확인하고_동시_요청_중_하나만_반�
     )
     assert replayed.status_code == 201
     assert replayed.json()["data"]["id"] == team["id"]
+
+    members = client.get(f"/api/v1/ops/teams/{team['id']}/members")
+    page = assert_success("/ops/teams/{org_id}/members", "get", members)
+    assert {member["user_id"] for member in page["items"]} == {ids["one"]}
 
     def add_member(user_id):
         return client.put(

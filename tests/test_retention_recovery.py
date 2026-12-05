@@ -13,7 +13,7 @@ from fastapi.testclient import TestClient
 from app.core.config import Config
 from app.core.exceptions import AppError
 from app.main import create_app
-from app.modules.auth.service import issue_session
+from app.modules.auth.service import csrf, issue_session
 from app.modules.delivery import service as delivery
 from app.modules.document.service import download
 from app.modules.report.service import audience, revision_access
@@ -29,6 +29,7 @@ from app.platform.storage.files import (
     ref_snapshot,
 )
 from app.workers.engine import execute, recover
+from tests.api_contract_checks import assert_success
 from tests.fixtures.adapters import TestAdapters as _Adapters
 from tests.fixtures.adapters import TestDocumentIndex as _DocumentIndex
 
@@ -644,6 +645,25 @@ def test_첨부_만료후_수신자는_보고서만_조회하고_대기중_발�
     assert [item["id"] for item in before.json()["data"]["permitted_attachments"]] == [
         attachment["id"]
     ]
+    headers = {
+        "Origin": runtime.config.origin,
+        "X-CSRF-Token": csrf(runtime.config.session_secret, token),
+        "Idempotency-Key": str(uuid4()),
+    }
+    view = client.post(
+        f"/api/v1/received-reports/{recipient['id']}/view", json={}, headers=headers
+    )
+    receipt = assert_success("/received-reports/{recipient_id}/view", "post", view)
+    assert receipt["viewed_at"] is not None
+    assert receipt["confirmed_at"] is None
+    headers["Idempotency-Key"] = str(uuid4())
+    confirmation = client.post(
+        f"/api/v1/received-reports/{recipient['id']}/confirm", json={}, headers=headers
+    )
+    receipt = assert_success(
+        "/received-reports/{recipient_id}/confirm", "post", confirmation
+    )
+    assert receipt["confirmed_at"] is not None
     before_download = client.get(f"/api/v1/files/{attachment['id']}")
     assert before_download.status_code == 200
     assert before_download.content == attachment_bytes
