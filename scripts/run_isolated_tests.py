@@ -7,7 +7,7 @@ import subprocess
 from pathlib import Path
 
 
-def main(*, search_only: bool = False) -> int:
+def main(*, search_only: bool = False, test_paths: list[str] | None = None) -> int:
     root = Path(__file__).resolve().parent.parent
     allowed = (
         "PATH",
@@ -29,9 +29,9 @@ def main(*, search_only: bool = False) -> int:
         "/dev/null",
         "-f",
         str(root / "compose.tests.yaml"),
-        "-f",
-        str(root / "compose.search-tests.yaml"),
     ]
+    if not test_paths or "tests/document_search_regression.py" in test_paths:
+        command += ["-f", str(root / "compose.search-tests.yaml")]
     test_args = [
         "up",
         "--build",
@@ -53,6 +53,21 @@ def main(*, search_only: bool = False) -> int:
             "-p",
             "no:cacheprovider",
             "tests/document_search_regression.py",
+        ]
+    elif test_paths:
+        test_args = [
+            "run",
+            "--build",
+            "--rm",
+            "tests",
+            "python",
+            "-m",
+            "pytest",
+            "-q",
+            "-rs",
+            "-p",
+            "no:cacheprovider",
+            *test_paths,
         ]
     status = 1
     try:
