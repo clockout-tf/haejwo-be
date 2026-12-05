@@ -41,6 +41,7 @@ from app.use_cases import (
 )
 from app.use_cases.review_flow import commit_edit
 from app.workers.engine import execute
+from tests.api_contract_checks import assert_success
 from tests.fixtures.pdf_fonts import nanum_font_paths
 from tests.fixtures.template_assets import seed_template_assets
 
@@ -687,6 +688,15 @@ def test_승인_http는_고정_pdf를_한_번만_자동_전달한다(review_http
     data = attachment.get_payload(decode=True)
     assert sha256(data).hexdigest() == delivered_pdf["frozen_sha256"]
     assert len(data) == delivered_pdf["frozen_size"]
+    with runtime.engine.begin() as connection:
+        owner = issue_session(UnitOfWork(connection), seeded["owner_id"])
+    app = create_app(runtime.config)
+    app.state.runtime = runtime
+    with TestClient(app) as client:
+        client.cookies.set("haejwo_session", owner)
+        status = client.get(f"/api/v1/approvals/{approval['id']}/delivery")
+        result = assert_success("/approvals/{approval_id}/delivery", "get", status)
+        assert result["aggregate_status"] == "accepted"
 
 
 def test_원본이_없는_기존_양식은_정식_본문을_보존하고_신규_출력을_거절한다(

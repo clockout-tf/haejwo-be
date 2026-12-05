@@ -1,5 +1,8 @@
 """확인 기록 정정과 알림 제외의 HTTP 계약을 검증한다."""
 
+from uuid import uuid4
+
+from app.modules.reminder import service as reminder
 from app.platform.database.store import UnitOfWork
 from tests.api_contract_checks import assert_error, assert_success
 from tests.test_reminder_confirmation_policy import request_for
@@ -63,3 +66,44 @@ def test_확인_정정은_본인이_요청하고_팀_관리자만_처리한다(t
     with runtime.engine.begin() as connection:
         settings = UnitOfWork(connection).one("user_settings", user_id=ids["author"])
         assert settings["all_alerts_excluded"] is True
+
+
+def test_일반_확인과_삭제_안내_확인은_각각_정해진_상태만_변경한다(team_absence_case):
+    runtime, ids, request = team_absence_case
+    with runtime.engine.begin() as connection:
+        unit_of_work = UnitOfWork(connection)
+        regular, _ = request_for(unit_of_work, ids["author"])
+        warning = reminder.create_request(
+            unit_of_work,
+            ids["author"],
+            None,
+            "deletion_warning",
+            str(uuid4()),
+            warning="pdf",
+        )
+    regular_path = f"/api/v1/requests/{regular['id']}/acknowledge"
+    assert_error(
+        request("outsider", "POST", regular_path, json={}), 404, "RESOURCE_NOT_FOUND"
+    )
+    confirmed = request("author", "POST", regular_path, json={})
+    assert (
+        assert_success("/requests/{request_id}/acknowledge", "post", confirmed)[
+            "classification"
+        ]
+        == "confirmed"
+    )
+    warning_path = f"/api/v1/requests/{warning['id']}/acknowledge-deletion"
+    confirmed = request("author", "POST", warning_path, json={})
+    assert (
+        assert_success(
+            "/requests/{request_id}/acknowledge-deletion", "post", confirmed
+        )["status"]
+        == "completed"
+    )
+    with runtime.engine.begin() as connection:
+        unit_of_work = UnitOfWork(connection)
+        assert unit_of_work.get("requests", regular["id"])["status"] == "open"
+        assert (
+            unit_of_work.get("requests", warning["id"])["close_reason"]
+            == "deletion_acknowledged"
+        )

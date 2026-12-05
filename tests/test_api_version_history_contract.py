@@ -72,6 +72,19 @@ def test_버전_비교와_복원은_소유자에게만_허용되고_승인본을
             )
             assert_error(stale, 409, "REVISION_CONFLICT")
 
+        track_path = f"/api/v1/documents/{case['doc_id']}/tracking"
+        client.cookies.set("haejwo_session", outsider)
+        denied = client.patch(
+            track_path, json={"tracked": False}, headers=headers(outsider)
+        )
+        assert_error(denied, 404, "RESOURCE_NOT_FOUND")
+        client.cookies.set("haejwo_session", owner)
+        stopped = client.patch(
+            track_path, json={"tracked": False}, headers=headers(owner)
+        )
+        result = assert_success("/documents/{document_id}/tracking", "patch", stopped)
+        assert result["tracked"] is False
+
     with case["engine"].begin() as connection:
         approval = UnitOfWork(connection).get("approvals", case["approval_id"])
         assert approval["snapshot"] == case["approval_snapshot"]

@@ -12,7 +12,10 @@ from app.core.config import Config
 from app.core.contracts import CONTRACT, SCHEMAS, resolve, validate
 from app.core.surface import ApiSurface
 from app.main import create_app
+from app.modules.auth.service import issue_session
 from app.platform.database.schema import metadata
+from app.platform.database.store import UnitOfWork
+from scripts.seed import seed
 
 
 @pytest.fixture
@@ -129,6 +132,56 @@ def test_API의_필수_조회_조건을_누락하면_입력_오류를_반환한�
                 assert response.json()["error"]["code"] == "VALIDATION_ERROR"
                 validate(SCHEMAS["ErrorResponse"], response.json())
                 checked.append((operation["operationId"], name))
+    assert checked
+
+
+def test_인증된_API_변경은_CSRF_검증_실패시_공통_오류를_반환한다(anonymous_clients):
+    member_runtime = anonymous_clients[ApiSurface.MEMBER].app.state.runtime
+    actor = seed(member_runtime.engine)["author"]
+    for surface, client in anonymous_clients.items():
+        runtime = client.app.state.runtime
+        with runtime.engine.begin() as connection:
+            session = issue_session(UnitOfWork(connection), actor, surface=surface)
+        client.cookies.set(
+            surface.cookie_name_for(
+                test_mode=True, secure=runtime.config.cookie_secure
+            ),
+            session,
+        )
+
+    checked = []
+    for path, methods in CONTRACT["paths"].items():
+        for method, operation in methods.items():
+            if method not in {"post", "put", "patch", "delete"}:
+                continue
+            if "CSRF_INVALID" not in operation.get("x-error-codes", {}).get("403", []):
+                continue
+            surface = (
+                ApiSurface.OPERATOR if path.startswith("/ops/") else ApiSurface.MEMBER
+            )
+            url = re.sub(
+                r"\{([^}]+)\}",
+                lambda match: "0" if match.group(1) == "seq" else str(UUID(int=1)),
+                "/api/v1" + path,
+            )
+            runtime = anonymous_clients[surface].app.state.runtime
+            response = anonymous_clients[surface].request(
+                method.upper(),
+                url,
+                params=_required_query(operation),
+                headers={"Origin": runtime.config.origin},
+            )
+            assert response.status_code == 403, operation["operationId"]
+            assert response.json()["error"]["code"] == "CSRF_INVALID", operation[
+                "operationId"
+            ]
+            assert response.headers["Cache-Control"] == "no-store"
+            assert (
+                response.json()["error"]["request_id"]
+                == response.headers["X-Request-ID"]
+            )
+            validate(SCHEMAS["ErrorResponse"], response.json())
+            checked.append(operation["operationId"])
     assert checked
 
 

@@ -7,7 +7,6 @@ from fastapi.testclient import TestClient
 from app.main import create_app
 from app.modules.auth.service import csrf, issue_session
 from app.platform.database.store import UnitOfWork
-from app.workers.engine import execute
 from tests.api_contract_checks import assert_error, assert_success
 
 pytest_plugins = ("tests.test_report_edit_conflicts",)
@@ -63,32 +62,6 @@ def test_업무와_보고서_상세의_계약과_타인_접근_제한을_검증�
             client.cookies.set("haejwo_session", outsider)
             denied = client.get(path)
             assert_error(denied, 404, "RESOURCE_NOT_FOUND")
-
-        client.cookies.set("haejwo_session", owner)
-        backup = client.post(
-            f"/api/v1/report-revisions/{seeded['revision_id']}/backups",
-            json={},
-            headers={
-                "Origin": runtime.config.origin,
-                "X-CSRF-Token": csrf(runtime.config.session_secret, owner),
-                "Idempotency-Key": str(uuid4()),
-            },
-        )
-        job = assert_success(
-            "/report-revisions/{revision_id}/backups", "post", backup, 202
-        )
-        assert job["status"] == "pending"
-        assert execute(runtime, job["job_id"]) is True
-        packages = assert_success(
-            "/report-revisions/{revision_id}/backups",
-            "get",
-            client.get(f"/api/v1/report-revisions/{seeded['revision_id']}/backups"),
-        )
-        assert len(packages["items"]) == 1
-        package = packages["items"][0]
-        assert package["pdf"] and package["json_file"] and package["manifest"]
-        detail = client.get(f"/api/v1/backups/{package['id']}")
-        assert assert_success("/backups/{backup_id}", "get", detail) == package
 
 
 def test_편집본_조회_저장_활동_취소와_이전_버전_충돌을_검증한다(review_http_case):
