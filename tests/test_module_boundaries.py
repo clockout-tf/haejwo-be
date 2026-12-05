@@ -155,11 +155,6 @@ def test_테이블_소유권_검사는_지정된_작업단위_변수들의_접�
     assert _literal_table_accesses(unrelated) == []
 
 
-def test_승인_유스케이스는_다른_업무의_테이블을_직접_접근하지_않는다() -> None:
-    source = ROOT / "app/use_cases/review_flow.py"
-    assert not _literal_table_accesses(ast.parse(source.read_text(encoding="utf-8")))
-
-
 def test_인증_업무는_구글_연결_구현체를_직접_생성하지_않는다() -> None:
     source = ROOT / "app/modules/auth/oauth.py"
     tree = ast.parse(source.read_text(encoding="utf-8"))
@@ -170,47 +165,43 @@ def test_인증_업무는_구글_연결_구현체를_직접_생성하지_않는�
     )
 
 
-def test_HTTP_계층은_운영_감사_테이블을_직접_접근하지_않는다() -> None:
-    for source in (ROOT / "app/main.py", ROOT / "app/api/operations_audit.py"):
+def test_HTTP_계층은_운영_감사와_업로드_예약을_직접_접근하지_않는다() -> None:
+    restricted_tables = {
+        "main.py": {"service_operator_audit_events", "upload_reservations"},
+        "api/operations_audit.py": {"service_operator_audit_events"},
+        "api/authentication.py": {"upload_reservations"},
+    }
+    violations = []
+    for pathname, tables in restricted_tables.items():
+        source = ROOT / "app" / pathname
         accesses = _literal_table_accesses(
             ast.parse(source.read_text(encoding="utf-8"))
         )
-        assert not [
-            row for row in accesses if row[1] == "service_operator_audit_events"
-        ]
-
-
-def test_HTTP_계층은_업로드_예약_테이블을_직접_접근하지_않는다() -> None:
-    for source in (ROOT / "app/main.py", ROOT / "app/api/authentication.py"):
-        accesses = _literal_table_accesses(
-            ast.parse(source.read_text(encoding="utf-8"))
+        violations.extend(
+            (pathname, line, table) for line, table in accesses if table in tables
         )
-        assert not [access for access in accesses if access[1] == "upload_reservations"]
+    assert not violations, violations
 
 
-def test_업무_유스케이스는_다른_업무의_테이블을_직접_접근하지_않는다() -> None:
-    source = ROOT / "app/use_cases/workflow_flow.py"
-    assert not _literal_table_accesses(ast.parse(source.read_text(encoding="utf-8")))
-
-
-def test_PC_유스케이스는_다른_업무의_테이블을_직접_접근하지_않는다() -> None:
-    source = ROOT / "app/use_cases/pc_flow.py"
-    assert not _literal_table_accesses(ast.parse(source.read_text(encoding="utf-8")))
-
-
-def test_실행_진입점은_업무_테이블을_직접_읽지_않는다() -> None:
+def test_유스케이스와_실행_진입점은_업무_테이블을_직접_접근하지_않는다() -> None:
+    violations = []
     for pathname in (
+        "use_cases/review_flow.py",
+        "use_cases/workflow_flow.py",
+        "use_cases/pc_flow.py",
         "api/testing.py",
         "workers/engine.py",
         "workers/reconciliation.py",
     ):
         source = ROOT / "app" / pathname
-        assert not _literal_table_accesses(
+        accesses = _literal_table_accesses(
             ast.parse(source.read_text(encoding="utf-8"))
         )
+        violations.extend((pathname, line, table) for line, table in accesses)
+    assert not violations, violations
 
 
-def test_작업처리기는_확인한_문서와_녹음_테이블을_직접_접근하지_않는다() -> None:
+def test_작업처리기는_다른_업무의_테이블을_직접_접근하지_않는다() -> None:
     source = ROOT / "app/workers/processing.py"
     accesses = _literal_table_accesses(ast.parse(source.read_text(encoding="utf-8")))
     owned_tables = {
@@ -219,22 +210,15 @@ def test_작업처리기는_확인한_문서와_녹음_테이블을_직접_접�
         "file_refs",
         "transcripts",
         "recordings",
+        "report_templates",
+        "report_revisions",
+        "input_items",
+        "sources",
+        "upload_reservations",
+        "edit_sessions",
     }
-    assert not [access for access in accesses if access[1] in owned_tables]
-
-
-def test_작업처리기는_양식과_보고서와_자료입력_테이블을_직접_접근하지_않는다() -> None:
-    source = ROOT / "app/workers/processing.py"
-    accesses = _literal_table_accesses(ast.parse(source.read_text(encoding="utf-8")))
-    owned_tables = {"report_templates", "report_revisions", "input_items"}
-    assert not [access for access in accesses if access[1] in owned_tables]
-
-
-def test_작업처리기는_자료출처_업로드와_편집본_테이블을_직접_접근하지_않는다() -> None:
-    source = ROOT / "app/workers/processing.py"
-    accesses = _literal_table_accesses(ast.parse(source.read_text(encoding="utf-8")))
-    owned_tables = {"sources", "upload_reservations", "edit_sessions"}
-    assert not [access for access in accesses if access[1] in owned_tables]
+    violations = [access for access in accesses if access[1] in owned_tables]
+    assert not violations, violations
 
 
 def test_업무모듈은_다른_소유_테이블에_직접_접근하지_않는다() -> None:
