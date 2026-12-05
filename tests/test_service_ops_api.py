@@ -1,7 +1,7 @@
 """서비스 관리자 API의 PostgreSQL 권한·팀·집계 회귀."""
 
 from concurrent.futures import ThreadPoolExecutor
-from datetime import timedelta
+from datetime import datetime, timedelta
 from threading import Event
 from uuid import uuid4
 
@@ -423,8 +423,37 @@ def test_서비스_물리저장량은_S3에서_조회한_bytes와_기준시각�
     assert data["physical"] == {
         "status": "available",
         "bytes": 123,
-        "as_of": data["as_of"],
+        "as_of": data["physical"]["as_of"],
     }
+    measured_at = datetime.fromisoformat(data["physical"]["as_of"])
+    database_at = datetime.fromisoformat(data["as_of"])
+    assert measured_at < database_at
+
+
+def test_물리_저장량_조회_중_운영_권한을_회수하면_결과를_반환하지_않는다(
+    ops_case, monkeypatch
+):
+    client, runtime, config, ids, sessions = ops_case
+    _login(client, config, sessions["operator"])
+
+    def revoke_during_measurement():
+        assert runtime.engine.pool.checkedout() == 0
+        with runtime.engine.begin() as connection:
+            u = UnitOfWork(connection)
+            u.change(
+                "service_operator_grants",
+                {"user_id": ids["operator"]},
+                revoked_at=u.timestamp,
+            )
+        return 123
+
+    monkeypatch.setattr(
+        runtime.physical_storage, "physical_usage", revoke_during_measurement
+    )
+    response = client.get("/api/v1/ops/usage?scope=service")
+
+    assert response.status_code == 403
+    assert "physical" not in response.json()
 
 
 def test_개인_AI_사용량은_유효한기간과_시도만집계하고_미귀속시_부분집계로표시한다(

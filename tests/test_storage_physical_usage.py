@@ -1,8 +1,18 @@
+from pathlib import Path
 from unittest.mock import Mock
 
+import yaml
 from botocore.exceptions import ClientError
 
 from app.platform.storage.files import S3Storage
+
+
+def test_운영_API에_물리_저장량_조회_설정이_전달된다() -> None:
+    compose = yaml.safe_load(Path("compose.production.yaml").read_text())
+    environment = compose["services"]["operator-api"]["environment"]
+    assert environment["S3_BUCKET"].startswith("${HAEJWO_S3_BUCKET:")
+    assert environment["KMS_KEY_ID"].startswith("${HAEJWO_KMS_KEY_ID:")
+    assert environment["AWS_REGION"] == "${HAEJWO_AWS_REGION:-ap-northeast-2}"
 
 
 def _storage_with_pages(pages: list[dict]) -> S3Storage:

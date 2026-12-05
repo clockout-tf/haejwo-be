@@ -7,6 +7,9 @@ from uuid import uuid4
 
 import boto3
 import pytest
+from botocore.awsrequest import AWSRequest
+from botocore.client import BaseClient
+from botocore.httpsession import URLLib3Session
 
 from app.core.config import Config
 from app.modules.lifecycle.signing import ManifestSigner
@@ -31,8 +34,44 @@ def _emulator_endpoint() -> str:
 
 
 @pytest.fixture(autouse=True)
-def require_local_aws_emulator() -> None:
-    _emulator_endpoint()
+def require_local_aws_emulator(monkeypatch: pytest.MonkeyPatch) -> None:
+    endpoint = _emulator_endpoint().rstrip("/")
+    allowed = urlsplit(endpoint)
+    original = BaseClient._make_api_call
+    original_send = URLLib3Session.send
+
+    def checked_call(client, operation_name, api_params):
+        if client.meta.endpoint_url.rstrip("/") != endpoint:
+            pytest.fail("AWS SDK가 지정된 로컬 Emulator 외부로 연결하려고 했습니다.")
+        return original(client, operation_name, api_params)
+
+    def checked_send(session, request):
+        actual = urlsplit(request.url)
+        if (actual.scheme, actual.hostname, actual.port) != (
+            allowed.scheme,
+            allowed.hostname,
+            allowed.port,
+        ):
+            pytest.fail("AWS SDK가 지정된 로컬 Emulator 외부로 연결하려고 했습니다.")
+        return original_send(session, request)
+
+    monkeypatch.setattr(BaseClient, "_make_api_call", checked_call)
+    monkeypatch.setattr(URLLib3Session, "send", checked_send)
+
+
+def test_emulator_외부_실제_SDK_주소를_차단한다() -> None:
+    external = boto3.client(
+        "s3",
+        endpoint_url="https://s3.amazonaws.com",
+        region_name="us-east-1",
+        aws_access_key_id="test",
+        aws_secret_access_key="test",
+    )
+    with pytest.raises(pytest.fail.Exception, match="로컬 Emulator 외부"):
+        external.list_buckets()
+    request = AWSRequest(method="GET", url="https://s3.amazonaws.com/").prepare()
+    with pytest.raises(pytest.fail.Exception, match="로컬 Emulator 외부"):
+        URLLib3Session().send(request)
 
 
 def test_s3_storage_and_physical_usage() -> None:

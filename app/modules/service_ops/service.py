@@ -362,14 +362,14 @@ def storage_usage(
     path: dict,
     query: dict,
     *,
-    physical_usage: Callable[[], int | None] | None = None,
+    physical_usage: tuple[int, datetime] | None = None,
 ) -> dict:
     authorize(u, actor)
     scope, user_id, org_id = query["scope"], query.get("user_id"), query.get("org_id")
     as_of = u.timestamp
     if scope == "service":
         require(user_id is None and org_id is None, "VALIDATION_ERROR", 422)
-        physical_bytes = physical_usage() if physical_usage else None
+        physical_bytes, measured_at = physical_usage or (None, None)
         result = {
             "scope": "service",
             "as_of": as_of,
@@ -377,7 +377,7 @@ def storage_usage(
             "physical": {
                 "status": "available" if physical_bytes is not None else "unavailable",
                 "bytes": physical_bytes,
-                "as_of": as_of if physical_bytes is not None else None,
+                "as_of": measured_at,
             },
         }
     elif scope == "user":
