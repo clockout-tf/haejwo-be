@@ -12,8 +12,7 @@ def main() -> None:
     blocked = sorted(
         name
         for name in names
-        if name.startswith(("nvidia-", "cuda-", "cupy-cuda"))
-        or name == "triton"
+        if name.startswith(("nvidia-", "cuda-", "cupy-cuda")) or name == "triton"
     )
     if blocked:
         raise SystemExit("CPU 이미지에 GPU 의존성 발견: " + ", ".join(blocked))
