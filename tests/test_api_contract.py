@@ -177,6 +177,7 @@ def test_user_response_satisfies_current_contract():
 
 
 def test_app_error_response_matches_current_contract():
+    assert "VALIDATION_ERROR" in CONTRACT["x-error-catalog"]
     app = create_app(Config(_env_file=None))
     handler = app.exception_handlers[AppError]
     error = AppError("VALIDATION_ERROR", 422)
@@ -187,10 +188,6 @@ def test_app_error_response_matches_current_contract():
     assert response.status_code == 422
     assert response.headers["cache-control"] == "no-store"
     validate(SCHEMAS["ErrorResponse"], payload)
-
-
-def test_contract_error_catalog_is_available_to_runtime():
-    assert "VALIDATION_ERROR" in CONTRACT["x-error-catalog"]
 
 
 def test_없는_api_경로는_공통_오류_형식으로_응답한다():

@@ -239,7 +239,8 @@ def test_외부링크만으로Gmail송신증빙을충족하지않는다(evidence
         assert u.get("evidence_tasks", case["task"])["status"] == "waiting"
 
 
-def test_지정대상에게접수된Gmail발송기록으로증빙을충족한다(evidence_case):
+@pytest.mark.parametrize("reference", [False, True], ids=["recipient", "reference"])
+def test_지정수신자나참조자에게접수된메일은송신증빙을충족한다(evidence_case, reference):
     engine, case = evidence_case
     with engine.begin() as connection:
         u = UnitOfWork(connection)
@@ -252,32 +253,16 @@ def test_지정대상에게접수된Gmail발송기록으로증빙을충족한다
                 "rule_parameters": {"recipient_email": "target@example.test"},
             },
         )
-
-        assert evidence.evaluate_system(u, case["approval"]) == [case["task"]]
-        decision = u.one("evidence_decisions", task_id=case["task"])
-        assert decision["message_id"] == case["message"]
-        assert decision["outcome"] == "satisfied"
-
-
-def test_송신증빙에명시된참조자에게접수된메일은증빙을충족한다(evidence_case):
-    engine, case = evidence_case
-    with engine.begin() as connection:
-        u = UnitOfWork(connection)
-        u.change(
-            "evidence_tasks",
-            {"id": case["task"]},
-            conditions={
-                **u.get("evidence_tasks", case["task"])["conditions"],
-                "rule_key": "gmail_send",
-                "rule_parameters": {"recipient_email": "target@example.test"},
-            },
-        )
-        u.change(
-            "delivery_recipients",
-            {"id": case["recipient"]},
-            address_kind="cc",
-            delivery_roles={"recipient_role": "reference", "required_recipient": False},
-        )
+        if reference:
+            u.change(
+                "delivery_recipients",
+                {"id": case["recipient"]},
+                address_kind="cc",
+                delivery_roles={
+                    "recipient_role": "reference",
+                    "required_recipient": False,
+                },
+            )
         assert evidence.evaluate_system(u, case["approval"]) == [case["task"]]
         decision = u.one("evidence_decisions", task_id=case["task"])
         assert decision["message_id"] == case["message"]
@@ -351,32 +336,6 @@ def test_다른승인버전의Gmail접수는증빙을충족하지않는다(evide
         assert u.get("evidence_tasks", case["task"])["status"] == "waiting"
 
 
-def test_지정수신자의해당전달건명시확인만증빙을충족한다(evidence_case):
-    engine, case = evidence_case
-    with engine.begin() as connection:
-        u = UnitOfWork(connection)
-        u.change(
-            "evidence_tasks",
-            {"id": case["task"]},
-            conditions={
-                **u.get("evidence_tasks", case["task"])["conditions"],
-                "rule_key": "receipt_confirmation",
-                "rule_parameters": {
-                    "recipient_email": "target@example.test",
-                    "recipient_user_id": case["assignee"],
-                },
-            },
-        )
-        receipt = u.add(
-            "receipts",
-            recipient_id=case["recipient"],
-            confirmed_at=u.timestamp,
-        )
-        assert evidence.evaluate_system(u, case["approval"]) == [case["task"]]
-        decision = u.one("evidence_decisions", task_id=case["task"])
-        assert decision["receipt_id"] == receipt["id"]
-
-
 def test_일반열람은수신확인증빙을충족하지않는다(evidence_case):
     engine, case = evidence_case
     with engine.begin() as connection:
@@ -398,7 +357,8 @@ def test_일반열람은수신확인증빙을충족하지않는다(evidence_case
         assert u.get("evidence_tasks", case["task"])["status"] == "waiting"
 
 
-def test_수신증빙에명시된참조자의확인은증빙을충족한다(evidence_case):
+@pytest.mark.parametrize("reference", [False, True], ids=["recipient", "reference"])
+def test_지정수신자나참조자의명시확인은수신증빙을충족한다(evidence_case, reference):
     engine, case = evidence_case
     with engine.begin() as connection:
         u = UnitOfWork(connection)
@@ -414,12 +374,16 @@ def test_수신증빙에명시된참조자의확인은증빙을충족한다(evid
                 },
             },
         )
-        u.change(
-            "delivery_recipients",
-            {"id": case["recipient"]},
-            address_kind="cc",
-            delivery_roles={"recipient_role": "reference", "required_recipient": False},
-        )
+        if reference:
+            u.change(
+                "delivery_recipients",
+                {"id": case["recipient"]},
+                address_kind="cc",
+                delivery_roles={
+                    "recipient_role": "reference",
+                    "required_recipient": False,
+                },
+            )
         receipt = u.add(
             "receipts",
             recipient_id=case["recipient"],
