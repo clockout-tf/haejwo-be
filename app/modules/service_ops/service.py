@@ -356,18 +356,29 @@ def ai_usage(
 
 
 def storage_usage(
-    u: UnitOfWork, actor: str, body: dict, path: dict, query: dict, app: object
+    u: UnitOfWork,
+    actor: str,
+    body: dict,
+    path: dict,
+    query: dict,
+    *,
+    physical_usage: Callable[[], int | None] | None = None,
 ) -> dict:
     authorize(u, actor)
     scope, user_id, org_id = query["scope"], query.get("user_id"), query.get("org_id")
     as_of = u.timestamp
     if scope == "service":
         require(user_id is None and org_id is None, "VALIDATION_ERROR", 422)
+        physical_bytes = physical_usage() if physical_usage else None
         result = {
             "scope": "service",
             "as_of": as_of,
             "storage": service_logical_usage(u, as_of=as_of),
-            "physical": {"status": "unavailable", "bytes": None, "as_of": None},
+            "physical": {
+                "status": "available" if physical_bytes is not None else "unavailable",
+                "bytes": physical_bytes,
+                "as_of": as_of if physical_bytes is not None else None,
+            },
         }
     elif scope == "user":
         require(user_id is not None and org_id is None, "VALIDATION_ERROR", 422)
@@ -438,5 +449,4 @@ OPERATIONS = {
     "createOpsTeam": create_team,
     "setOpsMembership": membership_set,
     "getOpsUserAiUsage": ai_usage,
-    "getOpsUsage": storage_usage,
 }

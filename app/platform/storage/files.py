@@ -107,6 +107,8 @@ class ObjectStorage(Protocol):
     def delete(self, key: str) -> None: ...
     def old_objects(self, cutoff: datetime) -> Iterator[str]: ...
 
+    def physical_usage(self) -> int | None: ...
+
 
 class LocalStorage:
     def __init__(self, root: Path):
@@ -174,6 +176,9 @@ class LocalStorage:
             if managed_object(path.name) and path.is_file() and not path.is_symlink():
                 if datetime.fromtimestamp(path.stat().st_mtime, timezone.utc) <= cutoff:
                     yield path.name
+
+    def physical_usage(self) -> int | None:
+        return None
 
 
 def _storage_read_error(*, retryable: bool) -> AppError:
@@ -302,6 +307,21 @@ class S3Storage:
                     ):
                         newest[key] = modified
         yield from (key for key, modified in newest.items() if modified <= cutoff)
+
+    def physical_usage(self) -> int | None:
+        """Return stored bytes across current and noncurrent S3 object versions."""
+        from botocore.exceptions import BotoCoreError, ClientError
+
+        try:
+            return sum(
+                int(version["Size"])
+                for page in self.client.get_paginator("list_object_versions").paginate(
+                    Bucket=self.bucket
+                )
+                for version in page.get("Versions", [])
+            )
+        except BotoCoreError, ClientError:
+            return None
 
 
 def sha(data: bytes) -> str:

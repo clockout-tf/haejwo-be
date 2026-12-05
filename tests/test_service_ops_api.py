@@ -409,6 +409,24 @@ def test_팀_저장량은_단일팀과_다중팀을_나누고_물리량은_미�
     }
 
 
+def test_서비스_물리저장량은_S3에서_조회한_bytes와_기준시각을_반환한다(
+    ops_case, monkeypatch
+):
+    client, runtime, config, ids, sessions = ops_case
+    _login(client, config, sessions["operator"])
+    monkeypatch.setattr(runtime.physical_storage, "physical_usage", lambda: 123)
+
+    response = client.get("/api/v1/ops/usage?scope=service")
+
+    assert response.status_code == 200
+    data = response.json()["data"]
+    assert data["physical"] == {
+        "status": "available",
+        "bytes": 123,
+        "as_of": data["as_of"],
+    }
+
+
 def test_개인_AI_사용량은_유효한기간과_시도만집계하고_미귀속시_부분집계로표시한다(
     ops_case,
 ):
