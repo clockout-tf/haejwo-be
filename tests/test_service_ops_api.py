@@ -1,7 +1,7 @@
 """서비스 관리자 API의 PostgreSQL 권한·팀·집계 회귀."""
 
 from concurrent.futures import ThreadPoolExecutor
-from datetime import timedelta
+from datetime import datetime, timedelta
 from threading import Event
 from uuid import uuid4
 
@@ -407,6 +407,79 @@ def test_팀_저장량은_단일팀과_다중팀을_나누고_물리량은_미�
         "bytes": None,
         "as_of": None,
     }
+
+
+def test_서비스_물리저장량은_S3에서_조회한_bytes와_기준시각을_반환한다(
+    ops_case, monkeypatch
+):
+    client, runtime, config, ids, sessions = ops_case
+    _login(client, config, sessions["operator"])
+    monkeypatch.setattr(runtime.physical_storage, "physical_usage", lambda: 123)
+
+    response = client.get("/api/v1/ops/usage?scope=service")
+
+    assert response.status_code == 200
+    data = response.json()["data"]
+    assert data["physical"] == {
+        "status": "available",
+        "bytes": 123,
+        "as_of": data["physical"]["as_of"],
+    }
+    measured_at = datetime.fromisoformat(data["physical"]["as_of"])
+    database_at = datetime.fromisoformat(data["as_of"])
+    assert measured_at < database_at
+
+
+def test_물리_저장량_조회_중_운영_권한을_회수하면_결과를_반환하지_않는다(
+    ops_case, monkeypatch
+):
+    client, runtime, config, ids, sessions = ops_case
+    _login(client, config, sessions["operator"])
+
+    def revoke_during_measurement():
+        assert runtime.engine.pool.checkedout() == 0
+        with runtime.engine.begin() as connection:
+            u = UnitOfWork(connection)
+            u.change(
+                "service_operator_grants",
+                {"user_id": ids["operator"]},
+                revoked_at=u.timestamp,
+            )
+        return 123
+
+    monkeypatch.setattr(
+        runtime.physical_storage, "physical_usage", revoke_during_measurement
+    )
+    response = client.get("/api/v1/ops/usage?scope=service")
+
+    assert response.status_code == 403
+    assert "physical" not in response.json()
+
+
+def test_일반_사용자의_물리_저장량_조회는_S3를_호출하지_않고_행위자를_감사한다(
+    ops_case, monkeypatch
+):
+    client, runtime, config, ids, sessions = ops_case
+    _login(client, config, sessions["outsider"])
+    calls = []
+    monkeypatch.setattr(
+        runtime.physical_storage, "physical_usage", lambda: calls.append(1)
+    )
+
+    response = client.get("/api/v1/ops/usage?scope=service")
+
+    assert response.status_code == 403
+    assert response.json()["error"]["code"] == "ACCESS_DENIED"
+    assert calls == []
+    with runtime.engine.begin() as connection:
+        events = UnitOfWork(connection).rows(
+            "service_operator_audit_events", action="usage_read"
+        )
+    assert len(events) == 1
+    assert events[0]["actor_id"] == ids["outsider"]
+    assert events[0]["actor_kind"] == "user"
+    assert events[0]["outcome"] == "denied"
+    assert events[0]["request_id"] == response.headers["X-Request-ID"]
 
 
 def test_개인_AI_사용량은_유효한기간과_시도만집계하고_미귀속시_부분집계로표시한다(

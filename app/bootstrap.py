@@ -2,6 +2,7 @@ from contextvars import ContextVar
 
 from app.core.adapters import RealAdapters
 from app.core.config import Config
+from app.core.surface import ApiSurface
 from app.modules.report.renderer import PdfRenderer
 from app.platform.database.store import create_engine
 from app.platform.observability import Telemetry, bind_database_observability
@@ -18,6 +19,14 @@ class ApiRuntime:
         self.config = config
         self.engine = create_engine(config.database_url)
         self.telemetry = Telemetry(config)
+        self.physical_storage = (
+            S3Storage(config.s3_bucket, config.kms_key_id, config.aws_region)
+            if config.api_surface is ApiSurface.OPERATOR
+            and config.s3_bucket
+            and config.kms_key_id
+            and not config.local_integration_key
+            else None
+        )
         bind_database_observability(self.engine, lambda: self.telemetry)
 
     @property
@@ -49,6 +58,7 @@ class Runtime(ApiRuntime):
                 self.storage = S3Storage(
                     config.s3_bucket, config.kms_key_id, config.aws_region
                 )
+        self.physical_storage = self.storage
         use_memory_index = config.document_index_backend == "memory" or (
             config.document_index_backend == "auto"
             and config.use_test_adapters

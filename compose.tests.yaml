@@ -43,6 +43,8 @@ services:
       HAEJWO_TEST_REDIS_URL: redis://127.0.0.1:6379/15
       AWS_EC2_METADATA_DISABLED: "true"
       PYTHONDONTWRITEBYTECODE: "1"
+    volumes:
+      - ./compose.production.yaml:/app/compose.production.yaml:ro
     command: [python, -m, pytest, -q, -rs, -p, no:cacheprovider]
     read_only: true
     tmpfs: [/tmp]
