@@ -14,6 +14,7 @@ from app.modules.service_ops.service import (
     record_team_backup_failure,
     replay_mutation,
     retire_team,
+    storage_usage,
 )
 
 __all__ = [
@@ -30,4 +31,5 @@ __all__ = [
     "record_team_backup_failure",
     "replay_mutation",
     "retire_team",
+    "storage_usage",
 ]

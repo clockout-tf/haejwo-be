@@ -3,6 +3,7 @@ import logging
 import re
 import secrets
 from contextlib import asynccontextmanager
+from datetime import datetime, timezone
 from typing import Any
 from uuid import UUID
 
@@ -326,6 +327,22 @@ def create_app(config: Config | None = None) -> FastAPI:
                     request.cookies.get(binding_name),
                 )
             prepared_request = request_flow.RequestPreparation()
+            physical_usage = None
+            if (
+                op == "getOpsUsage"
+                and query.get("scope") == "service"
+                and not query.get("user_id")
+                and not query.get("org_id")
+                and rt.physical_storage
+            ):
+                with rt.engine.begin() as conn:
+                    u = UnitOfWork(conn)
+                    owner = authenticate_request(u, cookie, expected_user)["id"]
+                    request.scope["haejwo_actor_id"] = owner
+                    auth.require_service_admin(u, owner, lock=False)
+                physical_bytes = rt.physical_storage.physical_usage()
+                if physical_bytes is not None:
+                    physical_usage = (physical_bytes, datetime.now(timezone.utc))
             if op == "downloadFile":
                 with rt.engine.begin() as conn:
                     u = UnitOfWork(conn)
@@ -472,6 +489,16 @@ def create_app(config: Config | None = None) -> FastAPI:
                                 query,
                                 rt,
                                 browser_binding=binding,
+                            )
+                        elif op == "getOpsUsage":
+                            value = service_ops_flow.get_storage_usage(
+                                u,
+                                actor,
+                                body,
+                                path,
+                                query,
+                                rt,
+                                physical_usage=physical_usage,
                             )
                         else:
                             handled, value = request_flow.execute_prepared(

@@ -16,6 +16,7 @@ x-app: &app
     ORIGIN: ${HAEJWO_ORIGIN:?Set the public HTTPS origin}
     S3_BUCKET: ${HAEJWO_S3_BUCKET:?Set the storage bucket}
     KMS_KEY_ID: ${HAEJWO_KMS_KEY_ID:?Set the encryption key ID}
+    AWS_REGION: ${HAEJWO_AWS_REGION:-ap-northeast-2}
     BACKUP_SIGNING_KEY_ID: ${HAEJWO_BACKUP_SIGNING_KEY_ID:?Set the signing key ID}
     BACKUP_VERIFY_KEY_IDS: ${HAEJWO_BACKUP_VERIFY_KEY_IDS:?Set allowed verification key IDs}
     AI_CONTEXT_LIMIT: ${HAEJWO_AI_CONTEXT_LIMIT:?Set model context limit}
@@ -55,6 +56,9 @@ services:
       API_SURFACE: operator
       ORIGIN: ${HAEJWO_OPERATOR_ORIGIN:?Set the internal HTTPS origin}
       MEMBER_ORIGIN: ${HAEJWO_ORIGIN:?Set the public HTTPS origin}
+      S3_BUCKET: ${HAEJWO_S3_BUCKET:?Set the storage bucket}
+      KMS_KEY_ID: ${HAEJWO_KMS_KEY_ID:?Set the encryption key ID}
+      AWS_REGION: ${HAEJWO_AWS_REGION:-ap-northeast-2}
     secrets:
       - database_url
       - redis_url
