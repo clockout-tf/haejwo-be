@@ -45,6 +45,36 @@ def test_검색만_실행해도_같은_격리_구성을_사용한다(monkeypatch
     assert "down" in calls[1]
 
 
+def test_선택한_테스트만_실행할때는_불필요한_검색_서버를_띄우지_않는다(monkeypatch):
+    calls = []
+
+    def run(command, **kwargs):
+        calls.append(command)
+        return SimpleNamespace(returncode=0)
+
+    monkeypatch.setattr(run_isolated_tests.subprocess, "run", run)
+    assert run_isolated_tests.main(test_paths=["tests/test_service_ops_api.py"]) == 0
+    assert "compose.search-tests.yaml" not in {
+        arg.rsplit("/", 1)[-1] for arg in calls[0]
+    }
+    assert calls[0][-1] == "tests/test_service_ops_api.py"
+    assert "run" in calls[0] and "down" in calls[1]
+
+
+def test_검색_테스트를_선택하면_격리된_검색_서버를_사용한다(monkeypatch):
+    calls = []
+
+    def run(command, **kwargs):
+        calls.append(command)
+        return SimpleNamespace(returncode=0)
+
+    monkeypatch.setattr(run_isolated_tests.subprocess, "run", run)
+    assert (
+        run_isolated_tests.main(test_paths=["tests/document_search_regression.py"]) == 0
+    )
+    assert "compose.search-tests.yaml" in {arg.rsplit("/", 1)[-1] for arg in calls[0]}
+
+
 def test_테스트_종료후_격리_자원_정리가_실패하면_실패로_보고한다(monkeypatch):
     def run(command, **kwargs):
         return SimpleNamespace(returncode=1 if "down" in command else 0)
