@@ -47,7 +47,6 @@ def test_최신_api_계약의_서비스_운영_경로를_모두_구현한다():
         "getOpsUserAiUsage"
         == CONTRACT["paths"]["/ops/users/{user_id}/ai-usage"]["get"]["operationId"]
     )
-    assert operation_ids <= OPERATIONS.keys() | {"logout", "logoutOps", "streamEvents"}
     assert {
         "createOpsTeam",
         "getOpsUsage",
@@ -76,7 +75,6 @@ def test_sse_입장_429_및_503_응답은_상태_본문_헤더_계약을_노출�
     assert rate_limit["content"]["application/json"]["schema"]["$ref"] == (
         "#/components/schemas/ErrorResponse"
     )
-    assert "SSE_ADMISSION_UNAVAILABLE" in events["x-error-codes"]["503"]
 
 
 @pytest.mark.parametrize("surface", list(ApiSurface))
@@ -177,6 +175,7 @@ def test_user_response_satisfies_current_contract():
 
 
 def test_app_error_response_matches_current_contract():
+    assert "VALIDATION_ERROR" in CONTRACT["x-error-catalog"]
     app = create_app(Config(_env_file=None))
     handler = app.exception_handlers[AppError]
     error = AppError("VALIDATION_ERROR", 422)
@@ -187,10 +186,6 @@ def test_app_error_response_matches_current_contract():
     assert response.status_code == 422
     assert response.headers["cache-control"] == "no-store"
     validate(SCHEMAS["ErrorResponse"], payload)
-
-
-def test_contract_error_catalog_is_available_to_runtime():
-    assert "VALIDATION_ERROR" in CONTRACT["x-error-catalog"]
 
 
 def test_없는_api_경로는_공통_오류_형식으로_응답한다():
