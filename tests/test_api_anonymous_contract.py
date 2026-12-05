@@ -105,3 +105,25 @@ def test_보호된_API는_비로그인_요청에_공통_인증_오류를_반환�
                 validate(SCHEMAS["ErrorResponse"], response.json())
                 checked.append((surface, operation_id))
     assert checked
+
+
+def test_API별_오류_코드와_상태는_공통_계약에_등록되어_있다():
+    catalog = CONTRACT["x-error-catalog"]
+    checked = 0
+    for methods in CONTRACT["paths"].values():
+        for operation in methods.values():
+            if not isinstance(operation, dict) or "operationId" not in operation:
+                continue
+            for status, codes in operation.get("x-error-codes", {}).items():
+                assert status in operation["responses"], operation["operationId"]
+                response = resolve(operation["responses"][status])
+                assert "application/json" in response.get("content", {})
+                for code in codes:
+                    assert code in catalog, (operation["operationId"], code)
+                    assert int(status) in catalog[code]["http_statuses"], (
+                        operation["operationId"],
+                        code,
+                        status,
+                    )
+                    checked += 1
+    assert checked
