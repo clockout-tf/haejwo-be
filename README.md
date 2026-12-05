@@ -115,7 +115,7 @@ python3 scripts/run_isolated_tests.py
 - tests/test_service_ops_api.py
 ```
 
-GitHub Actions의 수동 실행과 `dev → main` PR에서는 전체 회귀를 실행합니다. `dev` 병합 시에는 같은 검사를 반복하지 않습니다. 현재 `main` 반영 후에도 전체 회귀에 성공해야 ECR에 이미지를 발행합니다.
+GitHub Actions의 수동 실행과 `dev → main` PR에서는 전체 회귀를 실행합니다. `dev` 병합 시에는 같은 검사를 반복하지 않습니다. 운영 PR은 전체 회귀 결과를 확인한 뒤 병합하고, `main` 반영 후 이미지 검사를 통과하면 ECR에 발행합니다.
 
 문서 검색 회귀만 같은 환경에서 실행하려면 아래 명령을 사용합니다.
 

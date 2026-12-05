@@ -80,7 +80,7 @@ jobs:
 
   regression:
     name: 격리 환경 전체 회귀 테스트
-    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.base_ref == 'main') || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.base_ref == 'main')
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -94,7 +94,7 @@ jobs:
 
   publish:
     name: CPU API 이미지 ECR 발행
-    needs: [verify, regression]
+    needs: verify
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
