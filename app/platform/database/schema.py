@@ -201,8 +201,9 @@ for name, checks in VALUE_CHECKS.items():
 for name, table in metadata.tables.items():
     if "expires_at" in table.c:
         sa.Index(f"ix_{name}_expires_at", table.c.expires_at)
+    first_primary_column = next(iter(table.primary_key.columns), None)
     for col in table.c:
-        if col.foreign_keys and not col.primary_key:
+        if col.foreign_keys and col is not first_primary_column:
             sa.Index(f"ix_{name}_{col.name}", col)
 
 report_templates = metadata.tables["report_templates"]
