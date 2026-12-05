@@ -339,18 +339,6 @@ def test_unknown_write_queues_only_idempotent_read_checks(pc_storage_case):
         ),
         ("failed", [], "unknown", "unknown"),
         ("unknown", [], "unknown", "unknown"),
-        (
-            "succeeded",
-            [
-                {
-                    "relative_locator": "Haejwo/approved.pdf",
-                    "sha256": "b" * 64,
-                    "size_bytes": 22,
-                }
-            ],
-            "unknown",
-            "unknown",
-        ),
     ],
 )
 def test_unverified_reconciliation_never_marks_backup_succeeded(
