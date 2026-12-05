@@ -107,6 +107,31 @@ def test_보호된_API는_비로그인_요청에_공통_인증_오류를_반환�
     assert checked
 
 
+def test_API의_필수_조회_조건을_누락하면_입력_오류를_반환한다(anonymous_clients):
+    checked = []
+    for path, methods in CONTRACT["paths"].items():
+        surface = ApiSurface.OPERATOR if path.startswith("/ops/") else ApiSurface.MEMBER
+        for method, operation in methods.items():
+            if method not in {"get", "post", "put", "patch", "delete"}:
+                continue
+            if operation.get("security", CONTRACT.get("security")) == []:
+                continue
+            required = _required_query(operation)
+            if not required:
+                continue
+            url = re.sub(r"\{[^}]+\}", str(UUID(int=1)), "/api/v1" + path)
+            for name in required:
+                params = {key: value for key, value in required.items() if key != name}
+                response = anonymous_clients[surface].request(
+                    method.upper(), url, params=params
+                )
+                assert response.status_code == 422, (operation["operationId"], name)
+                assert response.json()["error"]["code"] == "VALIDATION_ERROR"
+                validate(SCHEMAS["ErrorResponse"], response.json())
+                checked.append((operation["operationId"], name))
+    assert checked
+
+
 def test_API별_오류_코드와_상태는_공통_계약에_등록되어_있다():
     catalog = CONTRACT["x-error-catalog"]
     checked = 0
@@ -126,4 +151,33 @@ def test_API별_오류_코드와_상태는_공통_계약에_등록되어_있다(
                         status,
                     )
                     checked += 1
+    assert checked
+
+
+def test_API의_UUID_경로에_잘못된_식별자를_넣으면_입력_오류를_반환한다(
+    anonymous_clients,
+):
+    checked = []
+    for path, methods in CONTRACT["paths"].items():
+        if not re.search(r"\{[^}]+_id\}", path):
+            continue
+        surface = ApiSurface.OPERATOR if path.startswith("/ops/") else ApiSurface.MEMBER
+        invalid_path = re.sub(r"\{[^}]+_id\}", "invalid-uuid", path, count=1)
+        url = re.sub(
+            r"\{([^}]+)\}",
+            lambda match: "0" if match.group(1) == "seq" else str(UUID(int=1)),
+            "/api/v1" + invalid_path,
+        )
+        for method, operation in methods.items():
+            if method not in {"get", "post", "put", "patch", "delete"}:
+                continue
+            response = anonymous_clients[surface].request(method.upper(), url)
+            assert response.status_code == 422, (
+                operation["operationId"],
+                response.status_code,
+            )
+            assert response.json()["error"]["code"] == "VALIDATION_ERROR"
+            assert response.headers["Cache-Control"] == "no-store"
+            validate(SCHEMAS["ErrorResponse"], response.json())
+            checked.append(operation["operationId"])
     assert checked
