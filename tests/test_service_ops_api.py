@@ -456,6 +456,32 @@ def test_물리_저장량_조회_중_운영_권한을_회수하면_결과를_반
     assert "physical" not in response.json()
 
 
+def test_일반_사용자의_물리_저장량_조회는_S3를_호출하지_않고_행위자를_감사한다(
+    ops_case, monkeypatch
+):
+    client, runtime, config, ids, sessions = ops_case
+    _login(client, config, sessions["outsider"])
+    calls = []
+    monkeypatch.setattr(
+        runtime.physical_storage, "physical_usage", lambda: calls.append(1)
+    )
+
+    response = client.get("/api/v1/ops/usage?scope=service")
+
+    assert response.status_code == 403
+    assert response.json()["error"]["code"] == "ACCESS_DENIED"
+    assert calls == []
+    with runtime.engine.begin() as connection:
+        events = UnitOfWork(connection).rows(
+            "service_operator_audit_events", action="usage_read"
+        )
+    assert len(events) == 1
+    assert events[0]["actor_id"] == ids["outsider"]
+    assert events[0]["actor_kind"] == "user"
+    assert events[0]["outcome"] == "denied"
+    assert events[0]["request_id"] == response.headers["X-Request-ID"]
+
+
 def test_개인_AI_사용량은_유효한기간과_시도만집계하고_미귀속시_부분집계로표시한다(
     ops_case,
 ):

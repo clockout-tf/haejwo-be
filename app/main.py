@@ -338,6 +338,7 @@ def create_app(config: Config | None = None) -> FastAPI:
                 with rt.engine.begin() as conn:
                     u = UnitOfWork(conn)
                     owner = authenticate_request(u, cookie, expected_user)["id"]
+                    request.scope["haejwo_actor_id"] = owner
                     auth.require_service_admin(u, owner, lock=False)
                 physical_bytes = rt.physical_storage.physical_usage()
                 if physical_bytes is not None:
