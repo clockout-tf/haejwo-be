@@ -1,4 +1,4 @@
-"""공식 계약의 보호된 API는 비로그인 요청을 차단한다."""
+"""공식 API의 인증·요청 형식·오류 응답 계약을 검증한다."""
 
 import re
 from datetime import datetime, timezone
@@ -12,7 +12,7 @@ from app.core.config import Config
 from app.core.contracts import CONTRACT, SCHEMAS, resolve, validate
 from app.core.surface import ApiSurface
 from app.main import create_app
-from app.modules.auth.service import issue_session
+from app.modules.auth.service import csrf, issue_session
 from app.platform.database.schema import metadata
 from app.platform.database.store import UnitOfWork
 from scripts.seed import seed
@@ -135,20 +135,27 @@ def test_API의_필수_조회_조건을_누락하면_입력_오류를_반환한�
     assert checked
 
 
-def test_인증된_API_변경은_CSRF_검증_실패시_공통_오류를_반환한다(anonymous_clients):
+@pytest.fixture
+def authenticated_clients(anonymous_clients):
     member_runtime = anonymous_clients[ApiSurface.MEMBER].app.state.runtime
     actor = seed(member_runtime.engine)["author"]
+    sessions = {}
     for surface, client in anonymous_clients.items():
         runtime = client.app.state.runtime
         with runtime.engine.begin() as connection:
             session = issue_session(UnitOfWork(connection), actor, surface=surface)
+        sessions[surface] = session
         client.cookies.set(
             surface.cookie_name_for(
                 test_mode=True, secure=runtime.config.cookie_secure
             ),
             session,
         )
+    return anonymous_clients, sessions
 
+
+def test_인증된_API_변경은_CSRF_검증_실패시_공통_오류를_반환한다(authenticated_clients):
+    clients, _ = authenticated_clients
     checked = []
     for path, methods in CONTRACT["paths"].items():
         for method, operation in methods.items():
@@ -164,8 +171,8 @@ def test_인증된_API_변경은_CSRF_검증_실패시_공통_오류를_반환�
                 lambda match: "0" if match.group(1) == "seq" else str(UUID(int=1)),
                 "/api/v1" + path,
             )
-            runtime = anonymous_clients[surface].app.state.runtime
-            response = anonymous_clients[surface].request(
+            runtime = clients[surface].app.state.runtime
+            response = clients[surface].request(
                 method.upper(),
                 url,
                 params=_required_query(operation),
@@ -180,6 +187,56 @@ def test_인증된_API_변경은_CSRF_검증_실패시_공통_오류를_반환�
                 response.json()["error"]["request_id"]
                 == response.headers["X-Request-ID"]
             )
+            validate(SCHEMAS["ErrorResponse"], response.json())
+            checked.append(operation["operationId"])
+    assert checked
+
+
+def test_객체_본문을_받는_API는_잘못된_본문_형식을_거절한다(authenticated_clients):
+    clients, sessions = authenticated_clients
+    checked = []
+    for path, methods in CONTRACT["paths"].items():
+        for method, operation in methods.items():
+            if method not in {"post", "put", "patch", "delete"}:
+                continue
+            if operation.get("security", CONTRACT.get("security")) == []:
+                continue
+            request_body = resolve(operation.get("requestBody", {}))
+            media = request_body.get("content", {}).get("application/json", {})
+            schema = resolve(media.get("schema", {}))
+            if schema.get("type") != "object" or "422" not in operation.get(
+                "responses", {}
+            ):
+                continue
+            surface = (
+                ApiSurface.OPERATOR if path.startswith("/ops/") else ApiSurface.MEMBER
+            )
+            runtime = clients[surface].app.state.runtime
+            url = re.sub(
+                r"\{([^}]+)\}",
+                lambda match: "0" if match.group(1) == "seq" else str(UUID(int=1)),
+                "/api/v1" + path,
+            )
+            response = clients[surface].request(
+                method.upper(),
+                url,
+                params=_required_query(operation),
+                json=[],
+                headers={
+                    "Origin": runtime.config.origin,
+                    "X-CSRF-Token": csrf(
+                        runtime.config.session_secret, sessions[surface]
+                    ),
+                    "Idempotency-Key": str(UUID(int=2)),
+                },
+            )
+            assert response.status_code == 422, (
+                operation["operationId"],
+                response.status_code,
+            )
+            assert response.json()["error"]["code"] == "VALIDATION_ERROR", operation[
+                "operationId"
+            ]
             validate(SCHEMAS["ErrorResponse"], response.json())
             checked.append(operation["operationId"])
     assert checked
