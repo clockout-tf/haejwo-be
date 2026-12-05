@@ -42,10 +42,10 @@ jobs:
           docker run --rm --platform linux/amd64 --network none
           haejwo-be:ci ruff check .
 
-      - name: 기존 회귀 테스트
+      - name: Ruff 포맷 검사
         run: >-
           docker run --rm --platform linux/amd64 --network none
-          haejwo-be:ci pytest -q
+          haejwo-be:ci ruff format --check .
 
       - name: 개발 의존성 없는 CPU API 이미지 빌드
         run: >-
@@ -59,9 +59,22 @@ jobs:
           docker run --rm --platform linux/amd64 --network none
           haejwo-be:api-cpu python scripts/check_cpu_dependencies.py
 
+  regression:
+    name: 격리 환경 전체 회귀 테스트
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: 소스 가져오기
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+
+      - name: PostgreSQL·Redis·Elasticsearch 회귀 테스트
+        run: python3 scripts/run_isolated_tests.py
+
   publish:
     name: CPU API 이미지 ECR 발행
-    needs: verify
+    needs: [verify, regression]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
