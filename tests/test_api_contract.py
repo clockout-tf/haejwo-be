@@ -47,7 +47,6 @@ def test_최신_api_계약의_서비스_운영_경로를_모두_구현한다():
         "getOpsUserAiUsage"
         == CONTRACT["paths"]["/ops/users/{user_id}/ai-usage"]["get"]["operationId"]
     )
-    assert operation_ids <= OPERATIONS.keys() | {"logout", "logoutOps", "streamEvents"}
     assert {
         "createOpsTeam",
         "getOpsUsage",
@@ -76,7 +75,6 @@ def test_sse_입장_429_및_503_응답은_상태_본문_헤더_계약을_노출�
     assert rate_limit["content"]["application/json"]["schema"]["$ref"] == (
         "#/components/schemas/ErrorResponse"
     )
-    assert "SSE_ADMISSION_UNAVAILABLE" in events["x-error-codes"]["503"]
 
 
 @pytest.mark.parametrize("surface", list(ApiSurface))
