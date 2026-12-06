@@ -137,6 +137,20 @@ def test_편집본_조회_저장_활동_취소와_이전_버전_충돌을_검증
             "expected_revision_id": seeded["revision_id"],
             "expected_draft_version": edit["draft_version"],
         }
+        assert_error(
+            client.post(path + "/commit", json=expected, headers=request_headers()),
+            409,
+            "NO_CHANGES",
+        )
+        assert_error(
+            client.post(
+                path + "/choice",
+                json={"expected_draft_version": 0, "choice": "continue"},
+                headers=request_headers(),
+            ),
+            409,
+            "INVALID_STATE",
+        )
         draft = {
             "title": "변경한 보고서",
             "body": seeded["body"],
@@ -169,6 +183,27 @@ def test_편집본_조회_저장_활동_취소와_이전_버전_충돌을_검증
         assert (
             assert_success("/edits/{edit_id}/cancel", "post", cancelled)["status"]
             == "cancelled"
+        )
+        for action in ("heartbeat", "cancel"):
+            assert_error(
+                client.post(
+                    path + "/" + action, json=expected, headers=request_headers()
+                ),
+                409,
+                "INVALID_STATE",
+            )
+        assert_error(
+            client.post(
+                f"/api/v1/reports/{seeded['report_id']}/edits",
+                json={
+                    "expected_revision_id": str(uuid4()),
+                    "observed_review_id": None,
+                    "observed_approval_id": None,
+                },
+                headers=request_headers(),
+            ),
+            409,
+            "REVISION_CONFLICT",
         )
         restarted = client.post(
             f"/api/v1/reports/{seeded['report_id']}/edits",

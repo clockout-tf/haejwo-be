@@ -73,6 +73,15 @@ def test_검토자를_지정하고_검토자가_요청을_조회해_반려한다
             headers=headers(sessions["owner"]),
         )
         assert_success("/reports/{report_id}/reviewer", "put", assignment)
+        assert_error(
+            client.post(
+                f"/api/v1/report-revisions/{seeded['revision_id']}/outputs",
+                json={"expected_revision_id": str(uuid4())},
+                headers=headers(sessions["owner"]),
+            ),
+            409,
+            "REVISION_CONFLICT",
+        )
         prepared = client.post(
             f"/api/v1/report-revisions/{seeded['revision_id']}/outputs",
             json={"expected_revision_id": seeded["revision_id"]},
@@ -142,6 +151,15 @@ def test_검토자를_지정하고_검토자가_요청을_조회해_반려한다
             "RESOURCE_NOT_FOUND",
         )
         client.cookies.set("haejwo_session", sessions["owner"])
+        assert_error(
+            client.post(
+                f"/api/v1/reports/{seeded['report_id']}/rechecks",
+                json={"revision_id": str(uuid4()), "section_ids": ["summary"]},
+                headers=headers(sessions["owner"]),
+            ),
+            409,
+            "REVISION_CONFLICT",
+        )
         recheck = client.post(
             f"/api/v1/reports/{seeded['report_id']}/rechecks",
             json={"revision_id": seeded["revision_id"], "section_ids": ["summary"]},
