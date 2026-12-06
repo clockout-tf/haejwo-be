@@ -29,7 +29,8 @@ def test_같은_Drive_폴더를_다시_등록하면_새_등록만_조회한다(
     with TestClient(app) as client:
         engine = app.state.runtime.engine
         metadata.create_all(engine)
-        owner = seed(engine)["author"]
+        users = seed(engine)
+        owner = users["author"]
         with engine.begin() as connection:
             work = UnitOfWork(connection)
             integration = work.one("integrations", user_id=owner, provider="google")
@@ -51,6 +52,19 @@ def test_같은_Drive_폴더를_다시_등록하면_새_등록만_조회한다(
                 status="disconnected",
             )
             token = issue_session(work, owner)
+            outsider = issue_session(work, users["outsider"])
+        client.cookies.set("haejwo_session", outsider)
+        denied = client.post(
+            "/api/v1/sources",
+            headers={
+                "Origin": config.origin,
+                "X-CSRF-Token": csrf(config.session_secret, outsider),
+                "Idempotency-Key": "other-users-integration",
+            },
+            json=drive,
+        )
+        assert denied.status_code == 404
+        assert denied.json()["error"]["code"] == "RESOURCE_NOT_FOUND"
         client.cookies.set("haejwo_session", token)
         registered = client.post(
             "/api/v1/sources",

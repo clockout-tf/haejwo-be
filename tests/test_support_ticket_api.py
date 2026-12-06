@@ -59,6 +59,7 @@ def test_본인_문의와_운영_답변_멱등성_및_권한회수(ops_case):
         assert member.get(f"{base}/{ticket['id']}").status_code == 404
         authorize(operator, config, sessions["outsider"])
         assert operator.get(ops_base).status_code == 403
+        assert operator.get(f"{ops_base}/{ticket['id']}").status_code == 403
         ops_headers = authorize(operator, config, sessions["operator"])
         reply_url = f"{ops_base}/{ticket['id']}/replies"
         assert operator.get(ops_base).json()["data"]["items"] == [ticket]
