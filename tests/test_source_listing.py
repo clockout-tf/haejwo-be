@@ -66,6 +66,27 @@ def test_같은_Drive_폴더를_다시_등록하면_새_등록만_조회한다(
         assert denied.status_code == 404
         assert denied.json()["error"]["code"] == "RESOURCE_NOT_FOUND"
         client.cookies.set("haejwo_session", token)
+        with engine.begin() as connection:
+            UnitOfWork(connection).change(
+                "integrations", {"id": integration["id"]}, granted_scopes=[]
+            )
+        missing_scope = client.post(
+            "/api/v1/sources",
+            headers={
+                "Origin": config.origin,
+                "X-CSRF-Token": csrf(config.session_secret, token),
+                "Idempotency-Key": "missing-drive-scope",
+            },
+            json=drive,
+        )
+        assert missing_scope.status_code == 403
+        assert missing_scope.json()["error"]["code"] == "OAUTH_SCOPE_REQUIRED"
+        with engine.begin() as connection:
+            UnitOfWork(connection).change(
+                "integrations",
+                {"id": integration["id"]},
+                granted_scopes=integration["granted_scopes"],
+            )
         registered = client.post(
             "/api/v1/sources",
             headers={

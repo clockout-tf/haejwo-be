@@ -737,6 +737,14 @@ def test_팀을_제거해도_집계하고_영구_삭제_후에는_제외한다(o
     team = created.json()["data"]
     assert client.get("/api/v1/ops/teams").json()["data"]["total_count"] == 1
 
+    stale = client.post(
+        f"/api/v1/ops/teams/{team['id']}/retire",
+        json={"expected_revision": team["revision"] + 1},
+        headers={**headers, "idempotency-key": str(uuid4())},
+    )
+    assert stale.status_code == 409
+    assert stale.json()["error"]["code"] == "INVALID_STATE"
+
     retired = client.post(
         f"/api/v1/ops/teams/{team['id']}/retire",
         json={"expected_revision": team["revision"]},
