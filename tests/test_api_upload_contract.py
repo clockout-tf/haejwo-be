@@ -7,6 +7,7 @@ from fastapi.testclient import TestClient
 
 from app.modules.auth.service import csrf, issue_session
 from app.platform.database.store import UnitOfWork
+from app.platform.storage.files import MAX_QUOTA, create_ref
 from tests.api_contract_checks import assert_error, assert_success
 
 pytest_plugins = ("tests.test_security_boundaries",)
@@ -40,6 +41,16 @@ def test_업로드_무결성과_소유권을_확인하고_예약을_해제한다
 
     with TestClient(app) as client:
         client.cookies.set("haejwo_session", sessions["author"])
+        for size in (0, 50_000_001):
+            denied = client.post(
+                "/api/v1/uploads",
+                json={**reservation, "size_bytes": size},
+                headers=headers(sessions["author"]),
+            )
+            assert_error(denied, 413, "FILE_SIZE_LIMIT")
+        with runtime.engine.begin() as connection:
+            usage = UnitOfWork(connection).one("storage_usage", owner_id=ids["author"])
+            assert (usage["reserved_bytes"] if usage else 0) == reserved_before
         response = client.post(
             "/api/v1/uploads", json=reservation, headers=headers(sessions["author"])
         )
@@ -78,3 +89,55 @@ def test_업로드_무결성과_소유권을_확인하고_예약을_해제한다
             )
             usage = unit_of_work.one("storage_usage", owner_id=ids["author"])
             assert usage["reserved_bytes"] == reserved_before
+        reserved = client.post(
+            "/api/v1/uploads", json=reservation, headers=headers(sessions["author"])
+        )
+        committed_upload = assert_success("/uploads", "post", reserved, 201)
+        committed_path = f"/api/v1/uploads/{committed_upload['id']}"
+        assert_success(
+            "/uploads/{upload_id}/content",
+            "put",
+            client.put(
+                committed_path + "/content",
+                content=content,
+                headers={
+                    **headers(sessions["author"]),
+                    "Content-Type": "application/octet-stream",
+                },
+            ),
+        )
+        with runtime.engine.begin() as connection:
+            unit_of_work = UnitOfWork(connection)
+            staged_upload = unit_of_work.get(
+                "upload_reservations", committed_upload["id"]
+            )
+            create_ref(
+                unit_of_work,
+                runtime.storage,
+                ids["author"],
+                "backup",
+                str(uuid4()),
+                reservation["filename"],
+                reservation["media_type"],
+                content,
+                reservation=staged_upload,
+            )
+        assert_error(
+            client.delete(committed_path, headers=headers(sessions["author"])),
+            409,
+            "INVALID_STATE",
+        )
+        with runtime.engine.begin() as connection:
+            unit_of_work = UnitOfWork(connection)
+            usage = unit_of_work.one("storage_usage", owner_id=ids["author"])
+            remaining = MAX_QUOTA - usage["used_bytes"]
+            unit_of_work.change(
+                "storage_usage", {"owner_id": ids["author"]}, reserved_bytes=remaining
+            )
+        denied = client.post(
+            "/api/v1/uploads", json=reservation, headers=headers(sessions["author"])
+        )
+        assert_error(denied, 413, "STORAGE_QUOTA_EXCEEDED")
+        with runtime.engine.begin() as connection:
+            usage = UnitOfWork(connection).one("storage_usage", owner_id=ids["author"])
+            assert usage["reserved_bytes"] == remaining

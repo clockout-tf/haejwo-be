@@ -56,12 +56,32 @@ def test_PC_저장_불명확_결과를_소유자_기기에서_대조한다(
             )
             assert check is not None
         path = f"/api/v1/pc-commands/{check['id']}"
+        client.cookies.set("haejwo_session", outsider)
+        assert_error(
+            client.post(
+                path + "/claim",
+                json={"device_id": case["device"]["id"]},
+                headers=headers(outsider),
+            ),
+            404,
+            "RESOURCE_NOT_FOUND",
+        )
+        client.cookies.set("haejwo_session", owner)
         claim = client.post(
             path + "/claim",
             json={"device_id": case["device"]["id"]},
             headers=headers(owner),
         )
         acquired = assert_success("/pc-commands/{command_id}/claim", "post", claim)
+        assert_error(
+            client.post(
+                path + "/claim",
+                json={"device_id": case["device"]["id"]},
+                headers=headers(owner),
+            ),
+            409,
+            "PC_COMMAND_CONFLICT",
+        )
         result = {
             "device_id": case["device"]["id"],
             "claim_token": acquired["claim_token"],
@@ -76,8 +96,29 @@ def test_PC_저장_불명확_결과를_소유자_기기에서_대조한다(
                 }
             ],
         }
+        assert_error(
+            client.post(
+                path + "/result",
+                json={**result, "claim_token": "wrong-token"},
+                headers=headers(owner),
+            ),
+            409,
+            "PC_COMMAND_CONFLICT",
+        )
+        client.cookies.set("haejwo_session", outsider)
+        assert_error(
+            client.post(path + "/result", json=result, headers=headers(outsider)),
+            404,
+            "RESOURCE_NOT_FOUND",
+        )
+        client.cookies.set("haejwo_session", owner)
         response = client.post(path + "/result", json=result, headers=headers(owner))
         assert_success("/pc-commands/{command_id}/result", "post", response)
+        assert_error(
+            client.post(reconcile_path, json=body, headers=headers(owner)),
+            409,
+            "INVALID_STATE",
+        )
         with engine.begin() as connection:
             unit_of_work = UnitOfWork(connection)
             assert unit_of_work.get("jobs", case["job"]["id"])["status"] == "succeeded"

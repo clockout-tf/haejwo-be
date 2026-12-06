@@ -93,3 +93,26 @@ def test_음성조각을_HTTP로_전송하면_저장하고_임시파일을닫는
     )
     assert invalid.status_code == 422
     assert closed == ["chunk.wav", "bad.wav"]
+
+    wrong_hash = client.put(
+        path,
+        data={**fields, "sha256": "0" * 64},
+        files={"file": ("wrong-hash.wav", wav, "audio/wav")},
+        headers={**headers, "Idempotency-Key": str(uuid4())},
+    )
+    assert wrong_hash.status_code == 422
+    assert wrong_hash.json()["error"]["code"] == "INVALID_CONTENT"
+    too_long = client.put(
+        path,
+        data={**fields, "offset_ms": "7200000"},
+        files={"file": ("too-long.wav", wav, "audio/wav")},
+        headers={**headers, "Idempotency-Key": str(uuid4())},
+    )
+    assert too_long.status_code == 413
+    assert too_long.json()["error"]["code"] == "RECORDING_LIMIT"
+    assert closed == ["chunk.wav", "bad.wav", "wrong-hash.wav", "too-long.wav"]
+    with runtime.engine.begin() as connection:
+        chunks = UnitOfWork(connection).rows(
+            "audio_chunks", recording_id=recording["id"]
+        )
+        assert len(chunks) == 1

@@ -17,7 +17,7 @@ from app.modules.auth.service import csrf, issue_session
 from app.platform.database.store import UnitOfWork
 from app.workers.engine import execute
 from app.workers.reconciliation import reconcile_due
-from tests.api_contract_checks import assert_success
+from tests.api_contract_checks import assert_error, assert_success
 
 pytest_plugins = ["tests.test_service_ops_api"]
 
@@ -44,6 +44,12 @@ def test_본인_문의와_운영_답변_멱등성_및_권한회수(ops_case):
         base = "/api/v1/support/tickets"
         ops_base = "/api/v1/ops/support/tickets"
         assert member.get(base).status_code == 401
+        invalid_question = member.post(
+            base,
+            headers=authorize(member, member_config, author),
+            json={"type": "이용 문의", "body": "   "},
+        )
+        assert_error(invalid_question, 422, "VALIDATION_ERROR")
         headers = authorize(member, member_config, author)
         question = {"type": "이용 문의", "body": "일정은 어디에서 보나요?"}
         first = member.post(base, headers=headers, json=question)
@@ -58,13 +64,14 @@ def test_본인_문의와_운영_답변_멱등성_및_권한회수(ops_case):
         assert member.get(ops_base).status_code == 404
         authorize(member, member_config, other)
         assert member.get(base).json()["data"]["items"] == []
-        assert member.get(f"{base}/{ticket['id']}").status_code == 404
+        assert_error(member.get(f"{base}/{ticket['id']}"), 404, "RESOURCE_NOT_FOUND")
         authorize(operator, config, sessions["outsider"])
-        assert operator.get(ops_base).status_code == 403
+        assert_error(operator.get(ops_base), 403, "ACCESS_DENIED")
+        assert_error(operator.get(f"{ops_base}/{ticket['id']}"), 403, "ACCESS_DENIED")
         denied = operator.get(
             f"{ops_base}/{ticket['id']}", params={"purpose": "team_creation"}
         )
-        assert denied.status_code == 403
+        assert_error(denied, 403, "ACCESS_DENIED")
         assert ids["one"] not in denied.text
         ops_headers = authorize(operator, config, sessions["operator"])
         reply_url = f"{ops_base}/{ticket['id']}/replies"
@@ -296,6 +303,7 @@ def test_발송작업등록에실패하면_문의답변과상태변경을롤백�
         json={"body": "안내입니다."},
     )
     assert response.status_code == 503
+    assert response.json()["error"]["code"] == "INTEGRATION_UNAVAILABLE"
     with runtime.engine.begin() as connection:
         u = UnitOfWork(connection)
         assert u.get("support_tickets", ticket_id)["status"] == "open"

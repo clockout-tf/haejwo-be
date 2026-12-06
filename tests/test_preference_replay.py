@@ -13,6 +13,7 @@ from app.modules.auth.service import csrf, issue_session
 from app.modules.settings.service import initialize
 from app.platform.database.schema import metadata
 from app.platform.database.store import UnitOfWork
+from tests.api_contract_checks import assert_error
 
 
 def test_검토자_알림설정_재전송은_현재_배정권한을_다시_확인한다(
@@ -129,7 +130,7 @@ def test_검토자_알림설정_재전송은_현재_배정권한을_다시_확�
                 )
 
             replay_after_revocation = client.patch(path, json=body, headers=headers)
-            assert replay_after_revocation.status_code == 404
+            assert_error(replay_after_revocation, 404, "RESOURCE_NOT_FOUND")
     finally:
         runtime.engine.dispose()
         engine.dispose()

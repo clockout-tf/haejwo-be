@@ -39,12 +39,24 @@ def test_직접_자료_선택과_파일_연결_후_제외하면_생성을_시작
     selection = {"source_kind": "direct", "client_filename": "자료.txt"}
     with TestClient(app) as client:
         client.cookies.set("haejwo_session", outsider)
+        other_workflows = assert_success(
+            "/workflows", "get", client.get("/api/v1/workflows")
+        )
+        assert case["workflow"]["id"] not in {
+            item["id"] for item in other_workflows["items"]
+        }
         denied = client.post(select_path, json=selection, headers=headers(outsider))
         assert_error(denied, 404, "RESOURCE_NOT_FOUND")
         client.cookies.set("haejwo_session", owner)
+        own_workflows = assert_success(
+            "/workflows", "get", client.get("/api/v1/workflows")
+        )
+        assert case["workflow"]["id"] in {item["id"] for item in own_workflows["items"]}
         selected = client.post(select_path, json=selection, headers=headers(owner))
         item = assert_success("/runs/{run_id}/inputs", "post", selected, 201)
         assert item["status"] == "selected"
+        inputs = assert_success("/runs/{run_id}/inputs", "get", client.get(select_path))
+        assert item["id"] in {entry["id"] for entry in inputs["items"]}
 
         content = "직접 입력 자료".encode()
         reserved = client.post(
@@ -61,12 +73,50 @@ def test_직접_자료_선택과_파일_연결_후_제외하면_생성을_시작
             headers=headers(owner),
         )
         upload = assert_success("/uploads", "post", reserved, 201)
+        assert_error(
+            client.post(
+                f"/api/v1/inputs/{item['id']}/upload",
+                json={"upload_id": upload["id"]},
+                headers=headers(owner),
+            ),
+            409,
+            "INVALID_STATE",
+        )
         sent = client.put(
             f"/api/v1/uploads/{upload['id']}/content",
             content=content,
             headers={**headers(owner), "Content-Type": "application/octet-stream"},
         )
         assert_success("/uploads/{upload_id}/content", "put", sent)
+        client.cookies.set("haejwo_session", outsider)
+        assert_error(
+            client.post(
+                f"/api/v1/inputs/{item['id']}/upload",
+                json={"upload_id": upload["id"]},
+                headers=headers(outsider),
+            ),
+            404,
+            "RESOURCE_NOT_FOUND",
+        )
+        assert_error(
+            client.post(
+                f"/api/v1/runs/{run_id}/input-selection/complete",
+                json={"input_modes": ["direct"]},
+                headers=headers(outsider),
+            ),
+            404,
+            "RESOURCE_NOT_FOUND",
+        )
+        assert_error(
+            client.post(
+                f"/api/v1/inputs/{item['id']}/actions",
+                json={"action": "exclude"},
+                headers=headers(outsider),
+            ),
+            404,
+            "RESOURCE_NOT_FOUND",
+        )
+        client.cookies.set("haejwo_session", owner)
         attached = client.post(
             f"/api/v1/inputs/{item['id']}/upload",
             json={"upload_id": upload["id"]},
@@ -104,4 +154,24 @@ def test_직접_자료_선택과_파일_연결_후_제외하면_생성을_시작
             )
             assert (
                 unit_of_work.rows("jobs", kind="generate_report", run_id=run_id) == []
+            )
+            unit_of_work.change(
+                "workflow_runs", {"id": run_id}, generation_input_snapshot={}
+            )
+        for path, body in (
+            (select_path, selection),
+            (
+                f"/api/v1/runs/{run_id}/input-selection/complete",
+                {"input_modes": ["direct"]},
+            ),
+            (f"/api/v1/inputs/{item['id']}/actions", {"action": "exclude"}),
+            (
+                f"/api/v1/inputs/{item['id']}/failure",
+                {"error_code": "SOURCE_COLLECTION_FAILED"},
+            ),
+        ):
+            assert_error(
+                client.post(path, json=body, headers=headers(owner)),
+                409,
+                "INVALID_STATE",
             )

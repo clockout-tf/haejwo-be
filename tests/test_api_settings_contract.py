@@ -56,13 +56,27 @@ def test_설정과_가이드는_변경되며_이전_설정_버전은_거절된�
     assert_error(stale, 409, "SETTINGS_VERSION_CONFLICT")
 
     progress = {"step": 3, "completed": False, "skipped": False}
+    guide_headers = _headers(runtime, session)
     saved = client.put(
         "/api/v1/settings/guide-progress",
         json=progress,
-        headers=_headers(runtime, session),
+        headers=guide_headers,
     )
     assert assert_success("/settings/guide-progress", "put", saved, 200) == progress
     assert client.get("/api/v1/settings").json()["data"]["guide_progress"] == progress
+    replay = client.put(
+        "/api/v1/settings/guide-progress", json=progress, headers=guide_headers
+    )
+    assert assert_success("/settings/guide-progress", "put", replay) == progress
+    conflict = client.put(
+        "/api/v1/settings/guide-progress",
+        json={**progress, "step": 4},
+        headers=guide_headers,
+    )
+    assert_error(conflict, 409, "IDEMPOTENCY_CONFLICT")
+    client.cookies.set("haejwo_session", sessions["outsider"])
+    other_settings = assert_success("/settings", "get", client.get("/api/v1/settings"))
+    assert other_settings["guide_progress"] != progress
 
 
 def test_부재_등록_재전송_수정_삭제와_타인_접근을_검증한다(settings_client):
@@ -81,6 +95,12 @@ def test_부재_등록_재전송_수정_삭제와_타인_접근을_검증한다(
     row = assert_success("/settings/absences", "post", created, 201)
     replay = client.post("/api/v1/settings/absences", json=absence, headers=headers)
     assert assert_success("/settings/absences", "post", replay, 201)["id"] == row["id"]
+    changed_replay = client.post(
+        "/api/v1/settings/absences",
+        json={**absence, "absence_type": "annual_leave"},
+        headers=headers,
+    )
+    assert_error(changed_replay, 409, "IDEMPOTENCY_CONFLICT")
     path = f"/api/v1/settings/absences/{row['id']}"
     invalid = {**absence, "end_at": start.isoformat()}
     response = client.patch(path, json=invalid, headers=_headers(runtime, owner))
@@ -88,12 +108,20 @@ def test_부재_등록_재전송_수정_삭제와_타인_접근을_검증한다(
 
     outsider = sessions["outsider"]
     client.cookies.set("haejwo_session", outsider)
+    other_absences = assert_success(
+        "/settings/absences", "get", client.get("/api/v1/settings/absences")
+    )
+    assert row["id"] not in {item["id"] for item in other_absences["items"]}
     denied = client.patch(path, json=absence, headers=_headers(runtime, outsider))
     assert_error(denied, 404, "RESOURCE_NOT_FOUND")
     denied = client.delete(path, headers=_headers(runtime, outsider))
     assert_error(denied, 404, "RESOURCE_NOT_FOUND")
 
     client.cookies.set("haejwo_session", owner)
+    own_absences = assert_success(
+        "/settings/absences", "get", client.get("/api/v1/settings/absences")
+    )
+    assert row["id"] in {item["id"] for item in own_absences["items"]}
     updated = {**absence, "absence_type": "vacation"}
     response = client.patch(path, json=updated, headers=_headers(runtime, owner))
     saved = assert_success("/settings/absences/{absence_id}", "patch", response, 200)

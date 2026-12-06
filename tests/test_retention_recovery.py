@@ -29,7 +29,7 @@ from app.platform.storage.files import (
     ref_snapshot,
 )
 from app.workers.engine import execute, recover
-from tests.api_contract_checks import assert_success
+from tests.api_contract_checks import assert_error, assert_success
 from tests.fixtures.adapters import TestAdapters as _Adapters
 from tests.fixtures.adapters import TestDocumentIndex as _DocumentIndex
 
@@ -624,6 +624,7 @@ def test_첨부_만료후_수신자는_보고서만_조회하고_대기중_발�
         first_job = u.one("jobs", kind="send_message", target_id=first_message["id"])
         second_job = u.one("jobs", kind="send_message", target_id=second_message["id"])
         token = issue_session(u, first["id"])
+        other_token = issue_session(u, second["id"])
 
     assert execute(runtime, first_job["id"]) is True
     mail_path = runtime.adapters.root / f"{first_message['id']}.eml"
@@ -639,7 +640,34 @@ def test_첨부_만료후_수신자는_보고서만_조회하고_대기중_발�
     app = create_app(runtime.config)
     app.state.runtime = runtime
     client = TestClient(app)
+    client.cookies.set("haejwo_session", other_token)
+    recipient_path = f"/api/v1/received-reports/{recipient['id']}"
+    other_reports = assert_success(
+        "/received-reports", "get", client.get("/api/v1/received-reports")
+    )
+    assert recipient["id"] not in {
+        item["recipient_id"] for item in other_reports["items"]
+    }
+    assert_error(client.get(recipient_path), 404, "RESOURCE_NOT_FOUND")
+    for action in ("view", "confirm"):
+        assert_error(
+            client.post(
+                recipient_path + "/" + action,
+                json={},
+                headers={
+                    "Origin": runtime.config.origin,
+                    "X-CSRF-Token": csrf(runtime.config.session_secret, other_token),
+                    "Idempotency-Key": str(uuid4()),
+                },
+            ),
+            404,
+            "RESOURCE_NOT_FOUND",
+        )
     client.cookies.set("haejwo_session", token)
+    own_reports = assert_success(
+        "/received-reports", "get", client.get("/api/v1/received-reports")
+    )
+    assert recipient["id"] in {item["recipient_id"] for item in own_reports["items"]}
     before = client.get(f"/api/v1/received-reports/{recipient['id']}")
     assert before.status_code == 200, before.text
     assert [item["id"] for item in before.json()["data"]["permitted_attachments"]] == [

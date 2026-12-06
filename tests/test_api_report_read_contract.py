@@ -63,6 +63,56 @@ def test_업무와_보고서_상세의_계약과_타인_접근_제한을_검증�
             denied = client.get(path)
             assert_error(denied, 404, "RESOURCE_NOT_FOUND")
 
+        edit_path = f"/api/v1/edits/{seeded['edit_id']}"
+        assert_error(client.get(edit_path), 404, "RESOURCE_NOT_FOUND")
+        headers = {
+            "Origin": runtime.config.origin,
+            "X-CSRF-Token": csrf(runtime.config.session_secret, outsider),
+            "Idempotency-Key": str(uuid4()),
+        }
+        denied = client.put(
+            edit_path + "/draft",
+            json={
+                "expected_revision_id": seeded["revision_id"],
+                "expected_draft_version": 0,
+                "draft": {
+                    "title": "다른 사용자의 변경",
+                    "body": seeded["body"],
+                    "delivery_config": seeded["config"],
+                },
+            },
+            headers=headers,
+        )
+        assert_error(denied, 404, "RESOURCE_NOT_FOUND")
+        expected = {
+            "expected_revision_id": seeded["revision_id"],
+            "expected_draft_version": 0,
+        }
+        for action in ("heartbeat", "commit", "cancel"):
+            headers["Idempotency-Key"] = str(uuid4())
+            denied = client.post(
+                edit_path + "/" + action, json=expected, headers=headers
+            )
+            assert_error(denied, 404, "RESOURCE_NOT_FOUND")
+        headers["Idempotency-Key"] = str(uuid4())
+        choice = client.post(
+            edit_path + "/choice",
+            json={"expected_draft_version": 0, "choice": "continue"},
+            headers=headers,
+        )
+        assert_error(choice, 404, "RESOURCE_NOT_FOUND")
+        headers["Idempotency-Key"] = str(uuid4())
+        start = client.post(
+            f"/api/v1/reports/{seeded['report_id']}/edits",
+            json={
+                "expected_revision_id": seeded["revision_id"],
+                "observed_review_id": None,
+                "observed_approval_id": None,
+            },
+            headers=headers,
+        )
+        assert_error(start, 404, "RESOURCE_NOT_FOUND")
+
 
 def test_편집본_조회_저장_활동_취소와_이전_버전_충돌을_검증한다(review_http_case):
     runtime, seeded, _, _, _ = review_http_case
@@ -87,6 +137,20 @@ def test_편집본_조회_저장_활동_취소와_이전_버전_충돌을_검증
             "expected_revision_id": seeded["revision_id"],
             "expected_draft_version": edit["draft_version"],
         }
+        assert_error(
+            client.post(path + "/commit", json=expected, headers=request_headers()),
+            409,
+            "NO_CHANGES",
+        )
+        assert_error(
+            client.post(
+                path + "/choice",
+                json={"expected_draft_version": 0, "choice": "continue"},
+                headers=request_headers(),
+            ),
+            409,
+            "INVALID_STATE",
+        )
         draft = {
             "title": "변경한 보고서",
             "body": seeded["body"],
@@ -100,6 +164,12 @@ def test_편집본_조회_저장_활동_취소와_이전_버전_충돌을_검증
         data = assert_success("/edits/{edit_id}/draft", "put", saved)
         assert data["draft_version"] == 1
         assert data["draft"]["title"] == draft["title"]
+
+        checks = client.get(
+            f"/api/v1/report-revisions/{seeded['revision_id']}/checks",
+            params={"edit_session_id": seeded["edit_id"], "draft_version": 0},
+        )
+        assert_error(checks, 409, "DRAFT_VERSION_CONFLICT")
 
         stale = client.put(
             path + "/draft",
@@ -119,6 +189,27 @@ def test_편집본_조회_저장_활동_취소와_이전_버전_충돌을_검증
         assert (
             assert_success("/edits/{edit_id}/cancel", "post", cancelled)["status"]
             == "cancelled"
+        )
+        for action in ("heartbeat", "cancel"):
+            assert_error(
+                client.post(
+                    path + "/" + action, json=expected, headers=request_headers()
+                ),
+                409,
+                "INVALID_STATE",
+            )
+        assert_error(
+            client.post(
+                f"/api/v1/reports/{seeded['report_id']}/edits",
+                json={
+                    "expected_revision_id": str(uuid4()),
+                    "observed_review_id": None,
+                    "observed_approval_id": None,
+                },
+                headers=request_headers(),
+            ),
+            409,
+            "REVISION_CONFLICT",
         )
         restarted = client.post(
             f"/api/v1/reports/{seeded['report_id']}/edits",

@@ -797,29 +797,13 @@ paths:
         "summary": "completeOpsGoogleLogin",
         "responses":
           {
-            "200":
+            "303":
               {
-                "description": "성공",
-                "content":
+                "description": "운영 로그인 처리 후 운영 화면으로 리다이렉트한다. 인증 성공 시 운영 세션 쿠키를 설정한다.",
+                "headers":
                   {
-                    "application/json":
-                      {
-                        "schema":
-                          {
-                            "type": "object",
-                            "properties":
-                              {
-                                "data":
-                                  { "$ref": "#/components/schemas/Empty" },
-                                "request_id":
-                                  { "type": "string", "format": "uuid" },
-                                "server_time":
-                                  { "type": "string", "format": "date-time" },
-                              },
-                            "required": ["data", "request_id", "server_time"],
-                            "additionalProperties": false,
-                          },
-                      },
+                    "Location": { "description": "이동할 운영 화면 경로", "schema": { "type": "string" } },
+                    "Set-Cookie": { "description": "인증 성공 시 운영 세션 쿠키", "schema": { "type": "string" } },
                   },
               },
             "401": { "$ref": "#/components/responses/Error401" },
@@ -2215,7 +2199,6 @@ paths:
           - RESOURCE_NOT_FOUND
         "409":
           - IDEMPOTENCY_CONFLICT
-          - INVALID_STATE
         "422":
           - VALIDATION_ERROR
         "500":
@@ -4305,7 +4288,6 @@ paths:
           - RESOURCE_NOT_FOUND
         "409":
           - IDEMPOTENCY_CONFLICT
-          - INVALID_STATE
         "422":
           - VALIDATION_ERROR
         "500":
@@ -7512,7 +7494,6 @@ paths:
           - RESOURCE_NOT_FOUND
         "409":
           - IDEMPOTENCY_CONFLICT
-          - INVALID_STATE
         "422":
           - VALIDATION_ERROR
         "500":
@@ -7579,7 +7560,6 @@ paths:
           - RESOURCE_NOT_FOUND
         "409":
           - IDEMPOTENCY_CONFLICT
-          - INVALID_STATE
         "422":
           - VALIDATION_ERROR
         "500":
@@ -8233,7 +8213,6 @@ paths:
           - RESOURCE_NOT_FOUND
         "409":
           - IDEMPOTENCY_CONFLICT
-          - INVALID_STATE
         "422":
           - VALIDATION_ERROR
         "500":
@@ -8557,7 +8536,6 @@ paths:
           - RESOURCE_NOT_FOUND
         "409":
           - IDEMPOTENCY_CONFLICT
-          - INVALID_STATE
         "422":
           - VALIDATION_ERROR
         "500":
@@ -9041,7 +9019,6 @@ paths:
           - RESOURCE_NOT_FOUND
         "409":
           - IDEMPOTENCY_CONFLICT
-          - INVALID_STATE
         "422":
           - VALIDATION_ERROR
         "500":

@@ -34,15 +34,26 @@ def test_녹음_중단_복구와_전사_작업_등록_및_타인_접근을_검�
         }
 
     with TestClient(app) as client:
+        recording_body = {
+            "device_id": device["id"],
+            "mode": "meeting",
+            "codec": "pcm_s16le",
+            "container": "wav",
+        }
+        client.cookies.set("haejwo_session", sessions["outsider"])
+        assert_error(
+            client.post(
+                f"/api/v1/runs/{run['id']}/recordings",
+                json=recording_body,
+                headers=headers(sessions["outsider"]),
+            ),
+            404,
+            "RESOURCE_NOT_FOUND",
+        )
         client.cookies.set("haejwo_session", sessions["author"])
         response = client.post(
             f"/api/v1/runs/{run['id']}/recordings",
-            json={
-                "device_id": device["id"],
-                "mode": "meeting",
-                "codec": "pcm_s16le",
-                "container": "wav",
-            },
+            json=recording_body,
             headers=headers(sessions["author"]),
         )
         recording = assert_success("/runs/{run_id}/recordings", "post", response, 201)
@@ -56,6 +67,22 @@ def test_녹음_중단_복구와_전사_작업_등록_및_타인_접근을_검�
         client.cookies.set("haejwo_session", sessions["outsider"])
         denied = client.get(path)
         assert_error(denied, 404, "RESOURCE_NOT_FOUND")
+        assert_error(
+            client.post(
+                path + "/interrupt", json={}, headers=headers(sessions["outsider"])
+            ),
+            404,
+            "RESOURCE_NOT_FOUND",
+        )
+        assert_error(
+            client.post(
+                path + "/finish",
+                json={"expected_chunk_count": 1, "duration_ms": 10000},
+                headers=headers(sessions["outsider"]),
+            ),
+            404,
+            "RESOURCE_NOT_FOUND",
+        )
 
         client.cookies.set("haejwo_session", sessions["author"])
         interrupted = client.post(
@@ -93,6 +120,17 @@ def test_녹음_중단_복구와_전사_작업_등록_및_타인_접근을_검�
             ]
             == "ready"
         )
+        for action, body in (
+            ("interrupt", {}),
+            ("finish", {"expected_chunk_count": 1, "duration_ms": 10000}),
+        ):
+            assert_error(
+                client.post(
+                    path + "/" + action, json=body, headers=headers(sessions["author"])
+                ),
+                409,
+                "INVALID_STATE",
+            )
         with runtime.engine.begin() as connection:
             job = UnitOfWork(connection).one(
                 "jobs", kind="transcribe", target_id=recording["id"]
@@ -103,12 +141,43 @@ def test_녹음_중단_복구와_전사_작업_등록_및_타인_접근을_검�
         )
         assert result["id"] == job["id"]
 
+        client.cookies.set("haejwo_session", sessions["outsider"])
+        assert_error(client.get(f"/api/v1/jobs/{job['id']}"), 404, "RESOURCE_NOT_FOUND")
+        assert_error(
+            client.post(
+                f"/api/v1/runs/{run['id']}/end",
+                json={},
+                headers=headers(sessions["outsider"]),
+            ),
+            404,
+            "RESOURCE_NOT_FOUND",
+        )
+        client.cookies.set("haejwo_session", sessions["author"])
+
         ended = client.post(
             f"/api/v1/runs/{run['id']}/end",
             json={},
             headers=headers(sessions["author"]),
         )
         assert assert_success("/runs/{run_id}/end", "post", ended)["status"] == "ended"
+        assert_error(
+            client.post(
+                f"/api/v1/runs/{run['id']}/end",
+                json={},
+                headers=headers(sessions["author"]),
+            ),
+            409,
+            "INVALID_STATE",
+        )
+        assert_error(
+            client.post(
+                f"/api/v1/runs/{run['id']}/recordings",
+                json=recording_body,
+                headers=headers(sessions["author"]),
+            ),
+            409,
+            "INVALID_STATE",
+        )
         with runtime.engine.begin() as connection:
             assert (
                 UnitOfWork(connection).get("jobs", job["id"])["status"] == "cancelled"

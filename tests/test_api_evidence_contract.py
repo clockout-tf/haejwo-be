@@ -53,8 +53,32 @@ def test_담당자_증빙_제출과_독립_판정이_요청을_완료한다(
     route = "/evidence-tasks/{task_id}"
     with TestClient(app) as client:
         client.cookies.set("haejwo_session", sessions["owner"])
+        owner_tasks = assert_success(
+            "/evidence-tasks", "get", client.get("/api/v1/evidence-tasks")
+        )
+        assert case["task"] not in {item["id"] for item in owner_tasks["items"]}
         assert_error(client.get(base), 404, "RESOURCE_NOT_FOUND")
+        assert_error(client.get(base + "/submissions"), 404, "RESOURCE_NOT_FOUND")
+        submission_body = {
+            "approval_id": case["approval"],
+            "links": [],
+            "description": "작업 완료",
+            "values": {},
+        }
+        assert_error(
+            client.post(
+                base + "/submissions",
+                json=submission_body,
+                headers=headers(sessions["owner"]),
+            ),
+            404,
+            "RESOURCE_NOT_FOUND",
+        )
         client.cookies.set("haejwo_session", sessions["assignee"])
+        assigned_tasks = assert_success(
+            "/evidence-tasks", "get", client.get("/api/v1/evidence-tasks")
+        )
+        assert case["task"] in {item["id"] for item in assigned_tasks["items"]}
         task = assert_success(route, "get", client.get(base))
         assert task["id"] == case["task"]
         empty = assert_success(
@@ -63,12 +87,7 @@ def test_담당자_증빙_제출과_독립_판정이_요청을_완료한다(
         assert empty["items"] == []
         submitted = client.post(
             base + "/submissions",
-            json={
-                "approval_id": case["approval"],
-                "links": [],
-                "description": "작업 완료",
-                "values": {},
-            },
+            json=submission_body,
             headers=headers(sessions["assignee"]),
         )
         submission = assert_success(route + "/submissions", "post", submitted, 201)
@@ -87,6 +106,16 @@ def test_담당자_증빙_제출과_독립_판정이_요청을_완료한다(
         )
         result = assert_success(route + "/decisions", "post", judged, 201)
         assert result["outcome"] == "satisfied"
+        client.cookies.set("haejwo_session", sessions["assignee"])
+        assert_error(
+            client.post(
+                base + "/submissions",
+                json=submission_body,
+                headers=headers(sessions["assignee"]),
+            ),
+            409,
+            "INVALID_STATE",
+        )
         with engine.begin() as connection:
             unit_of_work = UnitOfWork(connection)
             assert (
@@ -94,3 +123,7 @@ def test_담당자_증빙_제출과_독립_판정이_요청을_완료한다(
                 == "satisfied"
             )
             assert unit_of_work.get("requests", record["id"])["status"] == "completed"
+            assert (
+                len(unit_of_work.rows("evidence_submissions", task_id=case["task"]))
+                == 1
+            )

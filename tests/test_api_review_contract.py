@@ -20,6 +20,17 @@ def test_검토자를_지정하고_검토자가_요청을_조회해_반려한다
             role: issue_session(unit_of_work, seeded[f"{role}_id"])
             for role in ("owner", "reviewer")
         }
+        outsider_id = str(uuid4())
+        unit_of_work.add(
+            "users",
+            id=outsider_id,
+            google_sub=f"review-contract-{outsider_id}",
+            email=f"{outsider_id}@example.test",
+            display_name="다른 사용자",
+            status="active",
+            state_version=0,
+        )
+        sessions["outsider"] = issue_session(unit_of_work, outsider_id)
     app = create_app(runtime.config)
     app.state.runtime = runtime
 
@@ -31,16 +42,64 @@ def test_검토자를_지정하고_검토자가_요청을_조회해_반려한다
         }
 
     with TestClient(app) as client:
+        reviewer = sessions["reviewer"]
+        client.cookies.set("haejwo_session", reviewer)
+        assignment_body = {
+            "reviewer_id": seeded["reviewer_id"],
+            "expected_revision_id": seeded["revision_id"],
+        }
+        assert_error(
+            client.put(
+                f"/api/v1/reports/{seeded['report_id']}/reviewer",
+                json=assignment_body,
+                headers=headers(reviewer),
+            ),
+            404,
+            "RESOURCE_NOT_FOUND",
+        )
+        assert_error(
+            client.post(
+                f"/api/v1/report-revisions/{seeded['revision_id']}/outputs",
+                json={"expected_revision_id": seeded["revision_id"]},
+                headers=headers(reviewer),
+            ),
+            404,
+            "RESOURCE_NOT_FOUND",
+        )
         client.cookies.set("haejwo_session", sessions["owner"])
+        assert_error(
+            client.put(
+                f"/api/v1/reports/{seeded['report_id']}/reviewer",
+                json={**assignment_body, "expected_revision_id": str(uuid4())},
+                headers=headers(sessions["owner"]),
+            ),
+            409,
+            "REVISION_CONFLICT",
+        )
+        assert_error(
+            client.put(
+                f"/api/v1/reports/{seeded['report_id']}/reviewer",
+                json={**assignment_body, "reviewer_id": seeded["owner_id"]},
+                headers=headers(sessions["owner"]),
+            ),
+            403,
+            "SELF_APPROVAL",
+        )
         assignment = client.put(
             f"/api/v1/reports/{seeded['report_id']}/reviewer",
-            json={
-                "reviewer_id": seeded["reviewer_id"],
-                "expected_revision_id": seeded["revision_id"],
-            },
+            json=assignment_body,
             headers=headers(sessions["owner"]),
         )
         assert_success("/reports/{report_id}/reviewer", "put", assignment)
+        assert_error(
+            client.post(
+                f"/api/v1/report-revisions/{seeded['revision_id']}/outputs",
+                json={"expected_revision_id": str(uuid4())},
+                headers=headers(sessions["owner"]),
+            ),
+            409,
+            "REVISION_CONFLICT",
+        )
         prepared = client.post(
             f"/api/v1/report-revisions/{seeded['revision_id']}/outputs",
             json={"expected_revision_id": seeded["revision_id"]},
@@ -64,8 +123,18 @@ def test_검토자를_지정하고_검토자가_요청을_조회해_반려한다
         review = assert_success(
             "/reports/{report_id}/review-requests", "post", created, 201
         )
+        owner_reviews = assert_success(
+            "/review-requests", "get", client.get("/api/v1/review-requests")
+        )
+        assert review["id"] not in {item["id"] for item in owner_reviews["items"]}
         path = f"/api/v1/review-requests/{review['id']}"
+        client.cookies.set("haejwo_session", sessions["outsider"])
+        assert_error(client.get(path), 404, "RESOURCE_NOT_FOUND")
         client.cookies.set("haejwo_session", sessions["reviewer"])
+        reviewer_reviews = assert_success(
+            "/review-requests", "get", client.get("/api/v1/review-requests")
+        )
+        assert review["id"] in {item["id"] for item in reviewer_reviews["items"]}
         assert (
             assert_success("/review-requests/{review_id}", "get", client.get(path))[
                 "review"
@@ -90,7 +159,25 @@ def test_검토자를_지정하고_검토자가_요청을_조회해_반려한다
             path + "/reject", json=rejection, headers=headers(sessions["reviewer"])
         )
         assert_error(again, 409, "APPROVAL_ALREADY_DECIDED")
+        assert_error(
+            client.post(
+                f"/api/v1/reports/{seeded['report_id']}/rechecks",
+                json={"revision_id": seeded["revision_id"], "section_ids": ["summary"]},
+                headers=headers(reviewer),
+            ),
+            404,
+            "RESOURCE_NOT_FOUND",
+        )
         client.cookies.set("haejwo_session", sessions["owner"])
+        assert_error(
+            client.post(
+                f"/api/v1/reports/{seeded['report_id']}/rechecks",
+                json={"revision_id": str(uuid4()), "section_ids": ["summary"]},
+                headers=headers(sessions["owner"]),
+            ),
+            409,
+            "REVISION_CONFLICT",
+        )
         recheck = client.post(
             f"/api/v1/reports/{seeded['report_id']}/rechecks",
             json={"revision_id": seeded["revision_id"], "section_ids": ["summary"]},

@@ -19,7 +19,7 @@ from app.modules.service_ops import service as service_ops
 from app.platform.database.schema import metadata
 from app.platform.database.store import UnitOfWork
 from scripts.manage_service_operator import change_grant
-from tests.api_contract_checks import assert_success
+from tests.api_contract_checks import assert_error, assert_success
 
 
 @pytest.fixture
@@ -457,7 +457,7 @@ def test_물리_저장량_조회_중_운영_권한을_회수하면_결과를_반
     )
     response = client.get("/api/v1/ops/usage?scope=service")
 
-    assert response.status_code == 403
+    assert_error(response, 403, "ACCESS_DENIED")
     assert "physical" not in response.json()
 
 
@@ -728,6 +728,13 @@ def test_팀을_제거해도_집계하고_영구_삭제_후에는_제외한다(o
     client, runtime, config, ids, sessions = ops_case
     _login(client, config, sessions["operator"])
     headers = _headers(config, sessions["operator"], mutation=True)
+    forbidden = client.post(
+        "/api/v1/ops/teams",
+        json={"name": "운영자 소속 불가", "initial_admin_user_id": ids["operator"]},
+        headers={**headers, "idempotency-key": str(uuid4())},
+    )
+    assert forbidden.status_code == 409
+    assert forbidden.json()["error"]["code"] == "INVALID_STATE"
     created = client.post(
         "/api/v1/ops/teams",
         json={"name": "삭제 대기 팀", "initial_admin_user_id": ids["one"]},
@@ -736,6 +743,14 @@ def test_팀을_제거해도_집계하고_영구_삭제_후에는_제외한다(o
     assert created.status_code == 201
     team = created.json()["data"]
     assert client.get("/api/v1/ops/teams").json()["data"]["total_count"] == 1
+
+    stale = client.post(
+        f"/api/v1/ops/teams/{team['id']}/retire",
+        json={"expected_revision": team["revision"] + 1},
+        headers={**headers, "idempotency-key": str(uuid4())},
+    )
+    assert stale.status_code == 409
+    assert stale.json()["error"]["code"] == "INVALID_STATE"
 
     retired = client.post(
         f"/api/v1/ops/teams/{team['id']}/retire",
@@ -945,6 +960,7 @@ def test_서비스관리자는_자기팀소속을변경할수없다(ops_case):
     )
 
     assert response.status_code == 409
+    assert response.json()["error"]["code"] == "INVALID_STATE"
     with runtime.engine.begin() as connection:
         u = UnitOfWork(connection)
         membership = u.one(
@@ -984,6 +1000,7 @@ def test_마지막활성팀관리자는_제거하거나강등할수없다(ops_ca
     )
 
     assert response.status_code == 409
+    assert response.json()["error"]["code"] == "INVALID_STATE"
     with runtime.engine.begin() as connection:
         u = UnitOfWork(connection)
         membership = u.one("org_memberships", org_id=team["id"], user_id=ids["one"])
