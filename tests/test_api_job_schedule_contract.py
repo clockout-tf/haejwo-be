@@ -42,6 +42,8 @@ def test_실패_작업은_소유자만_재시도하고_예정_회차를_취소�
         client.cookies.set("haejwo_session", outsider)
         retry_path = f"/api/v1/jobs/{job['id']}/retry"
         cancel_path = f"/api/v1/occurrences/{occurrence['id']}/cancel"
+        occurrences_path = f"/api/v1/schedules/{occurrence['schedule_id']}/occurrences"
+        assert_error(client.get(occurrences_path), 404, "RESOURCE_NOT_FOUND")
         assert_error(
             client.post(retry_path, json={}, headers=headers(outsider)),
             404,
@@ -53,6 +55,10 @@ def test_실패_작업은_소유자만_재시도하고_예정_회차를_취소�
             "RESOURCE_NOT_FOUND",
         )
         client.cookies.set("haejwo_session", owner)
+        occurrences = assert_success(
+            "/schedules/{schedule_id}/occurrences", "get", client.get(occurrences_path)
+        )
+        assert occurrence["id"] in {item["id"] for item in occurrences["items"]}
         retried = client.post(retry_path, json={}, headers=headers(owner))
         result = assert_success("/jobs/{job_id}/retry", "post", retried, 202)
         assert result["status"] == "pending"
