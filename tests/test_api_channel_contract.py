@@ -107,6 +107,15 @@ def test_알림_연동과_목적지를_연결하고_각각_해제한다(clients)
             "delete",
             client.delete(channel_path, headers=headers(owner)),
         )
+        assert_error(
+            client.post(
+                integration_path,
+                json={"delete_collected_data": True},
+                headers=headers(owner),
+            ),
+            409,
+            "INVALID_STATE",
+        )
         response = client.post(
             integration_path,
             json={"delete_collected_data": False},
@@ -114,6 +123,11 @@ def test_알림_연동과_목적지를_연결하고_각각_해제한다(clients)
         )
         deletion = assert_success(
             "/integrations/{integration_id}/disconnect", "post", response, 202
+        )
+        assert_error(
+            client.post("/api/v1/channels", json=channel_body, headers=headers(owner)),
+            422,
+            "SOURCE_ACCESS_FAILED",
         )
         client.cookies.set("haejwo_session", outsider)
         assert_error(
@@ -167,6 +181,15 @@ def test_알림_연동과_목적지를_연결하고_각각_해제한다(clients)
             "RESOURCE_NOT_FOUND",
         )
         client.cookies.set("haejwo_session", owner)
+        assert_error(
+            client.post(
+                source_path,
+                json={"delete_collected_data": True},
+                headers=headers(owner),
+            ),
+            409,
+            "INVALID_STATE",
+        )
         response = client.post(
             source_path, json={"delete_collected_data": False}, headers=headers(owner)
         )
