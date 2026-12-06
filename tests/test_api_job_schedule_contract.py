@@ -16,9 +16,18 @@ pytest_plugins = ("tests.test_security_boundaries",)
 
 def test_실패_작업은_소유자만_재시도하고_예정_회차를_취소한다(clients):
     app, runtime, ids = clients
-    user, _, _, occurrence, _, _ = _pending_template_race(runtime.engine)
+    user, schedule, _, occurrence, _, _ = _pending_template_race(runtime.engine)
     with runtime.engine.begin() as connection:
         unit_of_work = UnitOfWork(connection)
+        unit_of_work.change(
+            "schedules",
+            {"id": schedule["id"]},
+            settings_ref={
+                **schedule["config"]["defaults"],
+                "recipients": [],
+                "output_source_ids": [],
+            },
+        )
         owner = issue_session(unit_of_work, user["id"])
         outsider = issue_session(unit_of_work, ids["outsider"])
         job = register_job(unit_of_work, "prepare_backup", str(uuid4()), user["id"])
@@ -43,6 +52,10 @@ def test_실패_작업은_소유자만_재시도하고_예정_회차를_취소�
         retry_path = f"/api/v1/jobs/{job['id']}/retry"
         cancel_path = f"/api/v1/occurrences/{occurrence['id']}/cancel"
         occurrences_path = f"/api/v1/schedules/{occurrence['schedule_id']}/occurrences"
+        other_schedules = assert_success(
+            "/schedules", "get", client.get("/api/v1/schedules")
+        )
+        assert schedule["id"] not in {item["id"] for item in other_schedules["items"]}
         assert_error(client.get(occurrences_path), 404, "RESOURCE_NOT_FOUND")
         assert_error(
             client.post(retry_path, json={}, headers=headers(outsider)),
@@ -55,6 +68,10 @@ def test_실패_작업은_소유자만_재시도하고_예정_회차를_취소�
             "RESOURCE_NOT_FOUND",
         )
         client.cookies.set("haejwo_session", owner)
+        own_schedules = assert_success(
+            "/schedules", "get", client.get("/api/v1/schedules")
+        )
+        assert schedule["id"] in {item["id"] for item in own_schedules["items"]}
         occurrences = assert_success(
             "/schedules/{schedule_id}/occurrences", "get", client.get(occurrences_path)
         )
