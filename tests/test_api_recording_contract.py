@@ -120,6 +120,17 @@ def test_녹음_중단_복구와_전사_작업_등록_및_타인_접근을_검�
             ]
             == "ready"
         )
+        for action, body in (
+            ("interrupt", {}),
+            ("finish", {"expected_chunk_count": 1, "duration_ms": 10000}),
+        ):
+            assert_error(
+                client.post(
+                    path + "/" + action, json=body, headers=headers(sessions["author"])
+                ),
+                409,
+                "INVALID_STATE",
+            )
         with runtime.engine.begin() as connection:
             job = UnitOfWork(connection).one(
                 "jobs", kind="transcribe", target_id=recording["id"]
@@ -149,6 +160,24 @@ def test_녹음_중단_복구와_전사_작업_등록_및_타인_접근을_검�
             headers=headers(sessions["author"]),
         )
         assert assert_success("/runs/{run_id}/end", "post", ended)["status"] == "ended"
+        assert_error(
+            client.post(
+                f"/api/v1/runs/{run['id']}/end",
+                json={},
+                headers=headers(sessions["author"]),
+            ),
+            409,
+            "INVALID_STATE",
+        )
+        assert_error(
+            client.post(
+                f"/api/v1/runs/{run['id']}/recordings",
+                json=recording_body,
+                headers=headers(sessions["author"]),
+            ),
+            409,
+            "INVALID_STATE",
+        )
         with runtime.engine.begin() as connection:
             assert (
                 UnitOfWork(connection).get("jobs", job["id"])["status"] == "cancelled"

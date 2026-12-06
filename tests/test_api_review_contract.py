@@ -67,6 +67,24 @@ def test_검토자를_지정하고_검토자가_요청을_조회해_반려한다
             "RESOURCE_NOT_FOUND",
         )
         client.cookies.set("haejwo_session", sessions["owner"])
+        assert_error(
+            client.put(
+                f"/api/v1/reports/{seeded['report_id']}/reviewer",
+                json={**assignment_body, "expected_revision_id": str(uuid4())},
+                headers=headers(sessions["owner"]),
+            ),
+            409,
+            "REVISION_CONFLICT",
+        )
+        assert_error(
+            client.put(
+                f"/api/v1/reports/{seeded['report_id']}/reviewer",
+                json={**assignment_body, "reviewer_id": seeded["owner_id"]},
+                headers=headers(sessions["owner"]),
+            ),
+            403,
+            "SELF_APPROVAL",
+        )
         assignment = client.put(
             f"/api/v1/reports/{seeded['report_id']}/reviewer",
             json=assignment_body,
