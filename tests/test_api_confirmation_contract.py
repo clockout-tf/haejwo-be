@@ -1,13 +1,38 @@
 """확인 기록 정정과 알림 제외의 HTTP 계약을 검증한다."""
 
+from concurrent.futures import ThreadPoolExecutor
+from threading import Event
+from time import monotonic, sleep
 from uuid import uuid4
 
+import sqlalchemy as sa
+from fastapi.testclient import TestClient
+
+from app.main import create_app
+from app.modules import auth
+from app.modules.auth.service import csrf, issue_session
 from app.modules.reminder import service as reminder
 from app.platform.database.store import UnitOfWork
 from tests.api_contract_checks import assert_error, assert_success
 from tests.test_reminder_confirmation_policy import request_for
 
 pytest_plugins = ("tests.test_team_absence_api",)
+
+
+def _wait_for_database_lock(connection, blocking_pid):
+    deadline = monotonic() + 10
+    while monotonic() < deadline:
+        blocked = connection.execute(
+            sa.text(
+                "SELECT EXISTS (SELECT 1 FROM pg_stat_activity "
+                "WHERE :pid = ANY(pg_blocking_pids(pid)))"
+            ),
+            {"pid": blocking_pid},
+        ).scalar_one()
+        if blocked:
+            return
+        sleep(0.02)
+    raise AssertionError("다른 트랜잭션이 잠금을 기다리지 않았습니다.")
 
 
 def test_확인_목록과_대시보드는_본인에게_할당된_요청만_반환한다(team_absence_case):
@@ -173,4 +198,167 @@ def test_일반_확인과_삭제_안내_확인은_각각_정해진_상태만_변
         assert (
             unit_of_work.get("requests", warning["id"])["close_reason"]
             == "deletion_acknowledged"
+        )
+
+
+def test_확인하지_않은_요청이_종료되면_새_확인을_차단한다(team_absence_case):
+    runtime, ids, request = team_absence_case
+    with runtime.engine.begin() as connection:
+        unit_of_work = UnitOfWork(connection)
+        record, confirmation = request_for(unit_of_work, ids["author"])
+        reminder.close_request(unit_of_work, record["kind"], record["subject_id"])
+
+    response = request(
+        "author", "POST", f"/api/v1/requests/{record['id']}/acknowledge", json={}
+    )
+    assert_error(response, 409, "INVALID_STATE")
+    with runtime.engine.begin() as connection:
+        unit_of_work = UnitOfWork(connection)
+        assert unit_of_work.get("requests", record["id"])["status"] == "closed"
+        assert (
+            unit_of_work.get("confirmation_records", confirmation["id"])["confirmed_at"]
+            is None
+        )
+
+
+def test_종료_이전에_확인한_요청의_재전송은_기존_확인을_유지한다(team_absence_case):
+    runtime, ids, _ = team_absence_case
+    with runtime.engine.begin() as connection:
+        unit_of_work = UnitOfWork(connection)
+        record, _ = request_for(unit_of_work, ids["author"])
+        session = issue_session(unit_of_work, ids["author"])
+    app = create_app(runtime.config)
+    app.state.runtime = runtime
+    headers = {
+        "Origin": runtime.config.origin,
+        "X-CSRF-Token": csrf(runtime.config.session_secret, session),
+        "Idempotency-Key": str(uuid4()),
+    }
+    path = f"/api/v1/requests/{record['id']}/acknowledge"
+    with TestClient(app) as client:
+        client.cookies.set("haejwo_session", session)
+        first = client.post(path, json={}, headers=headers)
+        confirmed = assert_success("/requests/{request_id}/acknowledge", "post", first)
+        with runtime.engine.begin() as connection:
+            reminder.close_request(
+                UnitOfWork(connection), record["kind"], record["subject_id"]
+            )
+        for key in (headers["Idempotency-Key"], str(uuid4())):
+            repeated = client.post(
+                path, json={}, headers={**headers, "Idempotency-Key": key}
+            )
+            assert (
+                assert_success("/requests/{request_id}/acknowledge", "post", repeated)
+                == confirmed
+            )
+    with runtime.engine.begin() as connection:
+        unit_of_work = UnitOfWork(connection)
+        assert unit_of_work.get("requests", record["id"])["status"] == "closed"
+        saved = unit_of_work.get("confirmation_records", confirmed["id"])
+        assert saved["confirmed_at"].isoformat() == confirmed["confirmed_at"]
+
+
+def test_확인_대기_중_종료가_먼저_확정되면_확인을_차단한다(
+    team_absence_case, monkeypatch
+):
+    runtime, ids, request = team_absence_case
+    with runtime.engine.begin() as connection:
+        record, confirmation = request_for(UnitOfWork(connection), ids["author"])
+    attempted_lock = Event()
+    original_user_by_id = auth.user_by_id
+
+    def observe_user_lock(unit_of_work, user_id, *, lock=False):
+        if user_id == ids["author"] and lock:
+            attempted_lock.set()
+        return original_user_by_id(unit_of_work, user_id, lock=lock)
+
+    monkeypatch.setattr(auth, "user_by_id", observe_user_lock)
+    with ThreadPoolExecutor(max_workers=1) as executor:
+        with runtime.engine.begin() as connection:
+            unit_of_work = UnitOfWork(connection)
+            unit_of_work.lock_users(ids["author"])
+            unit_of_work.get("requests", record["id"], lock=True)
+            pending = executor.submit(
+                request,
+                "author",
+                "POST",
+                f"/api/v1/requests/{record['id']}/acknowledge",
+                json={},
+            )
+            assert attempted_lock.wait(10)
+            blocking_pid = connection.execute(
+                sa.text("SELECT pg_backend_pid()")
+            ).scalar_one()
+            _wait_for_database_lock(connection, blocking_pid)
+            reminder.close_request(unit_of_work, record["kind"], record["subject_id"])
+        assert_error(pending.result(timeout=10), 409, "INVALID_STATE")
+    with runtime.engine.begin() as connection:
+        unit_of_work = UnitOfWork(connection)
+        assert unit_of_work.get("requests", record["id"])["status"] == "closed"
+        assert (
+            unit_of_work.get("confirmation_records", confirmation["id"])["confirmed_at"]
+            is None
+        )
+
+
+def test_확인이_먼저_확정되면_종료_후에도_확인_기록을_유지한다(
+    team_absence_case, monkeypatch
+):
+    runtime, ids, request = team_absence_case
+    with runtime.engine.begin() as connection:
+        record, confirmation = request_for(UnitOfWork(connection), ids["author"])
+    confirmation_saved, release_confirmation, close_started = Event(), Event(), Event()
+    confirmation_pid = []
+    original_change = UnitOfWork.change
+
+    def pause_after_confirmation(unit_of_work, name, filters, **values):
+        original_change(unit_of_work, name, filters, **values)
+        if (
+            name == "confirmation_records"
+            and values.get("confirmation_kind") == "explicit"
+        ):
+            confirmation_pid.append(
+                unit_of_work.connection.execute(
+                    sa.text("SELECT pg_backend_pid()")
+                ).scalar_one()
+            )
+            confirmation_saved.set()
+            assert release_confirmation.wait(10)
+
+    def close_request():
+        with runtime.engine.begin() as connection:
+            unit_of_work = UnitOfWork(connection)
+            close_started.set()
+            unit_of_work.lock_users(ids["author"])
+            reminder.close_request(unit_of_work, record["kind"], record["subject_id"])
+
+    monkeypatch.setattr(UnitOfWork, "change", pause_after_confirmation)
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        pending_confirmation = executor.submit(
+            request,
+            "author",
+            "POST",
+            f"/api/v1/requests/{record['id']}/acknowledge",
+            json={},
+        )
+        try:
+            assert confirmation_saved.wait(10)
+            pending_close = executor.submit(close_request)
+            assert close_started.wait(10)
+            with runtime.engine.connect() as connection:
+                _wait_for_database_lock(connection, confirmation_pid[0])
+        finally:
+            release_confirmation.set()
+        assert_success(
+            "/requests/{request_id}/acknowledge",
+            "post",
+            pending_confirmation.result(timeout=10),
+        )
+        pending_close.result(timeout=10)
+    with runtime.engine.begin() as connection:
+        unit_of_work = UnitOfWork(connection)
+        assert unit_of_work.get("requests", record["id"])["status"] == "closed"
+        assert (
+            unit_of_work.get("confirmation_records", confirmation["id"])["confirmed_at"]
+            is not None
         )

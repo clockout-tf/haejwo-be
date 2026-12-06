@@ -374,6 +374,7 @@ def acknowledge(
     r = u.owner("requests", p["request_id"], a, "target_user_id", lock=True)
     c = u.one("confirmation_records", request_id=r["id"], user_id=a)
     if not c["confirmed_at"]:
+        require(r["status"] == "open", "INVALID_STATE")
         u.change(
             "confirmation_records",
             {"id": c["id"]},
