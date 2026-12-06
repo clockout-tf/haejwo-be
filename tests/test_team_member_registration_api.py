@@ -2,20 +2,50 @@
 
 import logging
 from concurrent.futures import ThreadPoolExecutor
-from threading import Barrier
+from datetime import datetime, timezone
+from threading import Barrier, Event
 from uuid import uuid4
 
 import pytest
+import sqlalchemy as sa
 from fastapi.testclient import TestClient
 
 from app.core.contracts import CONTRACT
 from app.main import create_app
+from app.modules.auth import oauth
+from app.modules.auth import service as auth_service
 from app.modules.auth.service import csrf, issue_session
 from app.platform.database.store import UnitOfWork
 from tests.api_contract_checks import assert_error, assert_success
 from tests.test_schedule_occurrences import _wait_for_database_lock
 
 pytest_plugins = ("tests.test_team_absence_api",)
+
+
+@pytest.mark.parametrize(
+    ("path", "method", "extra"),
+    [
+        ("/admin/organizations/{org_id}/members/lookup", "post", {}),
+        (
+            "/admin/organizations/{org_id}/members/{user_id}",
+            "put",
+            {"409": {"INVALID_STATE", "IDEMPOTENCY_CONFLICT"}},
+        ),
+    ],
+)
+def test_팀관리_API는_실제_오류코드를_공식계약에_명시한다(path, method, extra):
+    codes = CONTRACT["paths"][path][method]["x-error-codes"]
+    expected = {
+        "401": {"AUTH_REQUIRED", "SESSION_EXPIRED"},
+        "403": {"CSRF_INVALID"},
+        "404": {"RESOURCE_NOT_FOUND"},
+        "413": {"FILE_SIZE_LIMIT"},
+        "422": {"VALIDATION_ERROR"},
+        "500": {"INTERNAL_ERROR"},
+        **extra,
+    }
+    for status, required in expected.items():
+        assert required <= set(codes[status])
 
 
 def test_팀관리자는_정확한_이메일로_활성가입자와_소속상태를_조회한다(
@@ -157,6 +187,116 @@ def test_중복_이메일은_어느_계정의_식별자도_반환하지않는다
     assert_error(response, 422, "VALIDATION_ERROR")
     assert target["id"] not in response.text
     assert duplicate["id"] not in response.text
+
+
+def test_조회후_같은이메일의_활성계정이_생기면_팀원등록을_차단한다(
+    team_absence_case,
+):
+    runtime, ids, request = team_absence_case
+    with runtime.engine.begin() as connection:
+        unit_of_work = UnitOfWork(connection)
+        target = unit_of_work.get("users", ids["outsider"])
+        revision = unit_of_work.get("organizations", ids["org"])["revision"]
+    base = f"/api/v1/admin/organizations/{ids['org']}/members"
+    lookup = request("admin", "POST", base + "/lookup", json={"email": target["email"]})
+    assert lookup.status_code == 200
+    assert lookup.json()["data"]["user_id"] == target["id"]
+
+    with runtime.engine.begin() as connection:
+        unit_of_work = UnitOfWork(connection)
+        duplicate = unit_of_work.add(
+            "users",
+            google_sub=f"duplicate-{uuid4()}",
+            email=target["email"].upper(),
+            display_name="다른 가입자",
+            status="active",
+            state_version=0,
+        )
+    body = {"expected_revision": revision, "expected_state": "absent"}
+    response = request("admin", "PUT", f"{base}/{target['id']}", json=body)
+    assert_error(response, 422, "VALIDATION_ERROR")
+    assert target["id"] not in response.text
+    assert duplicate["id"] not in response.text
+    with runtime.engine.begin() as connection:
+        unit_of_work = UnitOfWork(connection)
+        assert (
+            unit_of_work.one("org_memberships", org_id=ids["org"], user_id=target["id"])
+            is None
+        )
+        assert unit_of_work.get("organizations", ids["org"])["revision"] == revision
+        unit_of_work.change("users", {"id": duplicate["id"]}, status="withdrawing")
+
+    registered = request("admin", "PUT", f"{base}/{target['id']}", json=body)
+    assert registered.status_code == 200
+    assert registered.json()["data"]["user_id"] == target["id"]
+
+
+def test_팀원등록과_같은이메일의_신규가입은_서로_확정순서를_지킨다(
+    team_absence_case, monkeypatch
+):
+    runtime, ids, request = team_absence_case
+    with runtime.engine.begin() as connection:
+        unit_of_work = UnitOfWork(connection)
+        target = unit_of_work.get("users", ids["outsider"])
+        revision = unit_of_work.get("organizations", ids["org"])["revision"]
+    ready, release = Event(), Event()
+    backend_pid = []
+    lookup = auth_service.service_lookup_email
+
+    def pause_after_lookup(unit_of_work, email):
+        matches = lookup(unit_of_work, email)
+        backend_pid.append(
+            unit_of_work.connection.execute(
+                sa.text("SELECT pg_backend_pid()")
+            ).scalar_one()
+        )
+        ready.set()
+        assert release.wait(15)
+        return matches
+
+    class Provider:
+        @staticmethod
+        def protect_credentials(values):
+            return {"fixture": True}
+
+    monkeypatch.setattr(auth_service, "service_lookup_email", pause_after_lookup)
+    monkeypatch.setattr(runtime.adapters, "google", Provider())
+    monkeypatch.setattr(
+        oauth,
+        "exchange_callback",
+        lambda *_: (
+            {"started_at": datetime.now(timezone.utc).isoformat(), "target": "/"},
+            {
+                "sub": str(uuid4()),
+                "email": target["email"].upper(),
+                "name": "신규 가입자",
+            },
+            {"access_token": "fixture-token"},
+        ),
+    )
+    path = f"/api/v1/admin/organizations/{ids['org']}/members/{target['id']}"
+    body = {"expected_revision": revision, "expected_state": "absent"}
+    with ThreadPoolExecutor(max_workers=2) as workers:
+        registration = workers.submit(request, "admin", "PUT", path, json=body)
+        try:
+            assert ready.wait(5)
+            signup = workers.submit(
+                oauth.callback,
+                runtime,
+                {},
+                None,
+                lambda *_: None,
+                "fixture-browser",
+                mark_reauthorized=lambda *_: None,
+            )
+            _wait_for_database_lock(runtime.engine, backend_pid[0])
+        finally:
+            release.set()
+        assert registration.result(timeout=10).status_code == 200
+        assert signup.result(timeout=10).status_code == 303
+    with runtime.engine.begin() as connection:
+        users = lookup(UnitOfWork(connection), target["email"])
+        assert len(users) == 2
 
 
 def test_관리자_권한을_변경하지않고_기존_멤버등록은_변경없이_완료한다(

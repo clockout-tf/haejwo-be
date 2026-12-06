@@ -25,6 +25,7 @@ from app.modules.auth.credentials import (
 )
 from app.modules.auth.service import (
     SCOPES,
+    _lock_user_email,
     issue_session,
     require_service_admin,
     revoke_session,
@@ -349,6 +350,7 @@ def _callback_locked(
                 queue_rejected_authorization(u, sub, protected)
             else:
                 if current_user is None:
+                    _lock_user_email(u, claims["email"])
                     current_user = u.add(
                         "users",
                         google_sub=sub,

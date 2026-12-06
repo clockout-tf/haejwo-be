@@ -458,6 +458,15 @@ def service_lookup_email(u: UnitOfWork, email: str) -> list[dict]:
     return [UnitOfWork._normalize(row) for row in rows]
 
 
+def _lock_user_email(u: UnitOfWork, email: str) -> None:
+    """가입과 팀원 등록이 같은 이메일을 동시에 확정하지 않도록 한다."""
+    if u.connection.dialect.name != "postgresql":
+        return
+    digest = hashlib.sha256(("user-email:" + email.lower()).encode()).digest()
+    key = int.from_bytes(digest[:8], "big", signed=True)
+    u.connection.execute(sa.select(sa.func.pg_advisory_xact_lock(key)))
+
+
 def service_active_user(u: UnitOfWork, user_id: str) -> dict | None:
     user = u.one("users", id=user_id, live=False)
     return user if user is not None and user["status"] == "active" else None
@@ -523,6 +532,16 @@ def admin_add_team_member(
     org_id, user_id = path["org_id"], path["user_id"]
     u.lock_users(actor, user_id)
     _managed_team(u, actor, org_id, lock=True)
+    target = service_active_user(u, user_id)
+    require(target is not None, "RESOURCE_NOT_FOUND", 404)
+    _lock_user_email(u, target["email"])
+    matches = service_lookup_email(u, target["email"])
+    require(
+        len(matches) == 1 and matches[0]["id"] == user_id,
+        "VALIDATION_ERROR",
+        422,
+        "같은 이메일의 활성 계정이 여러 개입니다. 운영 절차를 확인하세요.",
+    )
     team = service_set_membership(
         u,
         actor,
