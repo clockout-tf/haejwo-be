@@ -13,6 +13,7 @@ from app.modules.auth.service import csrf, issue_session
 from app.platform.database.schema import metadata
 from app.platform.database.store import UnitOfWork
 from scripts.seed import seed
+from tests.api_contract_checks import assert_error
 
 
 @pytest.fixture
@@ -172,18 +173,20 @@ def test_팀_관리자_권한과_구성원_소속이_없으면_조회하지_못�
     absence = (
         f"/api/v1/admin/organizations/{ids['org']}/users/{ids['recipient']}/absences"
     )
-    assert request("anonymous", "GET", members).status_code == 401
-    assert request("anonymous", "GET", absence).status_code == 401
+    assert_error(request("anonymous", "GET", members), 401, "AUTH_REQUIRED")
+    assert_error(request("anonymous", "GET", absence), 401, "AUTH_REQUIRED")
     for role in ("author", "outsider"):
-        assert request(role, "GET", members).status_code == 404
-        assert request(role, "GET", absence).status_code == 404
+        assert_error(request(role, "GET", members), 404, "RESOURCE_NOT_FOUND")
+        assert_error(request(role, "GET", absence), 404, "RESOURCE_NOT_FOUND")
 
     other_team_target = f"/api/v1/admin/organizations/{ids['other_team']}/users/{ids['recipient']}/absences"
-    assert request("outsider", "GET", other_team_target).status_code == 404
+    assert_error(
+        request("outsider", "GET", other_team_target), 404, "RESOURCE_NOT_FOUND"
+    )
     withdrawing = (
         f"/api/v1/admin/organizations/{ids['org']}/users/{ids['reviewer']}/absences"
     )
-    assert request("admin", "GET", withdrawing).status_code == 404
+    assert_error(request("admin", "GET", withdrawing), 404, "RESOURCE_NOT_FOUND")
 
     with runtime.engine.begin() as connection:
         UnitOfWork(connection).change(
@@ -191,7 +194,7 @@ def test_팀_관리자_권한과_구성원_소속이_없으면_조회하지_못�
             {"org_id": ids["org"], "user_id": ids["recipient"]},
             active=False,
         )
-    assert request("admin", "GET", absence).status_code == 404
+    assert_error(request("admin", "GET", absence), 404, "RESOURCE_NOT_FOUND")
 
     with runtime.engine.begin() as connection:
         UnitOfWork(connection).change(
@@ -199,4 +202,4 @@ def test_팀_관리자_권한과_구성원_소속이_없으면_조회하지_못�
             {"org_id": ids["org"], "user_id": ids["admin"]},
             is_admin=False,
         )
-    assert request("admin", "GET", members).status_code == 404
+    assert_error(request("admin", "GET", members), 404, "RESOURCE_NOT_FOUND")

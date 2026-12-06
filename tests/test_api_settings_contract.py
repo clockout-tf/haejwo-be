@@ -95,6 +95,12 @@ def test_부재_등록_재전송_수정_삭제와_타인_접근을_검증한다(
     row = assert_success("/settings/absences", "post", created, 201)
     replay = client.post("/api/v1/settings/absences", json=absence, headers=headers)
     assert assert_success("/settings/absences", "post", replay, 201)["id"] == row["id"]
+    changed_replay = client.post(
+        "/api/v1/settings/absences",
+        json={**absence, "absence_type": "annual_leave"},
+        headers=headers,
+    )
+    assert_error(changed_replay, 409, "IDEMPOTENCY_CONFLICT")
     path = f"/api/v1/settings/absences/{row['id']}"
     invalid = {**absence, "end_at": start.isoformat()}
     response = client.patch(path, json=invalid, headers=_headers(runtime, owner))

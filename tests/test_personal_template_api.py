@@ -31,6 +31,7 @@ from app.platform.storage.files import (
     revoke_review_grants,
 )
 from scripts.seed import seed
+from tests.api_contract_checks import assert_error
 from tests.fixtures.template_assets import mapped_schema, template_docx
 
 
@@ -594,9 +595,10 @@ def test_개인양식의_등록_재전송_새버전_사용중지는_소유자에
     assert outsider_list.json()["data"]["items"] == []
 
     path = f"/api/v1/templates/mine/{template['id']}"
-    assert (
-        request("outsider", "POST", path + "/versions", files=_originals()).status_code
-        == 404
+    assert_error(
+        request("outsider", "POST", path + "/versions", files=_originals()),
+        404,
+        "RESOURCE_NOT_FOUND",
     )
     assert (
         request("outsider", "PATCH", path, json={"enabled": False}).status_code == 404

@@ -41,7 +41,7 @@ from app.use_cases import (
 )
 from app.use_cases.review_flow import commit_edit
 from app.workers.engine import execute
-from tests.api_contract_checks import assert_success
+from tests.api_contract_checks import assert_error, assert_success
 from tests.fixtures.pdf_fonts import nanum_font_paths
 from tests.fixtures.template_assets import seed_template_assets
 
@@ -1097,8 +1097,9 @@ def test_postgresql_지정된검토자읽기는유지하고_미지정사용자�
         "report": 200,
         "preference": 200,
     }
-    assert all(response.status_code == 404 for response in outsider_responses)
-    assert write_response.status_code == 404
+    for response in outsider_responses:
+        assert_error(response, 404, "RESOURCE_NOT_FOUND")
+    assert_error(write_response, 404, "RESOURCE_NOT_FOUND")
     report_sections = reviewer_responses["report"].json()["data"]["current_revision"][
         "body"
     ]["sections"]

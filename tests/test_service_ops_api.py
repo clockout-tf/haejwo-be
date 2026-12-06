@@ -19,7 +19,7 @@ from app.modules.service_ops import service as service_ops
 from app.platform.database.schema import metadata
 from app.platform.database.store import UnitOfWork
 from scripts.manage_service_operator import change_grant
-from tests.api_contract_checks import assert_success
+from tests.api_contract_checks import assert_error, assert_success
 
 
 @pytest.fixture
@@ -457,7 +457,7 @@ def test_물리_저장량_조회_중_운영_권한을_회수하면_결과를_반
     )
     response = client.get("/api/v1/ops/usage?scope=service")
 
-    assert response.status_code == 403
+    assert_error(response, 403, "ACCESS_DENIED")
     assert "physical" not in response.json()
 
 

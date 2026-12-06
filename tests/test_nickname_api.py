@@ -12,6 +12,7 @@ from app.modules.auth import begin_withdrawal
 from app.modules.auth.service import csrf, issue_session
 from app.modules.lifecycle.purge import withdraw
 from app.platform.database.store import UnitOfWork
+from tests.api_contract_checks import assert_error
 
 pytest_plugins = ("tests.test_security_boundaries",)
 
@@ -62,17 +63,19 @@ def test_닉네임을정확검색하고_이름을변경해도_기존검토배정
     )
     assert found.status_code == 200, found.json()
     assert found.json()["data"] == {"user_id": ids["author"], "nickname": "하늘_01"}
-    assert (
+    assert_error(
         request(
             "author", "GET", "/api/v1/reviewers/lookup", params={"nickname": "하늘_01"}
-        ).status_code
-        == 404
+        ),
+        404,
+        "RESOURCE_NOT_FOUND",
     )
-    assert (
+    assert_error(
         request(
             "outsider", "GET", "/api/v1/reviewers/lookup", params={"nickname": "하늘"}
-        ).status_code
-        == 404
+        ),
+        404,
+        "RESOURCE_NOT_FOUND",
     )
     with runtime.engine.begin() as connection:
         u = UnitOfWork(connection)
@@ -94,14 +97,15 @@ def test_닉네임을정확검색하고_이름을변경해도_기존검토배정
             u.one("review_assignments", workflow_id=workflow["id"])["reviewer_id"]
             == ids["author"]
         )
-    assert (
+    assert_error(
         request(
             "outsider",
             "GET",
             "/api/v1/reviewers/lookup",
             params={"nickname": "하늘_01"},
-        ).status_code
-        == 404
+        ),
+        404,
+        "RESOURCE_NOT_FOUND",
     )
     assert (
         request(
@@ -117,11 +121,11 @@ def test_닉네임미설정_비로그인_또는_본인검색은_다른회원정�
     missing = request(
         "author", "GET", "/api/v1/reviewers/lookup", params={"nickname": "사용자"}
     )
-    assert missing.status_code == 409
+    assert_error(missing, 409, "INVALID_STATE")
     anonymous = request(
         "anonymous", "GET", "/api/v1/reviewers/lookup", params={"nickname": "사용자"}
     )
-    assert anonymous.status_code == 401
+    assert_error(anonymous, 401, "AUTH_REQUIRED")
 
 
 def test_닉네임변경은_CSRF와_허용된_출처를검사한다(clients):
@@ -212,7 +216,7 @@ def test_한글정규화_운영금지어와_멱등요청을검증한다(nickname
     changed_body = request(
         "author", "PUT", "/api/v1/me/nickname", key=key, json={"nickname": "다른이름"}
     )
-    assert changed_body.status_code == 409
+    assert_error(changed_body, 409, "IDEMPOTENCY_CONFLICT")
     assert (
         request(
             "outsider", "PUT", "/api/v1/me/nickname", json={"nickname": "가나"}
