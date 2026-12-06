@@ -77,6 +77,31 @@ def test_최신_api_계약에_팀관리자_구성원_경로를_반영한다():
     assert len(all_operations) == 153
 
 
+@pytest.mark.parametrize(
+    ("method", "path"),
+    [
+        ("delete", "/channels/{channel_id}"),
+        ("patch", "/documents/{document_id}/tracking"),
+        ("post", "/received-reports/{recipient_id}/view"),
+        ("post", "/received-reports/{recipient_id}/confirm"),
+        ("post", "/confirmations/{confirmation_id}/correction-requests"),
+        ("post", "/admin/organizations/{org_id}/alert-exclusions"),
+        ("post", "/report-revisions/{revision_id}/backups"),
+    ],
+)
+def test_별도_상태_충돌이_없는_API는_중복_요청_충돌만_명시한다(method, path):
+    errors = CONTRACT["paths"][path][method]["x-error-codes"]["409"]
+    assert errors == ["IDEMPOTENCY_CONFLICT"]
+
+
+def test_종료된_일반_알림의_확인_차단_오류는_계약에_유지한다():
+    errors = CONTRACT["paths"]["/requests/{request_id}/acknowledge"]["post"][
+        "x-error-codes"
+    ]["409"]
+    assert "INVALID_STATE" in errors
+    assert "IDEMPOTENCY_CONFLICT" in errors
+
+
 def test_sse_입장_429_및_503_응답은_상태_본문_헤더_계약을_노출한다():
     spec = create_app(Config(_env_file=None)).openapi()
     events = spec["paths"]["/api/v1/events"]["get"]

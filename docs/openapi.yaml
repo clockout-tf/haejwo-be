@@ -2215,7 +2215,6 @@ paths:
           - RESOURCE_NOT_FOUND
         "409":
           - IDEMPOTENCY_CONFLICT
-          - INVALID_STATE
         "422":
           - VALIDATION_ERROR
         "500":
@@ -4305,7 +4304,6 @@ paths:
           - RESOURCE_NOT_FOUND
         "409":
           - IDEMPOTENCY_CONFLICT
-          - INVALID_STATE
         "422":
           - VALIDATION_ERROR
         "500":
@@ -7512,7 +7510,6 @@ paths:
           - RESOURCE_NOT_FOUND
         "409":
           - IDEMPOTENCY_CONFLICT
-          - INVALID_STATE
         "422":
           - VALIDATION_ERROR
         "500":
@@ -7579,7 +7576,6 @@ paths:
           - RESOURCE_NOT_FOUND
         "409":
           - IDEMPOTENCY_CONFLICT
-          - INVALID_STATE
         "422":
           - VALIDATION_ERROR
         "500":
@@ -8233,7 +8229,6 @@ paths:
           - RESOURCE_NOT_FOUND
         "409":
           - IDEMPOTENCY_CONFLICT
-          - INVALID_STATE
         "422":
           - VALIDATION_ERROR
         "500":
@@ -8557,7 +8552,6 @@ paths:
           - RESOURCE_NOT_FOUND
         "409":
           - IDEMPOTENCY_CONFLICT
-          - INVALID_STATE
         "422":
           - VALIDATION_ERROR
         "500":
@@ -9041,7 +9035,6 @@ paths:
           - RESOURCE_NOT_FOUND
         "409":
           - IDEMPOTENCY_CONFLICT
-          - INVALID_STATE
         "422":
           - VALIDATION_ERROR
         "500":
