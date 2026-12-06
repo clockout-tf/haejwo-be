@@ -146,3 +146,15 @@ def test_직접_자료_선택과_파일_연결_후_제외하면_생성을_시작
             assert (
                 unit_of_work.rows("jobs", kind="generate_report", run_id=run_id) == []
             )
+            unit_of_work.change(
+                "workflow_runs", {"id": run_id}, generation_input_snapshot={}
+            )
+        assert_error(
+            client.post(
+                f"/api/v1/inputs/{item['id']}/failure",
+                json={"error_code": "SOURCE_COLLECTION_FAILED"},
+                headers=headers(owner),
+            ),
+            409,
+            "INVALID_STATE",
+        )

@@ -67,6 +67,18 @@ def test_상태확인중_DB_오류는_503으로_반환한다(clients, monkeypatc
     validate(SCHEMAS["ErrorResponse"], response.json())
 
 
+def test_Google_로그인설정이_없으면_연동불가를_반환한다(clients, monkeypatch):
+    app, runtime, _ = clients
+    monkeypatch.setattr(runtime.config, "google_client_id", "")
+    response = TestClient(app).post(
+        "/api/v1/auth/google/start",
+        json={"requested_scopes": [], "return_to": "/"},
+    )
+    assert response.status_code == 503
+    assert response.json()["error"]["code"] == "INTEGRATION_UNAVAILABLE"
+    validate(SCHEMAS["ErrorResponse"], response.json())
+
+
 def test_인증되지_않은_멀티파트_요청은_본문_검사보다_먼저_차단한다(clients):
     app, _, _ = clients
     response = TestClient(app).put(
