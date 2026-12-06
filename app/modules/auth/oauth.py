@@ -25,6 +25,7 @@ from app.modules.auth.credentials import (
 )
 from app.modules.auth.service import (
     SCOPES,
+    _lock_user_email,
     issue_session,
     require_service_admin,
     revoke_session,
@@ -329,6 +330,9 @@ def _callback_locked(
             u = UnitOfWork(connection)
             current_user, current = _snapshot(u, sub, lock=True)
             lock_object(u, "credential:" + key)
+            if current_user is None:
+                _lock_user_email(u, claims["email"])
+            u.timestamp = u.clock()
             # For first login, recheck after the principal lock as well.
             state_expired = u.timestamp >= started_at + timedelta(
                 seconds=OAUTH_STATE_TTL_SECONDS
