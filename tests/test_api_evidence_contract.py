@@ -106,6 +106,16 @@ def test_담당자_증빙_제출과_독립_판정이_요청을_완료한다(
         )
         result = assert_success(route + "/decisions", "post", judged, 201)
         assert result["outcome"] == "satisfied"
+        client.cookies.set("haejwo_session", sessions["assignee"])
+        assert_error(
+            client.post(
+                base + "/submissions",
+                json=submission_body,
+                headers=headers(sessions["assignee"]),
+            ),
+            409,
+            "INVALID_STATE",
+        )
         with engine.begin() as connection:
             unit_of_work = UnitOfWork(connection)
             assert (
@@ -113,3 +123,7 @@ def test_담당자_증빙_제출과_독립_판정이_요청을_완료한다(
                 == "satisfied"
             )
             assert unit_of_work.get("requests", record["id"])["status"] == "completed"
+            assert (
+                len(unit_of_work.rows("evidence_submissions", task_id=case["task"]))
+                == 1
+            )

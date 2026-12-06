@@ -73,6 +73,15 @@ def test_직접_자료_선택과_파일_연결_후_제외하면_생성을_시작
             headers=headers(owner),
         )
         upload = assert_success("/uploads", "post", reserved, 201)
+        assert_error(
+            client.post(
+                f"/api/v1/inputs/{item['id']}/upload",
+                json={"upload_id": upload["id"]},
+                headers=headers(owner),
+            ),
+            409,
+            "INVALID_STATE",
+        )
         sent = client.put(
             f"/api/v1/uploads/{upload['id']}/content",
             content=content,
@@ -149,12 +158,20 @@ def test_직접_자료_선택과_파일_연결_후_제외하면_생성을_시작
             unit_of_work.change(
                 "workflow_runs", {"id": run_id}, generation_input_snapshot={}
             )
-        assert_error(
-            client.post(
-                f"/api/v1/inputs/{item['id']}/failure",
-                json={"error_code": "SOURCE_COLLECTION_FAILED"},
-                headers=headers(owner),
+        for path, body in (
+            (select_path, selection),
+            (
+                f"/api/v1/runs/{run_id}/input-selection/complete",
+                {"input_modes": ["direct"]},
             ),
-            409,
-            "INVALID_STATE",
-        )
+            (f"/api/v1/inputs/{item['id']}/actions", {"action": "exclude"}),
+            (
+                f"/api/v1/inputs/{item['id']}/failure",
+                {"error_code": "SOURCE_COLLECTION_FAILED"},
+            ),
+        ):
+            assert_error(
+                client.post(path, json=body, headers=headers(owner)),
+                409,
+                "INVALID_STATE",
+            )
