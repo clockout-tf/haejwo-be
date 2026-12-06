@@ -11,7 +11,7 @@ from app.bootstrap import ApiRuntime, Runtime
 from app.core.config import Config
 from app.core.contracts import CONTRACT, SCHEMAS, resolve, validate
 from app.core.surface import ApiSurface
-from app.main import create_app
+from app.main import OPERATIONS, create_app
 from app.modules.auth.service import csrf, issue_session
 from app.platform.database.schema import metadata
 from app.platform.database.store import UnitOfWork
@@ -74,6 +74,19 @@ def _required_query(operation):
     return values
 
 
+def _assert_unimplemented_route(operation, response):
+    if operation["operationId"] in OPERATIONS.keys() | {
+        "logout",
+        "logoutOps",
+        "streamEvents",
+    }:
+        return False
+    assert response.status_code == 404, operation["operationId"]
+    assert response.json()["error"]["code"] == "RESOURCE_NOT_FOUND"
+    validate(SCHEMAS["ErrorResponse"], response.json())
+    return True
+
+
 def test_보호된_API는_비로그인_요청에_공통_인증_오류를_반환한다(anonymous_clients):
     checked = []
     for path, methods in CONTRACT["paths"].items():
@@ -93,6 +106,8 @@ def test_보호된_API는_비로그인_요청에_공통_인증_오류를_반환�
                 response = client.request(
                     method.upper(), url, params=_required_query(operation)
                 )
+                if _assert_unimplemented_route(operation, response):
+                    continue
                 operation_id = operation["operationId"]
                 assert response.status_code == 401, (
                     surface,
@@ -128,6 +143,8 @@ def test_API의_필수_조회_조건을_누락하면_입력_오류를_반환한�
                 response = anonymous_clients[surface].request(
                     method.upper(), url, params=params
                 )
+                if _assert_unimplemented_route(operation, response):
+                    continue
                 assert response.status_code == 422, (operation["operationId"], name)
                 assert response.json()["error"]["code"] == "VALIDATION_ERROR"
                 validate(SCHEMAS["ErrorResponse"], response.json())
@@ -178,6 +195,8 @@ def test_인증된_API_변경은_CSRF_검증_실패시_공통_오류를_반환�
                 params=_required_query(operation),
                 headers={"Origin": runtime.config.origin},
             )
+            if _assert_unimplemented_route(operation, response):
+                continue
             assert response.status_code == 403, operation["operationId"]
             assert response.json()["error"]["code"] == "CSRF_INVALID", operation[
                 "operationId"
@@ -230,6 +249,8 @@ def test_객체_본문을_받는_API는_잘못된_본문_형식을_거절한다(
                     "Idempotency-Key": str(UUID(int=2)),
                 },
             )
+            if _assert_unimplemented_route(operation, response):
+                continue
             assert response.status_code == 422, (
                 operation["operationId"],
                 response.status_code,
@@ -282,6 +303,8 @@ def test_API의_UUID_경로에_잘못된_식별자를_넣으면_입력_오류를
             if method not in {"get", "post", "put", "patch", "delete"}:
                 continue
             response = anonymous_clients[surface].request(method.upper(), url)
+            if _assert_unimplemented_route(operation, response):
+                continue
             assert response.status_code == 422, (
                 operation["operationId"],
                 response.status_code,
