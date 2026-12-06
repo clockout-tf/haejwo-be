@@ -129,6 +129,19 @@ def test_백업을_준비하고_재등록하며_확인된_PDF만_보존한다(re
         )
         assert_error(denied, 404, "RESOURCE_NOT_FOUND")
         client.cookies.set("haejwo_session", owner)
+        assert_error(
+            client.post(
+                "/api/v1/backups/imports",
+                json={key: uploads["pdf"] for key in import_body},
+                headers={
+                    "Origin": runtime.config.origin,
+                    "X-CSRF-Token": csrf(runtime.config.session_secret, owner),
+                    "Idempotency-Key": str(uuid4()),
+                },
+            ),
+            422,
+            "BACKUP_INVALID",
+        )
         imported = client.post(
             "/api/v1/backups/imports",
             json=import_body,
@@ -175,6 +188,26 @@ def test_백업을_준비하고_재등록하며_확인된_PDF만_보존한다(re
         )
         assert_error(denied, 404, "RESOURCE_NOT_FOUND")
         client.cookies.set("haejwo_session", owner)
+        with runtime.engine.begin() as connection:
+            UnitOfWork(connection).change(
+                "sources", {"id": source["id"]}, status="disconnected"
+            )
+        assert_error(
+            client.post(
+                "/api/v1/backup-checks",
+                json={
+                    "revision_id": seeded["revision_id"],
+                    "source_ids": [source["id"]],
+                },
+                headers={**headers, "Idempotency-Key": str(uuid4())},
+            ),
+            409,
+            "INVALID_STATE",
+        )
+        with runtime.engine.begin() as connection:
+            UnitOfWork(connection).change(
+                "sources", {"id": source["id"]}, status="active"
+            )
         checked = client.post(
             "/api/v1/backup-checks",
             json={"revision_id": seeded["revision_id"], "source_ids": [source["id"]]},
