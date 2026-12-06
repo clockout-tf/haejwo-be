@@ -63,6 +63,28 @@ def test_업무와_보고서_상세의_계약과_타인_접근_제한을_검증�
             denied = client.get(path)
             assert_error(denied, 404, "RESOURCE_NOT_FOUND")
 
+        edit_path = f"/api/v1/edits/{seeded['edit_id']}"
+        assert_error(client.get(edit_path), 404, "RESOURCE_NOT_FOUND")
+        headers = {
+            "Origin": runtime.config.origin,
+            "X-CSRF-Token": csrf(runtime.config.session_secret, outsider),
+            "Idempotency-Key": str(uuid4()),
+        }
+        denied = client.put(
+            edit_path + "/draft",
+            json={
+                "expected_revision_id": seeded["revision_id"],
+                "expected_draft_version": 0,
+                "draft": {
+                    "title": "다른 사용자의 변경",
+                    "body": seeded["body"],
+                    "delivery_config": seeded["config"],
+                },
+            },
+            headers=headers,
+        )
+        assert_error(denied, 404, "RESOURCE_NOT_FOUND")
+
 
 def test_편집본_조회_저장_활동_취소와_이전_버전_충돌을_검증한다(review_http_case):
     runtime, seeded, _, _, _ = review_http_case

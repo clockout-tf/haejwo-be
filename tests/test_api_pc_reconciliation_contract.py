@@ -56,6 +56,17 @@ def test_PC_저장_불명확_결과를_소유자_기기에서_대조한다(
             )
             assert check is not None
         path = f"/api/v1/pc-commands/{check['id']}"
+        client.cookies.set("haejwo_session", outsider)
+        assert_error(
+            client.post(
+                path + "/claim",
+                json={"device_id": case["device"]["id"]},
+                headers=headers(outsider),
+            ),
+            404,
+            "RESOURCE_NOT_FOUND",
+        )
+        client.cookies.set("haejwo_session", owner)
         claim = client.post(
             path + "/claim",
             json={"device_id": case["device"]["id"]},
@@ -76,6 +87,13 @@ def test_PC_저장_불명확_결과를_소유자_기기에서_대조한다(
                 }
             ],
         }
+        client.cookies.set("haejwo_session", outsider)
+        assert_error(
+            client.post(path + "/result", json=result, headers=headers(outsider)),
+            404,
+            "RESOURCE_NOT_FOUND",
+        )
+        client.cookies.set("haejwo_session", owner)
         response = client.post(path + "/result", json=result, headers=headers(owner))
         assert_success("/pc-commands/{command_id}/result", "post", response)
         with engine.begin() as connection:

@@ -59,6 +59,16 @@ def test_알림_연동과_목적지를_연결하고_각각_해제한다(clients)
             404,
             "RESOURCE_NOT_FOUND",
         )
+        integration_path = f"/api/v1/integrations/{integration_id}/disconnect"
+        assert_error(
+            client.post(
+                integration_path,
+                json={"delete_collected_data": False},
+                headers=headers(outsider),
+            ),
+            404,
+            "RESOURCE_NOT_FOUND",
+        )
 
         client.cookies.set("haejwo_session", owner)
         assert_success(
@@ -67,13 +77,20 @@ def test_알림_연동과_목적지를_연결하고_각각_해제한다(clients)
             client.delete(channel_path, headers=headers(owner)),
         )
         response = client.post(
-            f"/api/v1/integrations/{integration_id}/disconnect",
+            integration_path,
             json={"delete_collected_data": False},
             headers=headers(owner),
         )
         deletion = assert_success(
             "/integrations/{integration_id}/disconnect", "post", response, 202
         )
+        client.cookies.set("haejwo_session", outsider)
+        assert_error(
+            client.get(f"/api/v1/deletions/{deletion['id']}"),
+            404,
+            "RESOURCE_NOT_FOUND",
+        )
+        client.cookies.set("haejwo_session", owner)
         status = client.get(f"/api/v1/deletions/{deletion['id']}")
         assert (
             assert_success("/deletions/{deletion_id}", "get", status)["id"]

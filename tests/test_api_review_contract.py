@@ -31,13 +31,34 @@ def test_검토자를_지정하고_검토자가_요청을_조회해_반려한다
         }
 
     with TestClient(app) as client:
+        reviewer = sessions["reviewer"]
+        client.cookies.set("haejwo_session", reviewer)
+        assignment_body = {
+            "reviewer_id": seeded["reviewer_id"],
+            "expected_revision_id": seeded["revision_id"],
+        }
+        assert_error(
+            client.put(
+                f"/api/v1/reports/{seeded['report_id']}/reviewer",
+                json=assignment_body,
+                headers=headers(reviewer),
+            ),
+            404,
+            "RESOURCE_NOT_FOUND",
+        )
+        assert_error(
+            client.post(
+                f"/api/v1/report-revisions/{seeded['revision_id']}/outputs",
+                json={"expected_revision_id": seeded["revision_id"]},
+                headers=headers(reviewer),
+            ),
+            404,
+            "RESOURCE_NOT_FOUND",
+        )
         client.cookies.set("haejwo_session", sessions["owner"])
         assignment = client.put(
             f"/api/v1/reports/{seeded['report_id']}/reviewer",
-            json={
-                "reviewer_id": seeded["reviewer_id"],
-                "expected_revision_id": seeded["revision_id"],
-            },
+            json=assignment_body,
             headers=headers(sessions["owner"]),
         )
         assert_success("/reports/{report_id}/reviewer", "put", assignment)
@@ -90,6 +111,15 @@ def test_검토자를_지정하고_검토자가_요청을_조회해_반려한다
             path + "/reject", json=rejection, headers=headers(sessions["reviewer"])
         )
         assert_error(again, 409, "APPROVAL_ALREADY_DECIDED")
+        assert_error(
+            client.post(
+                f"/api/v1/reports/{seeded['report_id']}/rechecks",
+                json={"revision_id": seeded["revision_id"], "section_ids": ["summary"]},
+                headers=headers(reviewer),
+            ),
+            404,
+            "RESOURCE_NOT_FOUND",
+        )
         client.cookies.set("haejwo_session", sessions["owner"])
         recheck = client.post(
             f"/api/v1/reports/{seeded['report_id']}/rechecks",

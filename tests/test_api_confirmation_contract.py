@@ -23,6 +23,16 @@ def test_확인_정정은_본인이_요청하고_팀_관리자만_처리한다(t
     assert_error(request("outsider", "GET", path), 404, "RESOURCE_NOT_FOUND")
 
     correction_path = f"/api/v1/confirmations/{confirmation['id']}/correction-requests"
+    assert_error(
+        request(
+            "outsider",
+            "POST",
+            correction_path,
+            json={"reason": "다른 사용자의 확인 기록"},
+        ),
+        404,
+        "RESOURCE_NOT_FOUND",
+    )
     submitted = request(
         "author", "POST", correction_path, json={"reason": "확인할 수 없었습니다"}
     )
@@ -33,6 +43,11 @@ def test_확인_정정은_본인이_요청하고_팀_관리자만_처리한다(t
 
     base = f"/api/v1/admin/organizations/{ids['org']}"
     list_route = "/admin/organizations/{org_id}/confirmations"
+    assert_error(
+        request("outsider", "GET", base + "/confirmations"),
+        404,
+        "RESOURCE_NOT_FOUND",
+    )
     listing = assert_success(
         list_route, "get", request("admin", "GET", base + "/confirmations")
     )
@@ -93,6 +108,9 @@ def test_일반_확인과_삭제_안내_확인은_각각_정해진_상태만_변
         == "confirmed"
     )
     warning_path = f"/api/v1/requests/{warning['id']}/acknowledge-deletion"
+    assert_error(
+        request("outsider", "POST", warning_path, json={}), 404, "RESOURCE_NOT_FOUND"
+    )
     confirmed = request("author", "POST", warning_path, json={})
     assert (
         assert_success(

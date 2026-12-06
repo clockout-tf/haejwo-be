@@ -17,10 +17,33 @@ pytest_plugins = ("tests.test_report_edit_conflicts",)
 def test_백업을_준비하고_재등록하며_확인된_PDF만_보존한다(review_http_case):
     runtime, seeded, _, _, _ = review_http_case
     with runtime.engine.begin() as connection:
-        owner = issue_session(UnitOfWork(connection), seeded["owner_id"])
+        unit_of_work = UnitOfWork(connection)
+        outsider_id = str(uuid4())
+        unit_of_work.add(
+            "users",
+            id=outsider_id,
+            google_sub=f"backup-contract-{outsider_id}",
+            email=f"{outsider_id}@example.test",
+            display_name="다른 사용자",
+            status="active",
+            state_version=0,
+        )
+        owner = issue_session(unit_of_work, seeded["owner_id"])
+        outsider = issue_session(unit_of_work, outsider_id)
     app = create_app(runtime.config)
     app.state.runtime = runtime
     with TestClient(app) as client:
+        client.cookies.set("haejwo_session", outsider)
+        denied = client.post(
+            f"/api/v1/report-revisions/{seeded['revision_id']}/backups",
+            json={},
+            headers={
+                "Origin": runtime.config.origin,
+                "X-CSRF-Token": csrf(runtime.config.session_secret, outsider),
+                "Idempotency-Key": str(uuid4()),
+            },
+        )
+        assert_error(denied, 404, "RESOURCE_NOT_FOUND")
         client.cookies.set("haejwo_session", owner)
         backup = client.post(
             f"/api/v1/report-revisions/{seeded['revision_id']}/backups",
@@ -46,6 +69,11 @@ def test_백업을_준비하고_재등록하며_확인된_PDF만_보존한다(re
         assert package["pdf"] and package["json_file"] and package["manifest"]
         detail = client.get(f"/api/v1/backups/{package['id']}")
         assert assert_success("/backups/{backup_id}", "get", detail) == package
+        client.cookies.set("haejwo_session", outsider)
+        assert_error(
+            client.get(f"/api/v1/backups/{package['id']}"), 404, "RESOURCE_NOT_FOUND"
+        )
+        client.cookies.set("haejwo_session", owner)
 
         with runtime.engine.begin() as connection:
             unit_of_work = UnitOfWork(connection)

@@ -67,6 +67,35 @@ def test_직접_자료_선택과_파일_연결_후_제외하면_생성을_시작
             headers={**headers(owner), "Content-Type": "application/octet-stream"},
         )
         assert_success("/uploads/{upload_id}/content", "put", sent)
+        client.cookies.set("haejwo_session", outsider)
+        assert_error(
+            client.post(
+                f"/api/v1/inputs/{item['id']}/upload",
+                json={"upload_id": upload["id"]},
+                headers=headers(outsider),
+            ),
+            404,
+            "RESOURCE_NOT_FOUND",
+        )
+        assert_error(
+            client.post(
+                f"/api/v1/runs/{run_id}/input-selection/complete",
+                json={"input_modes": ["direct"]},
+                headers=headers(outsider),
+            ),
+            404,
+            "RESOURCE_NOT_FOUND",
+        )
+        assert_error(
+            client.post(
+                f"/api/v1/inputs/{item['id']}/actions",
+                json={"action": "exclude"},
+                headers=headers(outsider),
+            ),
+            404,
+            "RESOURCE_NOT_FOUND",
+        )
+        client.cookies.set("haejwo_session", owner)
         attached = client.post(
             f"/api/v1/inputs/{item['id']}/upload",
             json={"upload_id": upload["id"]},
