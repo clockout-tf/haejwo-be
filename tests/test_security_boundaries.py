@@ -5,7 +5,9 @@ from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy.exc import SQLAlchemyError
 
+import app.main as main
 from app.bootstrap import Runtime
 from app.core.config import Config
 from app.core.contracts import SCHEMAS, validate
@@ -50,6 +52,19 @@ def test_unauthenticated_large_body_is_rejected_before_validation(clients):
         "/api/v1/settings/absences", json={"unexpected": "x" * 3_000_000}
     )
     assert response.status_code == 401
+
+
+def test_상태확인중_DB_오류는_503으로_반환한다(clients, monkeypatch):
+    app, _, _ = clients
+
+    def unavailable(*args, **kwargs):
+        raise SQLAlchemyError("database unavailable")
+
+    monkeypatch.setattr(main, "run_uow_transaction", unavailable)
+    response = TestClient(app).get("/api/v1/health")
+    assert response.status_code == 503
+    assert response.json()["error"]["code"] == "SERVICE_UNAVAILABLE"
+    validate(SCHEMAS["ErrorResponse"], response.json())
 
 
 def test_인증되지_않은_멀티파트_요청은_본문_검사보다_먼저_차단한다(clients):
