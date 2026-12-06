@@ -1085,6 +1085,14 @@ def test_http_탈퇴_미리보기와_팀_백업이_실제_계약을_따른다(da
         validate(SCHEMAS["ErrorResponse"], denied.json())
     finally:
         sa.event.remove(database, "before_cursor_execute", reject_audit)
+    stale_backup = client.post(
+        f"/api/v1/deletions/{data['id']}/teams/{org['id']}/backup",
+        headers=headers,
+        json={"impact_digest": data["impact_digest"], "expected_revision": 2},
+    )
+    assert stale_backup.status_code == 409
+    assert stale_backup.json()["error"]["code"] == "DELETE_IMPACT_CHANGED"
+    validate(SCHEMAS["ErrorResponse"], stale_backup.json())
     backup = client.post(
         f"/api/v1/deletions/{data['id']}/teams/{org['id']}/backup",
         headers=headers,
