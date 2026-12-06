@@ -10,6 +10,35 @@ from tests.test_reminder_confirmation_policy import request_for
 pytest_plugins = ("tests.test_team_absence_api",)
 
 
+def test_확인_목록과_대시보드는_본인에게_할당된_요청만_반환한다(team_absence_case):
+    runtime, ids, request = team_absence_case
+    with runtime.engine.begin() as connection:
+        unit_of_work = UnitOfWork(connection)
+        own_request, own_confirmation = request_for(unit_of_work, ids["author"])
+        other_request, other_confirmation = request_for(unit_of_work, ids["recipient"])
+
+    for role, expected, excluded in (
+        ("author", own_request, other_request),
+        ("recipient", other_request, own_request),
+    ):
+        for path, key in (
+            ("/requests", "items"),
+            ("/dashboard", "checklist"),
+            ("/sync", "requests"),
+        ):
+            data = assert_success(path, "get", request(role, "GET", "/api/v1" + path))
+            returned_ids = {item["id"] for item in data[key]}
+            assert expected["id"] in returned_ids
+            assert excluded["id"] not in returned_ids
+
+    confirmations = assert_success(
+        "/confirmations", "get", request("author", "GET", "/api/v1/confirmations")
+    )
+    confirmation_ids = {item["id"] for item in confirmations["items"]}
+    assert own_confirmation["id"] in confirmation_ids
+    assert other_confirmation["id"] not in confirmation_ids
+
+
 def test_확인_정정은_본인이_요청하고_팀_관리자만_처리한다(team_absence_case):
     runtime, ids, request = team_absence_case
     with runtime.engine.begin() as connection:
