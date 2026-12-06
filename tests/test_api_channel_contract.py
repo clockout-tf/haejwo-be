@@ -6,6 +6,7 @@ from uuid import uuid4
 
 from fastapi.testclient import TestClient
 
+from app.core.contracts import CONTRACT
 from app.modules.auth.service import csrf, issue_session
 from app.platform.database.store import UnitOfWork
 from tests.api_contract_checks import assert_error, assert_success
@@ -32,6 +33,18 @@ def test_알림_연동과_목적지를_연결하고_각각_해제한다(clients)
     with TestClient(app) as client:
         owner = sessions["author"]
         client.cookies.set("haejwo_session", owner)
+        invalid = client.post(
+            "/api/v1/integrations/channel/start",
+            json={"provider": "discord", "credential": "invalid-token"},
+            headers=headers(owner),
+        )
+        assert_error(invalid, 422, "SOURCE_ACCESS_FAILED")
+        assert (
+            "SOURCE_ACCESS_FAILED"
+            in CONTRACT["paths"]["/integrations/channel/start"]["post"][
+                "x-error-codes"
+            ]["422"]
+        )
         response = client.post(
             "/api/v1/integrations/channel/start",
             json={"provider": "discord", "credential": "test-token"},
@@ -211,3 +224,30 @@ def test_Slack_인증은_일회용_state를_검증하고_다시_사용하지_못
             "/api/v1/integrations/channel/complete", json=callback, headers=headers()
         )
         assert_error(replay, 400, "OAUTH_STATE_INVALID")
+
+        monkeypatch.setattr(
+            httpx2,
+            "post",
+            lambda *args, **kwargs: SimpleNamespace(
+                status_code=200, json=lambda: {"ok": False}
+            ),
+        )
+        started = client.post(
+            "/api/v1/integrations/channel/start",
+            json={"provider": "slack"},
+            headers=headers(),
+        )
+        data = assert_success("/integrations/channel/start", "post", started)
+        state = parse_qs(urlsplit(data["authorization_url"]).query)["state"][0]
+        failed = client.post(
+            "/api/v1/integrations/channel/complete",
+            json={"provider": "slack", "code": "fixture-code", "state": state},
+            headers=headers(),
+        )
+        assert_error(failed, 422, "SOURCE_ACCESS_FAILED")
+        assert (
+            "SOURCE_ACCESS_FAILED"
+            in CONTRACT["paths"]["/integrations/channel/complete"]["post"][
+                "x-error-codes"
+            ]["422"]
+        )
