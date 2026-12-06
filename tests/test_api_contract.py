@@ -102,6 +102,15 @@ def test_종료된_일반_알림의_확인_차단_오류는_계약에_유지한�
     assert "IDEMPOTENCY_CONFLICT" in errors
 
 
+def test_운영_Google_콜백은_303_리다이렉트_응답을_계약한다():
+    responses = CONTRACT["paths"]["/ops/auth/google/callback"]["get"]["responses"]
+
+    assert "303" in responses
+    assert "200" not in responses
+    assert "Location" in responses["303"]["headers"]
+    assert "Set-Cookie" in responses["303"]["headers"]
+
+
 def test_sse_입장_429_및_503_응답은_상태_본문_헤더_계약을_노출한다():
     spec = create_app(Config(_env_file=None)).openapi()
     events = spec["paths"]["/api/v1/events"]["get"]
