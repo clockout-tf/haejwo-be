@@ -165,6 +165,12 @@ def test_편집본_조회_저장_활동_취소와_이전_버전_충돌을_검증
         assert data["draft_version"] == 1
         assert data["draft"]["title"] == draft["title"]
 
+        checks = client.get(
+            f"/api/v1/report-revisions/{seeded['revision_id']}/checks",
+            params={"edit_session_id": seeded["edit_id"], "draft_version": 0},
+        )
+        assert_error(checks, 409, "DRAFT_VERSION_CONFLICT")
+
         stale = client.put(
             path + "/draft",
             json={**expected, "draft": draft},

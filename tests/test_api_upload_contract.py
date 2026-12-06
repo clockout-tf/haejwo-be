@@ -7,6 +7,7 @@ from fastapi.testclient import TestClient
 
 from app.modules.auth.service import csrf, issue_session
 from app.platform.database.store import UnitOfWork
+from app.platform.storage.files import MAX_QUOTA
 from tests.api_contract_checks import assert_error, assert_success
 
 pytest_plugins = ("tests.test_security_boundaries",)
@@ -88,3 +89,13 @@ def test_업로드_무결성과_소유권을_확인하고_예약을_해제한다
             )
             usage = unit_of_work.one("storage_usage", owner_id=ids["author"])
             assert usage["reserved_bytes"] == reserved_before
+            unit_of_work.change(
+                "storage_usage", {"owner_id": ids["author"]}, reserved_bytes=MAX_QUOTA
+            )
+        denied = client.post(
+            "/api/v1/uploads", json=reservation, headers=headers(sessions["author"])
+        )
+        assert_error(denied, 413, "STORAGE_QUOTA_EXCEEDED")
+        with runtime.engine.begin() as connection:
+            usage = UnitOfWork(connection).one("storage_usage", owner_id=ids["author"])
+            assert usage["reserved_bytes"] == MAX_QUOTA
