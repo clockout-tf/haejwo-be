@@ -878,6 +878,14 @@ def test_예약의_양식재선택은_http에서_동의한미실행회차만변�
         json={"expected_schedule_version": 1, "config": selected_config},
     )
     assert changed.status_code == 200, changed.json()
+    stale = request(
+        "author",
+        "PATCH",
+        path,
+        json={"expected_schedule_version": 1, "config": selected_config},
+    )
+    assert stale.status_code == 409
+    assert stale.json()["error"]["code"] == "SCHEDULE_VERSION_CONFLICT"
     assert occurrence_response()["template_action_required"] is True
     applied = request(
         "author",
