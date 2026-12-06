@@ -35,6 +35,8 @@ def replay(
     app: Runtime,
 ) -> object:
     id = record["result_ref"]
+    if op == "adminAddTeamMember":
+        return auth.team_member_result(u, a, p["org_id"], p["user_id"])
     if op in {"createSupportTicket", "createOpsSupportReply"}:
         from app.use_cases import support_flow
 

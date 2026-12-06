@@ -467,6 +467,78 @@ def service_lookup_membership(u: UnitOfWork, org_id: str, user_id: str) -> dict 
     return u.one("org_memberships", org_id=org_id, user_id=user_id, live=False)
 
 
+def _managed_team(
+    u: UnitOfWork, actor: str, org_id: str, *, lock: bool = False
+) -> dict:
+    team = service_team(u, org_id, lock=lock)
+    require(team["retired_at"] is None, "RESOURCE_NOT_FOUND", 404)
+    admin(u, actor, org_id)
+    return team
+
+
+def _membership_state(membership: dict | None) -> str:
+    if membership is None:
+        return "absent"
+    if not membership["active"]:
+        return "inactive"
+    return "admin" if membership["is_admin"] else "member"
+
+
+def team_member_result(u: UnitOfWork, actor: str, org_id: str, user_id: str) -> dict:
+    """등록 요청 재전송 시 현재 권한과 대상 상태를 다시 확인한다."""
+    team = _managed_team(u, actor, org_id)
+    require(service_active_user(u, user_id) is not None, "RESOURCE_NOT_FOUND", 404)
+    membership = service_lookup_membership(u, org_id, user_id)
+    return {
+        "user_id": user_id,
+        "membership_state": _membership_state(membership),
+        "team_revision": team["revision"],
+    }
+
+
+def admin_lookup_member(
+    u: UnitOfWork, actor: str, body: dict, path: dict, query: dict, app: object
+) -> dict:
+    org_id = path["org_id"]
+    team = _managed_team(u, actor, org_id)
+    matches = service_lookup_email(u, body["email"].strip().casefold())
+    require(
+        len(matches) <= 1,
+        "VALIDATION_ERROR",
+        422,
+        "같은 이메일의 활성 계정이 여러 개입니다. 운영 절차를 확인하세요.",
+    )
+    user_id = matches[0]["id"] if matches else None
+    membership = service_lookup_membership(u, org_id, user_id) if user_id else None
+    return {
+        "user_id": user_id,
+        "membership_state": _membership_state(membership) if user_id else None,
+        "team_revision": team["revision"],
+    }
+
+
+def admin_add_team_member(
+    u: UnitOfWork, actor: str, body: dict, path: dict, query: dict, app: object
+) -> dict:
+    org_id, user_id = path["org_id"], path["user_id"]
+    u.lock_users(actor, user_id)
+    _managed_team(u, actor, org_id, lock=True)
+    team = service_set_membership(
+        u,
+        actor,
+        org_id,
+        user_id,
+        body["expected_revision"],
+        body["expected_state"],
+        "member",
+    )
+    return {
+        "user_id": user_id,
+        "membership_state": "member",
+        "team_revision": team["revision"],
+    }
+
+
 def service_operator_mutation_users(
     u: UnitOfWork, actor: str, operation: str, body: dict, path: dict
 ) -> list[str]:
@@ -563,15 +635,7 @@ def service_set_membership(
     current = u.one(
         "org_memberships", org_id=org_id, user_id=user_id, live=False, lock=True
     )
-    current_state = (
-        "absent"
-        if current is None
-        else "inactive"
-        if not current["active"]
-        else "admin"
-        if current["is_admin"]
-        else "member"
-    )
+    current_state = _membership_state(current)
     require(team["revision"] == expected_revision, "INVALID_STATE", 409)
     require(current_state == expected_state, "INVALID_STATE", 409)
     if desired != current_state:
@@ -806,7 +870,11 @@ def list_integrations(
     )
 
 
-OPERATIONS = {"listIntegrations": list_integrations}
+OPERATIONS = {
+    "listIntegrations": list_integrations,
+    "adminLookupMember": admin_lookup_member,
+    "adminAddTeamMember": admin_add_team_member,
+}
 
 
 def touch_session(u: UnitOfWork, token: str) -> None:
