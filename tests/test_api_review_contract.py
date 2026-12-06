@@ -20,6 +20,17 @@ def test_검토자를_지정하고_검토자가_요청을_조회해_반려한다
             role: issue_session(unit_of_work, seeded[f"{role}_id"])
             for role in ("owner", "reviewer")
         }
+        outsider_id = str(uuid4())
+        unit_of_work.add(
+            "users",
+            id=outsider_id,
+            google_sub=f"review-contract-{outsider_id}",
+            email=f"{outsider_id}@example.test",
+            display_name="다른 사용자",
+            status="active",
+            state_version=0,
+        )
+        sessions["outsider"] = issue_session(unit_of_work, outsider_id)
     app = create_app(runtime.config)
     app.state.runtime = runtime
 
@@ -90,6 +101,8 @@ def test_검토자를_지정하고_검토자가_요청을_조회해_반려한다
         )
         assert review["id"] not in {item["id"] for item in owner_reviews["items"]}
         path = f"/api/v1/review-requests/{review['id']}"
+        client.cookies.set("haejwo_session", sessions["outsider"])
+        assert_error(client.get(path), 404, "RESOURCE_NOT_FOUND")
         client.cookies.set("haejwo_session", sessions["reviewer"])
         reviewer_reviews = assert_success(
             "/review-requests", "get", client.get("/api/v1/review-requests")

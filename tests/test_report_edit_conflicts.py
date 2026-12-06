@@ -689,10 +689,26 @@ def test_승인_http는_고정_pdf를_한_번만_자동_전달한다(review_http
     assert sha256(data).hexdigest() == delivered_pdf["frozen_sha256"]
     assert len(data) == delivered_pdf["frozen_size"]
     with runtime.engine.begin() as connection:
-        owner = issue_session(UnitOfWork(connection), seeded["owner_id"])
+        unit_of_work = UnitOfWork(connection)
+        owner = issue_session(unit_of_work, seeded["owner_id"])
+        outsider_id = str(uuid4())
+        unit_of_work.add(
+            "users",
+            id=outsider_id,
+            google_sub=f"delivery-contract-{outsider_id}",
+            email=f"{outsider_id}@example.test",
+            display_name="다른 사용자",
+            status="active",
+            state_version=0,
+        )
+        outsider = issue_session(unit_of_work, outsider_id)
     app = create_app(runtime.config)
     app.state.runtime = runtime
     with TestClient(app) as client:
+        client.cookies.set("haejwo_session", outsider)
+        denied = client.get(f"/api/v1/approvals/{approval['id']}/delivery")
+        assert denied.status_code == 404
+        assert denied.json()["error"]["code"] == "RESOURCE_NOT_FOUND"
         client.cookies.set("haejwo_session", owner)
         status = client.get(f"/api/v1/approvals/{approval['id']}/delivery")
         result = assert_success("/approvals/{approval_id}/delivery", "get", status)

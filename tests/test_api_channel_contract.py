@@ -40,19 +40,27 @@ def test_알림_연동과_목적지를_연결하고_각각_해제한다(clients)
         connection = assert_success("/integrations/channel/start", "post", response)
         assert connection["status"] == "connected"
         integration_id = connection["integration_id"]
+        channel_body = {
+            "provider": "discord",
+            "integration_id": integration_id,
+            "target_ref": "private",
+        }
+        outsider = sessions["outsider"]
+        client.cookies.set("haejwo_session", outsider)
+        assert_error(
+            client.post("/api/v1/channels", json=channel_body, headers=headers(outsider)),
+            404,
+            "RESOURCE_NOT_FOUND",
+        )
+        client.cookies.set("haejwo_session", owner)
         response = client.post(
             "/api/v1/channels",
-            json={
-                "provider": "discord",
-                "integration_id": integration_id,
-                "target_ref": "private",
-            },
+            json=channel_body,
             headers=headers(owner),
         )
         channel = assert_success("/channels", "post", response, 201)
         assert channel["status"] == "active"
         channel_path = f"/api/v1/channels/{channel['id']}"
-        outsider = sessions["outsider"]
         owner_channels = assert_success(
             "/channels", "get", client.get("/api/v1/channels")
         )
