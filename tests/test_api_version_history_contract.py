@@ -34,7 +34,16 @@ def test_버전_비교와_복원은_소유자에게만_허용되고_승인본을
         }
 
     with TestClient(app) as client:
+        client.cookies.set("haejwo_session", outsider)
+        other_documents = assert_success(
+            "/documents", "get", client.get("/api/v1/documents")
+        )
+        assert case["doc_id"] not in {item["id"] for item in other_documents["items"]}
         client.cookies.set("haejwo_session", owner)
+        own_documents = assert_success(
+            "/documents", "get", client.get("/api/v1/documents")
+        )
+        assert case["doc_id"] in {item["id"] for item in own_documents["items"]}
         for resource, resource_id, versions in (
             ("documents", case["doc_id"], [row["id"] for row in case["doc_versions"]]),
             ("reports", case["report_id"], case["revision_ids"]),

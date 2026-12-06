@@ -53,6 +53,10 @@ def test_담당자_증빙_제출과_독립_판정이_요청을_완료한다(
     route = "/evidence-tasks/{task_id}"
     with TestClient(app) as client:
         client.cookies.set("haejwo_session", sessions["owner"])
+        owner_tasks = assert_success(
+            "/evidence-tasks", "get", client.get("/api/v1/evidence-tasks")
+        )
+        assert case["task"] not in {item["id"] for item in owner_tasks["items"]}
         assert_error(client.get(base), 404, "RESOURCE_NOT_FOUND")
         assert_error(client.get(base + "/submissions"), 404, "RESOURCE_NOT_FOUND")
         submission_body = {
@@ -71,6 +75,10 @@ def test_담당자_증빙_제출과_독립_판정이_요청을_완료한다(
             "RESOURCE_NOT_FOUND",
         )
         client.cookies.set("haejwo_session", sessions["assignee"])
+        assigned_tasks = assert_success(
+            "/evidence-tasks", "get", client.get("/api/v1/evidence-tasks")
+        )
+        assert case["task"] in {item["id"] for item in assigned_tasks["items"]}
         task = assert_success(route, "get", client.get(base))
         assert task["id"] == case["task"]
         empty = assert_success(

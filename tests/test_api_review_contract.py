@@ -85,8 +85,16 @@ def test_검토자를_지정하고_검토자가_요청을_조회해_반려한다
         review = assert_success(
             "/reports/{report_id}/review-requests", "post", created, 201
         )
+        owner_reviews = assert_success(
+            "/review-requests", "get", client.get("/api/v1/review-requests")
+        )
+        assert review["id"] not in {item["id"] for item in owner_reviews["items"]}
         path = f"/api/v1/review-requests/{review['id']}"
         client.cookies.set("haejwo_session", sessions["reviewer"])
+        reviewer_reviews = assert_success(
+            "/review-requests", "get", client.get("/api/v1/review-requests")
+        )
+        assert review["id"] in {item["id"] for item in reviewer_reviews["items"]}
         assert (
             assert_success("/review-requests/{review_id}", "get", client.get(path))[
                 "review"
