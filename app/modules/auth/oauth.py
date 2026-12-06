@@ -330,6 +330,9 @@ def _callback_locked(
             u = UnitOfWork(connection)
             current_user, current = _snapshot(u, sub, lock=True)
             lock_object(u, "credential:" + key)
+            if current_user is None:
+                _lock_user_email(u, claims["email"])
+            u.timestamp = u.clock()
             # For first login, recheck after the principal lock as well.
             state_expired = u.timestamp >= started_at + timedelta(
                 seconds=OAUTH_STATE_TTL_SECONDS
@@ -350,7 +353,6 @@ def _callback_locked(
                 queue_rejected_authorization(u, sub, protected)
             else:
                 if current_user is None:
-                    _lock_user_email(u, claims["email"])
                     current_user = u.add(
                         "users",
                         google_sub=sub,
