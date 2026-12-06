@@ -135,6 +135,7 @@ NO_KEY = PUBLIC | {
     "heartbeatEdit",
     "exportTeamBackup",
     "lookupOpsUser",
+    "adminLookupMember",
 }
 
 
@@ -419,6 +420,9 @@ def create_app(config: Config | None = None) -> FastAPI:
                             participants = support_flow.reply_participants(
                                 u, actor, path
                             )
+                        elif op == "adminAddTeamMember":
+                            auth.admin(u, actor, path["org_id"])
+                            participants = [actor, path["user_id"]]
                         if participants is not None:
                             u.lock_users(*participants)
                         auth.user_by_id(u, actor, lock=True)
@@ -436,6 +440,8 @@ def create_app(config: Config | None = None) -> FastAPI:
                                 current_participants = support_flow.reply_participants(
                                     u, actor, path
                                 )
+                            elif op == "adminAddTeamMember":
+                                current_participants = participants
                             else:
                                 current_participants = review_flow.mutation_users(
                                     u, actor, op, body, path
@@ -521,6 +527,7 @@ def create_app(config: Config | None = None) -> FastAPI:
                             "heartbeatDevice",
                             "heartbeatEdit",
                             "lookupOpsUser",
+                            "adminLookupMember",
                         }:
                             u.bump(actor)
                         if counts_as_activity(u, actor, op, body, path):

@@ -21,13 +21,14 @@ from app.modules.auth.credentials import (
     principal,
 )
 from app.modules.auth.revocation import ensure_reconnect_allowed, process_due
-from app.modules.auth.service import disconnect_integration
+from app.modules.auth.service import _lock_user_email, disconnect_integration
 from app.modules.document import mark_reauthorized
 from app.platform.database.schema import metadata
 from app.platform.database.store import UnitOfWork
 from app.platform.google_adapter import GoogleAdapter
 from scripts.seed import seed
 from tests.fixtures.pdf_fonts import nanum_font_paths
+from tests.test_schedule_occurrences import _wait_for_database_lock
 
 
 class OAuthStateStore:
@@ -906,6 +907,78 @@ def test_제공자_폐기_중에는_oauth_교환이_시작되지_않는다(auth_
         )
         assert current["status"] == "disconnected"
         assert pending["encrypted_credentials"] == {"credential": "late-authorization"}
+
+
+def test_이메일_잠금대기중_OAuth_state가_만료되면_가입하지않고_토큰을_폐기한다(
+    auth_runtime, monkeypatch
+):
+    runtime, _ = auth_runtime
+    email = f"{uuid4()}@example.test"
+    google_sub = f"delayed-signup-{uuid4()}"
+    monkeypatch.setattr(oauth, "OAUTH_STATE_TTL_SECONDS", 2)
+
+    class Provider:
+        @staticmethod
+        def protect_credentials(values):
+            return {"credential": values["refresh_token"]}
+
+    runtime.adapters.google = Provider()
+    with runtime.engine.connect() as connection:
+        transaction = connection.begin()
+        try:
+            unit_of_work = UnitOfWork(connection)
+            _lock_user_email(unit_of_work, email)
+            blocker = connection.execute(
+                sa.text("SELECT pg_backend_pid()")
+            ).scalar_one()
+            started_at = unit_of_work.clock().isoformat()
+            monkeypatch.setattr(
+                oauth,
+                "exchange_callback",
+                lambda *_: (
+                    {"started_at": started_at, "target": "/"},
+                    {"sub": google_sub, "email": email, "name": "신규 가입자"},
+                    {
+                        "access_token": "fixture-access",
+                        "refresh_token": "expired-token",
+                    },
+                ),
+            )
+            with ThreadPoolExecutor(max_workers=1) as workers:
+                callback = workers.submit(
+                    oauth.callback,
+                    runtime,
+                    {},
+                    None,
+                    lambda *_: None,
+                    "fixture-browser",
+                    mark_reauthorized=lambda *_: None,
+                )
+                try:
+                    _wait_for_database_lock(runtime.engine, blocker)
+                    connection.execute(sa.text("SELECT pg_sleep(2.1)"))
+                finally:
+                    transaction.commit()
+                with pytest.raises(AppError) as error:
+                    callback.result(timeout=10)
+        finally:
+            if transaction.is_active:
+                transaction.rollback()
+    assert error.value.info["code"] == "OAUTH_STATE_INVALID"
+    assert error.value.status == 400
+    with runtime.engine.begin() as connection:
+        unit_of_work = UnitOfWork(connection)
+        assert unit_of_work.one("users", google_sub=google_sub) is None
+        assert unit_of_work.one("integrations", account_ref=google_sub) is None
+        pending = unit_of_work.rows(
+            "credential_revocations",
+            principal_digest=principal("google", google_sub),
+            status="pending",
+            live=False,
+        )
+        assert [row["encrypted_credentials"] for row in pending] == [
+            {"credential": "expired-token"}
+        ]
 
 
 def test_만료된_OAuth_state의_늦은_교환_결과는_활성화하지_않고_폐기한다(

@@ -59,6 +59,24 @@ def test_최신_api_계약의_서비스_운영_경로를_모두_구현한다():
     } <= operation_ids
 
 
+def test_최신_api_계약에_팀관리자_구성원_경로를_반영한다():
+    spec = create_app(Config(_env_file=None, api_surface=ApiSurface.MEMBER)).openapi()
+    operation_ids = {
+        operation["operationId"]
+        for methods in spec["paths"].values()
+        for operation in methods.values()
+        if "operationId" in operation
+    }
+    assert {"adminLookupMember", "adminAddTeamMember"} <= operation_ids
+    all_operations = [
+        operation
+        for methods in CONTRACT["paths"].values()
+        for operation in methods.values()
+        if isinstance(operation, dict) and "operationId" in operation
+    ]
+    assert len(all_operations) == 153
+
+
 def test_sse_입장_429_및_503_응답은_상태_본문_헤더_계약을_노출한다():
     spec = create_app(Config(_env_file=None)).openapi()
     events = spec["paths"]["/api/v1/events"]["get"]
