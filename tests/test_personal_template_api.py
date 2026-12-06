@@ -1104,6 +1104,7 @@ def test_사용중지양식의_대기회차가_다른업무시작을막지않는
         },
     )
     assert blocked.status_code == 409, blocked.json()
+    assert blocked.json()["error"]["code"] == "ACTIVE_SLOT_BUSY"
     with runtime.engine.begin() as connection:
         set_personal_template_enabled(
             UnitOfWork(connection), users["author"], template_id, False

@@ -960,6 +960,7 @@ def test_서비스관리자는_자기팀소속을변경할수없다(ops_case):
     )
 
     assert response.status_code == 409
+    assert response.json()["error"]["code"] == "INVALID_STATE"
     with runtime.engine.begin() as connection:
         u = UnitOfWork(connection)
         membership = u.one(
@@ -999,6 +1000,7 @@ def test_마지막활성팀관리자는_제거하거나강등할수없다(ops_ca
     )
 
     assert response.status_code == 409
+    assert response.json()["error"]["code"] == "INVALID_STATE"
     with runtime.engine.begin() as connection:
         u = UnitOfWork(connection)
         membership = u.one("org_memberships", org_id=team["id"], user_id=ids["one"])

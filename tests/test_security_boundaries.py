@@ -204,6 +204,7 @@ def test_google_state_is_bound_to_initiating_browser(clients, monkeypatch):
         follow_redirects=False,
     )
     assert bad.status_code == 400
+    assert bad.json()["error"]["code"] == "OAUTH_STATE_INVALID"
     assert calls == [] and cache.get("oauth:" + state)
     valid = first.get(
         "/api/v1/auth/google/callback",
@@ -219,6 +220,7 @@ def test_google_state_is_bound_to_initiating_browser(clients, monkeypatch):
         follow_redirects=False,
     )
     assert replay.status_code == 400
+    assert replay.json()["error"]["code"] == "OAUTH_STATE_INVALID"
 
 
 def production_config(**overrides):

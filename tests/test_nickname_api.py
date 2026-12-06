@@ -176,6 +176,8 @@ def test_정규화한같은닉네임을_동시에등록하면_한명만성공한
     with ThreadPoolExecutor(max_workers=2) as executor:
         responses = list(executor.map(register, ("author", "outsider")))
     assert sorted(response.status_code for response in responses) == [200, 409]
+    rejected = next(response for response in responses if response.status_code == 409)
+    assert rejected.json()["error"]["code"] == "INVALID_STATE"
     with runtime.engine.begin() as connection:
         rows = UnitOfWork(connection).rows(
             "users", nickname_key="bluecat", status="active"

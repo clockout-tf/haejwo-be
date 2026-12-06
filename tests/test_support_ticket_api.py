@@ -297,6 +297,7 @@ def test_발송작업등록에실패하면_문의답변과상태변경을롤백�
         json={"body": "안내입니다."},
     )
     assert response.status_code == 503
+    assert response.json()["error"]["code"] == "INTEGRATION_UNAVAILABLE"
     with runtime.engine.begin() as connection:
         u = UnitOfWork(connection)
         assert u.get("support_tickets", ticket_id)["status"] == "open"
