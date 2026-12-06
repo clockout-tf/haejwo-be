@@ -39,12 +39,24 @@ def test_직접_자료_선택과_파일_연결_후_제외하면_생성을_시작
     selection = {"source_kind": "direct", "client_filename": "자료.txt"}
     with TestClient(app) as client:
         client.cookies.set("haejwo_session", outsider)
+        other_workflows = assert_success(
+            "/workflows", "get", client.get("/api/v1/workflows")
+        )
+        assert case["workflow"]["id"] not in {
+            item["id"] for item in other_workflows["items"]
+        }
         denied = client.post(select_path, json=selection, headers=headers(outsider))
         assert_error(denied, 404, "RESOURCE_NOT_FOUND")
         client.cookies.set("haejwo_session", owner)
+        own_workflows = assert_success(
+            "/workflows", "get", client.get("/api/v1/workflows")
+        )
+        assert case["workflow"]["id"] in {item["id"] for item in own_workflows["items"]}
         selected = client.post(select_path, json=selection, headers=headers(owner))
         item = assert_success("/runs/{run_id}/inputs", "post", selected, 201)
         assert item["status"] == "selected"
+        inputs = assert_success("/runs/{run_id}/inputs", "get", client.get(select_path))
+        assert item["id"] in {entry["id"] for entry in inputs["items"]}
 
         content = "직접 입력 자료".encode()
         reserved = client.post(
