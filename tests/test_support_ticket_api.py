@@ -16,6 +16,7 @@ from app.modules.auth.service import csrf, issue_session
 from app.platform.database.store import UnitOfWork
 from app.workers.engine import execute
 from app.workers.reconciliation import reconcile_due
+from tests.api_contract_checks import assert_success
 
 pytest_plugins = ["tests.test_service_ops_api"]
 
@@ -61,6 +62,10 @@ def test_본인_문의와_운영_답변_멱등성_및_권한회수(ops_case):
         ops_headers = authorize(operator, config, sessions["operator"])
         reply_url = f"{ops_base}/{ticket['id']}/replies"
         assert operator.get(ops_base).json()["data"]["items"] == [ticket]
+        detail = operator.get(f"{ops_base}/{ticket['id']}")
+        assert (
+            assert_success("/ops/support/tickets/{ticket_id}", "get", detail) == ticket
+        )
         with runtime.engine.begin() as connection:
             owner_state_before = UnitOfWork(connection).get("users", ids["one"])[
                 "state_version"

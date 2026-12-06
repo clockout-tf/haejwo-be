@@ -1,0 +1,157 @@
+"""보고서 검토 요청·반려의 HTTP 계약을 검증한다."""
+
+from uuid import uuid4
+
+from fastapi.testclient import TestClient
+
+from app.main import create_app
+from app.modules.auth.service import csrf, issue_session
+from app.platform.database.store import UnitOfWork
+from tests.api_contract_checks import assert_error, assert_success
+
+pytest_plugins = ("tests.test_report_edit_conflicts",)
+
+
+def test_검토자를_지정하고_검토자가_요청을_조회해_반려한다(review_http_case):
+    runtime, seeded, outputs, _, post = review_http_case
+    with runtime.engine.begin() as connection:
+        unit_of_work = UnitOfWork(connection)
+        sessions = {
+            role: issue_session(unit_of_work, seeded[f"{role}_id"])
+            for role in ("owner", "reviewer")
+        }
+    app = create_app(runtime.config)
+    app.state.runtime = runtime
+
+    def headers(session):
+        return {
+            "Origin": runtime.config.origin,
+            "X-CSRF-Token": csrf(runtime.config.session_secret, session),
+            "Idempotency-Key": str(uuid4()),
+        }
+
+    with TestClient(app) as client:
+        client.cookies.set("haejwo_session", sessions["owner"])
+        assignment = client.put(
+            f"/api/v1/reports/{seeded['report_id']}/reviewer",
+            json={
+                "reviewer_id": seeded["reviewer_id"],
+                "expected_revision_id": seeded["revision_id"],
+            },
+            headers=headers(sessions["owner"]),
+        )
+        assert_success("/reports/{report_id}/reviewer", "put", assignment)
+        prepared = client.post(
+            f"/api/v1/report-revisions/{seeded['revision_id']}/outputs",
+            json={"expected_revision_id": seeded["revision_id"]},
+            headers=headers(sessions["owner"]),
+        )
+        assert (
+            assert_success(
+                "/report-revisions/{revision_id}/outputs", "post", prepared, 202
+            )["status"]
+            == "pending"
+        )
+        created = post(
+            "owner",
+            f"/api/v1/reports/{seeded['report_id']}/review-requests",
+            {
+                "expected_revision_id": seeded["revision_id"],
+                "output_ids": [output["id"] for output in outputs],
+            },
+            "review-contract-request",
+        )
+        review = assert_success(
+            "/reports/{report_id}/review-requests", "post", created, 201
+        )
+        path = f"/api/v1/review-requests/{review['id']}"
+        client.cookies.set("haejwo_session", sessions["reviewer"])
+        assert (
+            assert_success("/review-requests/{review_id}", "get", client.get(path))[
+                "review"
+            ]["id"]
+            == review["id"]
+        )
+        rejection = {
+            "expected_revision_id": seeded["revision_id"],
+            "reason": "내용 확인 필요",
+            "section_ids": ["summary"],
+        }
+        rejected = client.post(
+            path + "/reject", json=rejection, headers=headers(sessions["reviewer"])
+        )
+        assert (
+            assert_success("/review-requests/{review_id}/reject", "post", rejected)[
+                "status"
+            ]
+            == "rejected"
+        )
+        again = client.post(
+            path + "/reject", json=rejection, headers=headers(sessions["reviewer"])
+        )
+        assert_error(again, 409, "APPROVAL_ALREADY_DECIDED")
+        client.cookies.set("haejwo_session", sessions["owner"])
+        recheck = client.post(
+            f"/api/v1/reports/{seeded['report_id']}/rechecks",
+            json={"revision_id": seeded["revision_id"], "section_ids": ["summary"]},
+            headers=headers(sessions["owner"]),
+        )
+        assert (
+            assert_success("/reports/{report_id}/rechecks", "post", recheck, 202)[
+                "status"
+            ]
+            == "pending"
+        )
+
+
+def test_승인이_먼저_완료되면_작성자가_계속_작성을_선택한다(review_http_case):
+    runtime, seeded, outputs, _, post = review_http_case
+    created = post(
+        "owner",
+        f"/api/v1/reports/{seeded['report_id']}/review-requests",
+        {
+            "expected_revision_id": seeded["revision_id"],
+            "output_ids": [output["id"] for output in outputs],
+        },
+        "choice-review-request",
+    )
+    review = assert_success(
+        "/reports/{report_id}/review-requests", "post", created, 201
+    )
+    approved = post(
+        "reviewer",
+        f"/api/v1/review-requests/{review['id']}/approve",
+        {
+            "expected_revision_id": seeded["revision_id"],
+            "expected_config_digest": review["config_digest"],
+        },
+        "choice-approval",
+    )
+    assert_success("/review-requests/{review_id}/approve", "post", approved, 201)
+    with runtime.engine.begin() as connection:
+        owner = issue_session(UnitOfWork(connection), seeded["owner_id"])
+    app = create_app(runtime.config)
+    app.state.runtime = runtime
+    with TestClient(app) as client:
+        client.cookies.set("haejwo_session", owner)
+        choice = client.post(
+            f"/api/v1/edits/{seeded['edit_id']}/choice",
+            json={"expected_draft_version": 0, "choice": "continue"},
+            headers={
+                "Origin": runtime.config.origin,
+                "X-CSRF-Token": csrf(runtime.config.session_secret, owner),
+                "Idempotency-Key": str(uuid4()),
+            },
+        )
+        assert (
+            assert_success("/edits/{edit_id}/choice", "post", choice)["status"]
+            == "editing"
+        )
+    with runtime.engine.begin() as connection:
+        unit_of_work = UnitOfWork(connection)
+        edit = unit_of_work.get("edit_sessions", seeded["edit_id"])
+        assert edit["run_id"] != seeded["run_id"]
+        assert (
+            unit_of_work.one("active_slots", owner_id=seeded["owner_id"])["run_id"]
+            == edit["run_id"]
+        )
