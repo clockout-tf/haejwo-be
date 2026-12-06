@@ -11,11 +11,13 @@ import pytest
 import sqlalchemy as sa
 from fastapi.testclient import TestClient
 
+from app import main as app_main
 from app.bootstrap import Runtime
 from app.core.config import Config
 from app.core.exceptions import AppError
 from app.main import create_app
 from app.modules.auth.service import csrf, issue_session
+from app.modules.lifecycle import deletion
 from app.modules.lifecycle.purge import expire_due
 from app.modules.settings.personal_templates import set_personal_template_enabled
 from app.modules.settings.service import enabled_templates, template_if_enabled
@@ -787,6 +789,73 @@ def test_공유하지않은개인문서는_타인의조회와변경을http에서
         revoke_review_grants(UnitOfWork(connection), users["outsider"], work["id"])
     assert request("outsider", "GET", document_path + "/versions").status_code == 404
     assert request("outsider", "GET", file_path).status_code == 404
+
+
+def test_파일검증_후_메타데이터가_바뀌면_다운로드를_차단한다(
+    personal_template_case, monkeypatch
+):
+    runtime, users, request = personal_template_case
+    with runtime.engine.begin() as connection:
+        unit_of_work = UnitOfWork(connection)
+        ref = create_ref(
+            unit_of_work,
+            runtime.storage,
+            users["author"],
+            "source",
+            str(uuid4()),
+            "personal.txt",
+            "text/plain",
+            b"private test document",
+        )
+    fetch_refs = app_main.fetch_refs
+
+    def change_after_fetch(storage, snapshots):
+        verified = fetch_refs(storage, snapshots)
+        with runtime.engine.begin() as connection:
+            UnitOfWork(connection).change(
+                "file_blobs", {"id": ref["blob_id"]}, sha256="0" * 64
+            )
+        return verified
+
+    monkeypatch.setattr(app_main, "fetch_refs", change_after_fetch)
+    response = request("author", "GET", f"/api/v1/files/{ref['id']}")
+    assert response.status_code == 409
+    assert response.json()["error"]["code"] == "INVALID_STATE"
+    assert "private test document" not in response.text
+
+
+def test_삭제범위의_관계를_확인할수없으면_미리보기를_차단한다(
+    personal_template_case, monkeypatch
+):
+    runtime, users, request = personal_template_case
+    with runtime.engine.begin() as connection:
+        unit_of_work = UnitOfWork(connection)
+        document = unit_of_work.add(
+            "documents", owner_id=users["author"], title="삭제 대상", tracked=False
+        )
+        existing = unit_of_work.rows("deletion_tasks", requested_by=users["author"])
+    monkeypatch.setattr(
+        deletion,
+        "expand",
+        lambda *_: {("unknown_relation", str(uuid4())): {"id": str(uuid4())}},
+    )
+    response = request(
+        "author",
+        "POST",
+        "/api/v1/deletions/preview",
+        json={
+            "target_kind": "document",
+            "target_id": document["id"],
+            "scope": "source_only",
+        },
+    )
+    assert response.status_code == 409
+    assert response.json()["error"]["code"] == "INVALID_STATE"
+    with runtime.engine.begin() as connection:
+        assert (
+            UnitOfWork(connection).rows("deletion_tasks", requested_by=users["author"])
+            == existing
+        )
 
 
 def test_예약의_양식재선택은_http에서_동의한미실행회차만변경한다(
