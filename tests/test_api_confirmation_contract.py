@@ -88,6 +88,16 @@ def test_확인_정정은_본인이_요청하고_팀_관리자만_처리한다(t
         404,
         "RESOURCE_NOT_FOUND",
     )
+    assert_error(
+        request(
+            "admin",
+            "POST",
+            decision_path,
+            json={"classification": "confirmed", "reason": "확인 근거 없음"},
+        ),
+        409,
+        "INVALID_STATE",
+    )
     corrected = assert_success(
         list_route + "/{confirmation_id}/decisions",
         "post",
@@ -126,6 +136,16 @@ def test_일반_확인과_삭제_안내_확인은_각각_정해진_상태만_변
             warning="pdf",
         )
     regular_path = f"/api/v1/requests/{regular['id']}/acknowledge"
+    assert_error(
+        request(
+            "author",
+            "POST",
+            f"/api/v1/requests/{regular['id']}/acknowledge-deletion",
+            json={},
+        ),
+        409,
+        "INVALID_STATE",
+    )
     assert_error(
         request("outsider", "POST", regular_path, json={}), 404, "RESOURCE_NOT_FOUND"
     )
