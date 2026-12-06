@@ -1,10 +1,10 @@
 openapi: 3.1.0
 info:
   title: 해줘 API 계약
-  version: 1.13.2
-  description: 개인별 AI 사용량과 서비스·개인 저장량 및 팀 필터를 구분한 HTTP 설계 계약. 총 151 operation. 신규 계약의 구현·런타임 인수 검증은 별도로 확인한다.
+  version: 1.13.4
+  description: 개인별 AI 사용량과 서비스·개인 저장량 및 팀 필터를 구분한 HTTP 설계 계약. 총 153 operation. 신규 계약의 구현·런타임 인수 검증은 별도로 확인한다.
   x-document-info:
-    current_version: 1.13.2
+    current_version: 1.13.4
     updated_at: "2026-12-03"
     responsibility: HTTP 기계 판독 계약
     basis: 상세 기능 · 유스케이스 · 시스템 구조도 · API v1.18 · ADR-018/019/021/022
@@ -77,6 +77,7 @@ paths:
       {
         "operationId": "updateMyNickname",
         "summary": "updateMyNickname",
+        "x-error-codes": { "401": ["AUTH_REQUIRED"], "403": ["CSRF_INVALID"], "409": ["IDEMPOTENCY_CONFLICT", "INVALID_STATE"], "422": ["VALIDATION_ERROR"] },
         "responses":
           {
             "200":
@@ -105,6 +106,7 @@ paths:
                   },
               },
             "401": { "$ref": "#/components/responses/Error401" },
+            "403": { "$ref": "#/components/responses/Error403" },
             "404": { "$ref": "#/components/responses/Error404" },
             "409": { "$ref": "#/components/responses/Error409" },
             "422": { "$ref": "#/components/responses/Error422" },
@@ -226,6 +228,7 @@ paths:
       {
         "operationId": "createMyTemplate",
         "summary": "createMyTemplate",
+        "x-error-codes": { "401": ["AUTH_REQUIRED"], "413": ["STORAGE_QUOTA_EXCEEDED"], "422": ["INVALID_CONTENT"] },
         "responses":
           {
             "200":
@@ -254,6 +257,7 @@ paths:
                   },
               },
             "401": { "$ref": "#/components/responses/Error401" },
+            "413": { "$ref": "#/components/responses/Error413" },
             "404": { "$ref": "#/components/responses/Error404" },
             "409": { "$ref": "#/components/responses/Error409" },
             "422": { "$ref": "#/components/responses/Error422" },
@@ -553,6 +557,7 @@ paths:
         "operationId": "listOpsSupportTickets",
         "description": "만료된 문의는 목록에서 제외한다. 문의는 최초 등록부터 90일 보존하며 답변으로 기한을 연장하지 않는다.",
         "summary": "listOpsSupportTickets",
+        "x-error-codes": { "401": ["AUTH_REQUIRED"], "403": ["ACCESS_DENIED"] },
         "responses":
           {
             "200":
@@ -583,6 +588,7 @@ paths:
                   },
               },
             "401": { "$ref": "#/components/responses/Error401" },
+            "403": { "$ref": "#/components/responses/Error403" },
             "404": { "$ref": "#/components/responses/Error404" },
             "409": { "$ref": "#/components/responses/Error409" },
             "422": { "$ref": "#/components/responses/Error422" },
@@ -606,8 +612,9 @@ paths:
     get:
       {
         "operationId": "getOpsSupportTicket",
-        "description": "만료된 문의는 404 RESOURCE_NOT_FOUND를 반환한다. 문의 만료·삭제 또는 작성자 탈퇴 시 답변과 수신 주소 및 관련 발송 작업을 정리한다.",
+        "description": "일반 문의 상세에는 작성자 UUID를 포함하지 않는다. 서비스 관리자가 팀 생성 신청을 처리할 때 purpose=team_creation을 지정하면 작성자의 UUID를 반환하며 접근과 조회를 감사한다. 만료된 문의는 404 RESOURCE_NOT_FOUND를 반환한다. 문의 만료·삭제 또는 작성자 탈퇴 시 답변과 수신 주소 및 관련 발송 작업을 정리한다.",
         "summary": "getOpsSupportTicket",
+        "x-error-codes": { "401": ["AUTH_REQUIRED"], "403": ["ACCESS_DENIED"], "422": ["VALIDATION_ERROR"] },
         "responses":
           {
             "200":
@@ -624,7 +631,7 @@ paths:
                               {
                                 "data":
                                   {
-                                    "$ref": "#/components/schemas/SupportTicket",
+                                    "$ref": "#/components/schemas/OpsSupportTicket",
                                   },
                                 "request_id":
                                   { "type": "string", "format": "uuid" },
@@ -638,12 +645,14 @@ paths:
                   },
               },
             "401": { "$ref": "#/components/responses/Error401" },
+            "403": { "$ref": "#/components/responses/Error403" },
             "404": { "$ref": "#/components/responses/Error404" },
             "409": { "$ref": "#/components/responses/Error409" },
             "422": { "$ref": "#/components/responses/Error422" },
           },
         "parameters":
           [
+            { "name": "purpose", "in": "query", "required": false, "schema": { "type": "string", "enum": ["team_creation"] }, "description": "팀 생성 신청 처리 시 작성자 UUID 조회 목적" },
             { "$ref": "#/components/parameters/HeaderExpectedUser" },
             {
               "name": "ticket_id",
@@ -666,6 +675,7 @@ paths:
       {
         "operationId": "createOpsSupportReply",
         "summary": "createOpsSupportReply",
+        "x-error-codes": { "401": ["AUTH_REQUIRED"], "403": ["ACCESS_DENIED"], "404": ["RESOURCE_NOT_FOUND"], "422": ["VALIDATION_ERROR"], "503": ["INTEGRATION_UNAVAILABLE"] },
         "responses":
           {
             "200":
@@ -696,6 +706,8 @@ paths:
                   },
               },
             "401": { "$ref": "#/components/responses/Error401" },
+            "503": { "$ref": "#/components/responses/Error503" },
+            "403": { "$ref": "#/components/responses/Error403" },
             "404": { "$ref": "#/components/responses/Error404" },
             "409": { "$ref": "#/components/responses/Error409" },
             "422": { "$ref": "#/components/responses/Error422" },
@@ -3161,6 +3173,8 @@ paths:
           $ref: "#/components/responses/Error401"
         "403":
           $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
         "409":
           $ref: "#/components/responses/Error409"
         "422":
@@ -3178,6 +3192,8 @@ paths:
         "403":
           - ACCESS_DENIED
           - CSRF_INVALID
+        "404":
+          - RESOURCE_NOT_FOUND
         "409":
           - IDEMPOTENCY_CONFLICT
         "422":
@@ -4511,6 +4527,7 @@ paths:
           - RESOURCE_EXPIRED
           - RESOURCE_NOT_FOUND
         "409":
+          - REVISION_CONFLICT
           - IDEMPOTENCY_CONFLICT
           - INVALID_STATE
         "413":
@@ -4639,6 +4656,8 @@ paths:
           $ref: "#/components/responses/Error401"
         "403":
           $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
         "422":
           $ref: "#/components/responses/Error422"
         "500":
@@ -4654,6 +4673,8 @@ paths:
         "403":
           - ACCESS_DENIED
           - CSRF_INVALID
+        "404":
+          - RESOURCE_NOT_FOUND
         "422":
           - VALIDATION_ERROR
         "500":
@@ -6712,6 +6733,7 @@ paths:
           - REVISION_CONFLICT
           - UNCOMMITTED_CHANGES
         "422":
+          - INVALID_CONTENT
           - REQUIRED_FIELDS_UNCONFIRMED
           - VALIDATION_ERROR
         "500":
@@ -6959,6 +6981,7 @@ paths:
           - REVISION_CONFLICT
           - UNCOMMITTED_CHANGES
         "422":
+          - INVALID_CONTENT
           - REQUIRED_FIELDS_UNCONFIRMED
           - VALIDATION_ERROR
         "500":
@@ -8218,6 +8241,101 @@ paths:
         "413":
           - FILE_SIZE_LIMIT
       x-ui-error-action: 정정 대상 기록과 제출 상태를 확인한다.
+  /admin/organizations/{org_id}/members/lookup:
+    post:
+      tags: [관리자]
+      summary: 팀 관리자의 정확한 이메일 가입자 조회
+      operationId: adminLookupMember
+      description: 활성 팀 관리자가 본인 관리 팀에서 활성 가입자를 이메일 완전 일치로 조회한다. 부분 검색과 전역 사용자 목록을 제공하지 않는다. 중복 활성 계정은 UUID를 공개하지 않고 422를 반환한다. 이메일·요청 본문은 로그에 남기지 않는다.
+      parameters:
+        - $ref: "#/components/parameters/HeaderExpectedUser"
+        - $ref: "#/components/parameters/HeaderXCsrfToken"
+        - $ref: "#/components/parameters/PathOrgId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TeamMemberLookupInput"
+      responses:
+        "200":
+          description: 조회 결과. 미가입이면 user_id와 membership_state는 null이다.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TeamMemberLookupResponse"
+        "401": { $ref: "#/components/responses/Error401" }
+        "403": { $ref: "#/components/responses/Error403" }
+        "404": { $ref: "#/components/responses/Error404" }
+        "413": { $ref: "#/components/responses/Error413" }
+        "422": { $ref: "#/components/responses/Error422" }
+        "500": { $ref: "#/components/responses/Error500" }
+      x-error-codes:
+        "401":
+          - AUTH_REQUIRED
+          - SESSION_EXPIRED
+        "403":
+          - CSRF_INVALID
+        "404":
+          - RESOURCE_NOT_FOUND
+        "413":
+          - FILE_SIZE_LIMIT
+        "422":
+          - VALIDATION_ERROR
+        "500":
+          - INTERNAL_ERROR
+  /admin/organizations/{org_id}/members/{user_id}:
+    put:
+      tags: [관리자]
+      summary: 팀 관리자의 일반 멤버 등록
+      operationId: adminAddTeamMember
+      description: 활성 팀 관리자가 absent 또는 inactive인 활성 가입자를 member로 등록한다. 기존 member는 no-op이고 admin은 변경하지 않고 거절한다. 확정 시 팀 관리자 권한과 가입자 상태 및 기대 revision·소속 상태를 재검사한다. 등록 확정 시 동일 이메일의 활성 계정이 중복되면 422 VALIDATION_ERROR를 반환하고 계정 UUID를 노출하지 않는다.
+      parameters:
+        - $ref: "#/components/parameters/HeaderExpectedUser"
+        - $ref: "#/components/parameters/HeaderXCsrfToken"
+        - $ref: "#/components/parameters/HeaderIdempotencyKey"
+        - $ref: "#/components/parameters/PathOrgId"
+        - name: user_id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TeamMemberAddInput"
+      responses:
+        "200":
+          description: 등록 또는 기존 멤버 결과
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TeamMemberLookupResponse"
+        "401": { $ref: "#/components/responses/Error401" }
+        "403": { $ref: "#/components/responses/Error403" }
+        "404": { $ref: "#/components/responses/Error404" }
+        "409": { $ref: "#/components/responses/Error409" }
+        "413": { $ref: "#/components/responses/Error413" }
+        "422": { $ref: "#/components/responses/Error422" }
+        "500": { $ref: "#/components/responses/Error500" }
+      x-error-codes:
+        "401":
+          - AUTH_REQUIRED
+          - SESSION_EXPIRED
+        "403":
+          - CSRF_INVALID
+        "404":
+          - RESOURCE_NOT_FOUND
+        "409":
+          - INVALID_STATE
+          - IDEMPOTENCY_CONFLICT
+        "413":
+          - FILE_SIZE_LIMIT
+        "422":
+          - VALIDATION_ERROR
+        "500":
+          - INTERNAL_ERROR
   /admin/organizations/{org_id}/members:
     get:
       tags:
@@ -10040,6 +10158,7 @@ paths:
         "409":
           - IDEMPOTENCY_CONFLICT
         "422":
+          - SOURCE_ACCESS_FAILED
           - VALIDATION_ERROR
         "429":
           - PROVIDER_RATE_LIMIT
@@ -10118,6 +10237,7 @@ paths:
         "409":
           - IDEMPOTENCY_CONFLICT
         "422":
+          - SOURCE_ACCESS_FAILED
           - VALIDATION_ERROR
         "429":
           - PROVIDER_RATE_LIMIT
@@ -11123,6 +11243,36 @@ components:
       in: cookie
       name: haejwo_session
   schemas:
+    TeamMemberLookupInput:
+      type: object
+      properties:
+        email: { type: string, format: email }
+      required: [email]
+      additionalProperties: false
+    TeamMemberAddInput:
+      type: object
+      properties:
+        expected_revision: { type: integer, format: int64, minimum: 1 }
+        expected_state: { type: string, enum: [absent, inactive, member] }
+      required: [expected_revision, expected_state]
+      additionalProperties: false
+    TeamMemberLookupResult:
+      type: object
+      properties:
+        user_id: { type: [string, "null"], format: uuid }
+        membership_state: { type: [string, "null"], enum: [absent, inactive, member, admin, null] }
+        team_revision: { type: integer, format: int64, minimum: 1 }
+      required: [user_id, membership_state, team_revision]
+      additionalProperties: false
+    TeamMemberLookupResponse:
+      type: object
+      properties:
+        data: { $ref: "#/components/schemas/TeamMemberLookupResult" }
+        request_id: { type: string, format: uuid }
+        server_time: { type: string, format: date-time }
+        state_version: { type: integer, format: int64 }
+      required: [data, request_id, server_time]
+      additionalProperties: false
     Nickname:
       {
         "type": "object",
@@ -11231,6 +11381,25 @@ components:
         "type": "object",
         "properties":
           {
+            "id": { "type": "string", "format": "uuid" },
+            "type": { "type": "string" },
+            "body": { "type": "string" },
+            "status": { "type": "string", "enum": ["open", "answered"] },
+            "replies":
+              {
+                "type": "array",
+                "items": { "$ref": "#/components/schemas/SupportReply" },
+              },
+          },
+        "required": ["id", "type", "body", "status", "replies"],
+        "additionalProperties": false,
+      }
+    OpsSupportTicket:
+      {
+        "type": "object",
+        "properties":
+          {
+            "requester_id": { "type": "string", "format": "uuid", "description": "문의 작성자의 계정 UUID" },
             "id": { "type": "string", "format": "uuid" },
             "type": { "type": "string" },
             "body": { "type": "string" },
@@ -18151,7 +18320,7 @@ x-request-body-policy:
   protected_mutations: 경로/쿼리 검증 후 본문 읽기 전에 세션·선택 계정·Origin·CSRF 검사, dispatch 및 TX 확정 시 재검사
   ops_json_max_bytes: 16384
 x-version-history:
-  - version: 1.13.2
+  - version: 1.13.4
     date: "2026-12-03"
     change: 팀 관리자의 활성 구성원 및 부재 기간 조회 계약 추가
   - version: 1.12.3

@@ -30,7 +30,10 @@ def ops_support(
     if operation == "createOpsSupportReply":
         value = support.create_reply(u, actor, body, path, query, app)
     elif operation == "getOpsSupportTicket":
-        value = support.ticket_dto(u, u.get("support_tickets", path["ticket_id"]))
+        ticket = u.get("support_tickets", path["ticket_id"])
+        value = support.ticket_dto(u, ticket)
+        if query.get("purpose") == "team_creation":
+            value["requester_id"] = ticket["owner_id"]
     else:
         value = support.tickets_page(u, query, None)
     service_ops.audit(u, actor, operation, query)

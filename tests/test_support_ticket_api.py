@@ -1,5 +1,6 @@
 import logging
 from concurrent.futures import ThreadPoolExecutor, TimeoutError
+from datetime import timedelta
 from threading import Event
 from uuid import uuid4
 
@@ -10,7 +11,7 @@ from app.bootstrap import Runtime
 from app.core.exceptions import AppError
 from app.core.surface import ApiSurface
 from app.main import create_app
-from app.modules import support
+from app.modules import service_ops, support
 from app.modules.auth import begin_withdrawal
 from app.modules.auth.service import csrf, issue_session
 from app.platform.database.store import UnitOfWork
@@ -53,6 +54,7 @@ def test_본인_문의와_운영_답변_멱등성_및_권한회수(ops_case):
             == ticket["id"]
         )
         assert member.get(base).json()["data"]["items"] == [ticket]
+        assert "requester_id" not in ticket
         assert member.get(ops_base).status_code == 404
         authorize(member, member_config, other)
         assert member.get(base).json()["data"]["items"] == []
@@ -60,6 +62,11 @@ def test_본인_문의와_운영_답변_멱등성_및_권한회수(ops_case):
         authorize(operator, config, sessions["outsider"])
         assert operator.get(ops_base).status_code == 403
         assert operator.get(f"{ops_base}/{ticket['id']}").status_code == 403
+        denied = operator.get(
+            f"{ops_base}/{ticket['id']}", params={"purpose": "team_creation"}
+        )
+        assert denied.status_code == 403
+        assert ids["one"] not in denied.text
         ops_headers = authorize(operator, config, sessions["operator"])
         reply_url = f"{ops_base}/{ticket['id']}/replies"
         assert operator.get(ops_base).json()["data"]["items"] == [ticket]
@@ -67,6 +74,13 @@ def test_본인_문의와_운영_답변_멱등성_및_권한회수(ops_case):
         assert (
             assert_success("/ops/support/tickets/{ticket_id}", "get", detail) == ticket
         )
+        team_request = operator.get(
+            f"{ops_base}/{ticket['id']}", params={"purpose": "team_creation"}
+        )
+        team_detail = assert_success(
+            "/ops/support/tickets/{ticket_id}", "get", team_request
+        )
+        assert team_detail["requester_id"] == ids["one"]
         with runtime.engine.begin() as connection:
             owner_state_before = UnitOfWork(connection).get("users", ids["one"])[
                 "state_version"
@@ -83,6 +97,7 @@ def test_본인_문의와_운영_답변_멱등성_및_권한회수(ops_case):
         detail = member.get(f"{base}/{ticket['id']}").json()["data"]
         assert detail["status"] == "answered"
         assert detail["replies"] == [reply.json()["data"]]
+        assert "requester_id" not in detail
         with runtime.engine.begin() as connection:
             u = UnitOfWork(connection)
             deliveries = u.rows("support_email_deliveries")
@@ -103,6 +118,71 @@ def test_본인_문의와_운영_답변_멱등성_및_권한회수(ops_case):
             operator.post(reply_url, headers=ops_headers, json=answer).status_code
             == 403
         )
+
+
+def test_팀생성문의_작성자조회는_감사실패_만료_권한회수시_차단된다(
+    ops_case, monkeypatch
+):
+    operator, runtime, config, ids, sessions = ops_case
+    with runtime.engine.begin() as connection:
+        unit_of_work = UnitOfWork(connection)
+        tickets = [
+            support.create_ticket(
+                unit_of_work,
+                ids["one"],
+                {"type": "팀 생성", "body": "팀 생성 요청"},
+                {},
+                {},
+                runtime,
+            )
+            for _ in range(2)
+        ]
+    authorize(operator, config, sessions["operator"])
+    first_path = f"/api/v1/ops/support/tickets/{tickets[0]['id']}"
+    second_path = f"/api/v1/ops/support/tickets/{tickets[1]['id']}"
+    params = {"purpose": "team_creation"}
+    response = operator.get(first_path, params=params)
+    assert response.status_code == 200
+    assert response.json()["data"]["requester_id"] == ids["one"]
+    with runtime.engine.begin() as connection:
+        audit = UnitOfWork(connection).rows(
+            "service_operator_audit_events",
+            actor_id=ids["operator"],
+            action="support_read",
+        )
+        assert audit
+
+    def fail_audit(*args, **kwargs):
+        raise RuntimeError("audit unavailable")
+
+    with monkeypatch.context() as context:
+        context.setattr(service_ops, "audit", fail_audit)
+        denied = operator.get(first_path, params=params)
+    assert denied.status_code == 500
+    assert denied.json()["error"]["code"] == "INTERNAL_ERROR"
+    assert ids["one"] not in denied.text
+
+    with runtime.engine.begin() as connection:
+        unit_of_work = UnitOfWork(connection)
+        unit_of_work.change(
+            "support_tickets",
+            {"id": tickets[0]["id"]},
+            expires_at=unit_of_work.timestamp - timedelta(seconds=1),
+        )
+    expired = operator.get(first_path, params=params)
+    assert expired.status_code == 404
+    assert ids["one"] not in expired.text
+
+    with runtime.engine.begin() as connection:
+        unit_of_work = UnitOfWork(connection)
+        unit_of_work.change(
+            "service_operator_grants",
+            {"user_id": ids["operator"]},
+            revoked_at=unit_of_work.timestamp,
+        )
+    denied = operator.get(second_path, params=params)
+    assert denied.status_code == 403
+    assert ids["one"] not in denied.text
 
 
 @pytest.mark.parametrize("outcome", ["accepted", "unknown", "receipt_recorded"])
