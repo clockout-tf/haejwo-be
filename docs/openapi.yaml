@@ -8271,14 +8271,25 @@ paths:
         "422": { $ref: "#/components/responses/Error422" }
         "500": { $ref: "#/components/responses/Error500" }
       x-error-codes:
+        "401":
+          - AUTH_REQUIRED
+          - SESSION_EXPIRED
+        "403":
+          - CSRF_INVALID
+        "404":
+          - RESOURCE_NOT_FOUND
         "413":
           - FILE_SIZE_LIMIT
+        "422":
+          - VALIDATION_ERROR
+        "500":
+          - INTERNAL_ERROR
   /admin/organizations/{org_id}/members/{user_id}:
     put:
       tags: [관리자]
       summary: 팀 관리자의 일반 멤버 등록
       operationId: adminAddTeamMember
-      description: 활성 팀 관리자가 absent 또는 inactive인 활성 가입자를 member로 등록한다. 기존 member는 no-op이고 admin은 변경하지 않고 거절한다. 확정 시 팀 관리자 권한과 가입자 상태 및 기대 revision·소속 상태를 재검사한다.
+      description: 활성 팀 관리자가 absent 또는 inactive인 활성 가입자를 member로 등록한다. 기존 member는 no-op이고 admin은 변경하지 않고 거절한다. 확정 시 팀 관리자 권한과 가입자 상태 및 기대 revision·소속 상태를 재검사한다. 등록 확정 시 동일 이메일의 활성 계정이 중복되면 422 VALIDATION_ERROR를 반환하고 계정 UUID를 노출하지 않는다.
       parameters:
         - $ref: "#/components/parameters/HeaderExpectedUser"
         - $ref: "#/components/parameters/HeaderXCsrfToken"
@@ -8309,8 +8320,22 @@ paths:
         "422": { $ref: "#/components/responses/Error422" }
         "500": { $ref: "#/components/responses/Error500" }
       x-error-codes:
+        "401":
+          - AUTH_REQUIRED
+          - SESSION_EXPIRED
+        "403":
+          - CSRF_INVALID
+        "404":
+          - RESOURCE_NOT_FOUND
+        "409":
+          - INVALID_STATE
+          - IDEMPOTENCY_CONFLICT
         "413":
           - FILE_SIZE_LIMIT
+        "422":
+          - VALIDATION_ERROR
+        "500":
+          - INTERNAL_ERROR
   /admin/organizations/{org_id}/members:
     get:
       tags:
