@@ -728,6 +728,13 @@ def test_팀을_제거해도_집계하고_영구_삭제_후에는_제외한다(o
     client, runtime, config, ids, sessions = ops_case
     _login(client, config, sessions["operator"])
     headers = _headers(config, sessions["operator"], mutation=True)
+    forbidden = client.post(
+        "/api/v1/ops/teams",
+        json={"name": "운영자 소속 불가", "initial_admin_user_id": ids["operator"]},
+        headers={**headers, "idempotency-key": str(uuid4())},
+    )
+    assert forbidden.status_code == 409
+    assert forbidden.json()["error"]["code"] == "INVALID_STATE"
     created = client.post(
         "/api/v1/ops/teams",
         json={"name": "삭제 대기 팀", "initial_admin_user_id": ids["one"]},
