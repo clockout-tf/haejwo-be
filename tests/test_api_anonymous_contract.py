@@ -75,16 +75,25 @@ def _required_query(operation):
 
 
 def _assert_unimplemented_route(operation, response):
-    if operation["operationId"] in OPERATIONS.keys() | {
-        "logout",
-        "logoutOps",
-        "streamEvents",
-    }:
+    # #166 구현이 통합되면 이 예외를 제거한다.
+    allowed = {"adminLookupMember", "adminAddTeamMember"}
+    operation_id = operation["operationId"]
+    if operation_id not in allowed or operation_id in OPERATIONS:
         return False
-    assert response.status_code == 404, operation["operationId"]
+    assert response.status_code == 404, operation_id
     assert response.json()["error"]["code"] == "RESOURCE_NOT_FOUND"
     validate(SCHEMAS["ErrorResponse"], response.json())
     return True
+
+
+def test_기존_API가_누락되어도_임시_미구현_예외로_처리하지_않는다(
+    anonymous_clients, monkeypatch
+):
+    response = anonymous_clients[ApiSurface.MEMBER].get("/api/v1/not-implemented")
+    monkeypatch.delitem(OPERATIONS, "getSettings")
+    assert (
+        _assert_unimplemented_route({"operationId": "getSettings"}, response) is False
+    )
 
 
 def test_보호된_API는_비로그인_요청에_공통_인증_오류를_반환한다(anonymous_clients):
