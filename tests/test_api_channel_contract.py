@@ -53,7 +53,15 @@ def test_알림_연동과_목적지를_연결하고_각각_해제한다(clients)
         assert channel["status"] == "active"
         channel_path = f"/api/v1/channels/{channel['id']}"
         outsider = sessions["outsider"]
+        owner_channels = assert_success(
+            "/channels", "get", client.get("/api/v1/channels")
+        )
+        assert channel["id"] in {item["id"] for item in owner_channels["items"]}
         client.cookies.set("haejwo_session", outsider)
+        outsider_channels = assert_success(
+            "/channels", "get", client.get("/api/v1/channels")
+        )
+        assert channel["id"] not in {item["id"] for item in outsider_channels["items"]}
         assert_error(
             client.delete(channel_path, headers=headers(outsider)),
             404,
@@ -119,7 +127,13 @@ def test_알림_연동과_목적지를_연결하고_각각_해제한다(clients)
                 status="active",
             )
         source_path = f"/api/v1/sources/{source['id']}/disconnect"
+        owner_sources = assert_success("/sources", "get", client.get("/api/v1/sources"))
+        assert source["id"] in {item["id"] for item in owner_sources["items"]}
         client.cookies.set("haejwo_session", outsider)
+        outsider_sources = assert_success(
+            "/sources", "get", client.get("/api/v1/sources")
+        )
+        assert source["id"] not in {item["id"] for item in outsider_sources["items"]}
         assert_error(
             client.post(
                 source_path,
