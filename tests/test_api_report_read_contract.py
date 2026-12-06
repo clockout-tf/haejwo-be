@@ -84,6 +84,34 @@ def test_업무와_보고서_상세의_계약과_타인_접근_제한을_검증�
             headers=headers,
         )
         assert_error(denied, 404, "RESOURCE_NOT_FOUND")
+        expected = {
+            "expected_revision_id": seeded["revision_id"],
+            "expected_draft_version": 0,
+        }
+        for action in ("heartbeat", "commit", "cancel"):
+            headers["Idempotency-Key"] = str(uuid4())
+            denied = client.post(
+                edit_path + "/" + action, json=expected, headers=headers
+            )
+            assert_error(denied, 404, "RESOURCE_NOT_FOUND")
+        headers["Idempotency-Key"] = str(uuid4())
+        choice = client.post(
+            edit_path + "/choice",
+            json={"expected_draft_version": 0, "choice": "continue"},
+            headers=headers,
+        )
+        assert_error(choice, 404, "RESOURCE_NOT_FOUND")
+        headers["Idempotency-Key"] = str(uuid4())
+        start = client.post(
+            f"/api/v1/reports/{seeded['report_id']}/edits",
+            json={
+                "expected_revision_id": seeded["revision_id"],
+                "observed_review_id": None,
+                "observed_approval_id": None,
+            },
+            headers=headers,
+        )
+        assert_error(start, 404, "RESOURCE_NOT_FOUND")
 
 
 def test_편집본_조회_저장_활동_취소와_이전_버전_충돌을_검증한다(review_http_case):

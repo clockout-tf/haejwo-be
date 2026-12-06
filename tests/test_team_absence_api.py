@@ -142,16 +142,23 @@ def test_팀_관리자는_팀원의_부재를_조회하고_정정한다(team_abs
     assert absence["absence_type"] == "half_day"
     assert set(absence) == {"id", "start_at", "end_at", "timezone", "absence_type"}
 
+    updated_absence = {
+        "start_at": absence["start_at"],
+        "end_at": absence["end_at"],
+        "timezone": "Asia/Seoul",
+        "absence_type": "annual_leave",
+    }
+    for role in ("author", "outsider"):
+        denied = request(
+            role, "PATCH", f"{base}/{ids['absence']}", json=updated_absence
+        )
+        assert denied.status_code == 404
+        assert denied.json()["error"]["code"] == "RESOURCE_NOT_FOUND"
     updated = request(
         "admin",
         "PATCH",
         f"{base}/{ids['absence']}",
-        json={
-            "start_at": absence["start_at"],
-            "end_at": absence["end_at"],
-            "timezone": "Asia/Seoul",
-            "absence_type": "annual_leave",
-        },
+        json=updated_absence,
     )
     assert updated.status_code == 200, updated.json()
     assert updated.json()["data"]["absence_type"] == "annual_leave"

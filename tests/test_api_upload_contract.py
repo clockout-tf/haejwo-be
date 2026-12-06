@@ -40,6 +40,16 @@ def test_업로드_무결성과_소유권을_확인하고_예약을_해제한다
 
     with TestClient(app) as client:
         client.cookies.set("haejwo_session", sessions["author"])
+        for size in (0, 50_000_001):
+            denied = client.post(
+                "/api/v1/uploads",
+                json={**reservation, "size_bytes": size},
+                headers=headers(sessions["author"]),
+            )
+            assert_error(denied, 413, "FILE_SIZE_LIMIT")
+        with runtime.engine.begin() as connection:
+            usage = UnitOfWork(connection).one("storage_usage", owner_id=ids["author"])
+            assert (usage["reserved_bytes"] if usage else 0) == reserved_before
         response = client.post(
             "/api/v1/uploads", json=reservation, headers=headers(sessions["author"])
         )

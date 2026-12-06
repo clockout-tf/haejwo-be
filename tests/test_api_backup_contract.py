@@ -112,13 +112,26 @@ def test_백업을_준비하고_재등록하며_확인된_PDF만_보존한다(re
             )
             assert_success("/uploads/{upload_id}/content", "put", staged)
             uploads[key] = upload["id"]
+        import_body = {
+            "pdf_upload_id": uploads["pdf"],
+            "json_upload_id": uploads["json_file"],
+            "manifest_upload_id": uploads["manifest"],
+        }
+        client.cookies.set("haejwo_session", outsider)
+        denied = client.post(
+            "/api/v1/backups/imports",
+            json=import_body,
+            headers={
+                "Origin": runtime.config.origin,
+                "X-CSRF-Token": csrf(runtime.config.session_secret, outsider),
+                "Idempotency-Key": str(uuid4()),
+            },
+        )
+        assert_error(denied, 404, "RESOURCE_NOT_FOUND")
+        client.cookies.set("haejwo_session", owner)
         imported = client.post(
             "/api/v1/backups/imports",
-            json={
-                "pdf_upload_id": uploads["pdf"],
-                "json_upload_id": uploads["json_file"],
-                "manifest_upload_id": uploads["manifest"],
-            },
+            json=import_body,
             headers={
                 "Origin": runtime.config.origin,
                 "X-CSRF-Token": csrf(runtime.config.session_secret, owner),
@@ -150,6 +163,18 @@ def test_백업을_준비하고_재등록하며_확인된_PDF만_보존한다(re
             "X-CSRF-Token": csrf(runtime.config.session_secret, owner),
             "Idempotency-Key": str(uuid4()),
         }
+        client.cookies.set("haejwo_session", outsider)
+        denied = client.post(
+            "/api/v1/backup-checks",
+            json={"revision_id": seeded["revision_id"], "source_ids": [source["id"]]},
+            headers={
+                "Origin": runtime.config.origin,
+                "X-CSRF-Token": csrf(runtime.config.session_secret, outsider),
+                "Idempotency-Key": str(uuid4()),
+            },
+        )
+        assert_error(denied, 404, "RESOURCE_NOT_FOUND")
+        client.cookies.set("haejwo_session", owner)
         checked = client.post(
             "/api/v1/backup-checks",
             json={"revision_id": seeded["revision_id"], "source_ids": [source["id"]]},
