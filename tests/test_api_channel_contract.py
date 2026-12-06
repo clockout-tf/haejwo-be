@@ -48,7 +48,9 @@ def test_알림_연동과_목적지를_연결하고_각각_해제한다(clients)
         outsider = sessions["outsider"]
         client.cookies.set("haejwo_session", outsider)
         assert_error(
-            client.post("/api/v1/channels", json=channel_body, headers=headers(outsider)),
+            client.post(
+                "/api/v1/channels", json=channel_body, headers=headers(outsider)
+            ),
             404,
             "RESOURCE_NOT_FOUND",
         )
