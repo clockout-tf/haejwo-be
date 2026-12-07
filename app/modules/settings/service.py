@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 from typing import TYPE_CHECKING
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from app.core.contracts import dto, page
+from app.core.contracts import dto, page, validate_recipients
 from app.core.exceptions import AppError, require
 from app.modules.auth import (
     active_member_user_ids,
@@ -269,8 +269,6 @@ def update_settings(
     if "timezone" in values:
         tz(values["timezone"])
     if defaults := values.get("defaults"):
-        from app.modules.report import validate_recipients
-
         validate_recipients(
             defaults.get("recipients", []), app.config.max_report_recipients
         )

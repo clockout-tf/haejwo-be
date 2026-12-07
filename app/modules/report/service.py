@@ -4,7 +4,14 @@ import json
 from datetime import timedelta
 from typing import TYPE_CHECKING, Callable
 
-from app.core.contracts import SCHEMAS, digest, dto, page, validate
+from app.core.contracts import (
+    SCHEMAS,
+    digest,
+    dto,
+    page,
+    validate,
+    validate_recipients,
+)
 from app.core.exceptions import AppError, require
 from app.modules.auth import active_user_by_id, user_by_id
 from app.modules.document import input_item_by_id, version_by_id, version_if_exists
@@ -703,21 +710,6 @@ def validate_body(body: dict, refs: list[dict]) -> None:
             "INVALID_CONTENT",
             422,
         )
-
-
-def validate_recipients(recipients: list[dict], limit: int | None = None) -> None:
-    schema = {
-        "type": "array",
-        "items": {
-            "type": "object",
-            "required": ["email"],
-            "properties": {"email": SCHEMAS["RecipientInput"]["properties"]["email"]},
-        },
-    }
-    if limit is not None:
-        require(type(limit) is int and limit >= 0, "VALIDATION_ERROR", 422)
-        schema["maxItems"] = limit
-    validate(schema, recipients)
 
 
 def new_revision(

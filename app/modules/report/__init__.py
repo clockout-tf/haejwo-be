@@ -1,5 +1,6 @@
 """보고서 모듈의 모듈 간 공개 기능."""
 
+from app.core.contracts import validate_recipients
 from app.core.generation_prompt import SUPPORTED_GENERATION_PROMPT_VERSIONS
 from app.modules.report.contracts import (
     CURRENT_GENERATION_PROMPT_VERSION,
@@ -71,7 +72,6 @@ from app.modules.report.service import (
     start_edit,
     validate_body,
     validate_followup_keys,
-    validate_recipients,
     waiting_edit_for_run,
     workflow_id_for_edit_owner,
 )
