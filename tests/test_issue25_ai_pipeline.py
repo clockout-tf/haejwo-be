@@ -205,6 +205,7 @@ def _runtime(
 
     # Worker 예산 경로는 실제 설정으로 실행하고 외부 LLM 요청만 로컬 대역으로 바꾼다.
     config.use_test_adapters = False
+    config.openai_api_key = "fixture-no-network"
     runtime.adapters = FakeAIAdapters(
         config,
         unknown_generation_usage=unknown_usage,
