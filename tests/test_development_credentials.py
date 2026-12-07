@@ -1,11 +1,15 @@
 import pytest
 from cryptography.exceptions import InvalidTag
+from fastapi.testclient import TestClient
 
 from app import bootstrap
 from app.core.config import Config
+from app.main import create_app
 from app.platform.channel_adapter import ChannelAdapter
 from app.platform.google_adapter import GoogleAdapter
+from app.platform.openai_report import OpenAIReportAdapter
 from app.platform.storage.files import LocalStorage
+from tests.fixtures.adapters import TestAdapters as FixtureTestAdapters
 
 
 def test_개발_환경에서_실제_연동_자격증명을_암호화하여_복원한다():
@@ -79,6 +83,42 @@ def test_AWS_없이_개발_환경은_실제_연동과_로컬_저장소를_사용
     try:
         assert isinstance(runtime.adapters.google, GoogleAdapter)
         assert isinstance(runtime.storage, LocalStorage)
+    finally:
+        runtime.engine.dispose()
+        runtime.telemetry.shutdown()
+
+
+def test_테스트_로그인을_유지하며_OpenAI_보고서_어댑터만_사용한다(
+    tmp_path, monkeypatch
+):
+    monkeypatch.setattr(bootstrap, "PdfRenderer", lambda *_: object())
+    config = Config(
+        _env_file=None,
+        _secrets_dir=None,
+        app_env="test",
+        use_test_adapters=True,
+        ai_adapter="openai",
+        database_url="sqlite://",
+        document_index_backend="memory",
+        storage_dir=tmp_path / "storage",
+        test_login_key="test-only-key",
+        test_run_id="haejwo-e2e-123456789012",
+    )
+    runtime = bootstrap.Runtime(config)
+    try:
+        app = create_app(config)
+        app.state.runtime = runtime
+        client = TestClient(app)
+        assert client.get(
+            "/test/isolation", headers={"X-Test-Key": "test-only-key"}
+        ).json() == {"run_id": "haejwo-e2e-123456789012"}
+        client.close()
+        assert isinstance(runtime.adapters, FixtureTestAdapters)
+        assert isinstance(runtime.adapters.llm, OpenAIReportAdapter)
+        assert config.uses_real_ai
+        assert runtime.adapters.collect({}, "test-folder", "test-document")[0] == (
+            "가상 Drive 자료".encode()
+        )
     finally:
         runtime.engine.dispose()
         runtime.telemetry.shutdown()

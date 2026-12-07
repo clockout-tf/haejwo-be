@@ -44,9 +44,16 @@ class Runtime(ApiRuntime):
         self.support_gmail = SupportGmail(config)
         if config.use_test_adapters:
             from app.platform.google_adapter import GoogleAdapter
+            from app.platform.openai_report import OpenAIReportAdapter
             from tests.fixtures.adapters import TestAdapters
 
-            self.adapters = TestAdapters(config, GoogleAdapter(config, self.engine))
+            llm = OpenAIReportAdapter(config) if config.uses_real_ai else None
+            self.adapters = TestAdapters(
+                config,
+                GoogleAdapter(config, self.engine),
+                llm=llm,
+                telemetry=self.telemetry,
+            )
             self.storage = LocalStorage(config.storage_dir)
         else:
             self.adapters = RealAdapters(config, self.engine, telemetry=self.telemetry)

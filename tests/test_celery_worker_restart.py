@@ -216,7 +216,7 @@ def test_작업_실패는_오류와_재시도_또는_대조_일정을_저장한�
     with runtime.engine.begin() as connection:
         u = UnitOfWork(connection)
         failed_at = u.timestamp
-        fail_job(u, claimed, error, use_test_adapters=True)
+        fail_job(u, claimed, error, use_real_ai=False)
 
     with runtime.engine.connect() as connection:
         u = UnitOfWork(connection)
@@ -485,7 +485,7 @@ def test_작업_종류별_시도_기한_초과_결과를_차단하고_미실행_
         assert error.value.info["code"] == "JOB_TIMEOUT"
         assert u.get("jobs", job_id)["status"] == "running"
         assert attempt["effect_started_at"] is None
-        assert recover_expired_jobs(u, use_test_adapters=True)
+        assert recover_expired_jobs(u, use_real_ai=False)
         assert u.get("jobs", job_id)["status"] == "pending"
         assert u.get("job_attempts", attempt["id"])["outcome"] == "failed"
 

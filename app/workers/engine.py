@@ -127,9 +127,7 @@ def update_failure_target(
 
 def fail(runtime: Runtime, j: dict[str, Any], error: AppError) -> None:
     def commit_failure(u: UnitOfWork):
-        failure = fail_job(
-            u, j, error, use_test_adapters=runtime.config.use_test_adapters
-        )
+        failure = fail_job(u, j, error, use_real_ai=runtime.config.uses_real_ai)
         if failure:
             update_failure_target(u, *failure)
 
@@ -309,11 +307,12 @@ def _execute_claimed(runtime, j, before_claim):
                     }
                 if (
                     j["kind"] in {"generate_report", "check_report"}
-                    and not runtime.config.use_test_adapters
+                    and runtime.config.uses_real_ai
                 ):
                     from app.modules.workflow.ai_usage import reserve
 
                     llm = runtime.adapters.llm
+                    require(llm is not None, "AI_PROVIDER_CONFIG_UNAVAILABLE", 503)
                     estimate = (
                         llm.estimate_generation(
                             runtime.config, prepared["sources"], generation_template
@@ -333,7 +332,7 @@ def _execute_claimed(runtime, j, before_claim):
                 )
             if (
                 j["kind"] in {"generate_report", "check_report"}
-                and not runtime.config.use_test_adapters
+                and runtime.config.uses_real_ai
             ):
                 from app.modules.workflow.ai_usage import record_usage
 
@@ -436,9 +435,7 @@ def recover(runtime: Runtime) -> None:
         # A single bounded internal sweep can touch many owners. Lock users
         # in ID order before jobs, reports, references or state bumps.
         lock_users_for_maintenance(u)
-        for failure in recover_expired_jobs(
-            u, use_test_adapters=runtime.config.use_test_adapters
-        ):
+        for failure in recover_expired_jobs(u, use_real_ai=runtime.config.uses_real_ai):
             update_failure_target(u, *failure)
         from app.modules.lifecycle.maintenance import expire_temporary
         from app.modules.lifecycle.purge import expire_due, withdraw

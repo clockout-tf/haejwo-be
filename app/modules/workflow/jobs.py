@@ -318,7 +318,7 @@ def success(u: UnitOfWork, j: dict, result: dict | list | str | None) -> None:
 
 
 def fail_job(
-    u: UnitOfWork, j: dict, error: AppError, *, use_test_adapters: bool
+    u: UnitOfWork, j: dict, error: AppError, *, use_real_ai: bool
 ) -> tuple[dict, str, dict] | None:
     u.lock_users(j["owner_id"])
     row = u.one("jobs", id=j["id"], lock=True)
@@ -373,7 +373,7 @@ def fail_job(
         error_code=info["code"],
         error_info=info,
     )
-    if row["kind"] in {"generate_report", "check_report"} and not use_test_adapters:
+    if row["kind"] in {"generate_report", "check_report"} and use_real_ai:
         from app.modules.workflow.ai_usage import failed_usage
 
         failed_usage(u, j["attempt_id"])
@@ -381,7 +381,7 @@ def fail_job(
 
 
 def recover_expired_jobs(
-    u: UnitOfWork, *, use_test_adapters: bool
+    u: UnitOfWork, *, use_real_ai: bool
 ) -> list[tuple[dict, str, dict]]:
     failures = []
     # Lock the captured owners before locking their jobs. New claims are
@@ -434,10 +434,7 @@ def recover_expired_jobs(
                 error_code=err["code"],
                 error_info=err,
             )
-            if (
-                j["kind"] in {"generate_report", "check_report"}
-                and not use_test_adapters
-            ):
+            if j["kind"] in {"generate_report", "check_report"} and use_real_ai:
                 from app.modules.workflow.ai_usage import failed_usage
 
                 failed_usage(u, attempt["id"])
