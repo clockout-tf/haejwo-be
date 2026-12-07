@@ -1,9 +1,11 @@
 """실제 PostgreSQL을 사용해 단어집과 녹음 조각 경계를 검증한다."""
 
 import math
+import os
 import struct
 import wave
 from io import BytesIO
+from pathlib import Path
 from types import SimpleNamespace
 from uuid import uuid4
 
@@ -536,6 +538,142 @@ def test_합성_wav_청크는_실제_worker와_고정_단어집_버전으로_전
             assert second_transcript["corrected_text"] == "가상 점검회의 전사"
             assert u.get("jobs", first_job_id)["status"] == "succeeded"
             assert u.get("jobs", second_job_id)["status"] == "succeeded"
+    finally:
+        runtime.telemetry.shutdown()
+        runtime.engine.dispose()
+
+
+@pytest.mark.skipif(
+    os.getenv("HAEJWO_RUN_REAL_STT") != "1",
+    reason="실제 모델 전사는 HAEJWO_RUN_REAL_STT=1에서만 실행합니다.",
+)
+def test_실제_한국어_webm_전사와_worker_실패를_저장한다(
+    database, postgres_database_url, tmp_path
+):
+    """실제 잠금 모델을 격리 Worker 경로에서 검증한다."""
+    av = pytest.importorskip(
+        "av", reason="`uv sync --locked --extra models`가 필요합니다"
+    )
+    from app.platform.speech_recognition import FasterWhisperAdapter
+
+    regular, bold = nanum_font_paths()
+    config = Config(
+        _env_file=None,
+        app_env="test",
+        use_test_adapters=True,
+        cookie_secure=False,
+        database_url=postgres_database_url,
+        document_index_backend="memory",
+        storage_dir=tmp_path / "storage",
+        session_secret="test-session-secret",
+        pdf_font_regular=regular,
+        pdf_font_bold=bold,
+    )
+    runtime = Runtime(config)
+    audio = (
+        Path(__file__).parent / "fixtures/synthetic_korean_meeting.webm"
+    ).read_bytes()
+    with av.open(BytesIO(audio)) as source:
+        duration_ms = round(source.duration * 1000 / av.time_base)
+
+    def upload(data: bytes, author_id: str, run_id: str, device_id: str) -> str:
+        with runtime.engine.begin() as connection:
+            u = UnitOfWork(connection)
+            recording = transcription.start(
+                u,
+                author_id,
+                {
+                    "device_id": device_id,
+                    "mode": "meeting",
+                    "codec": "opus",
+                    "container": "webm",
+                },
+                {"run_id": run_id},
+                {},
+                runtime,
+            )
+            transcription.chunk(
+                u,
+                author_id,
+                {
+                    "chunk_key": f"webm-{recording['id']}",
+                    "seq": 0,
+                    "offset_ms": 0,
+                    "duration_ms": duration_ms,
+                    "sha256": sha(data),
+                    "file": data,
+                },
+                {"recording_id": recording["id"], "seq": 0},
+                {},
+                runtime,
+                prepared=prepare_object(runtime.storage, data),
+            )
+            transcription.finish(
+                u,
+                author_id,
+                {"expected_chunk_count": 1, "duration_ms": duration_ms},
+                {"recording_id": recording["id"]},
+                {},
+                runtime,
+            )
+            return u.one("jobs", target_id=recording["id"], kind="transcribe")["id"]
+
+    try:
+        metadata.create_all(runtime.engine)
+        with database.begin() as connection:
+            u = UnitOfWork(connection)
+            org = u.add("organizations", name="실제 STT 통합 검증")
+            author = add_user(u, org["id"], is_admin=True)
+            template = u.add(
+                "report_templates",
+                template_key="test-weekly",
+                version=1,
+                schema={"title": "테스트"},
+                enabled=True,
+            )
+            run = add_run(u, author["id"], template["id"])
+            device = u.add("devices", user_id=author["id"], last_seen_at=u.timestamp)
+
+        runtime.adapters.transcribe = FasterWhisperAdapter(
+            runtime.config.stt_model
+        ).transcribe
+        job_id = upload(audio, author["id"], run["id"], device["id"])
+        assert execute(runtime, job_id)
+
+        with runtime.engine.begin() as connection:
+            u = UnitOfWork(connection)
+            job = u.get("jobs", job_id)
+            recording = u.get("recordings", job["target_id"])
+            transcript = u.one("transcripts", recording_id=recording["id"])
+            assert job["status"] == "succeeded"
+            assert recording["status"] == "ready"
+            assert transcript["status"] == "ready"
+            assert transcript["model_id"] == runtime.config.stt_model
+            assert transcript["raw_text"].strip()
+            assert any(
+                word in transcript["raw_text"] for word in ("회의", "일정", "확인")
+            )
+            assert transcript["segments"]
+            assert all(
+                0 <= segment["start_ms"] < segment["end_ms"] <= duration_ms
+                for segment in transcript["segments"]
+            )
+
+        malformed_job_id = upload(
+            b"not a WebM audio stream", author["id"], run["id"], device["id"]
+        )
+        assert execute(runtime, malformed_job_id) is False
+        with runtime.engine.begin() as connection:
+            u = UnitOfWork(connection)
+            failed_job = u.get("jobs", malformed_job_id)
+            failed_recording = u.get("recordings", failed_job["target_id"])
+            assert failed_job["status"] == "failed"
+            assert failed_job["error_code"] == "EXTRACTION_FAILED"
+            assert failed_recording["status"] == "ready"
+            input_item = u.one("input_items", recording_id=failed_recording["id"])
+            assert input_item["status"] == "failed"
+            assert input_item["error_code"] == "EXTRACTION_FAILED"
+            assert u.one("transcripts", recording_id=failed_recording["id"]) is None
     finally:
         runtime.telemetry.shutdown()
         runtime.engine.dispose()
