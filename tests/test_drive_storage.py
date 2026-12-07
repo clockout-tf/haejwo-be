@@ -3,9 +3,12 @@ from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
+from fastapi.testclient import TestClient
 
 from app.core.config import Config
 from app.core.exceptions import AppError
+from app.main import create_app
+from app.modules.auth.service import issue_session
 from app.modules.delivery.service import register_approved_storage
 from app.modules.lifecycle.signing import ManifestSigner
 from app.platform.database.schema import metadata
@@ -368,6 +371,69 @@ def test_백업서명_설정오류는_명시적_재시도만_허용한다():
     assert error.value.info["retryable"] is True
     assert error.value.info["external_result"] == "not_started"
     assert error.value.auto_retry is False
+
+
+def test_안전한_과거_서명오류는_GET에서_명시적_재시도를_표시한다(
+    drive_storage_worker_case, monkeypatch
+):
+    from tests.api_contract_checks import assert_success
+
+    case = drive_storage_worker_case
+    runtime, _ = _fail_before_storage_start(case, monkeypatch, legacy=True)
+    with runtime.engine.begin() as connection:
+        session = issue_session(UnitOfWork(connection), case["owner_id"])
+
+    api = create_app(runtime.config)
+    api.state.runtime = runtime
+    with TestClient(api) as client:
+        client.cookies.set("haejwo_session", session)
+        job = assert_success(
+            "/jobs/{job_id}",
+            "get",
+            client.get(f"/api/v1/jobs/{case['job_id']}"),
+        )
+
+    assert job["error"]["retryable"] is True
+    with runtime.engine.begin() as connection:
+        saved = UnitOfWork(connection).get("jobs", case["job_id"])
+        assert saved["error_info"]["retryable"] is False
+
+
+@pytest.mark.parametrize("unsafe_state", ["effect_started", "different_message"])
+def test_안전성증거가_없는_과거오류는_GET에서_재시도를_숨긴다(
+    drive_storage_worker_case, monkeypatch, unsafe_state
+):
+    from tests.api_contract_checks import assert_success
+
+    case = drive_storage_worker_case
+    runtime, _ = _fail_before_storage_start(case, monkeypatch, legacy=True)
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        job = u.get("jobs", case["job_id"])
+        if unsafe_state == "effect_started":
+            attempt = u.one("job_attempts", job_id=job["id"])
+            u.change(
+                "job_attempts", {"id": attempt["id"]}, effect_started_at=u.timestamp
+            )
+        else:
+            u.change(
+                "jobs",
+                {"id": job["id"]},
+                error_info={**job["error_info"], "message": "other failure"},
+            )
+        session = issue_session(u, case["owner_id"])
+
+    api = create_app(runtime.config)
+    api.state.runtime = runtime
+    with TestClient(api) as client:
+        client.cookies.set("haejwo_session", session)
+        job = assert_success(
+            "/jobs/{job_id}",
+            "get",
+            client.get(f"/api/v1/jobs/{case['job_id']}"),
+        )
+
+    assert job["error"]["retryable"] is False
 
 
 @pytest.mark.parametrize("legacy", [True, False])
