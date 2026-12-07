@@ -53,12 +53,15 @@ class ManifestSigner:
                 TEST_KEY, self._message(signed), hashlib.sha256
             ).hexdigest()
         key = c.backup_signing_key_id
-        require(
-            key.startswith("arn:") and ":key/" in key and key != c.kms_key_id,
-            "INTEGRATION_UNAVAILABLE",
-            503,
-            "별도 백업 서명 KMS 키 ARN을 설정하세요.",
-        )
+        if not (key.startswith("arn:") and ":key/" in key and key != c.kms_key_id):
+            raise AppError(
+                "INTEGRATION_UNAVAILABLE",
+                503,
+                "별도 백업 서명 KMS 키 ARN을 설정하세요.",
+                retryable=True,
+                auto_retry=False,
+                external_result="not_started",
+            )
         signed = {
             **facts,
             "schema_version": "2",
