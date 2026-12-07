@@ -1190,6 +1190,19 @@ def test_미가입_수신자는_가입후_새로운_전달본만_조회한다(re
             404,
             "RESOURCE_NOT_FOUND",
         )
+        old_path = f"/api/v1/received-reports/{old['id']}"
+        for action in ("view", "confirm"):
+            headers["Idempotency-Key"] = str(uuid4())
+            assert_error(
+                client.post(f"{old_path}/{action}", json={}, headers=headers),
+                404,
+                "RESOURCE_NOT_FOUND",
+            )
+        assert_error(
+            client.get(f"/api/v1/files/{old_pdf['file_ref_id']}"),
+            404,
+            "RESOURCE_NOT_FOUND",
+        )
 
     mailbox = runtime.config.storage_dir.parent / "mailbox"
     assert {path.stem for path in mailbox.glob("*.eml")} == {
