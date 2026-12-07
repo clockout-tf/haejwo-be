@@ -11,8 +11,23 @@ from app.modules.report import validate_recipients
 from app.modules.review.service import check_config
 
 
-def _recipients(count):
-    return [{"email": f"person-{index}@example.test"} for index in range(count)]
+def _recipients(count: int) -> list[dict[str, object]]:
+    return [
+        {
+            "email": f"person-{index}@example.test",
+            "address_kind": "to",
+            "visible_section_ids": ["summary"],
+            "attachment_ref_ids": [],
+            "recipient_role": "recipient",
+            "required_recipient": True,
+            "visible_followup_keys": [],
+            "visible_assignee_keys": [],
+            "visible_deadline_keys": [],
+            "visible_source_ref_keys": [],
+            "visible_recipient_emails": [],
+        }
+        for index in range(count)
+    ]
 
 
 def test_수신자_50명은_허용하고_51명은_거절한다():
@@ -23,8 +38,9 @@ def test_수신자_50명은_허용하고_51명은_거절한다():
     assert error.value.status == 422
 
 
-def test_계약의_수신자_배열도_51명을_거절한다():
+def test_계약의_완전한_수신자객체는_50명을허용하고_51명을거절한다():
     schema = SCHEMAS["DeliveryConfig"]["properties"]["recipients"]
+    validate(schema, _recipients(50))
     with pytest.raises(AppError) as error:
         validate(schema, _recipients(51))
     assert error.value.info["code"] == "VALIDATION_ERROR"
