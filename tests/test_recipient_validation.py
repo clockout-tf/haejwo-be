@@ -1,8 +1,10 @@
 import pytest
 
+from app.core.contracts import digest
 from app.core.exceptions import AppError
 from app.modules.delivery.service import render_send
 from app.modules.report import validate_recipients
+from app.modules.review import service as review_service
 
 
 @pytest.mark.parametrize(
@@ -14,6 +16,7 @@ from app.modules.report import validate_recipients
         "first @example.test",
         "first@example.test\r\nBcc: second@example.test",
         "first@example.test\x00",
+        "first@example.test\n",
         "first@example.test second@example.test",
     ],
 )
@@ -51,5 +54,41 @@ def test_메일_렌더링은_헤더_결합_전에_이메일을_검증한다():
                 ],
                 "files": [],
             },
+        )
+    assert error.value.info["code"] == "VALIDATION_ERROR"
+
+
+def test_승인시_저장된_수신자_주소를_다시_검증한다(monkeypatch):
+    config = {"recipients": [{"email": "legacy@example.test\n"}]}
+    revision = {
+        "id": "revision-id",
+        "owner_id": "owner-id",
+        "run_id": "run-id",
+        "delivery_config": config,
+    }
+    review_request = {"status": "pending", "config_digest": digest(config)}
+    report = {"latest_revision_id": revision["id"]}
+    monkeypatch.setattr(
+        review_service,
+        "review_access",
+        lambda *_args, **_kwargs: (review_request, revision, report),
+    )
+    monkeypatch.setattr(review_service, "dirty", lambda *_args: False)
+    monkeypatch.setattr(review_service, "active_slot_for_run", lambda *_args: True)
+    monkeypatch.setattr(
+        review_service, "run_by_id", lambda *_args: {"status": "review_pending"}
+    )
+
+    with pytest.raises(AppError) as error:
+        review_service.approval_context(
+            None,
+            "reviewer-id",
+            {
+                "expected_revision_id": revision["id"],
+                "expected_config_digest": digest(config),
+            },
+            {"review_id": "review-id"},
+            None,
+            lock=False,
         )
     assert error.value.info["code"] == "VALIDATION_ERROR"
