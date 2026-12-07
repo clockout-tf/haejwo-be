@@ -911,11 +911,35 @@ def retry_job(
     app: Runtime,
     *,
     scope_reauthorized: bool = False,
+    legacy_storage_preflight: bool = False,
 ) -> tuple[dict, str | None]:
     j = u.owner("jobs", p["job_id"], a, lock=True)
     explicit_limit_retry = j["kind"] in {"generate_report", "check_report"} and j[
         "error_code"
     ] in {"AI_COST_LIMIT", "AI_INPUT_LIMIT"}
+    legacy_backup_retry = False
+    if (
+        legacy_storage_preflight
+        and j["kind"] == "store_backup"
+        and j["status"] == "failed"
+        and j["error_code"] == "INTEGRATION_UNAVAILABLE"
+        and j["error_info"]
+        and j["error_info"].get("retryable") is False
+        and j["error_info"].get("external_result") == "not_applicable"
+        and j["error_info"].get("message") == "별도 백업 서명 KMS 키 ARN을 설정하세요."
+    ):
+        attempts = u.rows("job_attempts", job_id=j["id"], live=False)
+        legacy_backup_retry = (
+            bool(attempts)
+            and any(attempt["lease_epoch"] == j["lease_epoch"] for attempt in attempts)
+            and all(
+                attempt["effect_started_at"] is None
+                and not attempt["provider_result_ref"]
+                and attempt["outcome"] == "failed"
+                for attempt in attempts
+            )
+            and not pc_commands_for_job(u, j["id"], action="write", live=False)
+        )
     require(
         j["status"] in {"failed", "blocked"}
         and j["error_info"]
@@ -923,6 +947,7 @@ def retry_job(
             j["error_info"].get("retryable")
             or scope_reauthorized
             or explicit_limit_retry
+            or legacy_backup_retry
         ),
         "JOB_NOT_RETRYABLE",
     )

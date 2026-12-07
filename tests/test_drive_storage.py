@@ -1,10 +1,13 @@
+from datetime import timedelta
 from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
 
 from app.core.config import Config
+from app.core.exceptions import AppError
 from app.modules.delivery.service import register_approved_storage
+from app.modules.lifecycle.signing import ManifestSigner
 from app.platform.database.schema import metadata
 from app.platform.database.store import UnitOfWork, create_engine
 from app.platform.observability import Telemetry
@@ -196,6 +199,7 @@ def drive_storage_worker_case(postgres_database_url, tmp_path):
         job = u.one("jobs", kind="store_backup", target_id=task["id"])
         values.update(
             owner_id=owner_id,
+            other_user_id=ids["reviewer"],
             source_id=source["id"],
             task_id=task["id"],
             job_id=job["id"],
@@ -294,3 +298,231 @@ def test_drive_저장_후_외부참조나_승인파일이_바뀌면_unknown으�
 
     assert not execute(runtime, case["job_id"])
     assert adapters.write_calls == 1
+
+
+def _fail_before_storage_start(case, monkeypatch, *, legacy):
+    from app.workers import engine as worker_engine
+
+    original = worker_engine.ensure_package
+
+    def unavailable(*args, **kwargs):
+        options = (
+            {}
+            if legacy
+            else {
+                "retryable": True,
+                "auto_retry": False,
+                "external_result": "not_started",
+            }
+        )
+        raise AppError(
+            "INTEGRATION_UNAVAILABLE",
+            503,
+            "별도 백업 서명 KMS 키 ARN을 설정하세요.",
+            **options,
+        )
+
+    monkeypatch.setattr(worker_engine, "ensure_package", unavailable)
+    runtime, adapters, succeeded = _execute_drive_storage(case)
+    monkeypatch.setattr(worker_engine, "ensure_package", original)
+
+    assert not succeeded
+    assert adapters.write_calls == 0
+    with case["engine"].begin() as connection:
+        u = UnitOfWork(connection)
+        job = u.get("jobs", case["job_id"])
+        task = u.get("storage_tasks", case["task_id"])
+        attempts = u.rows("job_attempts", job_id=job["id"], live=False)
+        assert job["status"] == "failed"
+        assert task["status"] == "failed"
+        assert job["error_code"] == "INTEGRATION_UNAVAILABLE"
+        assert job["error_info"]["message"] == "별도 백업 서명 KMS 키 ARN을 설정하세요."
+        assert job["error_info"]["retryable"] is (not legacy)
+        assert job["error_info"]["external_result"] == (
+            "not_applicable" if legacy else "not_started"
+        )
+        assert not u.rows("storage_items", storage_task_id=task["id"], live=False)
+        assert attempts
+        assert any(attempt["lease_epoch"] == job["lease_epoch"] for attempt in attempts)
+        assert all(attempt["effect_started_at"] is None for attempt in attempts)
+        assert all(
+            not attempt["provider_result_ref"] and attempt["outcome"] == "failed"
+            for attempt in attempts
+        )
+    return runtime, adapters
+
+
+def test_백업서명_설정오류는_명시적_재시도만_허용한다():
+    config = Config(
+        _env_file=None,
+        app_env="test",
+        use_test_adapters=False,
+        backup_signing_key_id="",
+    )
+
+    with pytest.raises(AppError) as error:
+        ManifestSigner(config).sign({})
+
+    assert error.value.status == 503
+    assert error.value.info["code"] == "INTEGRATION_UNAVAILABLE"
+    assert error.value.info["retryable"] is True
+    assert error.value.info["external_result"] == "not_started"
+    assert error.value.auto_retry is False
+
+
+@pytest.mark.parametrize("legacy", [True, False])
+def test_서명설정_복구후_동일한_저장작업을_재개한다(
+    drive_storage_worker_case, monkeypatch, legacy
+):
+    from app.use_cases.workflow_flow import retry_job
+
+    case = drive_storage_worker_case
+    runtime, adapters = _fail_before_storage_start(case, monkeypatch, legacy=legacy)
+
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        task = u.get("storage_tasks", case["task_id"])
+        approval_id = task["approval_id"]
+        result = retry_job(
+            u,
+            case["owner_id"],
+            {},
+            {"job_id": case["job_id"]},
+            {},
+            runtime,
+        )
+        assert result["status"] == "pending"
+        assert result["id"] == case["job_id"]
+
+    assert execute(runtime, case["job_id"])
+    assert adapters.write_calls == 3
+
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        job = u.get("jobs", case["job_id"])
+        task = u.get("storage_tasks", case["task_id"])
+        items = u.rows("storage_items", storage_task_id=task["id"])
+        assert job["status"] == "succeeded"
+        assert task["status"] == "succeeded"
+        assert task["approval_id"] == approval_id
+        assert u.rows(
+            "jobs", kind="store_backup", target_id=task["id"], live=False
+        ) == [job]
+        assert {item["role"] for item in items} == {"pdf", "json", "manifest"}
+        assert {item["status"] for item in items} == {"succeeded"}
+
+    assert not execute(runtime, case["job_id"])
+    assert adapters.write_calls == 3
+
+
+@pytest.mark.parametrize(
+    "unsafe_state",
+    [
+        "different_message",
+        "effect_started",
+        "provider_result",
+        "pc_write",
+        "expired_item",
+        "no_attempt",
+        "unknown",
+        "succeeded",
+    ],
+)
+def test_저장미시작을_증명할수없는_과거작업은_재시도하지_않는다(
+    drive_storage_worker_case, monkeypatch, unsafe_state
+):
+    from app.use_cases.workflow_flow import retry_job
+
+    case = drive_storage_worker_case
+    runtime, _ = _fail_before_storage_start(case, monkeypatch, legacy=True)
+
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        job = u.get("jobs", case["job_id"])
+        attempts = u.rows("job_attempts", job_id=job["id"], live=False)
+        if unsafe_state == "different_message":
+            u.change(
+                "jobs",
+                {"id": job["id"]},
+                error_info={**job["error_info"], "message": "other failure"},
+            )
+        elif unsafe_state == "effect_started":
+            u.change(
+                "job_attempts",
+                {"id": attempts[0]["id"]},
+                effect_started_at=u.timestamp,
+            )
+        elif unsafe_state == "provider_result":
+            u.change(
+                "job_attempts",
+                {"id": attempts[0]["id"]},
+                provider_result_ref="provider-result",
+            )
+        elif unsafe_state == "pc_write":
+            u.add(
+                "pc_commands",
+                owner_id=case["owner_id"],
+                job_id=job["id"],
+                device_id=None,
+                source_id=case["source_id"],
+                action="write",
+                status="failed",
+                command_key=f"test:backup-write:{uuid4()}",
+                target={},
+            )
+        elif unsafe_state == "expired_item":
+            task = u.get("storage_tasks", case["task_id"])
+            approval = u.get("approvals", task["approval_id"])
+            package = u.one("backup_packages", revision_id=approval["revision_id"])
+            item = u.add(
+                "storage_items",
+                storage_task_id=task["id"],
+                file_ref_id=package["pdf_ref_id"],
+                role="pdf",
+                status="pending",
+                expires_at=u.timestamp - timedelta(seconds=1),
+                access_state="expired",
+            )
+            assert not u.rows("storage_items", id=item["id"])
+            assert u.rows("storage_items", id=item["id"], live=False)
+        elif unsafe_state == "no_attempt":
+            for attempt in attempts:
+                u.remove("job_attempts", id=attempt["id"])
+        elif unsafe_state in {"unknown", "succeeded"}:
+            status = unsafe_state
+            u.change("jobs", {"id": job["id"]}, status=status)
+
+    with runtime.engine.begin() as connection:
+        with pytest.raises(AppError) as error:
+            retry_job(
+                UnitOfWork(connection),
+                case["owner_id"],
+                {},
+                {"job_id": case["job_id"]},
+                {},
+                runtime,
+            )
+        assert error.value.status == 409
+        assert error.value.info["code"] == "JOB_NOT_RETRYABLE"
+
+
+def test_다른_사용자는_실패한_저장작업을_재시도할수없다(
+    drive_storage_worker_case, monkeypatch
+):
+    from app.use_cases.workflow_flow import retry_job
+
+    case = drive_storage_worker_case
+    runtime, _ = _fail_before_storage_start(case, monkeypatch, legacy=True)
+
+    with runtime.engine.begin() as connection:
+        with pytest.raises(AppError) as error:
+            retry_job(
+                UnitOfWork(connection),
+                case["other_user_id"],
+                {},
+                {"job_id": case["job_id"]},
+                {},
+                runtime,
+            )
+        assert error.value.status == 404
+        assert error.value.info["code"] == "RESOURCE_NOT_FOUND"

@@ -106,8 +106,26 @@ def list_jobs(u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime) ->
 
 def retry_job(u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime) -> dict:
     job = workflow.owned_job(u, p["job_id"], a, lock=True)
+    task = (
+        delivery.storage_task_if_exists(u, job["target_id"])
+        if job["kind"] == "store_backup" and job["status"] == "failed"
+        else None
+    )
+    legacy_storage_preflight = bool(
+        task
+        and task["status"] == "failed"
+        and task["error_code"] == "INTEGRATION_UNAVAILABLE"
+        and not delivery.storage_items_for_task(u, task["id"], live=False)
+    )
     result, input_id = workflow.retry_job(
-        u, a, b, p, q, app, scope_reauthorized=reauthorized(u, job)
+        u,
+        a,
+        b,
+        p,
+        q,
+        app,
+        scope_reauthorized=reauthorized(u, job),
+        legacy_storage_preflight=legacy_storage_preflight,
     )
     if input_id:
         document.retry_failed_input(u, input_id)
