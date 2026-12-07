@@ -220,7 +220,13 @@ def _blocks_ai_job(u: UnitOfWork, current: dict, other: dict) -> bool:
     return False
 
 
-def claim_job(u: UnitOfWork, job_id: str, worker: str) -> dict | None:
+def claim_job(
+    u: UnitOfWork,
+    job_id: str,
+    worker: str,
+    *,
+    ai_adapter_selected: bool = False,
+) -> dict | None:
     j = u.one("jobs", id=job_id)
     if not j:
         return None
@@ -273,8 +279,17 @@ def claim_job(u: UnitOfWork, job_id: str, worker: str) -> dict | None:
         usage_user_id=j["owner_id"]
         if j["kind"] in {"generate_report", "check_report"}
         else None,
+        usage_state="not_started"
+        if ai_adapter_selected and j["kind"] in {"generate_report", "check_report"}
+        else None,
     )
-    return {**u.get("jobs", job_id), "attempt_id": att["id"]}
+    return {
+        **u.get("jobs", job_id),
+        "attempt_id": att["id"],
+        "ai_adapter_selected": bool(
+            ai_adapter_selected and j["kind"] in {"generate_report", "check_report"}
+        ),
+    }
 
 
 def live_job(u: UnitOfWork, j: dict) -> dict:

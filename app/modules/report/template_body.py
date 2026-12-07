@@ -147,6 +147,99 @@ def keep_user_sections_blank(body: dict, definition: dict) -> dict:
     return {**body, "sections": sorted(sections, key=lambda section: section["order"])}
 
 
+def validate_generated_content(body: dict, definition: dict) -> None:
+    """Require content for AI-written required fields in the pinned template."""
+    user_authored = set(definition.get(USER_AUTHORED_SECTIONS, []))
+    required_ids = {
+        section if isinstance(section, str) else section["id"]
+        for section in definition["sections"]
+    } - user_authored
+    sections = {section["id"]: section for section in body["sections"]}
+    mapping_definition = definition.get(DOCX_MAPPING)
+    mapping = (
+        DocxMapping.model_validate(mapping_definition)
+        if mapping_definition is not None
+        else None
+    )
+    body_validator = (
+        Draft202012Validator(
+            definition[REPORT_BODY_SCHEMA], format_checker=FormatChecker()
+        )
+        if REPORT_BODY_SCHEMA in definition
+        else None
+    )
+
+    for section_id in required_ids:
+        section = sections[section_id]
+        require(
+            bool(section["text"].strip())
+            or _has_generated_table_data(section, section_id, mapping)
+            or (
+                body_validator is not None
+                and _template_schema_allows_blank_section(
+                    body,
+                    section_id,
+                    body_validator,
+                )
+            ),
+            "INVALID_CONTENT",
+            422,
+            "필수 AI 작성 항목에 본문이나 유효한 표 데이터가 없습니다.",
+        )
+
+    require(
+        all(followup["description"].strip() for followup in body["followups"]),
+        "INVALID_CONTENT",
+        422,
+        "후속 업무 후보 설명은 비워 둘 수 없습니다.",
+    )
+
+
+def _has_generated_table_data(
+    section: dict, section_id: str, mapping: DocxMapping | None
+) -> bool:
+    if mapping is None:
+        return False
+    for repeat in mapping.repeats:
+        if repeat.from_followups or repeat.section_id != section_id:
+            continue
+        table_index = repeat.source_table - 1
+        tables = section.get("tables", [])
+        if table_index >= len(tables):
+            continue
+        table = tables[table_index]
+        if table["headers"] != repeat.headers:
+            continue
+        if (
+            all(header.strip() for header in repeat.headers)
+            and table["rows"]
+            and all(len(row) == len(repeat.headers) for row in table["rows"])
+            and any(cell.strip() for row in table["rows"] for cell in row)
+        ):
+            return True
+    return False
+
+
+def _template_schema_allows_blank_section(
+    body: dict,
+    section_id: str,
+    body_validator: Draft202012Validator,
+) -> bool:
+    """Use the pinned body schema to distinguish optional content from required content."""
+    candidate_sections = [
+        {
+            **section,
+            "text": "",
+            "tables": [],
+            "source_refs": [],
+        }
+        if section["id"] == section_id
+        else section
+        for section in body["sections"]
+    ]
+    return body_validator.is_valid({**body, "sections": candidate_sections})
+
+
 def won(value: str) -> int | None:
     """Read a confirmed whole-won value without substituting zero for missing amounts."""
     number = value.strip().removesuffix("원").strip()

@@ -12,6 +12,7 @@ from app.modules.report.docx_output import fill_docx
 from app.modules.report.template_body import (
     formal_template_body,
     keep_user_sections_blank,
+    validate_generated_content,
 )
 from app.modules.settings import (
     public_template_schema,
@@ -766,6 +767,7 @@ def generate_job(
         "INVALID_CONTENT",
         422,
     )
+    validate_generated_content(body, prepared["template_definition"])
     require(
         all(
             f["assignee_id"] is None

@@ -2,11 +2,16 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from datetime import datetime
 from typing import TYPE_CHECKING, Protocol
 
 from app.modules.document.extraction import ExtractedDocument
-from app.modules.report import AIResponse
+from app.modules.report import (
+    CURRENT_GENERATION_PROMPT_VERSION,
+    AIResponse,
+    GenerationPromptVersion,
+)
 from app.modules.transcription import SpeechRecognizer
 from app.platform.document_extraction import PdfPlumberAdapter
 from app.platform.google_adapter import GoogleAdapter
@@ -44,19 +49,45 @@ class RealAdapters:
         self.stt: SpeechRecognizer = FasterWhisperAdapter(config.stt_model)
         self.extractor: DocumentExtractor = PdfPlumberAdapter()
 
-    def _call(self, operation, function, *args):
+    def _call(self, operation, function, *args, **kwargs):
         if self.telemetry is None:
-            return function(*args)
-        return self.telemetry.call("provider", operation, function, *args)
+            return function(*args, **kwargs)
+        return self.telemetry.call("provider", operation, function, *args, **kwargs)
 
     def extract(self, data: bytes, name: str, media: str) -> ExtractedDocument:
         return self._call("extract", self.extractor.extract, data, name, media)
 
-    def generate(self, sources: list[Source], template: JsonObject) -> AIResponse:
-        return self._call("generate", self.llm.generate, sources, template)
+    def generate(
+        self,
+        sources: list[Source],
+        template: JsonObject,
+        *,
+        prompt_version: GenerationPromptVersion = CURRENT_GENERATION_PROMPT_VERSION,
+        on_request_started: Callable[[], None] | None = None,
+    ) -> AIResponse:
+        return self._call(
+            "generate",
+            self.llm.generate,
+            sources,
+            template,
+            prompt_version=prompt_version,
+            on_request_started=on_request_started,
+        )
 
-    def check(self, body: JsonObject, sources: list[Source]) -> AIResponse:
-        return self._call("check", self.llm.check, body, sources)
+    def check(
+        self,
+        body: JsonObject,
+        sources: list[Source],
+        *,
+        on_request_started: Callable[[], None] | None = None,
+    ) -> AIResponse:
+        return self._call(
+            "check",
+            self.llm.check,
+            body,
+            sources,
+            on_request_started=on_request_started,
+        )
 
     def transcribe(
         self, data: bytes, container: str, terms: list[str]

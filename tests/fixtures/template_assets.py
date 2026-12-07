@@ -11,6 +11,16 @@ from app.platform.database.store import UnitOfWork
 from app.platform.docx_output import DOCX_MAPPING
 from app.platform.storage.files import ObjectStorage, S3Storage, object_key, sha
 
+TEST_TEMPLATE_WRITING_GUIDE = """# 보고서 작성 기준
+
+- 양식의 각 필수 항목에 제공 자료로 확인할 수 있는 주요 내용과 결과를 작성한다.
+- 사실과 부정 표현을 그대로 보존하고, 근거가 부족한 필수 내용은 `확인 필요`로 표시한다.
+- 제공 자료의 출처만 인용하며, 자료에 없는 담당자·승인·수신자·확정 조건을 만들지 않는다.
+- 표가 정의된 항목은 양식의 열 순서에 맞춰 확인 가능한 행을 작성한다.
+- 사용자 직접 작성 항목은 `user_authored_section_ids`에 지정된 항목뿐이며, 그 목록이 비어 있으면 해당 항목이 없다.
+- 자료에 근거한 후속 업무 후보가 있으면 설명을 작성하고, 후보가 없으면 빈 배열을 반환한다.
+"""
+
 
 def mapped_schema(schema: dict) -> dict:
     fields = [
@@ -50,7 +60,7 @@ def seed_template_assets(
     schema = u.get("report_templates", template_id)["schema"]
     u.change("report_templates", {"id": template_id}, schema=mapped_schema(schema))
     originals = {
-        "markdown": "테스트 작성 기준\n".encode(),
+        "markdown": TEST_TEMPLATE_WRITING_GUIDE.encode(),
         "docx": template_docx(len(schema["sections"])),
     }
     for role, original in originals.items():

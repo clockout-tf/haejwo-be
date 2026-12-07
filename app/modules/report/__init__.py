@@ -1,7 +1,10 @@
 """보고서 모듈의 모듈 간 공개 기능."""
 
+from app.core.generation_prompt import SUPPORTED_GENERATION_PROMPT_VERSIONS
 from app.modules.report.contracts import (
+    CURRENT_GENERATION_PROMPT_VERSION,
     AIResponse,
+    GenerationPromptVersion,
     JsonObject,
     ReportGenerator,
     ReportInspector,
@@ -75,10 +78,13 @@ from app.modules.report.template_body import require_confirmed_template_fields
 
 __all__ = [
     "AIResponse",
+    "CURRENT_GENERATION_PROMPT_VERSION",
+    "GenerationPromptVersion",
     "JsonObject",
     "ReportGenerator",
     "ReportInspector",
     "Source",
+    "SUPPORTED_GENERATION_PROMPT_VERSIONS",
     "select_sources",
     "RETENTION",
     "OPERATIONS",

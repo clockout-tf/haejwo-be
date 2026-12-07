@@ -4,12 +4,14 @@ DB 실행권을 갱신할 수 있도록 모델 및 문서 변환은 트랜잭션
 완료 단계는 입력·권한·실행 상태를 다시 검사한다.
 """
 
+from collections.abc import Callable
 from typing import Any
 
 from app.bootstrap import Runtime
 from app.core.contracts import digest
 from app.core.exceptions import require
 from app.modules import document, report, settings, workflow
+from app.modules.report import SUPPORTED_GENERATION_PROMPT_VERSIONS
 from app.modules.settings import template_asset_snapshot
 from app.modules.transcription import (
     audio_snapshot,
@@ -53,7 +55,7 @@ def prepare_call(
         require(
             app.config.generation_model == snapshot["generation_model"]
             and app.config.review_model == snapshot["review_model"]
-            and snapshot["prompt_version"] == "1",
+            and snapshot["prompt_version"] in SUPPORTED_GENERATION_PROMPT_VERSIONS,
             "AI_PROVIDER_CONFIG_UNAVAILABLE",
             503,
         )
@@ -211,13 +213,25 @@ def perform_call(
     app: Runtime,
     *,
     generation_template: dict | None = None,
+    on_request_started: Callable[[], None] | None = None,
 ) -> Any:
     kind = j["kind"]
     p = prepared
     if kind == "generate_report":
-        return app.adapters.generate(p["sources"], generation_template)
+        if not j.get("ai_adapter_selected", False):
+            return app.adapters.generate(p["sources"], generation_template)
+        return app.adapters.generate(
+            p["sources"],
+            generation_template,
+            prompt_version=p["snapshot"]["prompt_version"],
+            on_request_started=on_request_started,
+        )
     if kind == "check_report":
-        return app.adapters.check(p["body"], p["sources"])
+        if not j.get("ai_adapter_selected", False):
+            return app.adapters.check(p["body"], p["sources"])
+        return app.adapters.check(
+            p["body"], p["sources"], on_request_started=on_request_started
+        )
     if kind == "transcribe":
         from app.modules.transcription.audio import prepare_audio
 

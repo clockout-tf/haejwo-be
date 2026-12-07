@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 
 from app.core.config import Config
 from app.core.exceptions import AppError
+from app.modules.report import CURRENT_GENERATION_PROMPT_VERSION
 from app.platform.document_extraction import PdfPlumberAdapter
 from app.platform.google_adapter import GoogleAdapter
 from app.platform.openai_report import OpenAIReportAdapter
@@ -29,11 +30,15 @@ class TestAdapters:
         self.send_failure = None
 
     def _call_ai(
-        self, operation: str, function: Callable[..., object], *args: object
+        self,
+        operation: str,
+        function: Callable[..., object],
+        *args: object,
+        **kwargs: object,
     ) -> object:
         if self.telemetry is None:
-            return function(*args)
-        return self.telemetry.call("provider", operation, function, *args)
+            return function(*args, **kwargs)
+        return self.telemetry.call("provider", operation, function, *args, **kwargs)
 
     def extract(self, data, name, media):
         if name.lower().endswith(".pdf"):
@@ -42,9 +47,23 @@ class TestAdapters:
             return pdf_page_extract(data)
         return self.extractor.extract(data, name, media)
 
-    def generate(self, sources, template):
+    def generate(
+        self,
+        sources,
+        template,
+        *,
+        prompt_version=CURRENT_GENERATION_PROMPT_VERSION,
+        on_request_started=None,
+    ):
         if self.llm is not None:
-            return self._call_ai("generate", self.llm.generate, sources, template)
+            return self._call_ai(
+                "generate",
+                self.llm.generate,
+                sources,
+                template,
+                prompt_version=prompt_version,
+                on_request_started=on_request_started,
+            )
         return {
             "sections": [
                 {
@@ -61,9 +80,15 @@ class TestAdapters:
             "followups": [],
         }
 
-    def check(self, body, sources):
+    def check(self, body, sources, *, on_request_started=None):
         if self.llm is not None:
-            return self._call_ai("check", self.llm.check, body, sources)
+            return self._call_ai(
+                "check",
+                self.llm.check,
+                body,
+                sources,
+                on_request_started=on_request_started,
+            )
         return []
 
     def transcribe(self, data, container, terms):
