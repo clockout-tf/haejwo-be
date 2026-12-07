@@ -812,7 +812,6 @@ def test_실행권_잠금_대기_후_시각으로_생성하고_검수를_진행�
                 u,
                 old_claim,
                 AppError("RESULT_UNKNOWN", 409, external_result="unknown"),
-                use_real_ai=True,
             )
             end_run(u, owner_id, {}, {"run_id": old_run_id}, {}, runtime)
             unknown_since = u.get("jobs", old_job_id)["unknown_since"]
