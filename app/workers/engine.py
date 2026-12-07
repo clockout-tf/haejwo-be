@@ -127,7 +127,7 @@ def update_failure_target(
 
 def fail(runtime: Runtime, j: dict[str, Any], error: AppError) -> None:
     def commit_failure(u: UnitOfWork):
-        failure = fail_job(u, j, error, use_real_ai=runtime.config.uses_real_ai)
+        failure = fail_job(u, j, error)
         if failure:
             update_failure_target(u, *failure)
 
@@ -435,7 +435,7 @@ def recover(runtime: Runtime) -> None:
         # A single bounded internal sweep can touch many owners. Lock users
         # in ID order before jobs, reports, references or state bumps.
         lock_users_for_maintenance(u)
-        for failure in recover_expired_jobs(u, use_real_ai=runtime.config.uses_real_ai):
+        for failure in recover_expired_jobs(u):
             update_failure_target(u, *failure)
         from app.modules.lifecycle.maintenance import expire_temporary
         from app.modules.lifecycle.purge import expire_due, withdraw

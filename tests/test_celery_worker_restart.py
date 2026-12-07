@@ -216,7 +216,7 @@ def test_작업_실패는_오류와_재시도_또는_대조_일정을_저장한�
     with runtime.engine.begin() as connection:
         u = UnitOfWork(connection)
         failed_at = u.timestamp
-        fail_job(u, claimed, error, use_real_ai=False)
+        fail_job(u, claimed, error)
 
     with runtime.engine.connect() as connection:
         u = UnitOfWork(connection)
@@ -485,13 +485,56 @@ def test_작업_종류별_시도_기한_초과_결과를_차단하고_미실행_
         assert error.value.info["code"] == "JOB_TIMEOUT"
         assert u.get("jobs", job_id)["status"] == "running"
         assert attempt["effect_started_at"] is None
-        assert recover_expired_jobs(u, use_real_ai=False)
+        assert recover_expired_jobs(u)
         assert u.get("jobs", job_id)["status"] == "pending"
         assert u.get("job_attempts", attempt["id"])["outcome"] == "failed"
 
         with pytest.raises(AppError) as stale_error:
             live_job(u, job)
         assert stale_error.value.info["code"] != "JOB_TIMEOUT"
+
+
+def test_worker_재시작은_저장된_AI예약을_unknown으로_복구한다(celery_runtime):
+    runtime, ids, *_ = celery_runtime
+    assert not runtime.config.uses_real_ai
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        job = register_job(
+            u,
+            "generate_report",
+            str(uuid4()),
+            ids["author"],
+            effect_key=f"issue170:expired-ai:{uuid4()}",
+        )
+        claimed = claim_job(u, job["id"], "expired-ai-worker")
+        assert claimed is not None
+        attempt = u.get("job_attempts", claimed["attempt_id"])
+        u.change(
+            "job_attempts",
+            {"id": attempt["id"]},
+            started_at=u.timestamp - timedelta(seconds=limits(claimed)[0] + 1),
+            effect_started_at=u.timestamp - timedelta(seconds=1),
+            usage_state="reserved",
+            input_token_estimate=100,
+            output_token_limit=8000,
+            reserved_cost_microusd=321,
+            pricing_snapshot={
+                "model": "fixture-model",
+                "input_price": 1000,
+                "output_price": 1000,
+                "estimate_basis": "fixture",
+            },
+        )
+
+    recover(runtime)
+
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        recovered_job = u.get("jobs", job["id"])
+        recovered_attempt = u.get("job_attempts", attempt["id"])
+        assert recovered_job["status"] == "unknown"
+        assert recovered_attempt["usage_state"] == "unknown"
+        assert recovered_attempt["reserved_cost_microusd"] == 321
 
 
 @pytest.fixture
