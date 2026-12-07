@@ -7,6 +7,7 @@ from email.parser import BytesParser
 from hashlib import sha256
 from threading import Barrier, Event
 from types import SimpleNamespace
+from urllib.parse import parse_qs, urlsplit
 from uuid import uuid4
 
 import pytest
@@ -19,6 +20,7 @@ from app.core.config import Config
 from app.core.contracts import digest
 from app.core.exceptions import AppError
 from app.main import create_app
+from app.modules.auth import oauth
 from app.modules.auth.service import csrf, issue_session
 from app.modules.delivery.service import owned_effect_job
 from app.modules.report import service as report
@@ -931,6 +933,269 @@ def test_승인_http는_고정_pdf를_한_번만_자동_전달한다(review_http
         status = client.get(f"/api/v1/approvals/{approval['id']}/delivery")
         result = assert_success("/approvals/{approval_id}/delivery", "get", status)
         assert result["aggregate_status"] == "accepted"
+
+
+def test_미가입_수신자는_가입후_새로운_전달본만_조회한다(review_http_case, monkeypatch):
+    import httpx2
+    from authlib.jose import jwt
+
+    runtime, seeded, outputs, _, post = review_http_case
+    email = seeded["config"]["recipients"][0]["email"]
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        assert u.one("users", email=email) is None
+        summary = review_flow.request_review(
+            u,
+            seeded["owner_id"],
+            {
+                "expected_revision_id": seeded["revision_id"],
+                "output_ids": [output["id"] for output in outputs],
+            },
+            {"report_id": seeded["report_id"]},
+            {},
+            runtime,
+        )
+
+    response = post(
+        "reviewer",
+        f"/api/v1/review-requests/{summary['id']}/approve",
+        {
+            "expected_revision_id": seeded["revision_id"],
+            "expected_config_digest": summary["config_digest"],
+        },
+        str(uuid4()),
+    )
+    assert response.status_code == 201, response.json()
+    approval = response.json()["data"]
+    [message_id] = approval["delivery_message_ids"]
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        job = u.one("jobs", kind="send_message", target_id=message_id)
+        assert job is not None
+    assert execute(runtime, job["id"])
+
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        old = u.one("delivery_recipients", message_id=message_id)
+        assert old["user_id_at_delivery"] is None
+        assert old["membership_fixed_at"] is not None
+        assert u.one("receipts", recipient_id=old["id"]) is None
+        message = u.get("delivery_messages", message_id)
+        assert message["status"] == "accepted"
+        old_pdf = u.one(
+            "approval_files",
+            approval_id=approval["id"],
+            audience_key=message["audience_key"],
+            role="pdf",
+        )
+
+    cache_data = {}
+
+    class Cache:
+        def set(self, key, value, **kwargs):
+            cache_data[key] = value
+            return True
+
+        def get(self, key):
+            return cache_data.get(key)
+
+        def getdel(self, key):
+            return cache_data.pop(key, None)
+
+    class Provider:
+        def protect_credentials(self, values):
+            return {"fixture": True}
+
+    class Claims(dict):
+        def validate(self):
+            pass
+
+    class OAuthResponse:
+        status_code = 200
+
+        def __init__(self, body):
+            self.body = body
+
+        def json(self):
+            return self.body
+
+    signup_app = create_app(runtime.config)
+    signup_app.state.runtime = runtime
+    with monkeypatch.context() as oauth_stubs:
+        runtime.adapters.google = Provider()
+        oauth_stubs.setattr(oauth, "redis_client", lambda _: Cache())
+        oauth_stubs.setattr(
+            httpx2,
+            "post",
+            lambda *args, **kwargs: OAuthResponse(
+                {
+                    "id_token": "fixture",
+                    "access_token": "fixture",
+                    "scope": "openid email profile",
+                }
+            ),
+        )
+        oauth_stubs.setattr(
+            httpx2, "get", lambda *args, **kwargs: OAuthResponse({"keys": []})
+        )
+        oauth_stubs.setattr(
+            jwt,
+            "decode",
+            lambda *args, **kwargs: Claims(
+                sub=str(uuid4()), email=email, email_verified=True
+            ),
+        )
+        with TestClient(signup_app) as signup_client:
+            started = signup_client.post(
+                "/api/v1/auth/google/start", json={"requested_scopes": []}
+            )
+            assert started.status_code == 200, started.json()
+            state = parse_qs(
+                urlsplit(started.json()["data"]["authorization_url"]).query
+            )["state"][0]
+            callback = signup_client.get(
+                "/api/v1/auth/google/callback",
+                params={"state": state, "code": "fixture"},
+                follow_redirects=False,
+            )
+            assert callback.status_code == 303
+            token = signup_client.cookies.get("haejwo_session")
+            assert token
+
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        user = u.one("users", email=email)
+        assert user is not None and user["status"] == "active"
+
+    client_app = create_app(runtime.config)
+    client_app.state.runtime = runtime
+    with TestClient(client_app) as client:
+        client.cookies.set("haejwo_session", token)
+        reports = assert_success(
+            "/received-reports",
+            "get",
+            client.get("/api/v1/received-reports"),
+        )
+        assert old["id"] not in {item["recipient_id"] for item in reports["items"]}
+        path = f"/api/v1/received-reports/{old['id']}"
+        assert_error(client.get(path), 404, "RESOURCE_NOT_FOUND")
+        headers = {
+            "Origin": runtime.config.origin,
+            "X-CSRF-Token": csrf(runtime.config.session_secret, token),
+        }
+        for action in ("view", "confirm"):
+            headers["Idempotency-Key"] = str(uuid4())
+            assert_error(
+                client.post(f"{path}/{action}", json={}, headers=headers),
+                404,
+                "RESOURCE_NOT_FOUND",
+            )
+        assert_error(
+            client.get(f"/api/v1/files/{old_pdf['file_ref_id']}"),
+            404,
+            "RESOURCE_NOT_FOUND",
+        )
+
+    restored = post(
+        "owner",
+        f"/api/v1/reports/{seeded['report_id']}/restore",
+        {
+            "source_version_id": seeded["revision_id"],
+            "expected_latest_id": seeded["revision_id"],
+        },
+        str(uuid4()),
+    )
+    assert restored.status_code == 201, restored.json()
+    new_revision_id = restored.json()["data"]["id"]
+    assert new_revision_id != seeded["revision_id"]
+
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        report.prepare_job(u, {"target_id": new_revision_id}, runtime)
+        new_outputs = u.rows("report_outputs", revision_id=new_revision_id)
+        new_summary = review_flow.request_review(
+            u,
+            seeded["owner_id"],
+            {
+                "expected_revision_id": new_revision_id,
+                "output_ids": [output["id"] for output in new_outputs],
+            },
+            {"report_id": seeded["report_id"]},
+            {},
+            runtime,
+        )
+
+    response = post(
+        "reviewer",
+        f"/api/v1/review-requests/{new_summary['id']}/approve",
+        {
+            "expected_revision_id": new_revision_id,
+            "expected_config_digest": new_summary["config_digest"],
+        },
+        str(uuid4()),
+    )
+    assert response.status_code == 201, response.json()
+    new_approval = response.json()["data"]
+    [new_message_id] = new_approval["delivery_message_ids"]
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        new_job = u.one("jobs", kind="send_message", target_id=new_message_id)
+    assert execute(runtime, new_job["id"])
+
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        new_recipient = u.one("delivery_recipients", message_id=new_message_id)
+        assert new_recipient["id"] != old["id"]
+        assert new_recipient["email"] == old["email"]
+        assert new_recipient["user_id_at_delivery"] == user["id"]
+        assert u.get("delivery_recipients", old["id"])["user_id_at_delivery"] is None
+        assert u.one("receipts", recipient_id=old["id"]) is None
+        new_receipt = u.one("receipts", recipient_id=new_recipient["id"])
+        assert new_receipt is not None
+        assert new_receipt["confirmed_at"] is None
+
+    client_app = create_app(runtime.config)
+    client_app.state.runtime = runtime
+    with TestClient(client_app) as client:
+        client.cookies.set("haejwo_session", token)
+        reports = assert_success(
+            "/received-reports",
+            "get",
+            client.get("/api/v1/received-reports"),
+        )
+        assert {item["recipient_id"] for item in reports["items"]} == {
+            new_recipient["id"]
+        }
+        path = f"/api/v1/received-reports/{new_recipient['id']}"
+        received = client.get(path)
+        assert received.status_code == 200, received.json()
+        pdf_id = received.json()["data"]["pdf"]["id"]
+        assert client.get(f"/api/v1/files/{pdf_id}").status_code == 200
+        receipt = None
+        headers = {
+            "Origin": runtime.config.origin,
+            "X-CSRF-Token": csrf(runtime.config.session_secret, token),
+        }
+        for action in ("view", "confirm"):
+            headers["Idempotency-Key"] = str(uuid4())
+            response = client.post(f"{path}/{action}", json={}, headers=headers)
+            receipt = assert_success(
+                f"/received-reports/{{recipient_id}}/{action}",
+                "post",
+                response,
+            )
+        assert receipt["confirmed_at"] is not None
+        assert_error(
+            client.get(f"/api/v1/received-reports/{old['id']}"),
+            404,
+            "RESOURCE_NOT_FOUND",
+        )
+
+    mailbox = runtime.config.storage_dir.parent / "mailbox"
+    assert {path.stem for path in mailbox.glob("*.eml")} == {
+        message_id,
+        new_message_id,
+    }
 
 
 def test_원본이_없는_기존_양식은_정식_본문을_보존하고_신규_출력을_거절한다(
