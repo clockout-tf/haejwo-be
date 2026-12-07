@@ -1,6 +1,7 @@
 from datetime import datetime, timezone
 from email import policy
 from email.parser import BytesParser
+from email.utils import getaddresses
 from hashlib import sha256
 from io import BytesIO
 from types import SimpleNamespace
@@ -291,6 +292,7 @@ def test_postgresql_검토_승인_pdf는_전달_시_같은_바이트를_사용�
             "email": "second-recipient@example.test",
             "recipient_role": "recipient",
             "required_recipient": True,
+            "address_kind": "cc",
             "visible_section_ids": ["public-section", "recipient-b-private"],
         }
         recipient["visible_section_ids"] = [
@@ -553,13 +555,35 @@ def test_postgresql_검토_승인_pdf는_전달_시_같은_바이트를_사용�
             approved["frozen_sha256"],
             approved["frozen_size"],
         )
-        assert email["To"] in {
-            "recipient@example.test",
-            "second-recipient@example.test",
-        }
+        approved_recipients = [
+            recipient
+            for recipient in approval["snapshot"]["delivery_config"]["recipients"]
+            if report.audience(recipient) == key
+        ]
+        for address_kind, header in (("to", "To"), ("cc", "Cc")):
+            actual_addresses = sorted(
+                address
+                for _, address in getaddresses(
+                    [str(value) for value in email.get_all(header, [])]
+                )
+            )
+            approved_addresses = sorted(
+                recipient["email"]
+                for recipient in approved_recipients
+                if recipient["address_kind"] == address_kind
+            )
+            assert actual_addresses == approved_addresses
+        delivered_addresses = [
+            address
+            for header in ("To", "Cc")
+            for _, address in getaddresses(
+                [str(value) for value in email.get_all(header, [])]
+            )
+        ]
+        assert len(delivered_addresses) == 1
         assert "작성자: 김 보고서 작성자" in text
         assert "검토 후 고정된 한글 PDF입니다." in text
-        if email["To"] == "recipient@example.test":
+        if delivered_addresses[0] == "recipient@example.test":
             assert "RECIPIENT_A_PRIVATE_CONTENT" in text
             assert "RECIPIENT_B_PRIVATE_CONTENT" not in text
         else:
