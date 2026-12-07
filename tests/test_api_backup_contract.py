@@ -546,8 +546,96 @@ def test_삭제된_승인보고서를_백업으로_복원한다(review_http_case
                 u.get("reports", seeded["report_id"])["latest_revision_id"]
                 == new_revision["id"]
             )
+        client.cookies.set("haejwo_session", recipient_token)
         assert client.get(f"/api/v1/received-reports/{old['id']}").status_code == 404
         assert client.get(f"/api/v1/files/{old_pdf['file_ref_id']}").status_code == 404
+
+
+def test_백업가져오기_실패업로드는_만료정리에서_용량과_임시객체를_반환한다(
+    review_http_case,
+):
+    from datetime import timedelta
+
+    from app.modules.lifecycle.maintenance import expire_temporary
+    from app.platform.storage.files import purge_staged_objects
+
+    runtime, seeded, _, _, _ = review_http_case
+    with runtime.engine.begin() as connection:
+        owner_token = issue_session(UnitOfWork(connection), seeded["owner_id"])
+    app = create_app(runtime.config)
+    app.state.runtime = runtime
+
+    with TestClient(app) as client:
+        files = _prepare_backup_files(
+            client, runtime, seeded["revision_id"], owner_token
+        )
+        envelope = json.loads(files["manifest"])
+        envelope["signature"] = "0" * 64
+        files["manifest"] = json.dumps(envelope, sort_keys=True).encode()
+
+        with runtime.engine.begin() as connection:
+            u = UnitOfWork(connection)
+            reserved_before = u.one("storage_usage", owner_id=seeded["owner_id"])[
+                "reserved_bytes"
+            ]
+
+        uploads = _upload_backup_files(client, runtime, owner_token, files)
+        upload_ids = list(uploads.values())
+        import_body = {
+            "pdf_upload_id": uploads["pdf"],
+            "json_upload_id": uploads["json_file"],
+            "manifest_upload_id": uploads["manifest"],
+        }
+        rejected = client.post(
+            "/api/v1/backups/imports",
+            json=import_body,
+            headers=_headers(runtime, owner_token),
+        )
+        assert_error(rejected, 422, "BACKUP_INVALID")
+
+        with runtime.engine.begin() as connection:
+            u = UnitOfWork(connection)
+            reservations = [
+                u.get("upload_reservations", upload_id) for upload_id in upload_ids
+            ]
+            staged_keys = {row["staged_object_key"] for row in reservations}
+            assert all(row["status"] == "staged" for row in reservations)
+            assert all(runtime.storage.read_if_exists(key) for key in staged_keys)
+            reserved_during = u.one("storage_usage", owner_id=seeded["owner_id"])[
+                "reserved_bytes"
+            ]
+            assert reserved_during > reserved_before
+
+            expired_at = u.timestamp - timedelta(seconds=1)
+            for upload_id in upload_ids:
+                u.change(
+                    "upload_reservations",
+                    {"id": upload_id},
+                    expires_at=expired_at,
+                )
+            expire_temporary(u, runtime)
+
+            expired = [
+                u.one("upload_reservations", id=upload_id, live=False)
+                for upload_id in upload_ids
+            ]
+            assert all(row["status"] == "expired" for row in expired)
+            assert all(row["staged_object_key"] is None for row in expired)
+            assert (
+                u.one("storage_usage", owner_id=seeded["owner_id"])["reserved_bytes"]
+                == reserved_before
+            )
+            assert {
+                row["object_key"] for row in u.rows("pending_object_deletions")
+            } >= staged_keys
+
+        assert purge_staged_objects(runtime)
+        assert all(runtime.storage.read_if_exists(key) is None for key in staged_keys)
+        with runtime.engine.begin() as connection:
+            u = UnitOfWork(connection)
+            assert not any(
+                u.one("pending_object_deletions", object_key=key) for key in staged_keys
+            )
 
 
 @pytest.mark.parametrize("tamper", ["pdf", "json", "signature", "owner"])
