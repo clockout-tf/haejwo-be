@@ -73,7 +73,11 @@ def seed(engine, storage: ObjectStorage | None = None):
                 id=result["template"],
                 template_key="test-weekly",
                 version=1,
-                schema={"title": "주간 업무 보고서", "sections": ["summary"]},
+                schema={
+                    "title": "주간 업무 보고서",
+                    "sections": ["summary"],
+                    "x-user-authored-sections": [],
+                },
                 enabled=True,
             )
         if storage is not None:

@@ -12,6 +12,7 @@ from app.modules.report.docx_output import fill_docx
 from app.modules.report.template_body import (
     formal_template_body,
     keep_user_sections_blank,
+    validate_generated_content,
 )
 from app.modules.settings import (
     public_template_schema,
@@ -766,6 +767,7 @@ def generate_job(
         "INVALID_CONTENT",
         422,
     )
+    validate_generated_content(body, prepared["template_definition"])
     require(
         all(
             f["assignee_id"] is None
@@ -810,7 +812,7 @@ def generate_job(
             "model": prepared["snapshot"]["generation_model"],
             "review_model": prepared["snapshot"]["review_model"],
             "prompt_version": prepared["snapshot"]["prompt_version"],
-            "test_adapter": not app.config.uses_real_ai,
+            "test_adapter": not job["ai_adapter_selected"],
         },
     )
     report_generated(u, r["id"])
@@ -861,7 +863,7 @@ def check_job(u: UnitOfWork, job: dict, app: Runtime, findings: list[dict]) -> s
         findings=findings,
         model_meta={
             "model": app.config.review_model,
-            "test_adapter": not app.config.uses_real_ai,
+            "test_adapter": not job["ai_adapter_selected"],
         },
         job_id=job["id"],
     )

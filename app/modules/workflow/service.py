@@ -568,6 +568,8 @@ def register_frozen_generation(
     frozen_inputs: list[dict],
     app: Runtime,
 ) -> None:
+    from app.core.generation_prompt import CURRENT_GENERATION_PROMPT_VERSION
+
     snapshot = {
         "input_ids": [i["id"] for i in inputs],
         "inputs": frozen_inputs,
@@ -576,7 +578,7 @@ def register_frozen_generation(
         "template_digest": digest(public_template_schema(template["schema"])),
         "generation_model": app.config.generation_model,
         "review_model": app.config.review_model,
-        "prompt_version": "1",
+        "prompt_version": CURRENT_GENERATION_PROMPT_VERSION,
     }
     run_id = r["id"]
     u.change(

@@ -19,7 +19,8 @@ def reserve(
     )
     attempt = u.get("job_attempts", job["attempt_id"], lock=True)
     require(
-        attempt["job_id"] == current["id"] and attempt["usage_state"] is None,
+        attempt["job_id"] == current["id"]
+        and attempt["usage_state"] in {None, "not_started"},
         "INVALID_STATE",
     )
     spent = 0
@@ -63,6 +64,23 @@ def reserve(
     )
 
 
+def request_started(u: UnitOfWork, job: JobIdentity) -> None:
+    """Record the real provider boundary after all local setup has succeeded."""
+    attempt = u.get("job_attempts", job["attempt_id"], lock=True)
+    require(
+        attempt["job_id"] == job["id"]
+        and attempt["lease_epoch"] == job["lease_epoch"]
+        and attempt["usage_state"] == "reserved"
+        and attempt["effect_started_at"] is None,
+        "INVALID_STATE",
+    )
+    u.change(
+        "job_attempts",
+        {"id": attempt["id"]},
+        effect_started_at=u.timestamp,
+    )
+
+
 def record_usage(
     u: UnitOfWork,
     job: JobIdentity,
@@ -98,8 +116,7 @@ def record_usage(
 
 def failed_usage(u: UnitOfWork, attempt_id: str) -> None:
     attempt = u.get("job_attempts", attempt_id)
-    # A reservation records that this attempt selected the real AI adapter.
-    # Runtime configuration may have changed since a worker claimed the job.
+    # Claim-time state is preserved even when preparation or estimation failed.
     if attempt["usage_state"] is None:
         return
     if attempt["usage_state"] == "reserved":

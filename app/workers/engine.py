@@ -74,7 +74,17 @@ def mark_published(runtime: Runtime, job_id: str) -> None:
 
 
 def claim(runtime: Runtime, job_id: str, worker: str) -> dict[str, Any] | None:
-    return run_uow_transaction(runtime.engine, lambda u: claim_job(u, job_id, worker))
+    config = getattr(runtime, "config", None)
+    ai_adapter_selected = bool(getattr(config, "uses_real_ai", False))
+    return run_uow_transaction(
+        runtime.engine,
+        lambda u: claim_job(
+            u,
+            job_id,
+            worker,
+            ai_adapter_selected=ai_adapter_selected,
+        ),
+    )
 
 
 def update_failure_target(
@@ -171,6 +181,18 @@ def _execute_claimed(runtime, j, before_claim):
 
     deadline = deadlines.start(limits(j)[0] - (monotonic() - before_claim))
     started = False
+    ai_adapter_selected = j.get("ai_adapter_selected", False)
+
+    def on_ai_request_started() -> None:
+        nonlocal started
+        from app.modules.workflow.ai_usage import request_started
+
+        with runtime.engine.begin() as conn:
+            u = UnitOfWork(conn)
+            live_job(u, j)
+            request_started(u, j)
+        started = True
+
     try:
         if j["kind"] == "index_document":
             from app.modules.document.search import execute_index
@@ -307,7 +329,7 @@ def _execute_claimed(runtime, j, before_claim):
                     }
                 if (
                     j["kind"] in {"generate_report", "check_report"}
-                    and runtime.config.uses_real_ai
+                    and ai_adapter_selected
                 ):
                     from app.modules.workflow.ai_usage import reserve
 
@@ -315,7 +337,10 @@ def _execute_claimed(runtime, j, before_claim):
                     require(llm is not None, "AI_PROVIDER_CONFIG_UNAVAILABLE", 503)
                     estimate = (
                         llm.estimate_generation(
-                            runtime.config, prepared["sources"], generation_template
+                            runtime.config,
+                            prepared["sources"],
+                            generation_template,
+                            prompt_version=prepared["snapshot"]["prompt_version"],
                         )
                         if j["kind"] == "generate_report"
                         else llm.estimate_review(
@@ -323,17 +348,26 @@ def _execute_claimed(runtime, j, before_claim):
                         )
                     )
                     reserve(u, j, *estimate)
-                if j["kind"] in EXTERNAL:
+                if j["kind"] in EXTERNAL and j["kind"] not in {
+                    "generate_report",
+                    "check_report",
+                }:
                     record_external_effect_start(u, j["attempt_id"])
-            started = j["kind"] in EXTERNAL
+            started = j["kind"] in EXTERNAL and j["kind"] not in {
+                "generate_report",
+                "check_report",
+            }
             with renewal(runtime, j):
                 result = perform_call(
-                    j, prepared, runtime, generation_template=generation_template
+                    j,
+                    prepared,
+                    runtime,
+                    generation_template=generation_template,
+                    on_request_started=(
+                        on_ai_request_started if ai_adapter_selected else None
+                    ),
                 )
-            if (
-                j["kind"] in {"generate_report", "check_report"}
-                and runtime.config.uses_real_ai
-            ):
+            if j["kind"] in {"generate_report", "check_report"} and ai_adapter_selected:
                 from app.modules.workflow.ai_usage import record_usage
 
                 require(isinstance(result, AIResponse), "INVALID_CONTENT", 422)
