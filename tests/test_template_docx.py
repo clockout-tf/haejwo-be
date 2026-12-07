@@ -530,9 +530,13 @@ def test_정식_본문_pdf_승인은_확정한_금액을_사용한다(
                 unit_of_work.get("report_revisions", formal["id"])["body"]
                 == formal["body"]
             )
-            snapshot = output_snapshot(unit_of_work, {"target_id": formal["id"]})
+            snapshot = output_snapshot(
+                unit_of_work, {"target_id": formal["id"]}, max_recipients=50
+            )
             runtime = SimpleNamespace(
-                storage=storage, renderer=PdfRenderer(*nanum_font_paths())
+                storage=storage,
+                renderer=PdfRenderer(*nanum_font_paths()),
+                config=SimpleNamespace(max_report_recipients=50),
             )
             pdf, _ = render_outputs(runtime, snapshot, snapshot["projections"])["full"]
             text = PdfReader(BytesIO(pdf)).pages[0].extract_text()

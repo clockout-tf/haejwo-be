@@ -154,7 +154,11 @@ def test_postgresql_검토_승인_pdf는_전달_시_같은_바이트를_사용�
     storage = LocalStorage(tmp_path)
     engine = sa.create_engine(postgres_database_url)
     metadata.create_all(engine)
-    app = SimpleNamespace(renderer=renderer, storage=storage)
+    app = SimpleNamespace(
+        renderer=renderer,
+        storage=storage,
+        config=SimpleNamespace(max_report_recipients=50),
+    )
     owner_id, reviewer_id, recipient_id = (str(uuid4()) for _ in range(3))
     second_recipient_id = str(uuid4())
     workflow_id, run_id, report_id, revision_id = (str(uuid4()) for _ in range(4))

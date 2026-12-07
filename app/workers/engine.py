@@ -403,7 +403,7 @@ def _execute_claimed(runtime, j, before_claim):
             with runtime.engine.begin() as conn:
                 u = UnitOfWork(conn)
                 live_job(u, j)
-                snapshot = output_snapshot(u, j)
+                snapshot = output_snapshot(u, j, runtime.config.max_report_recipients)
                 missing = missing_outputs(u, snapshot)
                 refs = output_review_inputs(u, j)
             with renewal(runtime, j):

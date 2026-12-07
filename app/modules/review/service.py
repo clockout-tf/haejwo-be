@@ -276,7 +276,7 @@ def check_config(
     config = v["delivery_config"]
     recipients = config["recipients"]
     require(bool(recipients), "REQUIRED_FIELDS_UNCONFIRMED", 422)
-    validate_recipients(recipients)
+    validate_recipients(recipients, app.config.max_report_recipients)
     require(
         len({r["email"].lower() for r in recipients}) == len(recipients),
         "VALIDATION_ERROR",

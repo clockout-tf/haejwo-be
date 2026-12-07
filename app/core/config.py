@@ -25,6 +25,7 @@ class Config(BaseSettings):
     elasticsearch_url: str = Field(default="http://elasticsearch:9200", repr=False)
     document_index_backend: Literal["auto", "memory", "elasticsearch"] = "auto"
     storage_dir: Path = Path(".local/storage")
+    max_report_recipients: int = Field(default=50, ge=1, le=50)
     s3_bucket: str = ""
     kms_key_id: str = ""
     local_integration_key: str = Field(default="", repr=False)

@@ -1,3 +1,5 @@
+from types import SimpleNamespace
+
 import pytest
 
 from app.core.contracts import digest
@@ -96,7 +98,7 @@ def test_승인시_저장된_수신자_주소를_다시_검증한다(monkeypatch
                 "expected_config_digest": digest(config),
             },
             {"review_id": "review-id"},
-            None,
+            SimpleNamespace(config=SimpleNamespace(max_report_recipients=50)),
             lock=False,
         )
     assert error.value.info["code"] == "VALIDATION_ERROR"

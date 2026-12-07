@@ -24,7 +24,7 @@ from app.modules.delivery.service import owned_effect_job
 from app.modules.report import service as report
 from app.modules.report.renderer import PdfRenderer
 from app.modules.review import service as review
-from app.modules.settings.service import initialize
+from app.modules.settings.service import initialize, update_settings
 from app.modules.workflow import register_job
 from app.platform.database.schema import metadata
 from app.platform.database.store import UnitOfWork
@@ -168,7 +168,7 @@ def _seed_report(engine, *, create_review=True, storage=None):
             {"expected_revision_id": revision_id, "observed_review_id": None},
             {"report_id": report_id},
             {},
-            SimpleNamespace(),
+            SimpleNamespace(config=Config(_env_file=None)),
         )
     return {
         "owner_id": owner_id,
@@ -215,7 +215,7 @@ def _dirty_draft(engine, seeded):
             },
             {"edit_id": seeded["edit_id"]},
             {},
-            SimpleNamespace(),
+            SimpleNamespace(config=Config(_env_file=None)),
         )
 
 
@@ -291,6 +291,224 @@ def test_대시보드의_검토_목록은_현재_검토자_배정만_포함한�
             )
             assert dashboard_flow.dashboard(u, reviewer)["review_pending"] == []
             assert review.list_reviews(u, reviewer, {}, {}, {}, None)["items"] == []
+    finally:
+        engine.dispose()
+
+
+def test_수신자_50명은_출력_승인_후_전달_작업을_모두등록한다(
+    postgres_database_url, tmp_path
+):
+    runtime = _runtime(tmp_path / "recipient-cap", postgres_database_url)
+    metadata.create_all(runtime.engine)
+    seeded = _seed_report(runtime.engine, create_review=False, storage=runtime.storage)
+    try:
+        with runtime.engine.begin() as connection:
+            u = UnitOfWork(connection)
+            revision = u.get("report_revisions", seeded["revision_id"])
+            original = revision["delivery_config"]["recipients"][0]
+            recipients = [
+                {**original, "email": f"person-{index}@example.test"}
+                for index in range(50)
+            ]
+            config = {**revision["delivery_config"], "recipients": recipients}
+            u.change("report_revisions", {"id": revision["id"]}, delivery_config=config)
+            u.add(
+                "integrations",
+                user_id=seeded["owner_id"],
+                provider="google",
+                account_ref="recipient-cap-google",
+                granted_scopes=["gmail_send"],
+                encrypted_credentials={"fixture": True},
+                status="active",
+            )
+
+            report.prepare_job(u, {"target_id": revision["id"]}, runtime)
+            outputs = u.rows("report_outputs", revision_id=revision["id"])
+            summary, _, _, _ = review.request_review(
+                u,
+                seeded["owner_id"],
+                {
+                    "expected_revision_id": revision["id"],
+                    "output_ids": [row["id"] for row in outputs],
+                },
+                {"report_id": seeded["report_id"]},
+                {},
+                runtime,
+            )
+            request = u.get("review_requests", summary["id"])
+            review_flow.approve(
+                u,
+                seeded["reviewer_id"],
+                {
+                    "expected_revision_id": revision["id"],
+                    "expected_config_digest": request["config_digest"],
+                },
+                {"review_id": request["id"]},
+                {},
+                runtime,
+            )
+            approval = u.one("approvals", review_request_id=request["id"])
+            messages = u.rows("delivery_messages", approval_id=approval["id"])
+            send_jobs = [
+                job
+                for message in messages
+                for job in u.rows("jobs", kind="send_message", target_id=message["id"])
+            ]
+            assert len(outputs) == 51  # full audience plus 50 recipient outputs
+            assert len(messages) == len(send_jobs) == 50
+            assert {job["status"] for job in send_jobs} == {"pending"}
+    finally:
+        runtime.engine.dispose()
+
+
+def test_수신자_51명은_출력과_전달_작업을_등록하지않는다(
+    postgres_database_url, tmp_path
+):
+    runtime = _runtime(tmp_path / "recipient-cap-over", postgres_database_url)
+    metadata.create_all(runtime.engine)
+    seeded = _seed_report(runtime.engine, storage=runtime.storage)
+    try:
+        with runtime.engine.begin() as connection:
+            u = UnitOfWork(connection)
+            revision = u.get("report_revisions", seeded["revision_id"])
+            original = revision["delivery_config"]["recipients"][0]
+            config = {
+                **revision["delivery_config"],
+                "recipients": [
+                    {**original, "email": f"person-{index}@example.test"}
+                    for index in range(51)
+                ],
+            }
+            u.change("report_revisions", {"id": revision["id"]}, delivery_config=config)
+            with pytest.raises(AppError) as error:
+                report.prepare_outputs(
+                    u,
+                    seeded["owner_id"],
+                    {"expected_revision_id": revision["id"]},
+                    {"revision_id": revision["id"]},
+                    {},
+                    runtime,
+                )
+            assert error.value.info["code"] == "VALIDATION_ERROR"
+            assert u.rows("report_outputs", revision_id=revision["id"]) == []
+            assert u.rows("jobs", kind="prepare_pdf", target_id=revision["id"]) == []
+            assert u.rows("jobs", kind="send_message") == []
+    finally:
+        runtime.engine.dispose()
+
+
+def test_정기보고_51명은_최초검수를보존하고_자동출력만_등록하지않는다(
+    postgres_database_url, tmp_path
+):
+    runtime = _runtime(tmp_path / "recipient-cap-scheduled", postgres_database_url)
+    metadata.create_all(runtime.engine)
+    seeded = _seed_report(runtime.engine, storage=runtime.storage)
+    occurrence_id = str(uuid4())
+    try:
+        with runtime.engine.begin() as connection:
+            u = UnitOfWork(connection)
+            revision = u.get("report_revisions", seeded["revision_id"])
+            original = revision["delivery_config"]["recipients"][0]
+            config = {
+                **revision["delivery_config"],
+                "recipients": [
+                    {**original, "email": f"person-{index}@example.test"}
+                    for index in range(51)
+                ],
+            }
+            u.change("report_revisions", {"id": revision["id"]}, delivery_config=config)
+            u.add(
+                "schedule_occurrences",
+                id=occurrence_id,
+                schedule_id=None,
+                scheduled_at=u.timestamp,
+                timezone="Asia/Seoul",
+                period_start=u.timestamp,
+                period_end=u.timestamp,
+                registration_order=1,
+                status="started",
+                schedule_version=1,
+                template_override_id=None,
+                template_override_missing=False,
+                started_at=u.timestamp,
+            )
+            u.change(
+                "workflows", {"id": seeded["workflow_id"]}, occurrence_id=occurrence_id
+            )
+            u.change(
+                "workflow_runs",
+                {"id": seeded["run_id"]},
+                status="checking",
+                settings_snapshot={"reviewer_id": seeded["reviewer_id"]},
+            )
+            job = register_job(
+                u,
+                "check_report",
+                revision["id"],
+                seeded["owner_id"],
+                workflow_id=seeded["workflow_id"],
+                run_id=seeded["run_id"],
+            )
+            job["ai_adapter_selected"] = True
+            report.check_job(u, job, runtime, [])
+            check = u.one("report_checks", job_id=job["id"])
+            run = u.get("workflow_runs", seeded["run_id"])
+            assert check["status"] == "succeeded"
+            assert check["kind"] == "initial"
+            assert run["status"] == "editing"
+            assert u.rows("jobs", kind="prepare_pdf", target_id=revision["id"]) == []
+    finally:
+        runtime.engine.dispose()
+
+
+def test_설정의_낮아진_수신자상한은_저장때_적용된다(postgres_database_url):
+    engine = sa.create_engine(postgres_database_url)
+    metadata.create_all(engine)
+    owner_id = str(uuid4())
+    app = SimpleNamespace(config=Config(_env_file=None, max_report_recipients=2))
+    try:
+        with engine.begin() as connection:
+            u = UnitOfWork(connection)
+            u.add(
+                "users",
+                id=owner_id,
+                google_sub=f"recipient-setting-{owner_id}",
+                email=f"{owner_id}@example.test",
+                display_name="설정 소유자",
+                status="active",
+                state_version=0,
+            )
+            initialize(u, owner_id)
+            recipients = [
+                {
+                    "email": f"person-{index}@example.test",
+                    "address_kind": "to",
+                    "visible_section_ids": ["summary"],
+                    "attachment_ref_ids": [],
+                    "recipient_role": "recipient",
+                    "required_recipient": True,
+                    "visible_followup_keys": [],
+                    "visible_assignee_keys": [],
+                    "visible_deadline_keys": [],
+                    "visible_source_ref_keys": [],
+                    "visible_recipient_emails": [],
+                }
+                for index in range(3)
+            ]
+            with pytest.raises(AppError) as error:
+                update_settings(
+                    u,
+                    owner_id,
+                    {
+                        "expected_settings_version": 1,
+                        "defaults": {"recipients": recipients},
+                    },
+                    {},
+                    {},
+                    app,
+                )
+            assert error.value.info["code"] == "VALIDATION_ERROR"
+            assert u.one("user_settings", user_id=owner_id)["settings_version"] == 1
     finally:
         engine.dispose()
 
@@ -789,7 +1007,7 @@ def test_postgresql_오래된_임시_저장은_최신_초안을_덮어쓰지_않
                 },
                 {"edit_id": seeded["edit_id"]},
                 {},
-                SimpleNamespace(),
+                SimpleNamespace(config=Config(_env_file=None)),
             )
         latest = u.get("edit_sessions", seeded["edit_id"])
 
@@ -809,7 +1027,7 @@ def test_postgresql_지정된검토자읽기는유지하고_미지정사용자�
     engine = sa.create_engine(postgres_database_url)
     metadata.create_all(engine)
     seeded = _seed_report(engine)
-    app = SimpleNamespace()
+    app = SimpleNamespace(config=Config(_env_file=None))
     unassigned = str(uuid4())
     with engine.begin() as connection:
         u = UnitOfWork(connection)
@@ -1181,7 +1399,7 @@ def test_postgresql_정식_수정은_이전_검토를_대체하고_새_버전을
             },
             {"edit_id": seeded["edit_id"]},
             {},
-            SimpleNamespace(),
+            SimpleNamespace(config=Config(_env_file=None)),
         )
         report_row = u.get("reports", seeded["report_id"])
         old_review = u.one("review_requests", revision_id=seeded["revision_id"])
@@ -1202,7 +1420,9 @@ def test_postgresql_수정후_새_출력으로_새_버전_검토요청을_완료
     engine = sa.create_engine(postgres_database_url)
     metadata.create_all(engine)
     app = SimpleNamespace(
-        renderer=PdfRenderer(*nanum_font_paths()), storage=LocalStorage(tmp_path)
+        config=Config(_env_file=None),
+        renderer=PdfRenderer(*nanum_font_paths()),
+        storage=LocalStorage(tmp_path),
     )
     seeded = _seed_report(engine, storage=app.storage)
     saved = _dirty_draft(engine, seeded)
@@ -1268,7 +1488,7 @@ def test_postgresql_미확정_편집이_있으면_새_검토요청을_거절한�
                 {"expected_revision_id": seeded["revision_id"], "output_ids": []},
                 {"report_id": seeded["report_id"]},
                 {},
-                SimpleNamespace(),
+                SimpleNamespace(config=Config(_env_file=None)),
             )
         requests = u.rows("review_requests", revision_id=seeded["revision_id"])
 
@@ -1312,7 +1532,7 @@ def test_postgresql_편집과_승인_경합은_이전_검토결과를_적용하�
                 body,
                 path,
                 {},
-                SimpleNamespace(),
+                SimpleNamespace(config=Config(_env_file=None)),
             )["id"]
 
     def request_review_for_old_revision():
@@ -1340,7 +1560,7 @@ def test_postgresql_편집과_승인_경합은_이전_검토결과를_적용하�
                     seeded["reviewer_id"],
                     body,
                     path,
-                    SimpleNamespace(),
+                    SimpleNamespace(config=Config(_env_file=None)),
                     lock=True,
                 )
         except AppError as error:
@@ -1640,7 +1860,7 @@ def test_postgresql_같은_초안버전의_동시저장은_하나만성공한다
                     },
                     {"edit_id": seeded["edit_id"]},
                     {},
-                    SimpleNamespace(),
+                    SimpleNamespace(config=Config(_env_file=None)),
                 )
                 return "saved"
             except AppError as error:

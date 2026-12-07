@@ -11803,6 +11803,7 @@ components:
           description: 업무별 독립 보고서 검토자 식별자
         recipients:
           type: array
+          maxItems: 50
           items:
             $ref: "#/components/schemas/RecipientInput"
           description: 수신 대상 목록
@@ -14020,6 +14021,7 @@ components:
       properties:
         recipients:
           type: array
+          maxItems: 50
           items:
             $ref: "#/components/schemas/RecipientInput"
           description: 수신 대상 목록

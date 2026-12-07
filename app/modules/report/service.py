@@ -4,7 +4,14 @@ import json
 from datetime import timedelta
 from typing import TYPE_CHECKING, Callable
 
-from app.core.contracts import SCHEMAS, digest, dto, page, validate
+from app.core.contracts import (
+    SCHEMAS,
+    digest,
+    dto,
+    page,
+    validate,
+    validate_recipients,
+)
 from app.core.exceptions import AppError, require
 from app.modules.auth import active_user_by_id, user_by_id
 from app.modules.document import input_item_by_id, version_by_id, version_if_exists
@@ -705,21 +712,6 @@ def validate_body(body: dict, refs: list[dict]) -> None:
         )
 
 
-def validate_recipients(recipients: list[dict], limit: int | None = None) -> None:
-    schema = {
-        "type": "array",
-        "items": {
-            "type": "object",
-            "required": ["email"],
-            "properties": {"email": SCHEMAS["RecipientInput"]["properties"]["email"]},
-        },
-    }
-    if limit is not None:
-        require(type(limit) is int and limit >= 0, "VALIDATION_ERROR", 422)
-        schema["maxItems"] = limit
-    validate(schema, recipients)
-
-
 def new_revision(
     u: UnitOfWork,
     rep: dict,
@@ -890,6 +882,15 @@ def check_job(u: UnitOfWork, job: dict, app: Runtime, findings: list[dict]) -> s
             and r["settings_snapshot"].get("reviewer_id")
             and v["delivery_config"]["recipients"]
         ):
+            try:
+                validate_recipients(
+                    v["delivery_config"]["recipients"],
+                    app.config.max_report_recipients,
+                )
+            except AppError as error:
+                if error.info.get("code") != "VALIDATION_ERROR":
+                    raise
+                return row["id"]
             register_job(
                 u,
                 "prepare_pdf",
@@ -1132,6 +1133,10 @@ def save_draft(u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime) -
         "REVISION_CONFLICT",
     )
     validate_body(b["draft"]["body"], v["source_refs"])
+    validate_recipients(
+        b["draft"]["delivery_config"]["recipients"],
+        app.config.max_report_recipients,
+    )
     dirty = digest(b["draft"]) != digest(
         {
             "title": v["title"],
@@ -1173,6 +1178,9 @@ def commit_edit(
     run = run_by_id(u, row["run_id"])
     require(active_slot_for_run(u, a, run["id"]))
     draft = row["draft_body"]
+    validate_recipients(
+        draft["delivery_config"]["recipients"], app.config.max_report_recipients
+    )
     new = new_revision(
         u,
         rep,
@@ -1453,6 +1461,9 @@ def prepare_outputs(
         and u.get("reports", v["report_id"])["latest_revision_id"] == v["id"],
         "REVISION_CONFLICT",
     )
+    validate_recipients(
+        v["delivery_config"]["recipients"], app.config.max_report_recipients
+    )
     j = register_job(
         u, "prepare_pdf", v["id"], a, workflow_id=v["workflow_id"], run_id=v["run_id"]
     )
@@ -1513,10 +1524,11 @@ def project_output(
     return {"sections": sections, "followups": followups}
 
 
-def output_snapshot(u: UnitOfWork, job: dict) -> dict:
+def output_snapshot(u: UnitOfWork, job: dict, max_recipients: int) -> dict:
     revision = u.get("report_revisions", job["target_id"])
-    author = user_by_id(u, revision["owner_id"])["display_name"]
     config = revision["delivery_config"]
+    validate_recipients(config["recipients"], max_recipients)
+    author = user_by_id(u, revision["owner_id"])["display_name"]
     projections = [("full", project_output(u, revision["body"]))]
     projections += [
         (audience(rec), project_output(u, revision["body"], rec))
@@ -1617,7 +1629,7 @@ def commit_outputs(
     rendered: dict[str, tuple[bytes, PreparedObject]],
 ) -> str:
     require(
-        output_snapshot(u, job) == snapshot,
+        output_snapshot(u, job, app.config.max_report_recipients) == snapshot,
         "INVALID_STATE",
         409,
         "출력 조건이 변경되었습니다.",
@@ -1651,7 +1663,7 @@ def commit_outputs(
 
 
 def prepare_job(u: UnitOfWork, job: dict, app: Runtime) -> str:
-    snapshot = output_snapshot(u, job)
+    snapshot = output_snapshot(u, job, app.config.max_report_recipients)
     rendered = render_outputs(app, snapshot, missing_outputs(u, snapshot))
     return commit_outputs(u, job, app, snapshot, rendered)
 
