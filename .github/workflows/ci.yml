@@ -60,39 +60,32 @@ jobs:
           haejwo-be:api-cpu python scripts/check_cpu_dependencies.py
 
   publish:
-    name: CPU API 이미지 ECR 발행
+    name: CPU API 이미지 GHCR 발행
     needs: verify
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
       contents: read
-      id-token: write
+      packages: write
     steps:
       - name: 소스 가져오기
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           persist-credentials: false
 
-      - name: AWS 임시 자격 증명 받기
-        uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
-        with:
-          role-to-assume: arn:aws:iam::792068516191:role/haejwo-dev-github-actions-be-ecr
-          aws-region: ap-northeast-2
-          allowed-account-ids: '792068516191'
-
-      - name: ECR 로그인
-        id: ecr
-        uses: aws-actions/amazon-ecr-login@aded0d722166a37980e030aa969dda0bfe6b6947 # v2.1.7
+      - name: GHCR 로그인
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
 
       - name: CPU API 이미지 빌드·발행
         env:
-          REGISTRY: ${{ steps.ecr.outputs.registry }}
           COMMIT_SHA: ${{ github.sha }}
           RUN_ID: ${{ github.run_id }}
           RUN_ATTEMPT: ${{ github.run_attempt }}
         run: |
-          IMAGE="$REGISTRY/haejwo/be"
+          IMAGE="ghcr.io/${GITHUB_REPOSITORY,,}"
           TAG="api-${COMMIT_SHA:0:12}-${RUN_ID}-${RUN_ATTEMPT}"
 
           docker build --platform linux/amd64 \
@@ -100,6 +93,7 @@ jobs:
             --build-arg INSTALL_MODELS=0 \
             --build-arg INSTALL_OBSERVABILITY=0 \
             --label "org.opencontainers.image.revision=$COMMIT_SHA" \
+            --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
             --tag "$IMAGE:$TAG" .
 
           docker run --rm --platform linux/amd64 --network none \
