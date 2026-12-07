@@ -317,9 +317,7 @@ def success(u: UnitOfWork, j: dict, result: dict | list | str | None) -> None:
     u.bump(j["owner_id"])
 
 
-def fail_job(
-    u: UnitOfWork, j: dict, error: AppError, *, use_test_adapters: bool
-) -> tuple[dict, str, dict] | None:
+def fail_job(u: UnitOfWork, j: dict, error: AppError) -> tuple[dict, str, dict] | None:
     u.lock_users(j["owner_id"])
     row = u.one("jobs", id=j["id"], lock=True)
     if not row or row["status"] != "running" or row["lease_epoch"] != j["lease_epoch"]:
@@ -373,16 +371,14 @@ def fail_job(
         error_code=info["code"],
         error_info=info,
     )
-    if row["kind"] in {"generate_report", "check_report"} and not use_test_adapters:
+    if row["kind"] in {"generate_report", "check_report"}:
         from app.modules.workflow.ai_usage import failed_usage
 
         failed_usage(u, j["attempt_id"])
     return row, status, info
 
 
-def recover_expired_jobs(
-    u: UnitOfWork, *, use_test_adapters: bool
-) -> list[tuple[dict, str, dict]]:
+def recover_expired_jobs(u: UnitOfWork) -> list[tuple[dict, str, dict]]:
     failures = []
     # Lock the captured owners before locking their jobs. New claims are
     # processed on the next sweep instead of acquiring an unexpected owner.
@@ -434,10 +430,7 @@ def recover_expired_jobs(
                 error_code=err["code"],
                 error_info=err,
             )
-            if (
-                j["kind"] in {"generate_report", "check_report"}
-                and not use_test_adapters
-            ):
+            if j["kind"] in {"generate_report", "check_report"}:
                 from app.modules.workflow.ai_usage import failed_usage
 
                 failed_usage(u, attempt["id"])

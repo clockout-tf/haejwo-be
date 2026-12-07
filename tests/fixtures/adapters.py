@@ -1,21 +1,39 @@
 """외부 경계만 대체한다. DB/HTTP/권한/Job/PDF는 제품 코드를 실행한다."""
 
+from collections.abc import Callable
 from datetime import datetime, timezone
 
 from app.core.config import Config
 from app.core.exceptions import AppError
 from app.platform.document_extraction import PdfPlumberAdapter
 from app.platform.google_adapter import GoogleAdapter
+from app.platform.openai_report import OpenAIReportAdapter
 
 
 class TestAdapters:
-    def __init__(self, config: Config, google: GoogleAdapter | None = None) -> None:
+    def __init__(
+        self,
+        config: Config,
+        google: GoogleAdapter | None = None,
+        *,
+        llm: OpenAIReportAdapter | None = None,
+        telemetry: object | None = None,
+    ) -> None:
         assert config.app_env == "test" and config.use_test_adapters
         self.root = config.storage_dir.parent / "mailbox"
         self.google = google
+        self.llm = llm
+        self.telemetry = telemetry
         self.root.mkdir(parents=True, exist_ok=True)
         self.extractor = PdfPlumberAdapter()
         self.send_failure = None
+
+    def _call_ai(
+        self, operation: str, function: Callable[..., object], *args: object
+    ) -> object:
+        if self.telemetry is None:
+            return function(*args)
+        return self.telemetry.call("provider", operation, function, *args)
 
     def extract(self, data, name, media):
         if name.lower().endswith(".pdf"):
@@ -25,6 +43,8 @@ class TestAdapters:
         return self.extractor.extract(data, name, media)
 
     def generate(self, sources, template):
+        if self.llm is not None:
+            return self._call_ai("generate", self.llm.generate, sources, template)
         return {
             "sections": [
                 {
@@ -42,6 +62,8 @@ class TestAdapters:
         }
 
     def check(self, body, sources):
+        if self.llm is not None:
+            return self._call_ai("check", self.llm.check, body, sources)
         return []
 
     def transcribe(self, data, container, terms):

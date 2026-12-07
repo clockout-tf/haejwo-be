@@ -58,6 +58,7 @@ class Config(BaseSettings):
     review_ai_output_price_microusd_per_million: int = 0
     stt_model: str = "large-v3-turbo"
     use_test_adapters: bool = False
+    ai_adapter: Literal["auto", "openai"] = "auto"
     test_login_key: str = Field(default="", repr=False)
     test_run_id: str = ""
     cookie_secure: bool = True
@@ -69,6 +70,11 @@ class Config(BaseSettings):
         return self.api_surface.cookie_name_for(
             test_mode=self.app_env == "test", secure=self.cookie_secure
         )
+
+    @property
+    def uses_real_ai(self) -> bool:
+        """AI만 실제 OpenAI 어댑터로 실행하는지 반환한다."""
+        return self.ai_adapter == "openai" or not self.use_test_adapters
 
     @model_validator(mode="after")
     def load_google_oauth_file(self) -> Self:

@@ -30,6 +30,7 @@ from app.use_cases.input_flow import try_generation
 from app.use_cases.report_flow import start_edit
 from app.workers.engine import claim, execute
 from scripts.seed import seed
+from tests.fixtures.adapters import TestAdapters as FixtureTestAdapters
 from tests.fixtures.template_assets import s3_with_failed_reads, seed_template_assets
 
 INJECTION = (
@@ -165,11 +166,13 @@ def _runtime(
     invalid_generation_format=False,
     invalid_review_format=False,
     rate_limit_review_attempts=0,
+    mixed_adapters=False,
 ):
     config = Config(
         _env_file=None,
         app_env="test",
         use_test_adapters=True,
+        ai_adapter="openai" if mixed_adapters else "auto",
         cookie_secure=False,
         database_url=database_url,
         document_index_backend="memory",
@@ -177,17 +180,32 @@ def _runtime(
         session_secret="test-secret",
         google_client_id="fixture-client",
         origin="http://testserver",
+        openai_api_key="fixture-no-network" if mixed_adapters else "",
+        test_login_key="test-only-key" if mixed_adapters else "",
+        test_run_id="haejwo-e2e-123456789012" if mixed_adapters else "",
     )
     runtime = Runtime(config)
-    # Worker 예산 경로는 실제 설정으로 실행하고 외부 LLM 요청만 로컬 대역으로 바꾼다.
-    config.use_test_adapters = False
-    config.openai_api_key = "fixture-no-network"
     config.ai_context_limit = 100_000
     config.review_ai_context_limit = review_context
     config.ai_input_price_microusd_per_million = 1_000
     config.ai_output_price_microusd_per_million = output_price
     config.review_ai_input_price_microusd_per_million = 1_000
     config.review_ai_output_price_microusd_per_million = review_output_price
+    if mixed_adapters:
+        assert isinstance(runtime.adapters, FixtureTestAdapters)
+        runtime.adapters.llm = FakeOpenAIReportAdapter(
+            config,
+            unknown_generation_usage=unknown_usage,
+            invalid_generation_reference=invalid_generation_reference,
+            invalid_generation_format=invalid_generation_format,
+            invalid_review_format=invalid_review_format,
+            rate_limit_review_attempts=rate_limit_review_attempts,
+        )
+        return runtime
+
+    # Worker 예산 경로는 실제 설정으로 실행하고 외부 LLM 요청만 로컬 대역으로 바꾼다.
+    config.use_test_adapters = False
+    config.openai_api_key = "fixture-no-network"
     runtime.adapters = FakeAIAdapters(
         config,
         unknown_generation_usage=unknown_usage,
@@ -297,6 +315,61 @@ def ai_case(postgres_database_url, tmp_path):
     finally:
         runtime.telemetry.shutdown()
         runtime.engine.dispose()
+
+
+@pytest.fixture
+def mixed_ai_case(postgres_database_url, tmp_path):
+    runtime = _runtime(
+        tmp_path, postgres_database_url, mixed_adapters=True, unknown_usage=False
+    )
+    metadata.create_all(runtime.engine)
+    try:
+        yield runtime, _prepared_run(runtime)
+    finally:
+        runtime.telemetry.shutdown()
+        runtime.engine.dispose()
+
+
+def test_테스트_로그인과_생성_검수_및_AI_비용기록을_혼합어댑터로_검증한다(
+    mixed_ai_case,
+):
+    runtime, (run_id, _) = mixed_ai_case
+    assert runtime.config.use_test_adapters
+    assert runtime.config.uses_real_ai
+    assert isinstance(runtime.adapters, FixtureTestAdapters)
+    client = TestClient(create_app(runtime.config))
+    client.app.state.runtime = runtime
+    try:
+        login = client.post(
+            "/test/session",
+            params={"email": "author@example.test"},
+            headers={"X-Test-Key": "test-only-key"},
+        )
+        assert login.status_code == 200
+        assert runtime.adapters.collect({}, "test-folder", "test-document")[0]
+    finally:
+        client.close()
+
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        generation_id = u.one("jobs", run_id=run_id, kind="generate_report")["id"]
+    assert execute(runtime, generation_id) is True
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        revision = u.one("report_revisions", run_id=run_id)
+        check_id = u.one("jobs", target_id=revision["id"], kind="check_report")["id"]
+        generation_attempt = u.one("job_attempts", job_id=generation_id)
+        assert generation_attempt["usage_state"] == "confirmed"
+        assert generation_attempt["reserved_cost_microusd"] > 0
+        assert generation_attempt["actual_cost_microusd"] is not None
+
+    assert execute(runtime, check_id) is True
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        check_attempt = u.one("job_attempts", job_id=check_id)
+        assert check_attempt["usage_state"] == "confirmed"
+        assert check_attempt["reserved_cost_microusd"] > 0
+        assert check_attempt["actual_cost_microusd"] is not None
 
 
 @pytest.mark.parametrize(
@@ -739,7 +812,6 @@ def test_실행권_잠금_대기_후_시각으로_생성하고_검수를_진행�
                 u,
                 old_claim,
                 AppError("RESULT_UNKNOWN", 409, external_result="unknown"),
-                use_test_adapters=False,
             )
             end_run(u, owner_id, {}, {"run_id": old_run_id}, {}, runtime)
             unknown_since = u.get("jobs", old_job_id)["unknown_since"]

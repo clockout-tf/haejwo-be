@@ -98,11 +98,13 @@ def record_usage(
 
 def failed_usage(u: UnitOfWork, attempt_id: str) -> None:
     attempt = u.get("job_attempts", attempt_id)
+    # A reservation records that this attempt selected the real AI adapter.
+    # Runtime configuration may have changed since a worker claimed the job.
+    if attempt["usage_state"] is None:
+        return
     if attempt["usage_state"] == "reserved":
         u.change(
             "job_attempts",
             {"id": attempt_id},
             usage_state="unknown" if attempt["effect_started_at"] else "not_started",
         )
-    elif attempt["usage_state"] is None and not attempt["effect_started_at"]:
-        u.change("job_attempts", {"id": attempt_id}, usage_state="not_started")

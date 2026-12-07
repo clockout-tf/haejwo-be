@@ -810,7 +810,7 @@ def generate_job(
             "model": prepared["snapshot"]["generation_model"],
             "review_model": prepared["snapshot"]["review_model"],
             "prompt_version": prepared["snapshot"]["prompt_version"],
-            "test_adapter": app.config.use_test_adapters,
+            "test_adapter": not app.config.uses_real_ai,
         },
     )
     report_generated(u, r["id"])
@@ -861,7 +861,7 @@ def check_job(u: UnitOfWork, job: dict, app: Runtime, findings: list[dict]) -> s
         findings=findings,
         model_meta={
             "model": app.config.review_model,
-            "test_adapter": app.config.use_test_adapters,
+            "test_adapter": not app.config.uses_real_ai,
         },
         job_id=job["id"],
     )
