@@ -25,7 +25,8 @@ class PdfPlumberAdapter:
         }.get(suffix)
         if expected_media is None:
             raise AppError("UNSUPPORTED_FORMAT", 422, stage="extraction")
-        if media not in {expected_media, "application/octet-stream"}:
+        declared_media = media.split(";", 1)[0].strip().casefold()
+        if declared_media not in {expected_media, "application/octet-stream"}:
             raise AppError("EXTRACTION_FAILED", 422, stage="extraction")
         try:
             if suffix == ".txt":

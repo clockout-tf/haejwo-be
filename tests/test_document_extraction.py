@@ -181,6 +181,23 @@ def test_adapter_위장내용과_mime_확장자불일치를거부한다() -> Non
         assert error.value.info["code"] == "EXTRACTION_FAILED"
 
 
+def test_adapter는_mime_대소문자와_매개변수를정규화한다() -> None:
+    adapter = PdfPlumberAdapter()
+    cases = (
+        (_grid_pdf_bytes(), "report.pdf", " APPLICATION/PDF ; charset=binary"),
+        (
+            _docx_bytes(),
+            "report.docx",
+            "APPLICATION/VND.OPENXMLFORMATS-OFFICEDOCUMENT.WORDPROCESSINGML.DOCUMENT; charset=binary",
+        ),
+        (b"valid\ntext", "report.txt", "TEXT/PLAIN; charset=UTF-8"),
+    )
+
+    for data, name, media in cases:
+        result = adapter.extract(data, name, media)
+        assert result.text
+
+
 def test_pdf_adapter_페이지전용모드는_시그니처를검사한뒤_페이지추출한다() -> None:
     result = PdfPlumberAdapter().extract(
         _grid_pdf_bytes(), "report.pdf", "application/pdf", page_only=True
