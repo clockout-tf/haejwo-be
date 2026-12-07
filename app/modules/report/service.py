@@ -1131,6 +1131,10 @@ def save_draft(u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime) -
         "REVISION_CONFLICT",
     )
     validate_body(b["draft"]["body"], v["source_refs"])
+    validate_recipients(
+        b["draft"]["delivery_config"]["recipients"],
+        app.config.max_report_recipients,
+    )
     dirty = digest(b["draft"]) != digest(
         {
             "title": v["title"],
@@ -1172,6 +1176,9 @@ def commit_edit(
     run = run_by_id(u, row["run_id"])
     require(active_slot_for_run(u, a, run["id"]))
     draft = row["draft_body"]
+    validate_recipients(
+        draft["delivery_config"]["recipients"], app.config.max_report_recipients
+    )
     new = new_revision(
         u,
         rep,
@@ -1452,6 +1459,9 @@ def prepare_outputs(
         and u.get("reports", v["report_id"])["latest_revision_id"] == v["id"],
         "REVISION_CONFLICT",
     )
+    validate_recipients(
+        v["delivery_config"]["recipients"], app.config.max_report_recipients
+    )
     j = register_job(
         u, "prepare_pdf", v["id"], a, workflow_id=v["workflow_id"], run_id=v["run_id"]
     )
@@ -1512,10 +1522,11 @@ def project_output(
     return {"sections": sections, "followups": followups}
 
 
-def output_snapshot(u: UnitOfWork, job: dict) -> dict:
+def output_snapshot(u: UnitOfWork, job: dict, max_recipients: int) -> dict:
     revision = u.get("report_revisions", job["target_id"])
-    author = user_by_id(u, revision["owner_id"])["display_name"]
     config = revision["delivery_config"]
+    validate_recipients(config["recipients"], max_recipients)
+    author = user_by_id(u, revision["owner_id"])["display_name"]
     projections = [("full", project_output(u, revision["body"]))]
     projections += [
         (audience(rec), project_output(u, revision["body"], rec))
@@ -1616,7 +1627,7 @@ def commit_outputs(
     rendered: dict[str, tuple[bytes, PreparedObject]],
 ) -> str:
     require(
-        output_snapshot(u, job) == snapshot,
+        output_snapshot(u, job, app.config.max_report_recipients) == snapshot,
         "INVALID_STATE",
         409,
         "출력 조건이 변경되었습니다.",
@@ -1650,7 +1661,7 @@ def commit_outputs(
 
 
 def prepare_job(u: UnitOfWork, job: dict, app: Runtime) -> str:
-    snapshot = output_snapshot(u, job)
+    snapshot = output_snapshot(u, job, app.config.max_report_recipients)
     rendered = render_outputs(app, snapshot, missing_outputs(u, snapshot))
     return commit_outputs(u, job, app, snapshot, rendered)
 
