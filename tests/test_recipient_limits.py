@@ -9,6 +9,7 @@ from app.core.exceptions import AppError
 from app.modules.report import service as report_service
 from app.modules.report import validate_recipients
 from app.modules.review.service import check_config
+from app.modules.settings import service as settings_service
 
 
 def _recipients(count: int) -> list[dict[str, object]]:
@@ -98,6 +99,90 @@ def test_초과수신자는_PDF_Job을_등록하지_않는다(monkeypatch):
         )
     assert error.value.info["code"] == "VALIDATION_ERROR"
     assert registered == []
+
+
+def test_정기보고_초과수신자는_최초검수성공을유지하고_자동출력을등록하지않는다(
+    monkeypatch,
+):
+    run = {
+        "id": "run-id",
+        "status": "checking",
+        "workflow_id": "workflow-id",
+        "owner_id": "owner-id",
+        "settings_snapshot": {"reviewer_id": "reviewer-id"},
+    }
+    revision = {
+        "id": "revision-id",
+        "body": {"sections": []},
+        "source_refs": [],
+        "delivery_config": {"recipients": _recipients(51)},
+    }
+    check_rows = []
+    registered = []
+    monkeypatch.setattr(report_service, "run_by_id", lambda *_args: run)
+    monkeypatch.setattr(
+        report_service,
+        "workflow_by_id",
+        lambda *_args: {"id": "workflow-id", "occurrence_id": "occurrence-id"},
+    )
+    monkeypatch.setattr(report_service, "resume_editing", lambda *_args: None)
+    monkeypatch.setattr(
+        report_service,
+        "register_job",
+        lambda *args, **kwargs: registered.append((args, kwargs)),
+    )
+
+    class UnitOfWork:
+        def get(self, _table, _identifier):
+            return revision
+
+        def add(self, _table, **values):
+            row = {"id": "check-id", **values}
+            check_rows.append(row)
+            return row
+
+    check_id = report_service.check_job(
+        UnitOfWork(),
+        {
+            "target_id": "revision-id",
+            "run_id": "run-id",
+            "input_ref": {},
+            "id": "review-job-id",
+            "ai_adapter_selected": True,
+        },
+        SimpleNamespace(config=Config(_env_file=None, max_report_recipients=50)),
+        [],
+    )
+
+    assert check_id == "check-id"
+    assert check_rows[0]["status"] == "succeeded"
+    assert check_rows[0]["kind"] == "initial"
+    assert registered == []
+
+
+def test_설정저장은_실제수신자상한을적용한다(monkeypatch):
+    owner_id = "owner-id"
+    settings_row = {"settings_version": 1}
+    monkeypatch.setattr(
+        settings_service, "get_settings", lambda *_args: {"saved": True}
+    )
+
+    class UnitOfWork:
+        def one(self, _table, **_kwargs):
+            return settings_row
+
+        def change(self, _table, _where, **values):
+            settings_row.update(values)
+
+    app = SimpleNamespace(config=Config(_env_file=None, max_report_recipients=2))
+    payload = {
+        "expected_settings_version": 1,
+        "defaults": {"recipients": _recipients(3)},
+    }
+    with pytest.raises(AppError) as error:
+        settings_service.update_settings(UnitOfWork(), owner_id, payload, {}, {}, app)
+    assert error.value.info["code"] == "VALIDATION_ERROR"
+    assert settings_row["settings_version"] == 1
 
 
 def test_출력스냅샷은_PDF_렌더링전에_수신자수를_검증한다(monkeypatch):

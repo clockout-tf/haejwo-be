@@ -890,6 +890,15 @@ def check_job(u: UnitOfWork, job: dict, app: Runtime, findings: list[dict]) -> s
             and r["settings_snapshot"].get("reviewer_id")
             and v["delivery_config"]["recipients"]
         ):
+            try:
+                validate_recipients(
+                    v["delivery_config"]["recipients"],
+                    app.config.max_report_recipients,
+                )
+            except AppError as error:
+                if error.info.get("code") != "VALIDATION_ERROR":
+                    raise
+                return row["id"]
             register_job(
                 u,
                 "prepare_pdf",

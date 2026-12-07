@@ -269,6 +269,11 @@ def update_settings(
     if "timezone" in values:
         tz(values["timezone"])
     if defaults := values.get("defaults"):
+        from app.modules.report import validate_recipients
+
+        validate_recipients(
+            defaults.get("recipients", []), app.config.max_report_recipients
+        )
         template_id = defaults.get("template_id")
         require(
             not template_id or template_if_enabled(u, template_id, a) is not None,
