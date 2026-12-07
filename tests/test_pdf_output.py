@@ -1,17 +1,20 @@
 from datetime import datetime, timezone
 from email import policy
 from email.parser import BytesParser
+from email.utils import getaddresses
 from hashlib import sha256
 from io import BytesIO
 from types import SimpleNamespace
 from uuid import uuid4
 
+import pytest
 import sqlalchemy as sa
 from pypdf import PdfReader
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.units import mm
 from reportlab.pdfbase import pdfmetrics
 
+from app.core.exceptions import AppError
 from app.modules.delivery import service as delivery
 from app.modules.delivery.service import render_send
 from app.modules.report import service as report
@@ -289,6 +292,7 @@ def test_postgresql_검토_승인_pdf는_전달_시_같은_바이트를_사용�
             "email": "second-recipient@example.test",
             "recipient_role": "recipient",
             "required_recipient": True,
+            "address_kind": "cc",
             "visible_section_ids": ["public-section", "recipient-b-private"],
         }
         recipient["visible_section_ids"] = [
@@ -372,6 +376,27 @@ def test_postgresql_검토_승인_pdf는_전달_시_같은_바이트를_사용�
         full_pdf = delivery.read_snapshot(storage, full_files[0][2])
         messages = u.rows("delivery_messages", approval_id=approval["id"])
         sent = {}
+        tampered_message = messages[0]
+        tampered_job = u.one(
+            "jobs", kind="send_message", target_id=tampered_message["id"]
+        )
+        tampered_recipient = u.one(
+            "delivery_recipients", message_id=tampered_message["id"]
+        )
+        original_email = tampered_recipient["email"]
+        u.change(
+            "delivery_recipients",
+            {"id": tampered_recipient["id"]},
+            email="attacker@example.net",
+        )
+        with pytest.raises(AppError) as error:
+            delivery.send_snapshot(u, tampered_job)
+        assert error.value.info["code"] == "APPROVAL_OUTPUT_MISMATCH"
+        u.change(
+            "delivery_recipients",
+            {"id": tampered_recipient["id"]},
+            email=original_email,
+        )
         for message in messages:
             job = u.one("jobs", kind="send_message", target_id=message["id"])
             snapshot = delivery.send_snapshot(u, job)
@@ -530,13 +555,35 @@ def test_postgresql_검토_승인_pdf는_전달_시_같은_바이트를_사용�
             approved["frozen_sha256"],
             approved["frozen_size"],
         )
-        assert email["To"] in {
-            "recipient@example.test",
-            "second-recipient@example.test",
-        }
+        approved_recipients = [
+            recipient
+            for recipient in approval["snapshot"]["delivery_config"]["recipients"]
+            if report.audience(recipient) == key
+        ]
+        for address_kind, header in (("to", "To"), ("cc", "Cc")):
+            actual_addresses = sorted(
+                address
+                for _, address in getaddresses(
+                    [str(value) for value in email.get_all(header, [])]
+                )
+            )
+            approved_addresses = sorted(
+                recipient["email"]
+                for recipient in approved_recipients
+                if recipient["address_kind"] == address_kind
+            )
+            assert actual_addresses == approved_addresses
+        delivered_addresses = [
+            address
+            for header in ("To", "Cc")
+            for _, address in getaddresses(
+                [str(value) for value in email.get_all(header, [])]
+            )
+        ]
+        assert len(delivered_addresses) == 1
         assert "작성자: 김 보고서 작성자" in text
         assert "검토 후 고정된 한글 PDF입니다." in text
-        if email["To"] == "recipient@example.test":
+        if delivered_addresses[0] == "recipient@example.test":
             assert "RECIPIENT_A_PRIVATE_CONTENT" in text
             assert "RECIPIENT_B_PRIVATE_CONTENT" not in text
         else:

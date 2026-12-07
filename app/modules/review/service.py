@@ -27,6 +27,7 @@ from app.modules.report import (
     revisions_for_owner,
     revisions_for_report,
     validate_followup_keys,
+    validate_recipients,
 )
 from app.modules.settings import template_by_id
 from app.modules.workflow import (
@@ -275,6 +276,7 @@ def check_config(
     config = v["delivery_config"]
     recipients = config["recipients"]
     require(bool(recipients), "REQUIRED_FIELDS_UNCONFIRMED", 422)
+    validate_recipients(recipients)
     require(
         len({r["email"].lower() for r in recipients}) == len(recipients),
         "VALIDATION_ERROR",

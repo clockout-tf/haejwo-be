@@ -71,6 +71,7 @@ from app.modules.report.service import (
     start_edit,
     validate_body,
     validate_followup_keys,
+    validate_recipients,
     waiting_edit_for_run,
     workflow_id_for_edit_owner,
 )
@@ -148,4 +149,5 @@ __all__ = [
     "require_confirmed_template_fields",
     "validate_followup_keys",
     "validate_body",
+    "validate_recipients",
 ]
