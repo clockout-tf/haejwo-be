@@ -295,6 +295,17 @@ def send_snapshot(u: UnitOfWork, job: Row) -> Row:
     # A deleted approval_file row is not permission to omit an attachment.
     from app.modules.report import audience
 
+    approved_recipients = [
+        recipient
+        for recipient in approval["snapshot"]["delivery_config"]["recipients"]
+        if audience(recipient) == message["audience_key"]
+    ]
+    require(
+        sorted((r["address_kind"], r["email"]) for r in approved_recipients)
+        == sorted((r["address_kind"], r["email"]) for r in recipients),
+        "APPROVAL_OUTPUT_MISMATCH",
+    )
+
     expected = {
         ref_id
         for rec in approval["snapshot"]["delivery_config"]["recipients"]
@@ -322,14 +333,16 @@ def send_snapshot(u: UnitOfWork, job: Row) -> Row:
 
 
 def render_send(storage: ObjectStorage, snapshot: Row) -> bytes:
+    from app.modules.report import validate_recipients
+
+    recipients = snapshot["recipients"]
+    validate_recipients(recipients, limit=len(recipients))
     email = EmailMessage()
     email["From"] = snapshot["sender_email"]
     email["Subject"] = "승인 보고서"
     email["Message-ID"] = f"<{snapshot['message_id']}@haejwo.local>"
     for kind in ("to", "cc"):
-        addresses = [
-            r["email"] for r in snapshot["recipients"] if r["address_kind"] == kind
-        ]
+        addresses = [r["email"] for r in recipients if r["address_kind"] == kind]
         if addresses:
             email[kind] = ", ".join(addresses)
     email.set_content("승인된 보고서를 첨부합니다.")

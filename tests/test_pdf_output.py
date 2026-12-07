@@ -6,12 +6,14 @@ from io import BytesIO
 from types import SimpleNamespace
 from uuid import uuid4
 
+import pytest
 import sqlalchemy as sa
 from pypdf import PdfReader
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.units import mm
 from reportlab.pdfbase import pdfmetrics
 
+from app.core.exceptions import AppError
 from app.modules.delivery import service as delivery
 from app.modules.delivery.service import render_send
 from app.modules.report import service as report
@@ -372,6 +374,27 @@ def test_postgresql_검토_승인_pdf는_전달_시_같은_바이트를_사용�
         full_pdf = delivery.read_snapshot(storage, full_files[0][2])
         messages = u.rows("delivery_messages", approval_id=approval["id"])
         sent = {}
+        tampered_message = messages[0]
+        tampered_job = u.one(
+            "jobs", kind="send_message", target_id=tampered_message["id"]
+        )
+        tampered_recipient = u.one(
+            "delivery_recipients", message_id=tampered_message["id"]
+        )
+        original_email = tampered_recipient["email"]
+        u.change(
+            "delivery_recipients",
+            {"id": tampered_recipient["id"]},
+            email="attacker@example.net",
+        )
+        with pytest.raises(AppError) as error:
+            delivery.send_snapshot(u, tampered_job)
+        assert error.value.info["code"] == "APPROVAL_OUTPUT_MISMATCH"
+        u.change(
+            "delivery_recipients",
+            {"id": tampered_recipient["id"]},
+            email=original_email,
+        )
         for message in messages:
             job = u.one("jobs", kind="send_message", target_id=message["id"])
             snapshot = delivery.send_snapshot(u, job)

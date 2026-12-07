@@ -705,6 +705,20 @@ def validate_body(body: dict, refs: list[dict]) -> None:
         )
 
 
+def validate_recipients(recipients: list[dict], limit: int) -> None:
+    require(type(limit) is int and limit >= 0, "VALIDATION_ERROR", 422)
+    schema = {
+        "type": "array",
+        "maxItems": limit,
+        "items": {
+            "type": "object",
+            "required": ["email"],
+            "properties": {"email": SCHEMAS["RecipientInput"]["properties"]["email"]},
+        },
+    }
+    validate(schema, recipients)
+
+
 def new_revision(
     u: UnitOfWork,
     rep: dict,

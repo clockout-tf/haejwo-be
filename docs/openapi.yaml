@@ -11707,6 +11707,8 @@ components:
         email:
           type: string
           format: email
+          maxLength: 254
+          pattern: '^[A-Za-z0-9_%+-]+(?:\.[A-Za-z0-9_%+-]+)*@[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)*$'
           description: 이메일
         address_kind:
           type: string
