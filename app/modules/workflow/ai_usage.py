@@ -44,7 +44,7 @@ def reserve(
                 "AI_COST_LIMIT",
             )
             spent += old["actual_cost_microusd"]
-        elif old["usage_state"] in {"reserved", "unknown"}:
+        elif old["usage_state"] in {"reserved", "unknown"} or old["effect_started_at"]:
             require(
                 old["reserved_cost_microusd"] is not None,
                 "AI_PROVIDER_CONFIG_UNAVAILABLE",

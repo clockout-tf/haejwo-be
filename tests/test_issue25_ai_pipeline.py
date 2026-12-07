@@ -1713,7 +1713,7 @@ def test_postgresql_막힌_최초검수를_부분재검수_재시도가_해제�
         runtime.engine.dispose()
 
 
-def test_postgresql_unknown_비용을_포함해_동일_검수_job_재시도_한도를_계산한다(
+def test_postgresql_legacy_effect_started_비용을_포함해_동일_검수_job_재시도_한도를_계산한다(
     postgres_database_url, tmp_path
 ):
     runtime = _runtime(
@@ -1748,6 +1748,13 @@ def test_postgresql_unknown_비용을_포함해_동일_검수_job_재시도_한�
                 assert job["status"] == ("retry_wait" if attempt_no < 3 else "failed")
                 assert attempt["usage_state"] == "unknown"
                 assert attempt["reserved_cost_microusd"] > 0
+                if attempt_no == 1:
+                    # 과거 기록은 usage_state가 없어도 호출 시작 시각이 비용을 보호한다.
+                    u.change(
+                        "job_attempts",
+                        {"id": attempt["id"]},
+                        usage_state=None,
+                    )
                 if attempt_no < 3:
                     u.change("jobs", {"id": check_job_id}, next_attempt_at=u.timestamp)
 
@@ -1777,7 +1784,10 @@ def test_postgresql_unknown_비용을_포함해_동일_검수_job_재시도_한�
             attempts.sort(
                 key=lambda attempt: (attempt["recovery_round"], attempt["attempt_no"])
             )
-            assert all(attempt["usage_state"] == "unknown" for attempt in attempts[:3])
+            assert attempts[0]["usage_state"] is None
+            assert attempts[0]["effect_started_at"] is not None
+            assert attempts[0]["reserved_cost_microusd"] > 0
+            assert all(attempt["usage_state"] == "unknown" for attempt in attempts[1:3])
             assert attempts[3]["usage_state"] == "not_started"
             assert attempts[3]["reserved_cost_microusd"] is None
     finally:
@@ -2353,9 +2363,23 @@ def test_worker는_실행권_획득시_선택한_ai를_런타임_변경후에도
     with runtime.engine.begin() as connection:
         u = UnitOfWork(connection)
         attempt = u.one("job_attempts", job_id=generation["id"])
+        revision = u.one("report_revisions", run_id=run_id)
+        check_job = u.one("jobs", run_id=run_id, kind="check_report")
         assert attempt["usage_state"] == "confirmed"
         assert attempt["effect_started_at"] is not None
         assert u.get("jobs", generation["id"])["status"] == "succeeded"
+        assert revision is not None
+        assert revision["model_meta"]["test_adapter"] is False
+        assert check_job is not None
+
+    # 검수 Job도 실행권을 획득할 때 실제 AI 선택을 고정한다.
+    runtime.config.use_test_adapters = False
+    assert execute(runtime, check_job["id"]) is True
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        check = u.one("report_checks", job_id=check_job["id"])
+        assert check is not None
+        assert check["model_meta"]["test_adapter"] is False
 
 
 def test_테스트_어댑터_시도에는_실제_ai_사용량_상태를_기록하지_않는다(
@@ -2386,8 +2410,20 @@ def test_테스트_어댑터_시도에는_실제_ai_사용량_상태를_기록�
         with runtime.engine.begin() as connection:
             u = UnitOfWork(connection)
             attempt = u.one("job_attempts", job_id=generation["id"])
+            revision = u.one("report_revisions", run_id=run_id)
+            check_job = u.one("jobs", run_id=run_id, kind="check_report")
             assert attempt["usage_state"] is None
             assert attempt["effect_started_at"] is None
+            assert revision is not None
+            assert revision["model_meta"]["test_adapter"] is True
+            assert check_job is not None
+
+        assert execute(runtime, check_job["id"]) is True
+        with runtime.engine.begin() as connection:
+            u = UnitOfWork(connection)
+            check = u.one("report_checks", job_id=check_job["id"])
+            assert check is not None
+            assert check["model_meta"]["test_adapter"] is True
     finally:
         runtime.telemetry.shutdown()
         runtime.engine.dispose()
