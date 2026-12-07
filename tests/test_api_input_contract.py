@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 from app.main import create_app
 from app.modules.auth.service import csrf, issue_session
 from app.platform.database.store import UnitOfWork
+from app.workers.engine import execute as execute_job
 from tests.api_contract_checks import assert_error, assert_success
 from tests.test_report_edit_conflicts import _runtime
 
@@ -175,3 +176,131 @@ def test_직접_자료_선택과_파일_연결_후_제외하면_생성을_시작
                 409,
                 "INVALID_STATE",
             )
+
+
+def test_파일명제어문자와_위장파일을_거부하고_한글파일은_처리한다(
+    input_case, postgres_database_url, tmp_path
+):
+    case = input_case
+    runtime = _runtime(tmp_path / "runtime", postgres_database_url)
+    runtime.storage = case["storage"]
+    app = create_app(runtime.config)
+    app.state.runtime = runtime
+    with case["engine"].begin() as connection:
+        owner = issue_session(UnitOfWork(connection), case["ids"]["author"])
+
+    def headers():
+        return {
+            "Origin": runtime.config.origin,
+            "X-CSRF-Token": csrf(runtime.config.session_secret, owner),
+            "Idempotency-Key": str(uuid4()),
+        }
+
+    run_id = case["run"]["id"]
+    with TestClient(app, raise_server_exceptions=False) as client:
+        client.cookies.set("haejwo_session", owner)
+        for filename in ("자료\x00.txt", "자료\r\n.txt"):
+            assert_error(
+                client.post(
+                    f"/api/v1/runs/{run_id}/inputs",
+                    json={"source_kind": "direct", "client_filename": filename},
+                    headers=headers(),
+                ),
+                422,
+                "VALIDATION_ERROR",
+            )
+            assert_error(
+                client.post(
+                    "/api/v1/uploads",
+                    json={
+                        "purpose": "input",
+                        "filename": filename,
+                        "media_type": "text/plain",
+                        "size_bytes": 1,
+                        "sha256": sha256(b"x").hexdigest(),
+                        "run_id": run_id,
+                    },
+                    headers=headers(),
+                ),
+                422,
+                "VALIDATION_ERROR",
+            )
+
+        def upload_and_process(filename, media_type, content):
+            selected = assert_success(
+                "/runs/{run_id}/inputs",
+                "post",
+                client.post(
+                    f"/api/v1/runs/{run_id}/inputs",
+                    json={"source_kind": "direct", "client_filename": filename},
+                    headers=headers(),
+                ),
+                201,
+            )
+            reserved = assert_success(
+                "/uploads",
+                "post",
+                client.post(
+                    "/api/v1/uploads",
+                    json={
+                        "purpose": "input",
+                        "filename": filename,
+                        "media_type": media_type,
+                        "size_bytes": len(content),
+                        "sha256": sha256(content).hexdigest(),
+                        "run_id": run_id,
+                        "input_id": selected["id"],
+                    },
+                    headers=headers(),
+                ),
+                201,
+            )
+            assert_success(
+                "/uploads/{upload_id}/content",
+                "put",
+                client.put(
+                    f"/api/v1/uploads/{reserved['id']}/content",
+                    content=content,
+                    headers={
+                        **headers(),
+                        "Content-Type": "application/octet-stream",
+                    },
+                ),
+            )
+            attached = assert_success(
+                "/inputs/{input_id}/upload",
+                "post",
+                client.post(
+                    f"/api/v1/inputs/{selected['id']}/upload",
+                    json={"upload_id": reserved["id"]},
+                    headers=headers(),
+                ),
+                202,
+            )
+            with case["engine"].begin() as connection:
+                job = UnitOfWork(connection).one(
+                    "jobs", kind="extract_document", target_id=selected["id"]
+                )
+            return selected, attached, job
+
+        disguised, _, disguised_job = upload_and_process(
+            "위장.pdf", "application/pdf", b"not a PDF document"
+        )
+        assert not execute_job(runtime, disguised_job["id"])
+        with case["engine"].begin() as connection:
+            failed = UnitOfWork(connection).get("input_items", disguised["id"])
+            assert failed["status"] == "failed"
+            assert failed["error_code"] == "EXTRACTION_FAILED"
+
+        valid, attached, valid_job = upload_and_process(
+            "회의 자료.txt", "text/plain", "정상 한글 문서".encode()
+        )
+        assert attached["status"] == "acquiring"
+        assert execute_job(runtime, valid_job["id"])
+        with case["engine"].begin() as connection:
+            extracted = UnitOfWork(connection).get("input_items", valid["id"])
+            assert extracted["status"] == "valid"
+            version = UnitOfWork(connection).get(
+                "document_versions", extracted["document_version_id"]
+            )
+            assert version["extracted_text"] == "정상 한글 문서"

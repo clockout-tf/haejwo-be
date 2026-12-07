@@ -41,11 +41,7 @@ class TestAdapters:
         return self.telemetry.call("provider", operation, function, *args, **kwargs)
 
     def extract(self, data, name, media):
-        if name.lower().endswith(".pdf"):
-            from app.modules.document.extraction import pdf_page_extract
-
-            return pdf_page_extract(data)
-        return self.extractor.extract(data, name, media)
+        return self.extractor.extract(data, name, media, page_only=True)
 
     def generate(
         self,
