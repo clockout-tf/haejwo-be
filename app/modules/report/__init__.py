@@ -72,6 +72,7 @@ from app.modules.report.service import (
     start_edit,
     validate_body,
     validate_followup_keys,
+    validate_recipients,
     waiting_edit_for_run,
     workflow_id_for_edit_owner,
 )

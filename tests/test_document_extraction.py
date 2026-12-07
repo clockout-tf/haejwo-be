@@ -3,6 +3,7 @@
 import base64
 from io import BytesIO
 from types import SimpleNamespace
+from zipfile import ZipFile
 
 import pytest
 from docx import Document
@@ -12,6 +13,7 @@ from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.pdfgen.canvas import Canvas
 
+from app.core.contracts import SCHEMAS, validate
 from app.core.exceptions import AppError
 from app.modules.document.extraction import (
     _pdf_table_blocks,
@@ -134,6 +136,80 @@ def test_txt_문단순서와문자및원문위치를보존한다() -> None:
         {"locator": "paragraph:1", "text": "첫 줄 2026년 #1"},
         {"locator": "paragraph:2", "text": "둘째 줄: 완료!"},
     ]
+
+
+def test_txt_줄바꿈과탭은허용하고_바이너리제어문자는거부한다() -> None:
+    assert txt_extract(b"one\r\ntwo\tthree").text == "one\r\ntwo\tthree"
+    for data in (b"a\x00b", b"a\x01b", b"a\x7fb", b"a\xc2\x85b"):
+        with pytest.raises(AppError) as error:
+            txt_extract(data)
+        assert error.value.info["code"] == "EXTRACTION_FAILED"
+
+
+@pytest.mark.parametrize(
+    "schema_name,field",
+    [("InputSelection", "client_filename"), ("UploadInput", "filename")],
+)
+def test_파일명은_제어문자를거부하고_한글파일명을허용한다(schema_name, field):
+    schema = SCHEMAS[schema_name]["properties"][field]
+    validate(schema, "보고서 (최종).pdf")
+    for name in ("a.txt\x00.pdf", "a.txt\r\nBcc:evil"):
+        with pytest.raises(AppError) as error:
+            validate(schema, name)
+        assert error.value.info["code"] == "VALIDATION_ERROR"
+
+
+def test_adapter_위장내용과_mime_확장자불일치를거부한다() -> None:
+    zip_data = BytesIO()
+    with ZipFile(zip_data, "w") as archive:
+        archive.writestr("not-a-docx.txt", "plain text")
+    adapter = PdfPlumberAdapter()
+    cases = (
+        (b"\x7fELF" + b"\x00" * 16, "report.txt", "text/plain"),
+        (b"<!doctype html><html>", "report.pdf", "application/pdf"),
+        (b"MZ" + b"\x00" * 16, "report.pdf", "application/pdf"),
+        (
+            zip_data.getvalue(),
+            "report.docx",
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        ),
+        (_grid_pdf_bytes(), "report.pdf", "text/plain"),
+    )
+    for data, name, media in cases:
+        with pytest.raises(AppError) as error:
+            adapter.extract(data, name, media)
+        assert error.value.info["code"] == "EXTRACTION_FAILED"
+
+
+def test_adapter는_mime_대소문자와_매개변수를정규화한다() -> None:
+    adapter = PdfPlumberAdapter()
+    cases = (
+        (_grid_pdf_bytes(), "report.pdf", " APPLICATION/PDF ; charset=binary"),
+        (
+            _docx_bytes(),
+            "report.docx",
+            "APPLICATION/VND.OPENXMLFORMATS-OFFICEDOCUMENT.WORDPROCESSINGML.DOCUMENT; charset=binary",
+        ),
+        (b"valid\ntext", "report.txt", "TEXT/PLAIN; charset=UTF-8"),
+    )
+
+    for data, name, media in cases:
+        result = adapter.extract(data, name, media)
+        assert result.text
+
+
+def test_pdf_adapter_페이지전용모드는_시그니처를검사한뒤_페이지추출한다() -> None:
+    result = PdfPlumberAdapter().extract(
+        _grid_pdf_bytes(), "report.pdf", "application/pdf", page_only=True
+    )
+    assert result.blocks[0]["kind"] == "page"
+
+
+def test_adapter는_octet_stream_mime_호환을유지한다() -> None:
+    result = PdfPlumberAdapter().extract(
+        b"valid\ntext", "report.txt", "application/octet-stream"
+    )
+    assert result.text == "valid\ntext"
 
 
 def test_docx_문단표좌표와병합셀을보존한다() -> None:

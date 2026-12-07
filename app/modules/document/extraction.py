@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from io import BytesIO
 from statistics import median
 
-from app.core.exceptions import require
+from app.core.exceptions import AppError, require
 
 Row = dict[str, object]
 PDF_LINE_TOLERANCE = 2.5
@@ -41,6 +41,11 @@ def from_blocks(
 
 def txt_extract(data: bytes) -> ExtractedDocument:
     text = data.decode("utf-8-sig")
+    if any(
+        (ord(char) < 32 and char not in "\r\n\t") or 0x7F <= ord(char) <= 0x9F
+        for char in text
+    ):
+        raise AppError("EXTRACTION_FAILED", 422, stage="extraction")
     # Preserve punctuation, whitespace and empty lines in the extracted text.
     blocks = [
         {"kind": "paragraph", "locator": f"paragraph:{i}", "paragraph": i, "text": line}

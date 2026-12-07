@@ -12779,6 +12779,7 @@ components:
           description: 사용자가 제공한 파일명
           minLength: 1
           maxLength: 255
+          pattern: '^[^\x00-\x1F\x7F-\x9F]+(?![\s\S])'
       additionalProperties: false
       required:
         - source_kind
@@ -13084,6 +13085,7 @@ components:
           description: 파일명
           minLength: 1
           maxLength: 255
+          pattern: '^[^\x00-\x1F\x7F-\x9F]+(?![\s\S])'
         media_type:
           type: string
           description: 매체 유형
