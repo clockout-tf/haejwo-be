@@ -336,7 +336,7 @@ def render_send(storage: ObjectStorage, snapshot: Row) -> bytes:
     from app.modules.report import validate_recipients
 
     recipients = snapshot["recipients"]
-    validate_recipients(recipients, limit=len(recipients))
+    validate_recipients(recipients)
     email = EmailMessage()
     email["From"] = snapshot["sender_email"]
     email["Subject"] = "승인 보고서"

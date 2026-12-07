@@ -17,6 +17,9 @@ from app.modules.review import service as review_service
         "first@example.test\r\nBcc: second@example.test",
         "first@example.test\x00",
         "first@example.test\n",
+        "a" * 65 + "@example.test",
+        "a@" + "d" * 64 + ".example",
+        "a" * 64 + "@" + ".".join(["d" * 63, "e" * 63, "f" * 62]),
         "first@example.test second@example.test",
     ],
 )
@@ -33,6 +36,11 @@ def test_수신자_이메일은_단일_주소만_허용한다(email):
         "User+tag@sub-domain.example.test",
         "USER@EXAMPLE.TEST",
         "user-name@example.test",
+        "o'hara@example.test",
+        "!def!xyz%abc@example.test",
+        "a" * 64 + "@example.test",
+        "a@" + "d" * 63 + ".example",
+        "a" * 64 + "@" + ".".join(["d" * 63, "e" * 63, "f" * 61]),
     ],
 )
 def test_정상_수신자_이메일을_허용한다(email):
