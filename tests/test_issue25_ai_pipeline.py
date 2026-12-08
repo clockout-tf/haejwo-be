@@ -15,7 +15,7 @@ from botocore.exceptions import ClientError, EndpointConnectionError
 from fastapi.testclient import TestClient
 
 from app.bootstrap import Runtime
-from app.core.ai_budget import AIConfig, PricingSnapshot
+from app.core.ai_budget import AIConfig, PricingSnapshot, budget_cost
 from app.core.config import Config
 from app.core.contracts import SCHEMAS, validate
 from app.core.exceptions import AppError, rate_limit_error
@@ -1545,7 +1545,37 @@ def test_postgresql_누적_ai_비용_초과는_공급자_호출_전에_차단한
             finally:
                 COMMAND_KEY.reset(token)
 
-        setattr(runtime.config, cost_limit_setting, 1)
+        from app.workers.processing import prepare_call
+
+        with runtime.engine.begin() as connection:
+            u = UnitOfWork(connection)
+            job = u.get("jobs", recheck["job_id"])
+            prepared = prepare_call(u, job, runtime)
+            request_estimate = runtime.adapters.llm.estimate_review(
+                runtime.config, prepared["body"], prepared["sources"]
+            )
+            request_cost = budget_cost(*request_estimate[:2], request_estimate[2])
+            prior_cost = sum(
+                attempt["actual_cost_microusd"]
+                if attempt["usage_state"] == "confirmed"
+                else attempt["reserved_cost_microusd"]
+                for attempt in u.rows("job_attempts", usage_user_id=owner_id)
+                if attempt["usage_state"] in {"confirmed", "reserved", "unknown"}
+            )
+
+        assert request_cost > 0
+        assert prior_cost > 0
+        if cost_limit_setting == "ai_daily_cost_limit_microusd":
+            runtime.config.ai_daily_cost_limit_microusd = request_cost
+            runtime.config.ai_monthly_cost_limit_microusd = request_cost + prior_cost
+            single_request_limit = runtime.config.ai_daily_cost_limit_microusd
+        else:
+            runtime.config.ai_monthly_cost_limit_microusd = request_cost
+            runtime.config.ai_daily_cost_limit_microusd = request_cost + prior_cost
+            single_request_limit = runtime.config.ai_monthly_cost_limit_microusd
+        assert request_cost <= single_request_limit
+        assert prior_cost + request_cost > single_request_limit
+
         assert execute(runtime, recheck["job_id"]) is False
         assert len(runtime.adapters.llm.calls) == calls_before_recheck
         with runtime.engine.begin() as connection:
