@@ -677,3 +677,115 @@ def test_실제_한국어_webm_전사와_worker_실패를_저장한다(
     finally:
         runtime.telemetry.shutdown()
         runtime.engine.dispose()
+
+
+def test_실패한_전사_job_재시도는_연결된_입력만_복구한다(
+    database, postgres_database_url, tmp_path
+):
+    regular, bold = nanum_font_paths()
+    runtime = Runtime(
+        Config(
+            _env_file=None,
+            app_env="test",
+            use_test_adapters=True,
+            cookie_secure=False,
+            database_url=postgres_database_url,
+            document_index_backend="memory",
+            storage_dir=tmp_path / "storage",
+            session_secret="test-session-secret",
+            stt_model="test-adapter",
+            pdf_font_regular=regular,
+            pdf_font_bold=bold,
+        )
+    )
+    try:
+        metadata.create_all(runtime.engine)
+        with runtime.engine.begin() as connection:
+            u = UnitOfWork(connection)
+            org = u.add("organizations", name="전사 재시도 테스트")
+            author = add_user(u, org["id"], is_admin=True)
+            template = u.add(
+                "report_templates",
+                template_key="test-weekly",
+                version=1,
+                schema={"title": "테스트"},
+                enabled=True,
+            )
+            run = add_run(u, author["id"], template["id"])
+            device = u.add("devices", user_id=author["id"], last_seen_at=u.timestamp)
+
+        job_id = upload_recording(runtime, author["id"], run["id"], device["id"])
+        with runtime.engine.begin() as connection:
+            u = UnitOfWork(connection)
+            excluded = u.add(
+                "input_items",
+                run_id=run["id"],
+                input_key="explicitly-excluded",
+                source_kind="direct",
+                client_filename="excluded.txt",
+                status="excluded",
+                excluded_at=u.timestamp,
+                excluded_by=author["id"],
+            )
+
+        calls = 0
+
+        def transient_then_success(data, container, terms):
+            nonlocal calls
+            calls += 1
+            if calls == 1:
+                raise AppError(
+                    "INTEGRATION_UNAVAILABLE",
+                    503,
+                    retryable=True,
+                    auto_retry=False,
+                    external_result="not_started",
+                )
+            return [
+                {
+                    "start_ms": 0,
+                    "end_ms": 1000,
+                    "raw_text": "재시도 성공",
+                    "corrected_text": "재시도 성공",
+                }
+            ]
+
+        runtime.adapters.transcribe = transient_then_success
+        assert execute(runtime, job_id) is False
+        with runtime.engine.begin() as connection:
+            u = UnitOfWork(connection)
+            job = u.get("jobs", job_id)
+            recording = u.get("recordings", job["target_id"])
+            failed_input = u.one("input_items", recording_id=recording["id"])
+            assert job["status"] == "failed"
+            assert failed_input["status"] == "failed"
+            assert u.get("input_items", excluded["id"])["status"] == "excluded"
+
+            from app.use_cases.workflow_flow import retry_job
+
+            retried = retry_job(
+                u,
+                author["id"],
+                {},
+                {"job_id": job_id},
+                {},
+                runtime,
+            )
+            assert retried["status"] == "pending"
+            assert u.get("input_items", failed_input["id"])["status"] == "acquiring"
+            assert u.get("input_items", excluded["id"])["status"] == "excluded"
+
+        assert execute(runtime, job_id)
+        with runtime.engine.begin() as connection:
+            u = UnitOfWork(connection)
+            job = u.get("jobs", job_id)
+            recording = u.get("recordings", job["target_id"])
+            saved_input = u.one("input_items", recording_id=recording["id"])
+            transcript = u.one("transcripts", recording_id=recording["id"])
+            assert job["status"] == "succeeded"
+            assert saved_input["status"] == "valid"
+            assert transcript["status"] == "ready"
+            assert u.get("input_items", excluded["id"])["status"] == "excluded"
+    finally:
+        runtime.telemetry.shutdown()
+        runtime.engine.dispose()

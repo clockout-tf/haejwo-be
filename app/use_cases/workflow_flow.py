@@ -106,11 +106,22 @@ def list_jobs(u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime) ->
 
 def retry_job(u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime) -> dict:
     job = workflow.owned_job(u, p["job_id"], a, lock=True)
+    recording_input_ids = (
+        [
+            item["id"]
+            for item in document.inputs_for_run(u, job["run_id"])
+            if item["recording_id"] == job["target_id"] and item["status"] == "failed"
+        ]
+        if job["kind"] == "transcribe" and job["run_id"]
+        else []
+    )
     result, input_id = workflow.retry_job(
         u, a, b, p, q, app, scope_reauthorized=reauthorized(u, job)
     )
     if input_id:
         document.retry_failed_input(u, input_id)
+    for recording_input_id in recording_input_ids:
+        document.retry_failed_input(u, recording_input_id)
     return result
 
 

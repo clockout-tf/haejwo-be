@@ -122,7 +122,8 @@ def update_failure_target(
                 None,
             )
             require(input_item is not None)
-            record_input_failure(u, input_item["id"], info)
+            if input_item["status"] != "excluded":
+                record_input_failure(u, input_item["id"], info)
         elif (
             kind in {"generate_report", "check_report"}
             and job["run_id"]
