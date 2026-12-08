@@ -13,7 +13,7 @@ from app.modules.delivery import (
     render_send,
     send_snapshot,
 )
-from app.modules.document import record_input_failure
+from app.modules.document import inputs_for_run, record_input_failure
 from app.modules.lifecycle import (
     backup_package_for_revision,
     ensure_package,
@@ -112,6 +112,18 @@ def update_failure_target(
             block_job_run(u, job["run_id"], "input_collection")
         elif kind in {"extract_document", "collect_document"}:
             record_input_failure(u, job["target_id"], info)
+        elif kind == "transcribe":
+            input_item = next(
+                (
+                    item
+                    for item in inputs_for_run(u, job["run_id"])
+                    if item["recording_id"] == job["target_id"]
+                ),
+                None,
+            )
+            require(input_item is not None)
+            if input_item["status"] != "excluded":
+                record_input_failure(u, input_item["id"], info)
         elif (
             kind in {"generate_report", "check_report"}
             and job["run_id"]

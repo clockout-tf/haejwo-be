@@ -134,6 +134,22 @@ def get_job(u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime) -> d
 def retry_job(u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime) -> dict:
     job = workflow.owned_job(u, p["job_id"], a, lock=True)
     legacy_storage_preflight = _legacy_storage_preflight(u, job)
+    recording_inputs = (
+        [
+            item
+            for item in document.inputs_for_run(u, job["run_id"])
+            if item["recording_id"] == job["target_id"]
+        ]
+        if job["kind"] == "transcribe" and job["run_id"]
+        else []
+    )
+    require(
+        not any(item["status"] == "excluded" for item in recording_inputs),
+        "JOB_NOT_RETRYABLE",
+    )
+    recording_input_ids = [
+        item["id"] for item in recording_inputs if item["status"] == "failed"
+    ]
     result, input_id = workflow.retry_job(
         u,
         a,
@@ -146,6 +162,8 @@ def retry_job(u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime) ->
     )
     if input_id:
         document.retry_failed_input(u, input_id)
+    for recording_input_id in recording_input_ids:
+        document.retry_failed_input(u, recording_input_id)
     return result
 
 
