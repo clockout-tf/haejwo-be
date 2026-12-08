@@ -12,6 +12,7 @@ from app.modules.auth import (
 )
 from app.modules.document import owned_version, version_by_id
 from app.modules.report import (
+    accessible_revision_source_refs,
     audience,
     checks_for_revision,
     has_active_edit_session,
@@ -489,13 +490,23 @@ def get_review(u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime) -
         if c["edit_session_id"] is None
         for f in (c["findings"] or [])
     ]
+    reviewer_assigned = a != v["owner_id"]
     safety_findings = safety_findings_for_revision(
         u,
         v["id"],
         app.config.report_link_allowed_domains,
         actor_id=a,
-        reviewer_assigned=a != v["owner_id"],
+        reviewer_assigned=reviewer_assigned,
     )
+    for finding in findings + safety_findings:
+        if finding["kind"] in {"link_warning", "instruction_warning"}:
+            finding["source_refs"] = accessible_revision_source_refs(
+                u,
+                v,
+                finding.get("source_refs") or [],
+                a,
+                reviewer_assigned,
+            )
     seen_findings = {digest(finding) for finding in findings}
     for finding in safety_findings:
         key = digest(finding)

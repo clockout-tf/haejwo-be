@@ -667,37 +667,88 @@ def sources(u: UnitOfWork, r: dict) -> list[dict]:
     return result
 
 
-def revision_document_source_text(
-    u: UnitOfWork, revision: dict, ref: dict, actor_id: str
-) -> str | None:
-    version = version_if_exists(u, ref["version_id"])
-    if (
-        not version
-        or version["owner_id"] != revision["owner_id"]
-        or not version["file_ref_id"]
-        or not version["extracted_text"]
-        or (
-            ref.get("extraction_version")
-            and ref["extraction_version"] != version["extraction_version"]
+def _revision_source_ref_is_accessible(
+    u: UnitOfWork,
+    revision: dict,
+    ref: dict,
+    actor_id: str,
+    reviewer_assigned: bool,
+) -> bool:
+    if not source_allowed(ref, allowed_sources(revision["source_refs"] or [])):
+        return False
+
+    if ref["kind"] == "document":
+        version = version_if_exists(u, ref["version_id"])
+        if (
+            not version
+            or version["owner_id"] != revision["owner_id"]
+            or not version["file_ref_id"]
+            or (
+                ref.get("extraction_version")
+                and ref["extraction_version"] != version["extraction_version"]
+            )
+        ):
+            return False
+        role = (
+            f"review:{revision['workflow_id']}"
+            if actor_id != revision["owner_id"]
+            else None
         )
-    ):
-        return None
-    document_role = (
-        f"review:{revision['workflow_id']}"
-        if actor_id != revision["owner_id"]
-        else None
-    )
+        try:
+            file_access(u, actor_id, version["file_ref_id"], required_role=role)
+        except AppError as error:
+            if error.info["code"] == "RESOURCE_NOT_FOUND":
+                return False
+            raise
+        return True
+
+    if ref["kind"] != "transcript":
+        return False
+    transcript = transcript_if_exists(u, ref["version_id"])
+    if not transcript:
+        return False
+    recording = recording_if_exists(u, transcript["recording_id"])
+    if not recording or recording["owner_id"] != revision["owner_id"]:
+        return False
     try:
-        file_access(
+        run_access(
             u,
+            recording["run_id"],
             actor_id,
-            version["file_ref_id"],
-            required_role=document_role,
+            reviewer_assigned=reviewer_assigned,
         )
     except AppError as error:
         if error.info["code"] == "RESOURCE_NOT_FOUND":
-            return None
+            return False
         raise
+    return True
+
+
+def accessible_revision_source_refs(
+    u: UnitOfWork,
+    revision: dict,
+    refs: list[dict],
+    actor_id: str,
+    reviewer_assigned: bool,
+) -> list[dict]:
+    return [
+        ref
+        for ref in refs
+        if all(ref.get(field) for field in ("kind", "version_id", "locator"))
+        and _revision_source_ref_is_accessible(
+            u, revision, ref, actor_id, reviewer_assigned
+        )
+    ]
+
+
+def revision_document_source_text(
+    u: UnitOfWork, revision: dict, ref: dict, actor_id: str
+) -> str | None:
+    if not _revision_source_ref_is_accessible(u, revision, ref, actor_id, False):
+        return None
+    version = version_if_exists(u, ref["version_id"])
+    if not version or not version["extracted_text"]:
+        return None
 
     if ref["locator"] == "본문":
         return version["extracted_text"]
@@ -720,23 +771,16 @@ def revision_transcript_source_text(
     actor_id: str,
     reviewer_assigned: bool,
 ) -> str | None:
+    if not _revision_source_ref_is_accessible(
+        u, revision, ref, actor_id, reviewer_assigned
+    ):
+        return None
     transcript = transcript_if_exists(u, ref["version_id"])
     if not transcript or not transcript["corrected_text"]:
         return None
     recording = recording_if_exists(u, transcript["recording_id"])
-    if not recording or recording["owner_id"] != revision["owner_id"]:
+    if not recording:
         return None
-    try:
-        run_access(
-            u,
-            recording["run_id"],
-            actor_id,
-            reviewer_assigned=reviewer_assigned,
-        )
-    except AppError as error:
-        if error.info["code"] == "RESOURCE_NOT_FOUND":
-            return None
-        raise
 
     if ref["locator"] == "전사 구간":
         return transcript["corrected_text"]
