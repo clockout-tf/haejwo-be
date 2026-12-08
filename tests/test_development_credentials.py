@@ -40,6 +40,8 @@ def test_로컬_연동_암호화는_개발_환경에서만_허용한다(environm
         app_env=environment,
         local_integration_key="a" * 32,
         session_secret="s" * 40,
+        ai_daily_cost_limit_microusd=1_000_000,
+        ai_monthly_cost_limit_microusd=10_000_000,
     )
     with pytest.raises(RuntimeError, match="로컬 연동 키"):
         config.validate_runtime()

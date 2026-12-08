@@ -242,6 +242,8 @@ def production_config(**overrides):
         "session_secret": "a" * 32,
         "google_client_id": "fixture-client",
         "google_client_secret": "fixture-secret",
+        "ai_daily_cost_limit_microusd": 1_000_000,
+        "ai_monthly_cost_limit_microusd": 10_000_000,
     }
     values.update(overrides)
     return Config(_env_file=None, _secrets_dir=None, **values)
@@ -314,6 +316,8 @@ def test_runtime_secrets_are_read_from_files(tmp_path):
         origin="https://app.example.test",
         cookie_secure=True,
         use_test_adapters=False,
+        ai_daily_cost_limit_microusd=1_000_000,
+        ai_monthly_cost_limit_microusd=10_000_000,
     )
     config.validate_runtime()
     assert config.database_url == values["database_url"]

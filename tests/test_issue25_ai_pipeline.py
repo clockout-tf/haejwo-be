@@ -15,7 +15,7 @@ from botocore.exceptions import ClientError, EndpointConnectionError
 from fastapi.testclient import TestClient
 
 from app.bootstrap import Runtime
-from app.core.ai_budget import AIConfig, PricingSnapshot
+from app.core.ai_budget import AIConfig, PricingSnapshot, budget_cost
 from app.core.config import Config
 from app.core.contracts import SCHEMAS, validate
 from app.core.exceptions import AppError, rate_limit_error
@@ -215,6 +215,8 @@ def _runtime(
         openai_api_key="fixture-no-network" if mixed_adapters else "",
         test_login_key="test-only-key" if mixed_adapters else "",
         test_run_id="haejwo-e2e-123456789012" if mixed_adapters else "",
+        ai_daily_cost_limit_microusd=1_000_000,
+        ai_monthly_cost_limit_microusd=10_000_000,
     )
     runtime = Runtime(config)
     config.ai_context_limit = 100_000
@@ -1553,6 +1555,129 @@ def test_postgresql_초안_재검수_한도실패는_유효버전에만_연결�
         runtime.engine.dispose()
 
 
+@pytest.mark.parametrize(
+    "cost_limit_setting",
+    ["ai_daily_cost_limit_microusd", "ai_monthly_cost_limit_microusd"],
+)
+def test_postgresql_누적_ai_비용_초과는_공급자_호출_전에_차단한다(
+    postgres_database_url, tmp_path, cost_limit_setting
+):
+    from app.bootstrap import COMMAND_KEY
+    from app.modules.report import service as report
+    from app.use_cases.report_flow import start_edit
+
+    runtime = _runtime(tmp_path, postgres_database_url, unknown_usage=False)
+    metadata.create_all(runtime.engine)
+    try:
+        run_id, owner_id = _prepared_run(runtime)
+        with runtime.engine.begin() as connection:
+            u = UnitOfWork(connection)
+            generation = u.one("jobs", run_id=run_id, kind="generate_report")
+        assert generation is not None
+        assert execute(runtime, generation["id"]) is True
+
+        with runtime.engine.begin() as connection:
+            u = UnitOfWork(connection)
+            initial_check = u.one("jobs", run_id=run_id, kind="check_report")
+        assert initial_check is not None
+        assert execute(runtime, initial_check["id"]) is True
+        calls_before_recheck = len(runtime.adapters.llm.calls)
+
+        with runtime.engine.begin() as connection:
+            u = UnitOfWork(connection)
+            revision = u.one("report_revisions", run_id=run_id)
+            edit = start_edit(
+                u,
+                owner_id,
+                {"expected_revision_id": revision["id"], "observed_review_id": None},
+                {"report_id": revision["report_id"]},
+                {},
+                runtime,
+            )
+            draft = {
+                "title": revision["title"],
+                "body": {
+                    **revision["body"],
+                    "sections": [
+                        {**revision["body"]["sections"][0], "text": "수정된 초안"}
+                    ],
+                },
+                "delivery_config": revision["delivery_config"],
+            }
+            saved = report.save_draft(
+                u,
+                owner_id,
+                {
+                    "expected_revision_id": revision["id"],
+                    "expected_draft_version": edit["draft_version"],
+                    "draft": draft,
+                },
+                {"edit_id": edit["id"]},
+                {},
+                runtime,
+            )
+            token = COMMAND_KEY.set("daily-cost-cap-recheck")
+            try:
+                recheck = report.request_recheck(
+                    u,
+                    owner_id,
+                    {
+                        "revision_id": revision["id"],
+                        "section_ids": ["summary"],
+                        "edit_session_id": edit["id"],
+                        "expected_draft_version": saved["draft_version"],
+                    },
+                    {"report_id": revision["report_id"]},
+                    {},
+                    runtime,
+                )
+            finally:
+                COMMAND_KEY.reset(token)
+
+        from app.workers.processing import prepare_call
+
+        with runtime.engine.begin() as connection:
+            u = UnitOfWork(connection)
+            job = u.get("jobs", recheck["job_id"])
+            prepared = prepare_call(u, job, runtime)
+            request_estimate = runtime.adapters.llm.estimate_review(
+                runtime.config, prepared["body"], prepared["sources"]
+            )
+            request_cost = budget_cost(*request_estimate[:2], request_estimate[2])
+            prior_cost = sum(
+                attempt["actual_cost_microusd"]
+                if attempt["usage_state"] == "confirmed"
+                else attempt["reserved_cost_microusd"]
+                for attempt in u.rows("job_attempts", usage_user_id=owner_id)
+                if attempt["usage_state"] in {"confirmed", "reserved", "unknown"}
+            )
+
+        assert request_cost > 0
+        assert prior_cost > 0
+        if cost_limit_setting == "ai_daily_cost_limit_microusd":
+            runtime.config.ai_daily_cost_limit_microusd = request_cost
+            runtime.config.ai_monthly_cost_limit_microusd = request_cost + prior_cost
+            single_request_limit = runtime.config.ai_daily_cost_limit_microusd
+        else:
+            runtime.config.ai_monthly_cost_limit_microusd = request_cost
+            runtime.config.ai_daily_cost_limit_microusd = request_cost + prior_cost
+            single_request_limit = runtime.config.ai_monthly_cost_limit_microusd
+        assert request_cost <= single_request_limit
+        assert prior_cost + request_cost > single_request_limit
+
+        assert execute(runtime, recheck["job_id"]) is False
+        assert len(runtime.adapters.llm.calls) == calls_before_recheck
+        with runtime.engine.begin() as connection:
+            u = UnitOfWork(connection)
+            job = u.get("jobs", recheck["job_id"])
+            attempt = u.one("job_attempts", job_id=job["id"])
+        assert job["error_code"] == "AI_COST_LIMIT"
+        assert attempt["usage_state"] == "not_started"
+    finally:
+        runtime.telemetry.shutdown()
+        runtime.engine.dispose()
+
+
 @pytest.mark.parametrize("run_status", ["editing", "review_pending"])
 def test_postgresql_정식버전_부분재검수_한도초과는_run_상태를_유지한다(
     postgres_database_url, tmp_path, run_status
@@ -2006,6 +2131,8 @@ def test_postgresql_생성완료후_같은_업무시작키를_재전송해도_�
     config.ai_output_price_microusd_per_million = 1_000
     config.review_ai_input_price_microusd_per_million = 1_000
     config.review_ai_output_price_microusd_per_million = 1_000
+    config.ai_daily_cost_limit_microusd = 1_000_000
+    config.ai_monthly_cost_limit_microusd = 10_000_000
     runtime.adapters = FakeAIAdapters(config)
     metadata.create_all(runtime.engine)
     seeded = seed(runtime.engine)
