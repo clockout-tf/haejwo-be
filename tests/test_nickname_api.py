@@ -175,6 +175,8 @@ def test_미소속사용자는_정확검색할수있지만_검색만으로_검�
         u = UnitOfWork(connection)
         assert u.rows("review_assignments", reviewer_id=ids["author"]) == []
         assert u.rows("resource_grants", user_id=ids["outsider"]) == []
+
+
 def test_닉네임미설정_비로그인_또는_본인검색은_다른회원정보를돌려주지않는다(nicknames):
     _, _, request = nicknames
     assert request("author", "GET", "/api/v1/me").status_code == 200
