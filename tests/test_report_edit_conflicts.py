@@ -1300,6 +1300,7 @@ def test_postgresql_오래된_임시_저장은_최신_초안을_덮어쓰지_않
 
 def test_postgresql_지정된검토자읽기는유지하고_미지정사용자는차단한다(
     postgres_database_url,
+    isolated_redis_url,
     tmp_path,
 ):
     engine = sa.create_engine(postgres_database_url)
@@ -1507,6 +1508,7 @@ def test_postgresql_지정된검토자읽기는유지하고_미지정사용자�
         use_test_adapters=True,
         cookie_secure=False,
         database_url=postgres_database_url,
+        redis_url=isolated_redis_url,
         document_index_backend="memory",
         storage_dir=tmp_path,
         session_secret="test-secret",
@@ -1517,19 +1519,67 @@ def test_postgresql_지정된검토자읽기는유지하고_미지정사용자�
     with engine.begin() as connection:
         u = UnitOfWork(connection)
         reviewer_token = issue_session(u, seeded["reviewer_id"])
+        searcher_id = str(uuid4())
+        searcher = u.add(
+            "users",
+            id=searcher_id,
+            google_sub=f"lookup-searcher-{searcher_id}",
+            email=f"{searcher_id}@example.test",
+            display_name="검색 전용 사용자",
+            nickname="검색전용",
+            nickname_key="검색전용",
+            status="active",
+            state_version=0,
+        )
+        searcher_token = issue_session(u, searcher["id"])
         unassigned_user = u.add(
             "users",
             google_sub=f"unassigned-{unassigned}",
             email=f"{unassigned}@example.test",
             display_name="미지정 검토자",
+            nickname="미배정검토자",
+            nickname_key="미배정검토자",
             status="active",
             state_version=0,
         )
         initialize(u, unassigned_user["id"])
-        unassigned_token = issue_session(u, unassigned_user["id"])
     api_app = create_app(config)
     api_app.state.runtime = runtime
+    with engine.begin() as connection:
+        u = UnitOfWork(connection)
+        pending_review = u.get("review_requests", seeded["review_id"])
+        review_status_before = pending_review["status"]
+        approvals_before = u.rows("approvals", review_request_id=seeded["review_id"])
     with TestClient(api_app) as client:
+        client.cookies.set("haejwo_session", searcher_token)
+        discovered = client.get(
+            "/api/v1/reviewers/lookup", params={"nickname": "미배정검토자"}
+        )
+        assert discovered.status_code == 200, discovered.json()
+        assert discovered.json()["data"]["user_id"] == unassigned_user["id"]
+        review_path = f"/api/v1/review-requests/{seeded['review_id']}"
+        review_headers = {
+            "Origin": config.origin,
+            "X-CSRF-Token": csrf(config.session_secret, searcher_token),
+            "Idempotency-Key": str(uuid4()),
+        }
+        approve_as_searcher = client.post(
+            f"{review_path}/approve",
+            json={
+                "expected_revision_id": seeded["revision_id"],
+                "expected_config_digest": digest(seeded["config"]),
+            },
+            headers=review_headers,
+        )
+        reject_as_searcher = client.post(
+            f"{review_path}/reject",
+            json={
+                "expected_revision_id": seeded["revision_id"],
+                "reason": "검색으로 권한을 얻을 수 없음",
+                "section_ids": ["summary"],
+            },
+            headers={**review_headers, "Idempotency-Key": str(uuid4())},
+        )
         client.cookies.set("haejwo_session", reviewer_token)
         reviewer_responses = {
             "workflow": client.get(f"/api/v1/workflows/{seeded['workflow_id']}"),
@@ -1550,7 +1600,7 @@ def test_postgresql_지정된검토자읽기는유지하고_미지정사용자�
                 "Idempotency-Key": "reviewer-write-check",
             },
         )
-        client.cookies.set("haejwo_session", unassigned_token)
+        client.cookies.set("haejwo_session", searcher_token)
         outsider_responses = [
             client.get(f"/api/v1/workflows/{seeded['workflow_id']}"),
             client.get(f"/api/v1/runs/{seeded['run_id']}/inputs"),
@@ -1561,8 +1611,18 @@ def test_postgresql_지정된검토자읽기는유지하고_미지정사용자�
                 f"/api/v1/workflows/{seeded['workflow_id']}/notification-preferences"
             ),
         ]
+    with engine.begin() as connection:
+        u = UnitOfWork(connection)
+        pending_review_after = u.get("review_requests", seeded["review_id"])
+        approvals_after = u.rows("approvals", review_request_id=seeded["review_id"])
     runtime.engine.dispose()
     engine.dispose()
+    assert discovered.status_code == 200, discovered.json()
+    assert discovered.json()["data"]["user_id"] == unassigned_user["id"]
+    assert_error(approve_as_searcher, 404, "RESOURCE_NOT_FOUND")
+    assert_error(reject_as_searcher, 404, "RESOURCE_NOT_FOUND")
+    assert pending_review_after["status"] == review_status_before == "pending"
+    assert approvals_after == approvals_before
     assert workflow["id"] == seeded["workflow_id"]
     assert run["id"] == seeded["run_id"]
     assert report_data["reviewer_assignment"]["reviewer_id"] == seeded["reviewer_id"]
