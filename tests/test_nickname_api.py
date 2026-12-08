@@ -115,6 +115,34 @@ def test_닉네임을정확검색하고_이름을변경해도_기존검토배정
     )
 
 
+def test_미소속사용자는_정확검색할수있지만_검색만으로_검토권한을얻지않는다(
+    nicknames,
+):
+    runtime, ids, request = nicknames
+    created = request(
+        "author", "PUT", "/api/v1/me/nickname", json={"nickname": "독립검토자"}
+    )
+    assert created.status_code == 200
+    requester_nickname = request(
+        "outsider", "PUT", "/api/v1/me/nickname", json={"nickname": "검색요청자"}
+    )
+    assert requester_nickname.status_code == 200
+
+    found = request(
+        "outsider",
+        "GET",
+        "/api/v1/reviewers/lookup",
+        params={"nickname": "독립검토자"},
+    )
+
+    assert found.status_code == 200, found.json()
+    assert found.json()["data"]["user_id"] == ids["author"]
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        assert u.rows("review_assignments", reviewer_id=ids["author"]) == []
+        assert u.rows("resource_grants", user_id=ids["outsider"]) == []
+
+
 def test_닉네임미설정_비로그인_또는_본인검색은_다른회원정보를돌려주지않는다(nicknames):
     _, _, request = nicknames
     assert request("author", "GET", "/api/v1/me").status_code == 200
