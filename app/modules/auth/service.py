@@ -485,6 +485,11 @@ def _managed_team(
     return team
 
 
+def authorize_admin_member_lookup(u: UnitOfWork, actor: str, org_id: str) -> dict:
+    """가입자 검색 전에 활성 팀 관리자 권한을 확인한다."""
+    return _managed_team(u, actor, org_id)
+
+
 def _membership_state(membership: dict | None) -> str:
     if membership is None:
         return "absent"
@@ -509,7 +514,7 @@ def admin_lookup_member(
     u: UnitOfWork, actor: str, body: dict, path: dict, query: dict, app: object
 ) -> dict:
     org_id = path["org_id"]
-    team = _managed_team(u, actor, org_id)
+    team = authorize_admin_member_lookup(u, actor, org_id)
     matches = service_lookup_email(u, body["email"].strip().casefold())
     require(
         len(matches) <= 1,

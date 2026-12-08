@@ -11,6 +11,7 @@ from fastapi import FastAPI, Request
 from fastapi.encoders import jsonable_encoder
 from fastapi.exception_handlers import http_exception_handler
 from fastapi.responses import JSONResponse, RedirectResponse, Response
+from redis.exceptions import RedisError
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from starlette.concurrency import run_in_threadpool
@@ -62,6 +63,7 @@ from app.platform.database.commands import (
 )
 from app.platform.database.store import UnitOfWork, run_uow_transaction
 from app.platform.database.store import uid as uid
+from app.platform.lookup_admission import LookupAdmission
 from app.platform.observability import AccessTelemetry, request_id
 from app.platform.storage.files import (
     fetch_refs,
@@ -137,6 +139,7 @@ NO_KEY = PUBLIC | {
     "lookupOpsUser",
     "adminLookupMember",
 }
+LOOKUP_OPERATIONS = {"adminLookupMember", "lookupReviewer"}
 
 
 def command_digest(body: Any, path: dict[str, Any], query: dict[str, Any]) -> str:
@@ -649,6 +652,63 @@ def create_app(config: Config | None = None) -> FastAPI:
     def route_factory(operation, status, success_schema):
         op = operation["operationId"]
 
+        async def admit_lookup_request(
+            request: Request,
+            rt: Runtime,
+            path: dict[str, Any],
+            query: dict[str, Any],
+        ) -> None:
+            cookie = config.api_surface.session_token(
+                request.cookies,
+                test_mode=config.app_env == "test",
+                secure=config.cookie_secure,
+            )
+
+            def authorize_lookup() -> str:
+                with rt.engine.begin() as conn:
+                    u = UnitOfWork(conn)
+                    actor = authenticate_request(
+                        u, cookie, request.headers.get("X-Haejwo-User")
+                    )["id"]
+                    if op == "adminLookupMember":
+                        require_mutation_csrf(
+                            request,
+                            cookie,
+                            expected_origin=rt.config.origin,
+                            session_secret=rt.config.session_secret,
+                        )
+                        auth.authorize_admin_member_lookup(u, actor, path["org_id"])
+                    else:
+                        auth.authorize_reviewer_lookup(u, actor, query["nickname"])
+                return actor
+
+            actor = await run_in_threadpool(authorize_lookup)
+            admission = LookupAdmission.from_url(
+                rt.config.redis_url,
+                rt.telemetry,
+                rt.config.member_lookup_per_minute_limit,
+                rt.config.member_lookup_per_day_limit,
+            )
+            try:
+                decision = await admission.admit(actor, op)
+            except RedisError:
+                raise AppError(
+                    "LOOKUP_ADMISSION_UNAVAILABLE",
+                    503,
+                    retryable=True,
+                    owner="operator",
+                ) from None
+            finally:
+                await admission.close()
+            if not decision.allowed:
+                raise AppError(
+                    "REQUEST_RATE_LIMIT",
+                    429,
+                    retryable=True,
+                    retry_after_seconds=decision.retry_after_seconds,
+                    owner="frontend",
+                )
+
         async def endpoint(request: Request):
             request.scope["haejwo_operation"] = op
             request.scope["haejwo_request_id"] = request_id()
@@ -703,6 +763,8 @@ def create_app(config: Config | None = None) -> FastAPI:
 
                 await run_in_threadpool(preauthorize)
             body = await read_request_body(request, operation)
+            if op in LOOKUP_OPERATIONS:
+                await admit_lookup_request(request, runtime(), path, query)
             return await run_in_threadpool(
                 dispatch, request, op, body, path, query, status, success_schema
             )

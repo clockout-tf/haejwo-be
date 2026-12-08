@@ -73,16 +73,21 @@ def lookup_reviewer(
     query: dict[str, Any],
     app: "Runtime",
 ) -> dict[str, str]:
+    key = authorize_reviewer_lookup(u, actor, query["nickname"])
+    user = u.one("users", nickname_key=key, status="active")
+    require(user is not None and user["id"] != actor, "RESOURCE_NOT_FOUND", 404)
+    return {"user_id": user["id"], "nickname": user["nickname"]}
+
+
+def authorize_reviewer_lookup(u: UnitOfWork, actor: str, nickname: str) -> str:
+    """검토자 검색 권한과 입력 형식을 확인하고 비교 키를 반환한다."""
     require(
         u.get("users", actor)["nickname"] is not None,
         "INVALID_STATE",
         409,
         "닉네임을 먼저 설정하세요.",
     )
-    _, key = normalize_nickname(query["nickname"])
-    user = u.one("users", nickname_key=key, status="active")
-    require(user is not None and user["id"] != actor, "RESOURCE_NOT_FOUND", 404)
-    return {"user_id": user["id"], "nickname": user["nickname"]}
+    return normalize_nickname(nickname)[1]
 
 
 OPERATIONS = {

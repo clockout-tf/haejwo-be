@@ -10,7 +10,10 @@ from app.modules.auth.credentials import (
     same_credential,
 )
 from app.modules.auth.nicknames import OPERATIONS as NICKNAME_OPERATIONS
-from app.modules.auth.nicknames import normalize_nickname
+from app.modules.auth.nicknames import (
+    authorize_reviewer_lookup,
+    normalize_nickname,
+)
 from app.modules.auth.oauth import (
     callback as complete_oauth_callback,
 )
@@ -35,6 +38,7 @@ from app.modules.auth.service import (
     admin,
     advance_organization_revision,
     authenticate,
+    authorize_admin_member_lookup,
     begin_withdrawal,
     csrf,
     deletion_root,
@@ -106,6 +110,8 @@ __all__ = [
     "complete_oauth_callback",
     "start_oauth_login",
     "admin",
+    "authorize_admin_member_lookup",
+    "authorize_reviewer_lookup",
     "active_google_integration",
     "active_integration_for_user",
     "active_user_by_email",

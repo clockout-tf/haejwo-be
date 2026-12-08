@@ -5,6 +5,7 @@ from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
+from redis import Redis
 
 from app.bootstrap import Runtime
 from app.core.config import Config
@@ -17,7 +18,12 @@ from tests.api_contract_checks import assert_error
 
 
 @pytest.fixture
-def team_absence_case(postgres_database_url, tmp_path, validate_pdf_test_fonts):
+def team_absence_case(
+    postgres_database_url,
+    isolated_redis_url,
+    tmp_path,
+    validate_pdf_test_fonts,
+):
     regular, bold = validate_pdf_test_fonts
     config = Config(
         _env_file=None,
@@ -25,6 +31,7 @@ def team_absence_case(postgres_database_url, tmp_path, validate_pdf_test_fonts):
         use_test_adapters=True,
         cookie_secure=False,
         database_url=postgres_database_url,
+        redis_url=isolated_redis_url,
         document_index_backend="memory",
         storage_dir=tmp_path,
         session_secret="team-absence-test-secret",
@@ -35,6 +42,11 @@ def team_absence_case(postgres_database_url, tmp_path, validate_pdf_test_fonts):
     runtime = Runtime(config)
     metadata.create_all(runtime.engine)
     ids = seed(runtime.engine)
+    redis = Redis.from_url(isolated_redis_url)
+    redis.delete(
+        *(f"member-lookup:admission:{{{user_id}}}" for user_id in ids.values())
+    )
+    redis.close()
     with runtime.engine.begin() as connection:
         u = UnitOfWork(connection)
         other_team = u.add("organizations", name="다른 팀")

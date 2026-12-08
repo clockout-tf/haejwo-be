@@ -42,7 +42,7 @@ def test_최신_api_계약의_서비스_운영_경로를_모두_구현한다():
         if "operationId" in operation
     }
 
-    assert spec["info"]["version"] == "1.13.4"
+    assert spec["info"]["version"] == "1.13.5"
     assert (
         "getOpsUserAiUsage"
         == CONTRACT["paths"]["/ops/users/{user_id}/ai-usage"]["get"]["operationId"]
@@ -121,12 +121,31 @@ def test_sse_입장_429_및_503_응답은_상태_본문_헤더_계약을_노출�
     ]
     assert events["x-error-codes"]["503"] == ["SSE_ADMISSION_UNAVAILABLE"]
     rate_limit = spec["components"]["responses"]["Error429RetryAfter"]
-    assert rate_limit["description"] == "SSE 입장 요청 또는 연결 한도 초과"
+    assert rate_limit["description"] == "검색 또는 SSE 입장 요청 한도 초과"
     assert rate_limit["headers"]["Retry-After"]["required"] is True
     assert rate_limit["headers"]["Retry-After"]["schema"]["pattern"] == ("^[0-9]+$")
     assert rate_limit["content"]["application/json"]["schema"]["$ref"] == (
         "#/components/schemas/ErrorResponse"
     )
+
+
+def test_가입자_조회는_공통_429_retry_after와_redis_장애_503을_계약한다():
+    spec = create_app(Config(_env_file=None)).openapi()
+    paths = spec["paths"]
+    for path, method in (
+        ("/api/v1/reviewers/lookup", "get"),
+        ("/api/v1/admin/organizations/{org_id}/members/lookup", "post"),
+    ):
+        operation = paths[path][method]
+        assert operation["x-error-codes"]["429"] == ["REQUEST_RATE_LIMIT"]
+        assert operation["x-error-codes"]["503"] == ["LOOKUP_ADMISSION_UNAVAILABLE"]
+        assert operation["responses"]["429"]["$ref"] == (
+            "#/components/responses/Error429RetryAfter"
+        )
+        assert operation["responses"]["503"]["$ref"] == (
+            "#/components/responses/Error503"
+        )
+    assert "LOOKUP_ADMISSION_UNAVAILABLE" in spec["x-error-catalog"]
 
 
 @pytest.mark.parametrize("surface", list(ApiSurface))
