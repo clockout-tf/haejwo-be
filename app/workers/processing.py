@@ -152,6 +152,8 @@ def prepare_call(
                 "sections": [
                     s for s in body["sections"] if s["id"] in target["section_ids"]
                 ],
+                # 후속 업무에는 섹션 식별자가 없어 부분 재검수 범위를 판정할 수 없다.
+                "followups": [],
             }
         return {"sources": refs, "body": body, "review_model": model}
     if kind == "transcribe":

@@ -64,6 +64,7 @@ class FakeOpenAIReportAdapter(OpenAIReportAdapter):
         self.rate_limit_review_attempts = rate_limit_review_attempts
         self.generation_sections: list[JsonObject] | None = None
         self.generation_followups: list[JsonObject] | None = None
+        self.review_findings: list[JsonObject] | None = None
 
     def _call(
         self,
@@ -133,7 +134,7 @@ class FakeOpenAIReportAdapter(OpenAIReportAdapter):
         if self.invalid_review_format:
             finding.pop("message")
         value = {
-            "findings": [finding],
+            "findings": self.review_findings or [finding],
             "body": payload["body"],
             "approved": True,
         }
@@ -1012,6 +1013,94 @@ def test_ai_후속업무_빈키와_중복키는_고유키로_저장하고_검수
         )
         stored = u.get("report_revisions", revision["id"])["body"]["followups"]
         assert [item["action_key"] for item in stored] == saved
+
+
+def test_postgresql_대상_밖_검수_지적은_제외하고_유효한_지적을_보존한다(
+    postgres_database_url, tmp_path
+):
+    from app.bootstrap import COMMAND_KEY
+    from app.modules.report import service as report
+
+    runtime = _runtime(tmp_path, postgres_database_url, unknown_usage=False)
+    metadata.create_all(runtime.engine)
+    try:
+        run_id, owner_id = _prepared_run(runtime)
+        with runtime.engine.begin() as connection:
+            u = UnitOfWork(connection)
+            generation = u.one("jobs", run_id=run_id, kind="generate_report")
+            assert generation is not None
+        assert execute(runtime, generation["id"]) is True
+        with runtime.engine.begin() as connection:
+            u = UnitOfWork(connection)
+            initial_job = u.one("jobs", run_id=run_id, kind="check_report")
+            revision = u.one("report_revisions", run_id=run_id)
+            assert initial_job is not None and revision is not None
+
+        source = runtime.adapters.llm.calls[0][1]["sources"][0]
+        valid_ref = {key: source[key] for key in ("kind", "version_id", "locator")}
+        unsupported_ref = {**valid_ref, "version_id": str(uuid4())}
+        runtime.adapters.llm.review_findings = [
+            {
+                "section_id": "summary",
+                "kind": "uncertain",
+                "message": "유효한 요약 지적",
+                "source_refs": [valid_ref],
+            },
+            {
+                "section_id": "followup-1",
+                "kind": "uncertain",
+                "message": "대상 밖 후속 업무 지적",
+                "source_refs": [valid_ref],
+            },
+            {
+                "section_id": "summary",
+                "kind": "uncertain",
+                "message": "허용되지 않은 근거 지적",
+                "source_refs": [unsupported_ref],
+            },
+        ]
+        assert execute(runtime, initial_job["id"]) is True
+        with runtime.engine.begin() as connection:
+            u = UnitOfWork(connection)
+            initial = u.one("report_checks", job_id=initial_job["id"])
+            run = u.get("workflow_runs", run_id)
+            assert initial["status"] == "succeeded"
+            assert [finding["message"] for finding in initial["findings"]] == [
+                "유효한 요약 지적"
+            ]
+            assert initial["model_meta"]["excluded_finding_count"] == 2
+            assert run["status"] == "editing"
+            token = COMMAND_KEY.set("mixed-scope-recheck")
+            try:
+                recheck = report.request_recheck(
+                    u,
+                    owner_id,
+                    {"revision_id": revision["id"], "section_ids": ["summary"]},
+                    {"report_id": revision["report_id"]},
+                    {},
+                    runtime,
+                )
+            finally:
+                COMMAND_KEY.reset(token)
+
+        assert execute(runtime, recheck["job_id"]) is True
+        with runtime.engine.begin() as connection:
+            u = UnitOfWork(connection)
+            rechecked = u.one("report_checks", job_id=recheck["job_id"])
+            review_payload = next(
+                payload
+                for role, payload, _ in reversed(runtime.adapters.llm.calls)
+                if role == "review"
+            )
+            assert review_payload["body"]["followups"] == []
+            assert rechecked["status"] == "succeeded"
+            assert [finding["message"] for finding in rechecked["findings"]] == [
+                "유효한 요약 지적"
+            ]
+            assert rechecked["model_meta"]["excluded_finding_count"] == 2
+    finally:
+        runtime.telemetry.shutdown()
+        runtime.engine.dispose()
 
 
 def test_postgresql_준비된_입력으로_초안과_별도_검수를_저장하고_unknown_비용을_유지한다(
