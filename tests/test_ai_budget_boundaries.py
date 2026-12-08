@@ -3,6 +3,17 @@
 import ast
 from pathlib import Path
 
+import pytest
+
+from app.core.config import Config
+
+
+def test_운영_환경은_일월_ai_비용_한도_설정없이는_시작할수없다() -> None:
+    config = Config(_env_file=None, app_env="production")
+
+    with pytest.raises(RuntimeError, match="AI 일·월 사용자 비용 한도 설정"):
+        config.validate_runtime()
+
 
 def test_예산_계산은_업무_모듈에_의존하지_않는다() -> None:
     source = Path(__file__).resolve().parents[1] / "app/core/ai_budget.py"
