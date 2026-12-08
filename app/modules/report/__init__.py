@@ -15,6 +15,7 @@ from app.modules.report.retention import RETENTION
 from app.modules.report.selection import select_sources
 from app.modules.report.service import (
     OPERATIONS,
+    accessible_revision_source_refs,
     activate_waiting_session,
     all_revisions,
     audience,
@@ -68,6 +69,7 @@ from app.modules.report.service import (
     revisions_for_owner,
     revisions_for_report,
     run_revision_ids,
+    safety_findings_for_revision,
     sources,
     start_edit,
     validate_body,
@@ -79,6 +81,7 @@ from app.modules.report.template_body import require_confirmed_template_fields
 
 __all__ = [
     "AIResponse",
+    "accessible_revision_source_refs",
     "CURRENT_GENERATION_PROMPT_VERSION",
     "GenerationPromptVersion",
     "JsonObject",
@@ -127,6 +130,7 @@ __all__ = [
     "owned_revision",
     "register_restored_revision",
     "sources",
+    "safety_findings_for_revision",
     "start_edit",
     "generate_job",
     "check_job",

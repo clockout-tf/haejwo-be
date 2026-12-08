@@ -667,6 +667,173 @@ def sources(u: UnitOfWork, r: dict) -> list[dict]:
     return result
 
 
+def _revision_source_ref_is_accessible(
+    u: UnitOfWork,
+    revision: dict,
+    ref: dict,
+    actor_id: str,
+    reviewer_assigned: bool,
+) -> bool:
+    if not source_allowed(ref, allowed_sources(revision["source_refs"] or [])):
+        return False
+
+    if ref["kind"] == "document":
+        version = version_if_exists(u, ref["version_id"])
+        if (
+            not version
+            or version["owner_id"] != revision["owner_id"]
+            or not version["file_ref_id"]
+            or (
+                ref.get("extraction_version")
+                and ref["extraction_version"] != version["extraction_version"]
+            )
+        ):
+            return False
+        role = (
+            f"review:{revision['workflow_id']}"
+            if actor_id != revision["owner_id"]
+            else None
+        )
+        try:
+            file_access(u, actor_id, version["file_ref_id"], required_role=role)
+        except AppError as error:
+            if error.info["code"] == "RESOURCE_NOT_FOUND":
+                return False
+            raise
+        return True
+
+    if ref["kind"] != "transcript":
+        return False
+    transcript = transcript_if_exists(u, ref["version_id"])
+    if not transcript:
+        return False
+    recording = recording_if_exists(u, transcript["recording_id"])
+    if not recording or recording["owner_id"] != revision["owner_id"]:
+        return False
+    try:
+        run_access(
+            u,
+            recording["run_id"],
+            actor_id,
+            reviewer_assigned=reviewer_assigned,
+        )
+    except AppError as error:
+        if error.info["code"] == "RESOURCE_NOT_FOUND":
+            return False
+        raise
+    return True
+
+
+def accessible_revision_source_refs(
+    u: UnitOfWork,
+    revision: dict,
+    refs: list[dict],
+    actor_id: str,
+    reviewer_assigned: bool,
+) -> list[dict]:
+    return [
+        ref
+        for ref in refs
+        if all(ref.get(field) for field in ("kind", "version_id", "locator"))
+        and _revision_source_ref_is_accessible(
+            u, revision, ref, actor_id, reviewer_assigned
+        )
+    ]
+
+
+def revision_document_source_text(
+    u: UnitOfWork, revision: dict, ref: dict, actor_id: str
+) -> str | None:
+    if not _revision_source_ref_is_accessible(u, revision, ref, actor_id, False):
+        return None
+    version = version_if_exists(u, ref["version_id"])
+    if not version or not version["extracted_text"]:
+        return None
+
+    if ref["locator"] == "본문":
+        return version["extracted_text"]
+    from app.modules.document import catalog
+
+    return next(
+        (
+            block["text"]
+            for block in catalog(version)
+            if block["locator"] == ref["locator"]
+        ),
+        None,
+    )
+
+
+def revision_transcript_source_text(
+    u: UnitOfWork,
+    revision: dict,
+    ref: dict,
+    actor_id: str,
+    reviewer_assigned: bool,
+) -> str | None:
+    if not _revision_source_ref_is_accessible(
+        u, revision, ref, actor_id, reviewer_assigned
+    ):
+        return None
+    transcript = transcript_if_exists(u, ref["version_id"])
+    if not transcript or not transcript["corrected_text"]:
+        return None
+    recording = recording_if_exists(u, transcript["recording_id"])
+    if not recording:
+        return None
+
+    if ref["locator"] == "전사 구간":
+        return transcript["corrected_text"]
+    from app.modules.transcription import transcript_catalog
+
+    return next(
+        (
+            block["text"]
+            for block in transcript_catalog(
+                transcript["segments"], recording["duration_ms"]
+            )
+            if block["locator"] == ref["locator"]
+        ),
+        None,
+    )
+
+
+def safety_findings_for_revision(
+    u: UnitOfWork,
+    revision_id: str,
+    allowed_domains: str,
+    *,
+    actor_id: str,
+    reviewer_assigned: bool = False,
+) -> list[dict]:
+    """현재 정식 버전의 서버 안전 경고를 AI 검수와 분리해 계산한다."""
+    from app.modules.report.content_warnings import (
+        detect_content_warnings,
+        parse_allowed_domains,
+    )
+
+    revision = u.get("report_revisions", revision_id)
+    source_texts = []
+    for ref in revision["source_refs"] or []:
+        if not all(ref.get(field) for field in ("kind", "version_id", "locator")):
+            continue
+        if ref["kind"] == "document":
+            text = revision_document_source_text(u, revision, ref, actor_id)
+        elif ref["kind"] == "transcript":
+            text = revision_transcript_source_text(
+                u, revision, ref, actor_id, reviewer_assigned
+            )
+        else:
+            continue
+
+        if text:
+            source_texts.append({**ref, "text": text})
+
+    return detect_content_warnings(
+        revision["body"], source_texts, parse_allowed_domains(allowed_domains)
+    )
+
+
 def validate_followup_keys(body: dict) -> None:
     keys = [f["action_key"] for f in body["followups"]]
     require(
@@ -842,7 +1009,14 @@ def _is_initial_check(run_status: str, target: dict) -> bool:
     )
 
 
-def check_job(u: UnitOfWork, job: dict, app: Runtime, findings: list[dict]) -> str:
+def check_job(
+    u: UnitOfWork,
+    job: dict,
+    app: Runtime,
+    findings: list[dict],
+    *,
+    safety_findings: list[dict] | None = None,
+) -> str:
     v = u.get("report_revisions", job["target_id"])
     r = run_by_id(u, job["run_id"])
     require(r["status"] not in {"ended", "approved"})
@@ -850,15 +1024,33 @@ def check_job(u: UnitOfWork, job: dict, app: Runtime, findings: list[dict]) -> s
     valid_sections = set(
         target.get("section_ids", [s["id"] for s in v["body"]["sections"]])
     )
+    valid_followups = {item["action_key"] for item in v["body"]["followups"]}
     valid_refs = allowed_sources(v["source_refs"])
+    warning_kinds = {"link_warning", "instruction_warning"}
     valid_findings = []
+    excluded_finding_count = 0
     for f in findings:
         validate(SCHEMAS["Finding"], f)
-        if f["section_id"] not in valid_sections or not all(
-            source_allowed(ref, valid_refs) for ref in f["source_refs"]
+        if (
+            f["kind"] in warning_kinds
+            or f["section_id"] not in valid_sections
+            or not all(source_allowed(ref, valid_refs) for ref in f["source_refs"])
         ):
+            excluded_finding_count += 1
             continue
         valid_findings.append(f)
+    for warning in safety_findings or []:
+        validate(SCHEMAS["Finding"], warning)
+        is_valid_target = (
+            warning["section_id"] in valid_sections
+            or warning["section_id"] in valid_followups
+        )
+        if (
+            warning["kind"] in warning_kinds
+            and is_valid_target
+            and all(source_allowed(ref, valid_refs) for ref in warning["source_refs"])
+        ):
+            valid_findings.append(warning)
     initial_check = _is_initial_check(r["status"], target)
     row = u.add(
         "report_checks",
@@ -871,7 +1063,7 @@ def check_job(u: UnitOfWork, job: dict, app: Runtime, findings: list[dict]) -> s
         model_meta={
             "model": app.config.review_model,
             "test_adapter": not job["ai_adapter_selected"],
-            "excluded_finding_count": len(findings) - len(valid_findings),
+            "excluded_finding_count": excluded_finding_count,
         },
         job_id=job["id"],
     )
