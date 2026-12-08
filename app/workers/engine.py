@@ -359,7 +359,7 @@ def _execute_claimed(runtime, j, before_claim):
                             runtime.config, prepared["body"], prepared["sources"]
                         )
                     )
-                    reserve(u, j, *estimate)
+                    reserve(u, j, *estimate, config=runtime.config)
                 if j["kind"] in EXTERNAL and j["kind"] not in {
                     "generate_report",
                     "check_report",

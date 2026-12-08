@@ -25,6 +25,8 @@ x-app: &app
     REVIEW_AI_CONTEXT_LIMIT: ${HAEJWO_REVIEW_AI_CONTEXT_LIMIT:?Set review model context limit}
     REVIEW_AI_INPUT_PRICE_MICROUSD_PER_MILLION: ${HAEJWO_REVIEW_AI_INPUT_PRICE:?Set review input price}
     REVIEW_AI_OUTPUT_PRICE_MICROUSD_PER_MILLION: ${HAEJWO_REVIEW_AI_OUTPUT_PRICE:?Set review output price}
+    AI_DAILY_COST_LIMIT_MICROUSD: ${HAEJWO_AI_DAILY_COST_LIMIT_MICROUSD:?Set per-user daily AI cost limit}
+    AI_MONTHLY_COST_LIMIT_MICROUSD: ${HAEJWO_AI_MONTHLY_COST_LIMIT_MICROUSD:?Set per-user monthly AI cost limit}
   secrets:
     - database_url
     - redis_url

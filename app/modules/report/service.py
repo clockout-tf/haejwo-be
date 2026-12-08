@@ -1054,6 +1054,19 @@ def request_recheck(
     target["review_model"] = (v["model_meta"] or {}).get(
         "review_model", app.config.review_model
     )
+    section_ids = sorted(set(target["section_ids"]))
+    require(
+        not any(
+            job["target_id"] == v["id"]
+            and job["status"] in {"pending", "retry_wait", "running", "unknown"}
+            and sorted(set(job["input_ref"].get("section_ids") or [])) == section_ids
+            and job["input_ref"].get("edit_session_id") == target.get("edit_session_id")
+            and job["input_ref"].get("draft_version") == target.get("draft_version")
+            for job in u.rows("jobs", owner_id=a, kind="check_report")
+        ),
+        "INVALID_STATE",
+        409,
+    )
     j = register_job(
         u,
         "check_report",

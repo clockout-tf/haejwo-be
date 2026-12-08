@@ -60,6 +60,8 @@ class Config(BaseSettings):
     review_ai_context_limit: int = 0
     review_ai_input_price_microusd_per_million: int = 0
     review_ai_output_price_microusd_per_million: int = 0
+    ai_daily_cost_limit_microusd: int | None = Field(default=None, ge=1)
+    ai_monthly_cost_limit_microusd: int | None = Field(default=None, ge=1)
     stt_model: str = "large-v3-turbo"
     use_test_adapters: bool = False
     ai_adapter: Literal["auto", "openai"] = "auto"
@@ -109,6 +111,22 @@ class Config(BaseSettings):
         return self
 
     def validate_runtime(self) -> None:
+        if (
+            self.api_surface is ApiSurface.MEMBER
+            and (
+                self.app_env in {"staging", "production"}
+                or (
+                    self.app_env == "development"
+                    and self.uses_real_ai
+                    and bool(self.openai_api_key)
+                )
+            )
+            and (
+                self.ai_daily_cost_limit_microusd is None
+                or self.ai_monthly_cost_limit_microusd is None
+            )
+        ):
+            raise RuntimeError("AI 일·월 사용자 비용 한도 설정이 필요합니다")
         if self.member_lookup_per_day_limit < self.member_lookup_per_minute_limit:
             raise RuntimeError("24시간 조회 한도는 1분 조회 한도 이상이어야 합니다")
         if self.local_integration_key and (

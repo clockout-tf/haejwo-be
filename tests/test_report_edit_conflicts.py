@@ -2040,6 +2040,59 @@ def test_postgresql_재검수_중_초안이_바뀌면_이전_ai_결과를_저장
     assert current["draft_version"] == latest["draft_version"]
 
 
+def test_동일_초안버전과_항목의_진행중_재검수는_409로_거부한다(
+    postgres_database_url, tmp_path
+):
+    runtime = _runtime(tmp_path, postgres_database_url)
+    metadata.create_all(runtime.engine)
+    seeded = _seed_report(runtime.engine, storage=runtime.storage)
+    saved = _dirty_draft(runtime.engine, seeded)
+    try:
+        with runtime.engine.begin() as connection:
+            first = report.request_recheck(
+                UnitOfWork(connection),
+                seeded["owner_id"],
+                {
+                    "revision_id": seeded["revision_id"],
+                    "section_ids": ["summary"],
+                    "edit_session_id": seeded["edit_id"],
+                    "expected_draft_version": saved["draft_version"],
+                },
+                {"report_id": seeded["report_id"]},
+                {},
+                runtime,
+            )
+
+        token = COMMAND_KEY.set(str(uuid4()))
+        try:
+            with pytest.raises(AppError) as error:
+                with runtime.engine.begin() as connection:
+                    report.request_recheck(
+                        UnitOfWork(connection),
+                        seeded["owner_id"],
+                        {
+                            "revision_id": seeded["revision_id"],
+                            "section_ids": ["summary", "summary"],
+                            "edit_session_id": seeded["edit_id"],
+                            "expected_draft_version": saved["draft_version"],
+                        },
+                        {"report_id": seeded["report_id"]},
+                        {},
+                        runtime,
+                    )
+        finally:
+            COMMAND_KEY.reset(token)
+
+        assert error.value.status == 409
+        with runtime.engine.begin() as connection:
+            jobs = UnitOfWork(connection).rows(
+                "jobs", owner_id=seeded["owner_id"], kind="check_report"
+            )
+        assert [job["id"] for job in jobs] == [first["job_id"]]
+    finally:
+        runtime.engine.dispose()
+
+
 @pytest.mark.parametrize("choice", ["continue", "stop"])
 def test_postgresql_승인이_먼저_끝난_편집경합은_선택에_따라_슬롯을_처리한다(
     postgres_database_url, tmp_path, choice
