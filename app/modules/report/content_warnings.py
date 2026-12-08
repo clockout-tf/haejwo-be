@@ -19,15 +19,77 @@ def _normalize(value: str) -> str:
 
 
 def _urls(value: str) -> list[str]:
-    return [match.rstrip(".,;:!?'”’") for match in URL_PATTERN.findall(value)]
+    urls = []
+    for match in URL_PATTERN.findall(value):
+        url = match.rstrip(".,;:!?'”’")
+        # 한국어 문장에 붙은 조사는 URL의 일부가 아니다.
+        url = re.sub(r"(?<=[A-Za-z0-9/_#?=&%-])[을를이가은는와과도에로]$", "", url)
+        urls.append(url)
+    return urls
+
+
+def _url_key(url: str) -> tuple | None:
+    try:
+        parts = urlsplit(url)
+        hostname = parts.hostname
+        port = parts.port
+    except ValueError, UnicodeError:
+        return None
+    if not hostname:
+        return None
+    return (
+        parts.scheme.casefold(),
+        parts.username,
+        parts.password,
+        hostname.casefold(),
+        port,
+        parts.path,
+        parts.query,
+        parts.fragment,
+    )
+
+
+def _normalized_with_urls(value: str) -> str:
+    parts = []
+    position = 0
+    for match in URL_PATTERN.finditer(value):
+        raw_url = match.group(0)
+        url = raw_url.rstrip(".,;:!?'”’")
+        url = re.sub(r"(?<=[A-Za-z0-9/_#?=&%-])[을를이가은는와과도에로]$", "", url)
+        if not url:
+            continue
+        end = match.start() + len(url)
+        parts.append(_normalize(value[position : match.start()]))
+        parts.append(f"\x00{_url_key(url) or ('invalid', url)!r}\x00")
+        position = end
+    parts.append(_normalize(value[position:]))
+    return "".join(parts)
+
+
+def _contains_url(text: str, expected: str) -> bool:
+    expected_key = _url_key(expected)
+    return expected_key is not None and any(
+        _url_key(url) == expected_key for url in _urls(text)
+    )
 
 
 def _domain_allowed(url: str, allowed_domains: set[str]) -> bool:
-    hostname = (urlsplit(url).hostname or "").casefold().rstrip(".")
+    try:
+        hostname = (urlsplit(url).hostname or "").casefold().rstrip(".")
+    except ValueError, UnicodeError:
+        return False
     return any(
         hostname == domain or hostname.endswith(f".{domain}")
         for domain in allowed_domains
     )
+
+
+def parse_allowed_domains(value: str) -> set[str]:
+    return {
+        domain.strip().casefold().lstrip(".").rstrip(".")
+        for domain in value.split(",")
+        if domain.strip()
+    }
 
 
 def _source_ref(source: dict) -> dict:
@@ -72,7 +134,10 @@ def detect_content_warnings(
             source for source in source_texts if _reference_key(source) in cited_keys
         ]
         source_urls = {
-            url.casefold() for source in cited_sources for url in _urls(source["text"])
+            key
+            for source in cited_sources
+            for url in _urls(source["text"])
+            if (key := _url_key(url)) is not None
         }
         source_keys = {_reference_key(source) for source in cited_sources}
         cited_directives = [
@@ -80,11 +145,11 @@ def detect_content_warnings(
             for source, instruction in directive_sources
             if _reference_key(source) in source_keys
         ]
-        normalized_body = _normalize(text)
+        normalized_body = _normalized_with_urls(text)
         quoted_instructions = [
             (source, instruction)
             for source, instruction in directive_sources
-            if _normalize(instruction) in normalized_body
+            if _normalized_with_urls(instruction) in normalized_body
         ]
         for source, _ in quoted_instructions:
             warnings.append(
@@ -98,13 +163,14 @@ def detect_content_warnings(
 
         for url in dict.fromkeys(_urls(text)):
             introduced_by_instruction = any(
-                url.casefold() in instruction.casefold()
-                for _, instruction in cited_directives
+                _contains_url(instruction, url) for _, instruction in cited_directives
             )
-            if url.casefold() in source_urls and not introduced_by_instruction:
+            url_key = _url_key(url)
+            source_match = url_key is not None and url_key in source_urls
+            if source_match and not introduced_by_instruction:
                 continue
             if (
-                url.casefold() not in source_urls
+                not source_match
                 and _domain_allowed(url, allowed_domains)
                 and not introduced_by_instruction
             ):
@@ -112,7 +178,7 @@ def detect_content_warnings(
             matching_sources = [
                 _source_ref(source)
                 for source, instruction in cited_directives
-                if url.casefold() in instruction.casefold()
+                if _contains_url(instruction, url)
             ]
             warnings.append(
                 {

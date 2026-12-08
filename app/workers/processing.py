@@ -152,6 +152,8 @@ def prepare_call(
                 "sections": [
                     s for s in body["sections"] if s["id"] in target["section_ids"]
                 ],
+                # 후속 업무에는 섹션 식별자가 없어 부분 재검수 범위를 판정할 수 없다.
+                "followups": [],
             }
         return {"sources": refs, "body": body, "review_model": model}
     if kind == "transcribe":
@@ -290,17 +292,16 @@ def finish_call(
         )
         if kind == "generate_report":
             return report.generate_job(u, j, app, result, prepared)
-        from app.modules.report.content_warnings import detect_content_warnings
+        from app.modules.report.content_warnings import (
+            detect_content_warnings,
+            parse_allowed_domains,
+        )
 
-        allowed_domains = {
-            domain.strip().casefold().lstrip(".").rstrip(".")
-            for domain in app.config.report_link_allowed_domains.split(",")
-            if domain.strip()
-        }
+        allowed_domains = parse_allowed_domains(app.config.report_link_allowed_domains)
         findings = detect_content_warnings(
             prepared["body"], prepared["sources"], allowed_domains
         )
-        return report.check_job(u, j, app, [*result, *findings])
+        return report.check_job(u, j, app, result, safety_findings=findings)
     if kind == "transcribe":
         recording = recording_by_id(u, j["target_id"], lock=True)
         require(

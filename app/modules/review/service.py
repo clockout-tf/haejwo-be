@@ -26,6 +26,7 @@ from app.modules.report import (
     revision_dto,
     revisions_for_owner,
     revisions_for_report,
+    safety_findings_for_revision,
     validate_followup_keys,
     validate_recipients,
 )
@@ -488,6 +489,15 @@ def get_review(u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime) -
         if c["edit_session_id"] is None
         for f in (c["findings"] or [])
     ]
+    safety_findings = safety_findings_for_revision(
+        u, v["id"], app.config.report_link_allowed_domains
+    )
+    seen_findings = {digest(finding) for finding in findings}
+    for finding in safety_findings:
+        key = digest(finding)
+        if key not in seen_findings:
+            findings.append(finding)
+            seen_findings.add(key)
     return {
         "review": summary(u, r),
         "revision": revision_dto(u, v, a),

@@ -14400,7 +14400,7 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/Finding"
-          description: 검수 후보와 근거
+          description: AI 검수 후보와 AI 검수 성공 여부에 관계없이 현재 정식 버전에서 계산한 서버 안전 경고
       additionalProperties: false
       required:
         - id

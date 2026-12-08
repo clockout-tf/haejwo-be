@@ -667,6 +667,24 @@ def sources(u: UnitOfWork, r: dict) -> list[dict]:
     return result
 
 
+def safety_findings_for_revision(
+    u: UnitOfWork, revision_id: str, allowed_domains: str
+) -> list[dict]:
+    """현재 정식 버전의 서버 안전 경고를 AI 검수와 분리해 계산한다."""
+    from app.modules.report.content_warnings import (
+        detect_content_warnings,
+        parse_allowed_domains,
+    )
+
+    revision = u.get("report_revisions", revision_id)
+    run = run_by_id(u, revision["run_id"])
+    input_snapshot = run.get("generation_input_snapshot") or {}
+    source_texts = sources(u, run) if "inputs" in input_snapshot else []
+    return detect_content_warnings(
+        revision["body"], source_texts, parse_allowed_domains(allowed_domains)
+    )
+
+
 def validate_followup_keys(body: dict) -> None:
     keys = [f["action_key"] for f in body["followups"]]
     require(
@@ -842,7 +860,14 @@ def _is_initial_check(run_status: str, target: dict) -> bool:
     )
 
 
-def check_job(u: UnitOfWork, job: dict, app: Runtime, findings: list[dict]) -> str:
+def check_job(
+    u: UnitOfWork,
+    job: dict,
+    app: Runtime,
+    findings: list[dict],
+    *,
+    safety_findings: list[dict] | None = None,
+) -> str:
     v = u.get("report_revisions", job["target_id"])
     r = run_by_id(u, job["run_id"])
     require(r["status"] not in {"ended", "approved"})
@@ -852,18 +877,31 @@ def check_job(u: UnitOfWork, job: dict, app: Runtime, findings: list[dict]) -> s
     )
     valid_followups = {item["action_key"] for item in v["body"]["followups"]}
     valid_refs = allowed_sources(v["source_refs"])
+    warning_kinds = {"link_warning", "instruction_warning"}
+    valid_findings = []
+    excluded_finding_count = 0
     for f in findings:
         validate(SCHEMAS["Finding"], f)
-        is_followup_warning = (
-            f["kind"] in {"link_warning", "instruction_warning"}
-            and f["section_id"] in valid_followups
+        if (
+            f["kind"] in warning_kinds
+            or f["section_id"] not in valid_sections
+            or not all(source_allowed(ref, valid_refs) for ref in f["source_refs"])
+        ):
+            excluded_finding_count += 1
+            continue
+        valid_findings.append(f)
+    for warning in safety_findings or []:
+        validate(SCHEMAS["Finding"], warning)
+        is_valid_target = (
+            warning["section_id"] in valid_sections
+            or warning["section_id"] in valid_followups
         )
-        require(
-            (f["section_id"] in valid_sections or is_followup_warning)
-            and all(source_allowed(ref, valid_refs) for ref in f["source_refs"]),
-            "INVALID_CONTENT",
-            422,
-        )
+        if (
+            warning["kind"] in warning_kinds
+            and is_valid_target
+            and all(source_allowed(ref, valid_refs) for ref in warning["source_refs"])
+        ):
+            valid_findings.append(warning)
     initial_check = _is_initial_check(r["status"], target)
     row = u.add(
         "report_checks",
@@ -872,10 +910,11 @@ def check_job(u: UnitOfWork, job: dict, app: Runtime, findings: list[dict]) -> s
         draft_version=target.get("draft_version"),
         kind="initial" if initial_check else "recheck",
         status="succeeded",
-        findings=findings,
+        findings=valid_findings,
         model_meta={
             "model": app.config.review_model,
             "test_adapter": not job["ai_adapter_selected"],
+            "excluded_finding_count": excluded_finding_count,
         },
         job_id=job["id"],
     )

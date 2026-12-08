@@ -1,9 +1,6 @@
 from types import SimpleNamespace
 
-import pytest
-
 from app.core.config import Config
-from app.core.exceptions import AppError
 from app.modules.report import service as report_service
 from app.modules.report.content_warnings import detect_content_warnings
 from app.workers import processing
@@ -156,6 +153,79 @@ def test_인용되지_않은_다른_원문의_URL은_링크_근거로_보지_않
     assert warnings[0]["source_refs"] == []
 
 
+def test_URL_경로와_쿼리의_대소문자차이는_새_링크로_경고한다():
+    source = {
+        "kind": "document",
+        "version_id": "source-version",
+        "locator": "본문",
+        "text": "https://example.org/Policy?Key=Value",
+    }
+    body = {
+        "sections": [
+            {
+                "id": "summary",
+                "text": "https://EXAMPLE.org/policy?key=value",
+                "source_refs": [
+                    {
+                        "kind": "document",
+                        "version_id": "source-version",
+                        "locator": "본문",
+                    }
+                ],
+            }
+        ],
+        "followups": [],
+    }
+
+    warnings = detect_content_warnings(body, [source], set())
+
+    assert [warning["kind"] for warning in warnings] == ["link_warning"]
+
+
+def test_URL_호스트의_대소문자차이는_같은_링크로_처리한다():
+    source = {
+        "kind": "document",
+        "version_id": "source-version",
+        "locator": "본문",
+        "text": "HTTPS://Example.org/Policy?Key=Value",
+    }
+    body = {
+        "sections": [
+            {
+                "id": "summary",
+                "text": "https://example.ORG/Policy?Key=Value",
+                "source_refs": [
+                    {
+                        "kind": "document",
+                        "version_id": "source-version",
+                        "locator": "본문",
+                    }
+                ],
+            }
+        ],
+        "followups": [],
+    }
+
+    assert detect_content_warnings(body, [source], set()) == []
+
+
+def test_잘못된_URL_구문은_전체_경고_검사를_실패시키지_않는다():
+    body = {
+        "sections": [
+            {
+                "id": "summary",
+                "text": "https://[broken/path",
+                "source_refs": [],
+            }
+        ],
+        "followups": [],
+    }
+
+    warnings = detect_content_warnings(body, [], set())
+
+    assert [warning["kind"] for warning in warnings] == ["link_warning"]
+
+
 def test_출처_참조가_없으면_다른_원문의_URL도_근거가_되지_않는다():
     source = {
         "kind": "document",
@@ -243,7 +313,8 @@ def test_후속업무_경고를_검수기록에_저장한다(monkeypatch):
             "ai_adapter_selected": True,
         },
         SimpleNamespace(config=Config(_env_file=None)),
-        [
+        [],
+        safety_findings=[
             {
                 "section_id": "followup-1",
                 "kind": "link_warning",
@@ -256,7 +327,7 @@ def test_후속업무_경고를_검수기록에_저장한다(monkeypatch):
     assert saved[0]["findings"][0]["section_id"] == "followup-1"
 
 
-def test_일반_AI_검수결과는_요청되지_않은_후속업무를_가리킬_수_없다(monkeypatch):
+def test_대상밖_AI_지적은_제외하고_유효지적과_안전경고는_보존한다(monkeypatch):
     revision = {
         "id": "revision-id",
         "run_id": "run-id",
@@ -266,35 +337,59 @@ def test_일반_AI_검수결과는_요청되지_않은_후속업무를_가리킬
         },
         "source_refs": [],
     }
+    saved = []
 
     class UnitOfWork:
         def get(self, _table, _identifier):
             return revision
 
+        def add(self, _table, **values):
+            saved.append(values)
+            return {"id": "check-id", **values}
+
     monkeypatch.setattr(
         report_service, "run_by_id", lambda *_args, **_kwargs: {"status": "editing"}
     )
 
-    with pytest.raises(AppError):
-        report_service.check_job(
-            UnitOfWork(),
+    report_service.check_job(
+        UnitOfWork(),
+        {
+            "target_id": "revision-id",
+            "run_id": "run-id",
+            "input_ref": {"section_ids": ["summary"]},
+            "id": "check-job-id",
+            "ai_adapter_selected": True,
+        },
+        SimpleNamespace(config=Config(_env_file=None)),
+        [
             {
-                "target_id": "revision-id",
-                "run_id": "run-id",
-                "input_ref": {"section_ids": ["summary"]},
-                "id": "check-job-id",
-                "ai_adapter_selected": True,
+                "section_id": "summary",
+                "kind": "uncertain",
+                "message": "유효한 일반 AI 검수 결과",
+                "source_refs": [],
             },
-            SimpleNamespace(config=Config(_env_file=None)),
-            [
-                {
-                    "section_id": "followup-1",
-                    "kind": "uncertain",
-                    "message": "일반 AI 검수 결과",
-                    "source_refs": [],
-                }
-            ],
-        )
+            {
+                "section_id": "followup-1",
+                "kind": "uncertain",
+                "message": "대상 밖 일반 AI 검수 결과",
+                "source_refs": [],
+            },
+        ],
+        safety_findings=[
+            {
+                "section_id": "followup-1",
+                "kind": "link_warning",
+                "message": "서버 안전 경고",
+                "source_refs": [],
+            }
+        ],
+    )
+
+    assert [finding["kind"] for finding in saved[0]["findings"]] == [
+        "uncertain",
+        "link_warning",
+    ]
+    assert saved[0]["model_meta"]["excluded_finding_count"] == 1
 
 
 def test_검수_완료가_허용_도메인_설정을_적용해_경고를_저장한다(monkeypatch):
@@ -324,7 +419,9 @@ def test_검수_완료가_허용_도메인_설정을_적용해_경고를_저장�
     monkeypatch.setattr(
         processing.report,
         "check_job",
-        lambda _uow, _job, _app, findings: captured.extend(findings) or "check-id",
+        lambda _uow, _job, _app, findings, *, safety_findings: (
+            captured.extend(safety_findings) or "check-id"
+        ),
     )
 
     result = processing.finish_call(
