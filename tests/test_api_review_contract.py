@@ -12,10 +12,23 @@ from tests.api_contract_checks import assert_error, assert_success
 pytest_plugins = ("tests.test_report_edit_conflicts",)
 
 
-def test_검토자를_지정하고_검토자가_요청을_조회해_반려한다(review_http_case):
+def test_닉네임검색결과로_독립검토자를_지정하고_검토를_완료한다(
+    review_http_case, isolated_redis_url
+):
     runtime, seeded, outputs, _, post = review_http_case
+    runtime.config.redis_url = isolated_redis_url
     with runtime.engine.begin() as connection:
         unit_of_work = UnitOfWork(connection)
+        for user_id, nickname in (
+            (seeded["owner_id"], "보고서작성자"),
+            (seeded["reviewer_id"], "독립검토자"),
+        ):
+            unit_of_work.change(
+                "users",
+                {"id": user_id},
+                nickname=nickname,
+                nickname_key=nickname,
+            )
         sessions = {
             role: issue_session(unit_of_work, seeded[f"{role}_id"])
             for role in ("owner", "reviewer")
@@ -42,10 +55,19 @@ def test_검토자를_지정하고_검토자가_요청을_조회해_반려한다
         }
 
     with TestClient(app) as client:
+        owner = sessions["owner"]
+        client.cookies.set("haejwo_session", owner)
+        lookup = client.get(
+            "/api/v1/reviewers/lookup", params={"nickname": "독립검토자"}
+        )
+        assert lookup.status_code == 200, lookup.json()
+        reviewer_id = lookup.json()["data"]["user_id"]
+        assert reviewer_id == seeded["reviewer_id"]
+
         reviewer = sessions["reviewer"]
         client.cookies.set("haejwo_session", reviewer)
         assignment_body = {
-            "reviewer_id": seeded["reviewer_id"],
+            "reviewer_id": reviewer_id,
             "expected_revision_id": seeded["revision_id"],
         }
         assert_error(

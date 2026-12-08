@@ -1545,10 +1545,40 @@ def test_postgresql_지정된검토자읽기는유지하고_미지정사용자�
         initialize(u, unassigned_user["id"])
     api_app = create_app(config)
     api_app.state.runtime = runtime
+    with engine.begin() as connection:
+        u = UnitOfWork(connection)
+        pending_review = u.get("review_requests", seeded["review_id"])
+        review_status_before = pending_review["status"]
+        approvals_before = u.rows("approvals", review_request_id=seeded["review_id"])
     with TestClient(api_app) as client:
         client.cookies.set("haejwo_session", searcher_token)
         discovered = client.get(
             "/api/v1/reviewers/lookup", params={"nickname": "미배정검토자"}
+        )
+        assert discovered.status_code == 200, discovered.json()
+        assert discovered.json()["data"]["user_id"] == unassigned_user["id"]
+        review_path = f"/api/v1/review-requests/{seeded['review_id']}"
+        review_headers = {
+            "Origin": config.origin,
+            "X-CSRF-Token": csrf(config.session_secret, searcher_token),
+            "Idempotency-Key": str(uuid4()),
+        }
+        approve_as_searcher = client.post(
+            f"{review_path}/approve",
+            json={
+                "expected_revision_id": seeded["revision_id"],
+                "expected_config_digest": digest(seeded["config"]),
+            },
+            headers=review_headers,
+        )
+        reject_as_searcher = client.post(
+            f"{review_path}/reject",
+            json={
+                "expected_revision_id": seeded["revision_id"],
+                "reason": "검색으로 권한을 얻을 수 없음",
+                "section_ids": ["summary"],
+            },
+            headers={**review_headers, "Idempotency-Key": str(uuid4())},
         )
         client.cookies.set("haejwo_session", reviewer_token)
         reviewer_responses = {
@@ -1581,10 +1611,18 @@ def test_postgresql_지정된검토자읽기는유지하고_미지정사용자�
                 f"/api/v1/workflows/{seeded['workflow_id']}/notification-preferences"
             ),
         ]
+    with engine.begin() as connection:
+        u = UnitOfWork(connection)
+        pending_review_after = u.get("review_requests", seeded["review_id"])
+        approvals_after = u.rows("approvals", review_request_id=seeded["review_id"])
     runtime.engine.dispose()
     engine.dispose()
     assert discovered.status_code == 200, discovered.json()
     assert discovered.json()["data"]["user_id"] == unassigned_user["id"]
+    assert_error(approve_as_searcher, 404, "RESOURCE_NOT_FOUND")
+    assert_error(reject_as_searcher, 404, "RESOURCE_NOT_FOUND")
+    assert pending_review_after["status"] == review_status_before == "pending"
+    assert approvals_after == approvals_before
     assert workflow["id"] == seeded["workflow_id"]
     assert run["id"] == seeded["run_id"]
     assert report_data["reviewer_assignment"]["reviewer_id"] == seeded["reviewer_id"]
