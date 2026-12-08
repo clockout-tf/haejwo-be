@@ -1,7 +1,9 @@
 """PC 외부 저장 결과 대조 계약을 격리 PostgreSQL에서 검증한다."""
 
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from hashlib import sha256
+from threading import Barrier
 from types import SimpleNamespace
 from uuid import uuid4
 
@@ -322,6 +324,109 @@ def test_unknown_write_queues_only_idempotent_read_checks(pc_storage_case):
         assert u.get("jobs", job["id"])["reconcile_count"] == 1
 
 
+@pytest.mark.parametrize("order", ["automatic_first", "manual_first", "concurrent"])
+def test_자동_수동_PC_대조_중복을_차단한다(pc_storage_case, order):
+    engine, case = pc_storage_case
+    job_id = case["job"]["id"]
+    owner = case["ids"]["author"]
+    runtime = SimpleNamespace(engine=engine)
+    barrier = Barrier(2)
+
+    with engine.begin() as connection:
+        u = UnitOfWork(connection)
+        u.change("jobs", {"id": job_id}, next_reconcile_at=u.timestamp)
+        u.change(
+            "devices",
+            {"id": case["device"]["id"]},
+            last_seen_at=u.timestamp,
+        )
+
+    def automatic():
+        if order == "concurrent":
+            barrier.wait(timeout=5)
+        reconcile_due(runtime)
+
+    def manual():
+        if order == "concurrent":
+            barrier.wait(timeout=5)
+        with engine.begin() as connection:
+            u = UnitOfWork(connection)
+            return reconcile_unknown(
+                u,
+                owner,
+                {"resolution": "request_reconciliation"},
+                {"job_id": job_id},
+                {},
+                runtime,
+            )
+
+    if order == "automatic_first":
+        automatic()
+        manual()
+    elif order == "manual_first":
+        manual()
+        automatic()
+    else:
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            futures = [pool.submit(automatic), pool.submit(manual)]
+            for future in futures:
+                future.result(timeout=10)
+
+    with engine.begin() as connection:
+        u = UnitOfWork(connection)
+        commands = u.rows("pc_commands", job_id=job_id)
+        checks = [command for command in commands if command["action"] == "check"]
+        writes = [command for command in commands if command["action"] == "write"]
+
+        assert len(checks) == 1
+        assert len(writes) == 1
+        assert checks[0]["status"] == "pending"
+        assert writes[0]["status"] == "unknown"
+        assert writes[0]["id"] == case["original"]["id"]
+        assert checks[0]["target"]["original_command_id"] == case["original"]["id"]
+
+        job = u.get("jobs", job_id)
+        assert job["status"] == "unknown"
+        assert job["reconcile_count"] == 1
+
+        check_id = checks[0]["id"]
+        acquired = claim(
+            u,
+            owner,
+            {"device_id": case["device"]["id"]},
+            {"command_id": check_id},
+            {},
+            None,
+        )
+        assert acquired["claim_token"]
+
+    with engine.begin() as connection:
+        u = UnitOfWork(connection)
+        with pytest.raises(AppError) as error:
+            claim(
+                u,
+                owner,
+                {"device_id": case["device"]["id"]},
+                {"command_id": check_id},
+                {},
+                None,
+            )
+        assert error.value.status == 409
+        assert error.value.info["code"] == "PC_COMMAND_CONFLICT"
+
+        reconcile_unknown(
+            u,
+            owner,
+            {"resolution": "request_reconciliation"},
+            {"job_id": job_id},
+            {},
+            runtime,
+        )
+
+        assert len(u.rows("pc_commands", job_id=job_id, action="check")) == 1
+        assert len(u.rows("pc_commands", job_id=job_id, action="write")) == 1
+
+
 @pytest.mark.parametrize(
     ("outcome", "files", "expected_item", "expected_job"),
     [
@@ -402,6 +507,19 @@ def test_matching_reconciliation_confirms_external_result(pc_storage_case):
         assert item["external_ref"] == case["target"]["relative_locator"]
         assert u.get("storage_tasks", case["task"]["id"])["status"] == "succeeded"
         assert u.get("jobs", case["job"]["id"])["status"] == "succeeded"
+
+        with pytest.raises(AppError) as error:
+            reconcile_unknown(
+                u,
+                case["ids"]["author"],
+                {"resolution": "request_reconciliation"},
+                {"job_id": case["job"]["id"]},
+                {},
+                SimpleNamespace(),
+            )
+
+        assert error.value.status == 409
+        assert error.value.info["code"] == "INVALID_STATE"
 
 
 @pytest.mark.parametrize("field", ["relative_locator", "sha256", "size_bytes"])

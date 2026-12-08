@@ -104,8 +104,36 @@ def list_jobs(u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime) ->
     return workflow.list_jobs(u, a, b, p, q, app, reviewer_assigned=reviewer_assigned)
 
 
+def _legacy_storage_preflight(u: UnitOfWork, job: dict) -> bool:
+    task = (
+        delivery.storage_task_if_exists(u, job["target_id"])
+        if job["kind"] == "store_backup" and job["status"] == "failed"
+        else None
+    )
+    return bool(
+        task
+        and task["status"] == "failed"
+        and task["error_code"] == "INTEGRATION_UNAVAILABLE"
+        and not delivery.storage_items_for_task(u, task["id"], live=False)
+    )
+
+
+def get_job(u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime) -> dict:
+    job = workflow.owned_job(u, p["job_id"], a)
+    return workflow.get_job(
+        u,
+        a,
+        b,
+        p,
+        q,
+        app,
+        legacy_storage_preflight=_legacy_storage_preflight(u, job),
+    )
+
+
 def retry_job(u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime) -> dict:
     job = workflow.owned_job(u, p["job_id"], a, lock=True)
+    legacy_storage_preflight = _legacy_storage_preflight(u, job)
     recording_input_ids = (
         [
             item["id"]
@@ -116,7 +144,14 @@ def retry_job(u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime) ->
         else []
     )
     result, input_id = workflow.retry_job(
-        u, a, b, p, q, app, scope_reauthorized=reauthorized(u, job)
+        u,
+        a,
+        b,
+        p,
+        q,
+        app,
+        scope_reauthorized=reauthorized(u, job),
+        legacy_storage_preflight=legacy_storage_preflight,
     )
     if input_id:
         document.retry_failed_input(u, input_id)
@@ -205,6 +240,7 @@ def reconcile_unknown(
 
 
 OPERATIONS = {
+    "getJob": get_job,
     "startWorkflow": start_workflow,
     "getWorkflow": get_workflow,
     "listWorkflows": list_workflows,

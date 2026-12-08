@@ -860,9 +860,11 @@ def end_run(u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime) -> d
     return u.get("workflow_runs", r["id"])
 
 
-def job_dto(row: dict) -> dict:
+def job_dto(row: dict, *, legacy_backup_retryable: bool = False) -> dict:
     error_code = row["error_code"]
     error = row["error_info"]
+    if legacy_backup_retryable and error:
+        error = {**error, "retryable": True}
     if row["status"] == "unknown":
         error_code = error_code or (error or {}).get("code") or "RESULT_UNKNOWN"
         if not error or error.get("code") != error_code:
@@ -884,8 +886,59 @@ def job_dto(row: dict) -> dict:
     return dto("Job", row, error_code=error_code, error=error)
 
 
-def get_job(u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime) -> dict:
-    return job_dto(u.owner("jobs", p["job_id"], a))
+def get_job(
+    u: UnitOfWork,
+    a: str,
+    b: dict,
+    p: dict,
+    q: dict,
+    app: Runtime,
+    *,
+    legacy_storage_preflight: bool = False,
+) -> dict:
+    row = u.owner("jobs", p["job_id"], a)
+    return job_dto(
+        row,
+        legacy_backup_retryable=_legacy_backup_retryable(
+            u,
+            row,
+            legacy_storage_preflight=legacy_storage_preflight,
+        ),
+    )
+
+
+def _legacy_backup_retryable(
+    u: UnitOfWork,
+    job: dict,
+    *,
+    legacy_storage_preflight: bool,
+) -> bool:
+    """확인된 저장 미시작 과거 오류만 재시도 가능하다고 판정한다."""
+    if not (
+        legacy_storage_preflight
+        and job["kind"] == "store_backup"
+        and job["status"] == "failed"
+        and job["error_code"] == "INTEGRATION_UNAVAILABLE"
+        and job["error_info"]
+        and job["error_info"].get("retryable") is False
+        and job["error_info"].get("external_result") == "not_applicable"
+        and job["error_info"].get("message")
+        == "별도 백업 서명 KMS 키 ARN을 설정하세요."
+    ):
+        return False
+
+    attempts = u.rows("job_attempts", job_id=job["id"], live=False)
+    return (
+        bool(attempts)
+        and any(attempt["lease_epoch"] == job["lease_epoch"] for attempt in attempts)
+        and all(
+            attempt["effect_started_at"] is None
+            and not attempt["provider_result_ref"]
+            and attempt["outcome"] == "failed"
+            for attempt in attempts
+        )
+        and not pc_commands_for_job(u, job["id"], action="write", live=False)
+    )
 
 
 def list_jobs(
@@ -911,11 +964,17 @@ def retry_job(
     app: Runtime,
     *,
     scope_reauthorized: bool = False,
+    legacy_storage_preflight: bool = False,
 ) -> tuple[dict, str | None]:
     j = u.owner("jobs", p["job_id"], a, lock=True)
     explicit_limit_retry = j["kind"] in {"generate_report", "check_report"} and j[
         "error_code"
     ] in {"AI_COST_LIMIT", "AI_INPUT_LIMIT"}
+    legacy_backup_retry = _legacy_backup_retryable(
+        u,
+        j,
+        legacy_storage_preflight=legacy_storage_preflight,
+    )
     require(
         j["status"] in {"failed", "blocked"}
         and j["error_info"]
@@ -923,6 +982,7 @@ def retry_job(
             j["error_info"].get("retryable")
             or scope_reauthorized
             or explicit_limit_retry
+            or legacy_backup_retry
         ),
         "JOB_NOT_RETRYABLE",
     )
@@ -1124,7 +1184,6 @@ def cancel_occurrence(
 
 
 OPERATIONS = {
-    "getJob": get_job,
     "createSchedule": create_schedule,
     "updateSchedule": update_schedule,
     "listSchedules": list_schedules,
