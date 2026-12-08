@@ -789,3 +789,88 @@ def test_실패한_전사_job_재시도는_연결된_입력만_복구한다(
     finally:
         runtime.telemetry.shutdown()
         runtime.engine.dispose()
+
+
+def test_제외한_녹음의_실패한_전사_job은_재시도하지_않는다(
+    database, postgres_database_url, tmp_path
+):
+    regular, bold = nanum_font_paths()
+    runtime = Runtime(
+        Config(
+            _env_file=None,
+            app_env="test",
+            use_test_adapters=True,
+            cookie_secure=False,
+            database_url=postgres_database_url,
+            document_index_backend="memory",
+            storage_dir=tmp_path / "storage",
+            session_secret="test-session-secret",
+            stt_model="test-adapter",
+            pdf_font_regular=regular,
+            pdf_font_bold=bold,
+        )
+    )
+    try:
+        metadata.create_all(runtime.engine)
+        with runtime.engine.begin() as connection:
+            u = UnitOfWork(connection)
+            org = u.add("organizations", name="제외된 녹음 재시도 테스트")
+            author = add_user(u, org["id"], is_admin=True)
+            template = u.add(
+                "report_templates",
+                template_key="test-weekly",
+                version=1,
+                schema={"title": "테스트"},
+                enabled=True,
+            )
+            run = add_run(u, author["id"], template["id"])
+            device = u.add("devices", user_id=author["id"], last_seen_at=u.timestamp)
+
+        job_id = upload_recording(runtime, author["id"], run["id"], device["id"])
+
+        def fail_transcription(data, container, terms):
+            raise AppError(
+                "INTEGRATION_UNAVAILABLE",
+                503,
+                retryable=True,
+                auto_retry=False,
+                external_result="not_started",
+            )
+
+        runtime.adapters.transcribe = fail_transcription
+        assert execute(runtime, job_id) is False
+
+        with runtime.engine.begin() as connection:
+            u = UnitOfWork(connection)
+            job = u.get("jobs", job_id)
+            recording = u.get("recordings", job["target_id"])
+            input_item = u.one("input_items", recording_id=recording["id"])
+            assert job["status"] == "failed"
+            assert input_item["status"] == "failed"
+
+            from app.use_cases.input_flow import resolve_input
+            from app.use_cases.workflow_flow import retry_job
+
+            resolve_input(
+                u,
+                author["id"],
+                {"action": "exclude"},
+                {"input_id": input_item["id"]},
+                {},
+                runtime,
+            )
+            assert u.get("input_items", input_item["id"])["status"] == "excluded"
+
+            with pytest.raises(AppError) as error:
+                retry_job(u, author["id"], {}, {"job_id": job_id}, {}, runtime)
+
+            assert error.value.status == 409
+            assert error.value.info["code"] == "JOB_NOT_RETRYABLE"
+            saved_job = u.get("jobs", job_id)
+            assert saved_job["status"] == "failed"
+            assert saved_job["recovery_round"] == job["recovery_round"]
+            assert saved_job["attempt_count"] == job["attempt_count"]
+            assert u.get("input_items", input_item["id"])["status"] == "excluded"
+    finally:
+        runtime.telemetry.shutdown()
+        runtime.engine.dispose()
