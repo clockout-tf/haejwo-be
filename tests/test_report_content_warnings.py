@@ -6,6 +6,7 @@ from app.core.config import Config
 from app.core.exceptions import AppError
 from app.modules.report import service as report_service
 from app.modules.report.content_warnings import detect_content_warnings
+from app.workers import processing
 
 
 def test_원문에_없는_외부_링크를_경고한다():
@@ -253,3 +254,53 @@ def test_일반_AI_검수결과는_요청되지_않은_후속업무를_가리킬
                 }
             ],
         )
+
+
+def test_검수_완료가_허용_도메인_설정을_적용해_경고를_저장한다(monkeypatch):
+    prepared = {
+        "body": {
+            "sections": [
+                {
+                    "id": "summary",
+                    "text": (
+                        "허용된 https://safe.example.org/page, 확인할 "
+                        "https://outside.example.net/page"
+                    ),
+                    "source_refs": [],
+                }
+            ],
+            "followups": [],
+        },
+        "sources": [],
+    }
+    captured = []
+    monkeypatch.setattr(
+        processing.workflow,
+        "run_by_id",
+        lambda *_args, **_kwargs: {"status": "editing"},
+    )
+    monkeypatch.setattr(processing, "prepare_call", lambda *_args, **_kwargs: prepared)
+    monkeypatch.setattr(
+        processing.report,
+        "check_job",
+        lambda _uow, _job, _app, findings: captured.extend(findings) or "check-id",
+    )
+
+    result = processing.finish_call(
+        object(),
+        {
+            "kind": "check_report",
+            "target_id": "revision-id",
+            "run_id": "run-id",
+            "input_ref": {},
+        },
+        SimpleNamespace(
+            config=Config(_env_file=None, report_link_allowed_domains="example.org")
+        ),
+        prepared,
+        [],
+    )
+
+    assert result == "check-id"
+    assert [finding["kind"] for finding in captured] == ["link_warning"]
+    assert "outside.example.net" in captured[0]["message"]
