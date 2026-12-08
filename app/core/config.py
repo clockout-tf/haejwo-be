@@ -22,6 +22,8 @@ class Config(BaseSettings):
         repr=False,
     )
     redis_url: str = Field(default="redis://redis:6379/0", repr=False)
+    member_lookup_per_minute_limit: int = Field(default=10, ge=1, le=1000)
+    member_lookup_per_day_limit: int = Field(default=100, ge=1, le=100_000)
     elasticsearch_url: str = Field(default="http://elasticsearch:9200", repr=False)
     document_index_backend: Literal["auto", "memory", "elasticsearch"] = "auto"
     storage_dir: Path = Path(".local/storage")
@@ -106,6 +108,8 @@ class Config(BaseSettings):
         return self
 
     def validate_runtime(self) -> None:
+        if self.member_lookup_per_day_limit < self.member_lookup_per_minute_limit:
+            raise RuntimeError("24시간 조회 한도는 1분 조회 한도 이상이어야 합니다")
         if self.local_integration_key and (
             self.app_env != "development"
             or len(self.local_integration_key.encode()) < 32

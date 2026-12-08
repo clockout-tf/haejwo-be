@@ -25,7 +25,14 @@ pytest_plugins = ("tests.test_team_absence_api",)
 @pytest.mark.parametrize(
     ("path", "method", "extra"),
     [
-        ("/admin/organizations/{org_id}/members/lookup", "post", {}),
+        (
+            "/admin/organizations/{org_id}/members/lookup",
+            "post",
+            {
+                "429": {"REQUEST_RATE_LIMIT"},
+                "503": {"LOOKUP_ADMISSION_UNAVAILABLE"},
+            },
+        ),
         (
             "/admin/organizations/{org_id}/members/{user_id}",
             "put",
@@ -187,6 +194,189 @@ def test_중복_이메일은_어느_계정의_식별자도_반환하지않는다
     assert_error(response, 422, "VALIDATION_ERROR")
     assert target["id"] not in response.text
     assert duplicate["id"] not in response.text
+
+
+def test_두_조회_API는_계정기준_공통한도를_세션과_팀변경으로_우회할수없다(
+    team_absence_case, monkeypatch
+):
+    runtime, ids, _ = team_absence_case
+    runtime.config.member_lookup_per_minute_limit = 2
+    runtime.config.member_lookup_per_day_limit = 100
+    actor_id = str(uuid4())
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        actor = u.add(
+            "users",
+            id=actor_id,
+            google_sub=f"lookup-admin-{actor_id}",
+            email=f"{actor_id}@example.test",
+            display_name="검색 관리자",
+            nickname="검색관리자",
+            nickname_key="검색관리자",
+            status="active",
+            state_version=0,
+        )
+        u.add(
+            "org_memberships",
+            org_id=ids["org"],
+            user_id=actor["id"],
+            active=True,
+            is_admin=True,
+        )
+        other_team = u.add("organizations", name="두 번째 검색 팀")
+        u.add(
+            "org_memberships",
+            org_id=other_team["id"],
+            user_id=actor["id"],
+            active=True,
+            is_admin=True,
+        )
+        sessions = [issue_session(u, actor["id"]) for _ in range(2)]
+        target = u.get("users", ids["outsider"])
+
+    original_lookup = auth_service.service_lookup_email
+    lookup_count = 0
+
+    def count_lookups(unit_of_work, email):
+        nonlocal lookup_count
+        lookup_count += 1
+        return original_lookup(unit_of_work, email)
+
+    monkeypatch.setattr(auth_service, "service_lookup_email", count_lookups)
+    api = create_app(runtime.config)
+    api.state.runtime = runtime
+    with TestClient(api, raise_server_exceptions=False) as client:
+        first_session, rotated_session = sessions
+        client.cookies.set("haejwo_session", first_session)
+        headers = {
+            "Origin": runtime.config.origin,
+            "X-CSRF-Token": csrf(runtime.config.session_secret, first_session),
+        }
+        first = client.post(
+            f"/api/v1/admin/organizations/{ids['org']}/members/lookup",
+            json={"email": target["email"]},
+            headers=headers,
+        )
+        client.cookies.set("haejwo_session", rotated_session)
+        second = client.get(
+            "/api/v1/reviewers/lookup", params={"nickname": "없는검토자"}
+        )
+        headers = {
+            "Origin": runtime.config.origin,
+            "X-CSRF-Token": csrf(runtime.config.session_secret, rotated_session),
+        }
+        third = client.post(
+            f"/api/v1/admin/organizations/{other_team['id']}/members/lookup",
+            json={"email": target["email"]},
+            headers=headers,
+        )
+
+    assert first.status_code == 200
+    assert first.json()["data"]["user_id"] == target["id"]
+    assert_error(second, 404, "RESOURCE_NOT_FOUND")
+    assert_error(third, 429, "REQUEST_RATE_LIMIT")
+    assert int(third.headers["Retry-After"]) >= 1
+    assert lookup_count == 1
+
+
+def test_인가실패와_잘못된이메일은_조회한도에_포함하지않는다(team_absence_case):
+    runtime, ids, _ = team_absence_case
+    runtime.config.member_lookup_per_minute_limit = 1
+    runtime.config.member_lookup_per_day_limit = 100
+    actor_id = str(uuid4())
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        actor = u.add(
+            "users",
+            id=actor_id,
+            google_sub=f"lookup-later-admin-{actor_id}",
+            email=f"{actor_id}@example.test",
+            display_name="관리자 예정 사용자",
+            status="active",
+            state_version=0,
+        )
+        session = issue_session(u, actor["id"])
+        target = u.get("users", ids["outsider"])
+
+    api = create_app(runtime.config)
+    api.state.runtime = runtime
+    path = f"/api/v1/admin/organizations/{ids['org']}/members/lookup"
+    headers = {
+        "Origin": runtime.config.origin,
+        "X-CSRF-Token": csrf(runtime.config.session_secret, session),
+    }
+    with TestClient(api, raise_server_exceptions=False) as client:
+        client.cookies.set("haejwo_session", session)
+        unauthorized = client.post(
+            path, json={"email": target["email"]}, headers=headers
+        )
+        assert_error(unauthorized, 404, "RESOURCE_NOT_FOUND")
+
+        with runtime.engine.begin() as connection:
+            UnitOfWork(connection).add(
+                "org_memberships",
+                org_id=ids["org"],
+                user_id=actor["id"],
+                active=True,
+                is_admin=True,
+            )
+
+        invalid = client.post(path, json={"email": "not-an-email"}, headers=headers)
+        assert_error(invalid, 422, "VALIDATION_ERROR")
+        allowed = client.post(path, json={"email": target["email"]}, headers=headers)
+
+    assert allowed.status_code == 200, allowed.json()
+    assert allowed.json()["data"]["user_id"] == target["id"]
+
+
+def test_redis_장애에서는_검색DB를_조회하지않고_503을반환한다(
+    team_absence_case, monkeypatch
+):
+    runtime, ids, _ = team_absence_case
+    actor_id = str(uuid4())
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        actor = u.add(
+            "users",
+            id=actor_id,
+            google_sub=f"lookup-redis-failure-{actor_id}",
+            email=f"{actor_id}@example.test",
+            display_name="검색 관리자",
+            status="active",
+            state_version=0,
+        )
+        u.add(
+            "org_memberships",
+            org_id=ids["org"],
+            user_id=actor["id"],
+            active=True,
+            is_admin=True,
+        )
+        session = issue_session(u, actor["id"])
+        target = u.get("users", ids["outsider"])
+
+    runtime.config.redis_url = "redis://127.0.0.1:1/15"
+    monkeypatch.setattr(
+        auth_service,
+        "service_lookup_email",
+        lambda *_: pytest.fail(
+            "Redis 장애 뒤에는 가입자 조회를 실행하지 않아야 합니다."
+        ),
+    )
+    api = create_app(runtime.config)
+    api.state.runtime = runtime
+    with TestClient(api, raise_server_exceptions=False) as client:
+        client.cookies.set("haejwo_session", session)
+        response = client.post(
+            f"/api/v1/admin/organizations/{ids['org']}/members/lookup",
+            json={"email": target["email"]},
+            headers={
+                "Origin": runtime.config.origin,
+                "X-CSRF-Token": csrf(runtime.config.session_secret, session),
+            },
+        )
+
+    assert_error(response, 503, "LOOKUP_ADMISSION_UNAVAILABLE")
 
 
 def test_조회후_같은이메일의_활성계정이_생기면_팀원등록을_차단한다(

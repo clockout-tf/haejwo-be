@@ -43,3 +43,15 @@ def postgres_database_url():
         with admin.begin() as connection:
             connection.execute(sa.text(f'DROP SCHEMA "{schema}" CASCADE'))
         admin.dispose()
+
+
+@pytest.fixture
+def isolated_redis_url() -> str:
+    """Restricts integration tests to the disposable Redis database 15."""
+    value = os.environ.get("HAEJWO_TEST_REDIS_URL")
+    if not value:
+        pytest.fail("HAEJWO_TEST_REDIS_URL에 격리된 Redis를 지정하세요.", pytrace=False)
+    url = sa.engine.make_url(value)
+    if url.host != "127.0.0.1" or url.database != "15":
+        pytest.fail("127.0.0.1의 격리 Redis DB 15만 사용할 수 있습니다.", pytrace=False)
+    return value

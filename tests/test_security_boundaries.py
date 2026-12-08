@@ -5,6 +5,7 @@ from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
+from redis import Redis
 from sqlalchemy.exc import SQLAlchemyError
 
 import app.main as main
@@ -21,13 +22,14 @@ from tests.fixtures.pdf_fonts import nanum_font_paths
 
 
 @pytest.fixture
-def clients(tmp_path, postgres_database_url):
+def clients(tmp_path, postgres_database_url, isolated_redis_url):
     regular, bold = nanum_font_paths()
     config = Config(
         app_env="test",
         use_test_adapters=True,
         cookie_secure=False,
         database_url=postgres_database_url,
+        redis_url=isolated_redis_url,
         document_index_backend="memory",
         storage_dir=tmp_path / "storage",
         session_secret="local-test-only",
@@ -39,6 +41,11 @@ def clients(tmp_path, postgres_database_url):
     runtime = Runtime(config)
     metadata.create_all(runtime.engine)
     ids = seed(runtime.engine)
+    redis = Redis.from_url(isolated_redis_url)
+    redis.delete(
+        *(f"member-lookup:admission:{{{user_id}}}" for user_id in ids.values())
+    )
+    redis.close()
     app = create_app(config)
     app.state.runtime = runtime
     yield app, runtime, ids

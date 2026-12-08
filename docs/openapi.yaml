@@ -1,11 +1,11 @@
 openapi: 3.1.0
 info:
   title: 해줘 API 계약
-  version: 1.13.4
-  description: 개인별 AI 사용량과 서비스·개인 저장량 및 팀 필터를 구분한 HTTP 설계 계약. 총 153 operation. 신규 계약의 구현·런타임 인수 검증은 별도로 확인한다.
+  version: 1.13.5
+  description: 개인별 AI 사용량과 서비스·개인 저장량 및 팀 필터를 구분한 HTTP 설계 계약. 조회 API 계정별 공통 한도와 실패 안내를 포함한다. 총 153 operation. 신규 계약의 구현·런타임 인수 검증은 별도로 확인한다.
   x-document-info:
-    current_version: 1.13.4
-    updated_at: "2026-12-03"
+    current_version: 1.13.5
+    updated_at: "2026-12-08"
     responsibility: HTTP 기계 판독 계약
     basis: 상세 기능 · 유스케이스 · 시스템 구조도 · API v1.18 · ADR-018/019/021/022
     status: 현행 설계 기준
@@ -133,6 +133,7 @@ paths:
       {
         "operationId": "lookupReviewer",
         "summary": "lookupReviewer",
+        "description": "정확한 닉네임으로 활성 검토자를 찾는다. 두 가입자 조회 API는 인증 계정 UUID를 기준으로 합산해 최근 60초 10회, 최근 24시간 100회까지 허용한다. 초과 시 DB 조회 없이 429 REQUEST_RATE_LIMIT과 Retry-After를 반환하며, Redis 제한 저장소 장애 시 503 LOOKUP_ADMISSION_UNAVAILABLE을 반환한다.",
         "responses":
           {
             "200":
@@ -166,6 +167,8 @@ paths:
             "404": { "$ref": "#/components/responses/Error404" },
             "409": { "$ref": "#/components/responses/Error409" },
             "422": { "$ref": "#/components/responses/Error422" },
+            "429": { "$ref": "#/components/responses/Error429RetryAfter" },
+            "503": { "$ref": "#/components/responses/Error503" },
           },
         "parameters":
           [
@@ -177,6 +180,16 @@ paths:
               "schema": { "type": "string", "minLength": 2, "maxLength": 30 },
             },
           ],
+        "x-error-codes":
+          {
+            "401": ["AUTH_REQUIRED", "SESSION_EXPIRED"],
+            "404": ["RESOURCE_NOT_FOUND"],
+            "409": ["INVALID_STATE"],
+            "422": ["VALIDATION_ERROR"],
+            "429": ["REQUEST_RATE_LIMIT"],
+            "503": ["LOOKUP_ADMISSION_UNAVAILABLE"],
+          },
+        "x-ui-error-action": "429는 Retry-After 이후 다시 시도하고, 503은 제한 저장소의 일시 장애로 구분해 안내한다.",
       }
   /templates/mine:
     get:
@@ -8225,7 +8238,7 @@ paths:
       tags: [관리자]
       summary: 팀 관리자의 정확한 이메일 가입자 조회
       operationId: adminLookupMember
-      description: 활성 팀 관리자가 본인 관리 팀에서 활성 가입자를 이메일 완전 일치로 조회한다. 부분 검색과 전역 사용자 목록을 제공하지 않는다. 중복 활성 계정은 UUID를 공개하지 않고 422를 반환한다. 이메일·요청 본문은 로그에 남기지 않는다.
+      description: 활성 팀 관리자가 본인 관리 팀에서 활성 가입자를 이메일 완전 일치로 조회한다. 부분 검색과 전역 사용자 목록을 제공하지 않는다. 중복 활성 계정은 UUID를 공개하지 않고 422를 반환한다. 이메일·요청 본문은 로그에 남기지 않는다. 두 가입자 조회 API는 인증 계정 UUID 기준으로 합산해 최근 60초 10회, 최근 24시간 100회까지 허용한다. 초과 시 DB 조회 없이 429 REQUEST_RATE_LIMIT과 Retry-After를 반환하며, Redis 제한 저장소 장애 시 503 LOOKUP_ADMISSION_UNAVAILABLE을 반환한다.
       parameters:
         - $ref: "#/components/parameters/HeaderExpectedUser"
         - $ref: "#/components/parameters/HeaderXCsrfToken"
@@ -8248,7 +8261,9 @@ paths:
         "404": { $ref: "#/components/responses/Error404" }
         "413": { $ref: "#/components/responses/Error413" }
         "422": { $ref: "#/components/responses/Error422" }
+        "429": { $ref: "#/components/responses/Error429RetryAfter" }
         "500": { $ref: "#/components/responses/Error500" }
+        "503": { $ref: "#/components/responses/Error503" }
       x-error-codes:
         "401":
           - AUTH_REQUIRED
@@ -8261,8 +8276,13 @@ paths:
           - FILE_SIZE_LIMIT
         "422":
           - VALIDATION_ERROR
+        "429":
+          - REQUEST_RATE_LIMIT
         "500":
           - INTERNAL_ERROR
+        "503":
+          - LOOKUP_ADMISSION_UNAVAILABLE
+      x-ui-error-action: 429는 Retry-After 이후 다시 시도하고, 503은 제한 저장소의 일시 장애로 구분해 안내한다.
   /admin/organizations/{org_id}/members/{user_id}:
     put:
       tags: [관리자]
@@ -17372,11 +17392,11 @@ components:
           schema:
             $ref: "#/components/schemas/ErrorResponse"
     Error429RetryAfter:
-      description: SSE 입장 요청 또는 연결 한도 초과
+      description: 검색 또는 SSE 입장 요청 한도 초과
       headers:
         Retry-After:
           required: true
-          description: 재연결까지 대기할 정수 초. SSE token bucket 429는 다음 token까지, 연결 상한 429는 현재 가장 먼저 만료되는 lease까지 대기한다.
+          description: 재시도까지 대기할 정수 초. 검색 한도는 sliding window에서 가장 이른 만료 시점까지, SSE token bucket은 다음 token까지, 연결 상한은 가장 먼저 만료되는 lease까지 대기한다.
           schema:
             type: string
             pattern: "^[0-9]+$"
@@ -18185,12 +18205,12 @@ x-error-catalog:
   REQUEST_RATE_LIMIT:
     http_statuses:
       - 429
-    description: 인증 계정의 SSE 요청 횟수 한도 초과
+    description: 인증 계정의 사용자 검색 또는 SSE 요청 횟수 한도 초과
     origin:
       - backend
     resolution_owner:
       - frontend
-    action: Retry-After 정수 초 동안 재연결을 멈추고 필요하면 GET /sync로 동기화한다.
+    action: 검색은 Retry-After 이후 다시 시도한다. SSE는 Retry-After 동안 재연결을 멈추고 필요하면 GET /sync로 동기화한다.
   RECORDING_LIMIT:
     http_statuses:
       - 413
@@ -18233,6 +18253,15 @@ x-error-catalog:
     resolution_owner:
       - operator
     action: 스트림을 시작하지 않고 GET /sync로 최신 상태를 확인한다.
+  LOOKUP_ADMISSION_UNAVAILABLE:
+    http_statuses:
+      - 503
+    description: 사용자 조회 제한 저장소를 사용할 수 없음
+    origin:
+      - backend
+    resolution_owner:
+      - operator
+    action: 가입자 검색을 실행하지 않고 제한 저장소 복구 후 다시 시도한다.
   SSE_CONNECTION_LIMIT:
     http_statuses:
       - 429
@@ -18303,6 +18332,9 @@ x-request-body-policy:
   protected_mutations: 경로/쿼리 검증 후 본문 읽기 전에 세션·선택 계정·Origin·CSRF 검사, dispatch 및 TX 확정 시 재검사
   ops_json_max_bytes: 16384
 x-version-history:
+  - version: 1.13.5
+    date: "2026-12-08"
+    change: 계정별 가입자 검색 공통 한도, Retry-After와 Redis 장애 503 오류 계약 추가
   - version: 1.13.4
     date: "2026-12-03"
     change: 팀 관리자의 활성 구성원 및 부재 기간 조회 계약 추가

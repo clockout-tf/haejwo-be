@@ -292,6 +292,7 @@ class Telemetry:
                 "http.request",
                 "http.denied",
                 "http.mutation",
+                "lookup.request",
                 "job.execute",
                 "job.dispatch",
             },
