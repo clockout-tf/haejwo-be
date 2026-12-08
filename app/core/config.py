@@ -112,7 +112,14 @@ class Config(BaseSettings):
     def validate_runtime(self) -> None:
         if (
             self.api_surface is ApiSurface.MEMBER
-            and self.app_env in {"staging", "production"}
+            and (
+                self.app_env in {"staging", "production"}
+                or (
+                    self.app_env == "development"
+                    and self.uses_real_ai
+                    and bool(self.openai_api_key)
+                )
+            )
             and (
                 self.ai_daily_cost_limit_microusd is None
                 or self.ai_monthly_cost_limit_microusd is None
