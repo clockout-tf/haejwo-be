@@ -276,6 +276,7 @@ def test_두_조회_API는_계정기준_공통한도를_세션과_팀변경으�
     assert_error(second, 404, "RESOURCE_NOT_FOUND")
     assert_error(third, 429, "REQUEST_RATE_LIMIT")
     assert int(third.headers["Retry-After"]) >= 1
+    assert third.json()["error"]["resolution_owner"] == "frontend"
     assert lookup_count == 1
 
 

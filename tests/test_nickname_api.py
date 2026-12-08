@@ -115,6 +115,40 @@ def test_닉네임을정확검색하고_이름을변경해도_기존검토배정
     )
 
 
+def test_형식이잘못된_검토자닉네임검색은_한도를소모하지않는다(nicknames):
+    runtime, _, request = nicknames
+    runtime.config.member_lookup_per_minute_limit = 1
+    runtime.config.member_lookup_per_day_limit = 100
+    assert (
+        request(
+            "author", "PUT", "/api/v1/me/nickname", json={"nickname": "찾을사람"}
+        ).status_code
+        == 200
+    )
+    assert (
+        request(
+            "outsider", "PUT", "/api/v1/me/nickname", json={"nickname": "조회자"}
+        ).status_code
+        == 200
+    )
+
+    invalid = request(
+        "outsider",
+        "GET",
+        "/api/v1/reviewers/lookup",
+        params={"nickname": "잘못된!닉네임"},
+    )
+    valid = request(
+        "outsider",
+        "GET",
+        "/api/v1/reviewers/lookup",
+        params={"nickname": "찾을사람"},
+    )
+
+    assert_error(invalid, 422, "VALIDATION_ERROR")
+    assert valid.status_code == 200, valid.json()
+
+
 def test_닉네임미설정_비로그인_또는_본인검색은_다른회원정보를돌려주지않는다(nicknames):
     _, _, request = nicknames
     assert request("author", "GET", "/api/v1/me").status_code == 200

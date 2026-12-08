@@ -656,6 +656,7 @@ def create_app(config: Config | None = None) -> FastAPI:
             request: Request,
             rt: Runtime,
             path: dict[str, Any],
+            query: dict[str, Any],
         ) -> None:
             cookie = config.api_surface.session_token(
                 request.cookies,
@@ -678,7 +679,7 @@ def create_app(config: Config | None = None) -> FastAPI:
                         )
                         auth.authorize_admin_member_lookup(u, actor, path["org_id"])
                     else:
-                        auth.authorize_reviewer_lookup(u, actor)
+                        auth.authorize_reviewer_lookup(u, actor, query["nickname"])
                 return actor
 
             actor = await run_in_threadpool(authorize_lookup)
@@ -705,6 +706,7 @@ def create_app(config: Config | None = None) -> FastAPI:
                     429,
                     retryable=True,
                     retry_after_seconds=decision.retry_after_seconds,
+                    owner="frontend",
                 )
 
         async def endpoint(request: Request):
@@ -762,7 +764,7 @@ def create_app(config: Config | None = None) -> FastAPI:
                 await run_in_threadpool(preauthorize)
             body = await read_request_body(request, operation)
             if op in LOOKUP_OPERATIONS:
-                await admit_lookup_request(request, runtime(), path)
+                await admit_lookup_request(request, runtime(), path, query)
             return await run_in_threadpool(
                 dispatch, request, op, body, path, query, status, success_schema
             )

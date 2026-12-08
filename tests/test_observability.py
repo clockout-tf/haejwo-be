@@ -8,6 +8,7 @@ from uuid import UUID, uuid4
 import pytest
 import sqlalchemy as sa
 from fastapi.testclient import TestClient
+from redis.exceptions import RedisError
 from starlette.applications import Starlette
 from starlette.routing import Route
 
@@ -17,6 +18,7 @@ from app.main import create_app
 from app.modules.auth.service import csrf, issue_session
 from app.platform.database.schema import metadata
 from app.platform.database.store import UnitOfWork
+from app.platform.lookup_admission import LookupAdmission
 from app.platform.observability import (
     AccessTelemetry,
     Telemetry,
@@ -47,6 +49,72 @@ def telemetry():
     )
     yield instance, spans, metrics
     instance.shutdown()
+
+
+@pytest.mark.asyncio
+async def test_검색제한_관측은_허용거부장애를_남기고_검색어와사용자ID를_제외한다(
+    telemetry, caplog
+):
+    instance, _, metrics = telemetry
+    user_id = str(uuid4())
+    search_term = "private-search-nickname"
+
+    class RedisResponses:
+        def __init__(self):
+            self.results = [
+                ["admitted", 0],
+                ["limited", 4],
+                RedisError(search_term),
+            ]
+
+        async def eval(self, *_args):
+            result = self.results.pop(0)
+            if isinstance(result, Exception):
+                raise result
+            return result
+
+        async def aclose(self):
+            return None
+
+    admission = LookupAdmission(RedisResponses(), instance, 1, 100)
+    caplog.set_level(logging.INFO, logger="haejwo.telemetry")
+    try:
+        allowed = await admission.admit(user_id, "lookupReviewer")
+        denied = await admission.admit(user_id, "lookupReviewer")
+        with pytest.raises(RedisError):
+            await admission.admit(user_id, "lookupReviewer")
+    finally:
+        await admission.close()
+
+    assert allowed.allowed is True
+    assert denied.allowed is False
+    assert denied.retry_after_seconds == 4
+    events = [
+        json.loads(record.message)
+        for record in caplog.records
+        if '"lookup.request"' in record.message
+    ]
+    assert [event["outcome"] for event in events] == [
+        "accepted",
+        "denied",
+        "unavailable",
+    ]
+    assert all(event["operation"] == "lookupReviewer" for event in events)
+    assert search_term not in caplog.text
+    assert user_id not in caplog.text
+
+    data_points = {
+        metric.name: metric
+        for resource in metrics.get_metrics_data().resource_metrics
+        for scope in resource.scope_metrics
+        for metric in scope.metrics
+    }["haejwo.redis.count"].data.data_points
+    assert len(data_points) == 3
+    assert all(
+        set(point.attributes) == {"operation", "outcome"}
+        and point.attributes["operation"] == "lookupReviewer"
+        for point in data_points
+    )
 
 
 def test_오류_응답_완료_후_본문을_다시_보내지_않는다():
