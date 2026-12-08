@@ -851,14 +851,14 @@ def check_job(u: UnitOfWork, job: dict, app: Runtime, findings: list[dict]) -> s
         target.get("section_ids", [s["id"] for s in v["body"]["sections"]])
     )
     valid_refs = allowed_sources(v["source_refs"])
+    valid_findings = []
     for f in findings:
         validate(SCHEMAS["Finding"], f)
-        require(
-            f["section_id"] in valid_sections
-            and all(source_allowed(ref, valid_refs) for ref in f["source_refs"]),
-            "INVALID_CONTENT",
-            422,
-        )
+        if f["section_id"] not in valid_sections or not all(
+            source_allowed(ref, valid_refs) for ref in f["source_refs"]
+        ):
+            continue
+        valid_findings.append(f)
     initial_check = _is_initial_check(r["status"], target)
     row = u.add(
         "report_checks",
@@ -867,10 +867,11 @@ def check_job(u: UnitOfWork, job: dict, app: Runtime, findings: list[dict]) -> s
         draft_version=target.get("draft_version"),
         kind="initial" if initial_check else "recheck",
         status="succeeded",
-        findings=findings,
+        findings=valid_findings,
         model_meta={
             "model": app.config.review_model,
             "test_adapter": not job["ai_adapter_selected"],
+            "excluded_finding_count": len(findings) - len(valid_findings),
         },
         job_id=job["id"],
     )
