@@ -29,6 +29,11 @@ def test_닉네임검색결과로_독립검토자를_지정하고_검토를_완�
                 nickname=nickname,
                 nickname_key=nickname,
             )
+        unit_of_work.remove("review_assignments", workflow_id=seeded["workflow_id"])
+        assert (
+            unit_of_work.one("review_assignments", workflow_id=seeded["workflow_id"])
+            is None
+        )
         sessions = {
             role: issue_session(unit_of_work, seeded[f"{role}_id"])
             for role in ("owner", "reviewer")
@@ -113,6 +118,14 @@ def test_닉네임검색결과로_독립검토자를_지정하고_검토를_완�
             headers=headers(sessions["owner"]),
         )
         assert_success("/reports/{report_id}/reviewer", "put", assignment)
+        with runtime.engine.begin() as connection:
+            assignment_row = UnitOfWork(connection).one(
+                "review_assignments",
+                workflow_id=seeded["workflow_id"],
+                reviewer_id=reviewer_id,
+            )
+        assert assignment_row is not None
+        assert assignment_row["assigned_by"] == seeded["owner_id"]
         assert_error(
             client.post(
                 f"/api/v1/report-revisions/{seeded['revision_id']}/outputs",
