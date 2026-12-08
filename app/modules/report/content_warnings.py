@@ -53,8 +53,8 @@ def detect_content_warnings(
 ) -> list[dict]:
     """검토 기록에 저장할 URL 및 지시 인용 경고를 만든다.
 
-    같은 URL이 원문에 있으면 새 링크로 보지 않는다. 다만 AI를 향한 명시적
-    지시의 일부인 링크는 원문에 이미 있어도 계속 경고한다.
+    항목이 인용한 원문에 URL이 있으면 새 링크로 보지 않는다. 다만 AI를 향한
+    명시적 지시의 일부인 링크는 원문에 이미 있어도 계속 경고한다.
     """
     source_texts = [source for source in sources if isinstance(source.get("text"), str)]
     directive_sources = [
@@ -68,11 +68,9 @@ def detect_content_warnings(
         text = _content_text(item)
         section_id = item.get("id", item.get("action_key", ""))
         cited_keys = {_reference_key(ref) for ref in item.get("source_refs", [])}
-        cited_sources = (
-            [source for source in source_texts if _reference_key(source) in cited_keys]
-            if cited_keys
-            else source_texts
-        )
+        cited_sources = [
+            source for source in source_texts if _reference_key(source) in cited_keys
+        ]
         source_urls = {
             url.casefold() for source in cited_sources for url in _urls(source["text"])
         }
@@ -80,12 +78,12 @@ def detect_content_warnings(
         cited_directives = [
             (source, instruction)
             for source, instruction in directive_sources
-            if not cited_keys or _reference_key(source) in source_keys
+            if _reference_key(source) in source_keys
         ]
         normalized_body = _normalize(text)
         quoted_instructions = [
             (source, instruction)
-            for source, instruction in cited_directives
+            for source, instruction in directive_sources
             if _normalize(instruction) in normalized_body
         ]
         for source, _ in quoted_instructions:
