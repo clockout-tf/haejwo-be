@@ -14414,7 +14414,7 @@ components:
       properties:
         section_id:
           type: string
-          description: 보고서 항목 식별자
+          description: 보고서 섹션 식별자. 안전 경고는 후속 업무 action_key도 사용 가능.
         kind:
           type: string
           enum:
@@ -14422,9 +14422,10 @@ components:
             - missing
             - contradiction
             - uncertain
+            - link_warning
+            - instruction_warning
           description:
-            "AI 검수 후보와 근거에서 구분하는 종류. 값: duplicate=중복 후보; missing=AI 누락 후보; contradiction=모순 후보; uncertain=AI 불확실
-            정보 후보"
+            "AI 검수 후보와 서버 안전 경고 종류. duplicate=중복 후보; missing=AI 누락 후보; contradiction=모순 후보; uncertain=AI 불확실 정보 후보; link_warning=원문 근거 또는 허용 정책 확인이 필요한 외부 링크; instruction_warning=원문 AI 지시 인용"
         message:
           type: string
           description: 안전하게 표시할 메시지

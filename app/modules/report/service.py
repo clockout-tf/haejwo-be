@@ -850,11 +850,16 @@ def check_job(u: UnitOfWork, job: dict, app: Runtime, findings: list[dict]) -> s
     valid_sections = set(
         target.get("section_ids", [s["id"] for s in v["body"]["sections"]])
     )
+    valid_followups = {item["action_key"] for item in v["body"]["followups"]}
     valid_refs = allowed_sources(v["source_refs"])
     for f in findings:
         validate(SCHEMAS["Finding"], f)
+        is_followup_warning = (
+            f["kind"] in {"link_warning", "instruction_warning"}
+            and f["section_id"] in valid_followups
+        )
         require(
-            f["section_id"] in valid_sections
+            (f["section_id"] in valid_sections or is_followup_warning)
             and all(source_allowed(ref, valid_refs) for ref in f["source_refs"]),
             "INVALID_CONTENT",
             422,

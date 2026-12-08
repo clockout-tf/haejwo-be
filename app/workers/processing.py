@@ -290,7 +290,17 @@ def finish_call(
         )
         if kind == "generate_report":
             return report.generate_job(u, j, app, result, prepared)
-        return report.check_job(u, j, app, result)
+        from app.modules.report.content_warnings import detect_content_warnings
+
+        allowed_domains = {
+            domain.strip().casefold().lstrip(".").rstrip(".")
+            for domain in app.config.report_link_allowed_domains.split(",")
+            if domain.strip()
+        }
+        findings = detect_content_warnings(
+            prepared["body"], prepared["sources"], allowed_domains
+        )
+        return report.check_job(u, j, app, [*result, *findings])
     if kind == "transcribe":
         recording = recording_by_id(u, j["target_id"], lock=True)
         require(
