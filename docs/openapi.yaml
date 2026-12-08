@@ -14400,7 +14400,7 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/Finding"
-          description: AI 검수 후보와 AI 검수 성공 여부에 관계없이 현재 정식 버전에서 계산한 서버 안전 경고
+          description: 검수 후보와 근거
       additionalProperties: false
       required:
         - id
@@ -14414,7 +14414,7 @@ components:
       properties:
         section_id:
           type: string
-          description: 보고서 섹션 식별자. 안전 경고는 후속 업무 action_key도 사용 가능.
+          description: 보고서 항목 식별자
         kind:
           type: string
           enum:
@@ -14490,7 +14490,7 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/Finding"
-          description: 검수 후보와 근거
+          description: 검수 후보와 현재 정식 버전에 대해 계산한 서버 안전 경고. 안전 경고는 AI 검수 작업 성공 여부와 무관하게 제공한다.
         permitted_attachments:
           type: array
           items:
@@ -14522,7 +14522,7 @@ components:
         - can_approve
         - can_reject
         - blocking_codes
-      description: 배정된 검토 상세
+      description: 배정된 검토 상세. findings의 서버 안전 경고는 현재 정식 버전을 기준으로 계산한다.
     Output:
       type: object
       properties:

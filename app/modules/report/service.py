@@ -667,8 +667,100 @@ def sources(u: UnitOfWork, r: dict) -> list[dict]:
     return result
 
 
+def revision_document_source_text(
+    u: UnitOfWork, revision: dict, ref: dict, actor_id: str
+) -> str | None:
+    version = version_if_exists(u, ref["version_id"])
+    if (
+        not version
+        or version["owner_id"] != revision["owner_id"]
+        or not version["file_ref_id"]
+        or not version["extracted_text"]
+        or (
+            ref.get("extraction_version")
+            and ref["extraction_version"] != version["extraction_version"]
+        )
+    ):
+        return None
+    document_role = (
+        f"review:{revision['workflow_id']}"
+        if actor_id != revision["owner_id"]
+        else None
+    )
+    try:
+        file_access(
+            u,
+            actor_id,
+            version["file_ref_id"],
+            required_role=document_role,
+        )
+    except AppError as error:
+        if error.info["code"] == "RESOURCE_NOT_FOUND":
+            return None
+        raise
+
+    if ref["locator"] == "본문":
+        return version["extracted_text"]
+    from app.modules.document import catalog
+
+    return next(
+        (
+            block["text"]
+            for block in catalog(version)
+            if block["locator"] == ref["locator"]
+        ),
+        None,
+    )
+
+
+def revision_transcript_source_text(
+    u: UnitOfWork,
+    revision: dict,
+    ref: dict,
+    actor_id: str,
+    reviewer_assigned: bool,
+) -> str | None:
+    transcript = transcript_if_exists(u, ref["version_id"])
+    if not transcript or not transcript["corrected_text"]:
+        return None
+    recording = recording_if_exists(u, transcript["recording_id"])
+    if not recording or recording["owner_id"] != revision["owner_id"]:
+        return None
+    try:
+        run_access(
+            u,
+            recording["run_id"],
+            actor_id,
+            reviewer_assigned=reviewer_assigned,
+        )
+    except AppError as error:
+        if error.info["code"] == "RESOURCE_NOT_FOUND":
+            return None
+        raise
+
+    if ref["locator"] == "전사 구간":
+        return transcript["corrected_text"]
+    from app.modules.transcription import transcript_catalog
+
+    return next(
+        (
+            block["text"]
+            for block in transcript_catalog(
+                transcript["segments"], recording["duration_ms"]
+            )
+            if block["locator"] == ref["locator"]
+        ),
+        None,
+    )
+
+
 def safety_findings_for_revision(
-    u: UnitOfWork, revision_id: str, allowed_domains: str
+    u: UnitOfWork,
+    revision_id: str,
+    allowed_domains: str,
+    *,
+    actor_id: str,
+    reviewer_assigned: bool = False,
 ) -> list[dict]:
     """현재 정식 버전의 서버 안전 경고를 AI 검수와 분리해 계산한다."""
     from app.modules.report.content_warnings import (
@@ -677,9 +769,22 @@ def safety_findings_for_revision(
     )
 
     revision = u.get("report_revisions", revision_id)
-    run = run_by_id(u, revision["run_id"])
-    input_snapshot = run.get("generation_input_snapshot") or {}
-    source_texts = sources(u, run) if "inputs" in input_snapshot else []
+    source_texts = []
+    for ref in revision["source_refs"] or []:
+        if not all(ref.get(field) for field in ("kind", "version_id", "locator")):
+            continue
+        if ref["kind"] == "document":
+            text = revision_document_source_text(u, revision, ref, actor_id)
+        elif ref["kind"] == "transcript":
+            text = revision_transcript_source_text(
+                u, revision, ref, actor_id, reviewer_assigned
+            )
+        else:
+            continue
+
+        if text:
+            source_texts.append({**ref, "text": text})
+
     return detect_content_warnings(
         revision["body"], source_texts, parse_allowed_domains(allowed_domains)
     )

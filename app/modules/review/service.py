@@ -490,7 +490,11 @@ def get_review(u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime) -
         for f in (c["findings"] or [])
     ]
     safety_findings = safety_findings_for_revision(
-        u, v["id"], app.config.report_link_allowed_domains
+        u,
+        v["id"],
+        app.config.report_link_allowed_domains,
+        actor_id=a,
+        reviewer_assigned=a != v["owner_id"],
     )
     seen_findings = {digest(finding) for finding in findings}
     for finding in safety_findings:
