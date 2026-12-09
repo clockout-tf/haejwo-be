@@ -1,6 +1,6 @@
 {
   "template_key": "weekly_report",
-  "version": 1,
+  "version": 2,
   "schema": {
     "title": "주간보고서 (개인)",
     "sections": [
@@ -87,8 +87,8 @@
         {"source": "created_date", "table": 1, "row": 2, "column": 3},
         {"source": "section", "section_id": "previous_period", "table": 2, "row": 1, "column": 2},
         {"source": "section", "section_id": "current_period", "table": 2, "row": 2, "column": 2},
-        {"source": "section", "section_id": "next_week_plan", "table": 6, "row": 1, "column": 1},
-        {"source": "section", "section_id": "author_note", "table": 5, "row": 1, "column": 1}
+        {"source": "section", "section_id": "next_week_plan", "table": 5, "row": 1, "column": 1},
+        {"source": "section", "section_id": "author_note", "table": 6, "row": 1, "column": 1}
       ],
       "repeats": [
         {
