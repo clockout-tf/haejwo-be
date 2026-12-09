@@ -1,6 +1,7 @@
 """공용·개인 양식의 소유 범위와 자산 관계를 검증한다."""
 
 import hashlib
+from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
@@ -9,6 +10,7 @@ from alembic import command
 from alembic.config import Config as AlembicConfig
 from sqlalchemy.exc import IntegrityError
 
+from app.core.config import Config
 from app.core.exceptions import AppError
 from app.modules.auth import begin_withdrawal
 from app.modules.lifecycle.deletion import impact
@@ -115,6 +117,7 @@ def test_양식목록_상세조회와_즉시실행은_공용또는_소유자양�
             assert denied.value.info["code"] == "RESOURCE_NOT_FOUND"
             assert settings.template_if_enabled(u, other_private["id"], owner) is None
             assert settings.template_if_enabled(u, public["id"], owner) == public
+            app = SimpleNamespace(config=Config(_env_file=None))
             updated = settings.update_settings(
                 u,
                 owner,
@@ -124,7 +127,7 @@ def test_양식목록_상세조회와_즉시실행은_공용또는_소유자양�
                 },
                 {},
                 {},
-                None,
+                app,
             )
             assert updated["defaults"]["template_id"] == private["id"]
             with pytest.raises(AppError) as denied:
@@ -137,7 +140,7 @@ def test_양식목록_상세조회와_즉시실행은_공용또는_소유자양�
                     },
                     {},
                     {},
-                    None,
+                    app,
                 )
             assert denied.value.info["code"] == "RESOURCE_NOT_FOUND"
             schedule = workflow.schedule_values(
