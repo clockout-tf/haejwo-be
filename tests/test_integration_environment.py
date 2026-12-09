@@ -15,6 +15,8 @@ from scripts.integration_environment import (
     validate_test_origin,
 )
 
+ROOT = Path(__file__).resolve().parents[1]
+
 
 def test_개발_연동_키는_재시작해도_동일하고_외부에_공개되지_않는다(tmp_path):
     path = tmp_path / ".local" / "development-credential-key"
@@ -258,7 +260,7 @@ def test_연동_환경은_지정한_AWS_리전과_프로필을_Docker에_전달�
 
 
 def test_실제_연동_컨테이너는_선택한_AWS_공유_자격증명_프로필을_사용한다():
-    compose = yaml.safe_load(Path("compose.integration.yaml").read_text())
+    compose = yaml.safe_load((ROOT / "compose.integration.yaml").read_text())
     environment = compose["services"]["api"]["environment"]
 
     assert environment["AWS_SHARED_CREDENTIALS_FILE"] == "/run/secrets/aws_credentials"

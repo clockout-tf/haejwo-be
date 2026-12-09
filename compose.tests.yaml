@@ -45,6 +45,7 @@ services:
       PYTHONDONTWRITEBYTECODE: "1"
     volumes:
       - ./compose.production.yaml:/app/compose.production.yaml:ro
+      - ./compose.integration.yaml:/app/compose.integration.yaml:ro
     command: [python, -m, pytest, -q, -rs, -p, no:cacheprovider]
     read_only: true
     tmpfs: [/tmp]
