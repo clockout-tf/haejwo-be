@@ -267,6 +267,13 @@ def test_이메일_조회는_활성_계정만_사용하고_중복_계정의_식�
         ]
     assert after_version == before_version
 
+    missing_team = client.post(
+        "/api/v1/ops/users/lookup",
+        json={"email": "member@example.test", "org_id": str(uuid4())},
+        headers=_headers(config, sessions["operator"], mutation=True),
+    )
+    assert_error(missing_team, 404, "RESOURCE_NOT_FOUND")
+
     duplicate_id = str(uuid4())
     with runtime.engine.begin() as connection:
         UnitOfWork(connection).add(
@@ -295,6 +302,11 @@ def test_이메일_조회는_활성_계정만_사용하고_중복_계정의_식�
 def test_팀_변경은_revision을_확인하고_동시_요청_중_하나만_반영한다(ops_case):
     client, runtime, config, ids, sessions = ops_case
     _login(client, config, sessions["operator"])
+    assert_error(
+        client.get(f"/api/v1/ops/teams/{uuid4()}/members"),
+        404,
+        "RESOURCE_NOT_FOUND",
+    )
     idempotency_key = str(uuid4())
     create_headers = {
         **_headers(config, sessions["operator"], mutation=True),
@@ -581,6 +593,11 @@ def test_개인_AI_사용량은_유효한기간과_시도만집계하고_미귀�
         "reserved_cost_microusd": 900,
         "unknown_attempt_count": 1,
     }
+    missing_user = client.get(
+        f"/api/v1/ops/users/{uuid4()}/ai-usage",
+        params={"period_start": start.isoformat(), "period_end": end.isoformat()},
+    )
+    assert_error(missing_user, 404, "RESOURCE_NOT_FOUND")
 
 
 def test_개인_AI_사용량은_시작시각을_포함하고_종료시각과_다른_사용자를_제외한다(

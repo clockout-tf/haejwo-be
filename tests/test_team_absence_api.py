@@ -87,7 +87,9 @@ def team_absence_case(
     try:
         with TestClient(app, raise_server_exceptions=False) as client:
 
-            def request(role: str, method: str, path: str, **kwargs):
+            def request(
+                role: str, method: str, path: str, *, idempotency_key=None, **kwargs
+            ):
                 token = sessions.get(role)
                 client.cookies.clear()
                 if token:
@@ -97,7 +99,7 @@ def team_absence_case(
                     headers.update(
                         {
                             "X-CSRF-Token": csrf(config.session_secret, token),
-                            "Idempotency-Key": str(uuid4()),
+                            "Idempotency-Key": idempotency_key or str(uuid4()),
                         }
                     )
                 return client.request(method, path, headers=headers, **kwargs)
@@ -167,14 +169,24 @@ def test_팀_관리자는_팀원의_부재를_조회하고_정정한다(team_abs
         )
         assert denied.status_code == 404
         assert denied.json()["error"]["code"] == "RESOURCE_NOT_FOUND"
+    correction_key = str(uuid4())
     updated = request(
         "admin",
         "PATCH",
         f"{base}/{ids['absence']}",
         json=updated_absence,
+        idempotency_key=correction_key,
     )
     assert updated.status_code == 200, updated.json()
     assert updated.json()["data"]["absence_type"] == "annual_leave"
+    conflict = request(
+        "admin",
+        "PATCH",
+        f"{base}/{ids['absence']}",
+        json={**updated_absence, "absence_type": "vacation"},
+        idempotency_key=correction_key,
+    )
+    assert_error(conflict, 409, "IDEMPOTENCY_CONFLICT")
     after = request("admin", "GET", base)
     assert after.json()["data"]["items"][0]["absence_type"] == "annual_leave"
 

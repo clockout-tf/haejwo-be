@@ -38,7 +38,7 @@ paths:
       {
         "operationId": "getMyNickname",
         "summary": "getMyNickname",
-        "x-error-codes": { "401": ["AUTH_REQUIRED", "SESSION_EXPIRED"] },
+        "x-error-codes": { "401": ["AUTH_REQUIRED", "SESSION_EXPIRED"], "404": ["RESOURCE_NOT_FOUND"] },
         "responses":
           {
             "200":
@@ -68,8 +68,6 @@ paths:
               },
             "401": { "$ref": "#/components/responses/Error401" },
             "404": { "$ref": "#/components/responses/Error404" },
-            "409": { "$ref": "#/components/responses/Error409" },
-            "422": { "$ref": "#/components/responses/Error422" },
           },
         "parameters":
           [{ "$ref": "#/components/parameters/HeaderExpectedUser" }],
@@ -422,7 +420,7 @@ paths:
       {
         "operationId": "createSupportTicket",
         "summary": "createSupportTicket",
-        "x-error-codes": { "401": ["AUTH_REQUIRED", "SESSION_EXPIRED"], "403": ["CSRF_INVALID"], "404": ["RESOURCE_NOT_FOUND"], "409": ["IDEMPOTENCY_CONFLICT"], "422": ["VALIDATION_ERROR"] },
+        "x-error-codes": { "401": ["AUTH_REQUIRED", "SESSION_EXPIRED"], "403": ["CSRF_INVALID"], "404": ["RESOURCE_NOT_FOUND"], "409": ["IDEMPOTENCY_CONFLICT"], "413": ["FILE_SIZE_LIMIT"], "422": ["VALIDATION_ERROR"] },
         "responses":
           {
             "200":
@@ -456,6 +454,7 @@ paths:
             "403": { "$ref": "#/components/responses/Error403" },
             "404": { "$ref": "#/components/responses/Error404" },
             "409": { "$ref": "#/components/responses/Error409" },
+            "413": { "$ref": "#/components/responses/Error413" },
             "422": { "$ref": "#/components/responses/Error422" },
           },
         "requestBody":
