@@ -12,6 +12,7 @@ import sqlalchemy as sa
 from app.modules.lifecycle.purge import withdraw
 from app.modules.lifecycle.team_purge import process_due
 from app.platform.database.store import UnitOfWork
+from tests.api_contract_checks import assert_error
 from tests.test_service_ops_api import _login
 
 pytest_plugins = ["tests.test_service_ops_api"]
@@ -116,9 +117,11 @@ def test_대상_삭제와_거부_감사가_경합해도_삭제된_식별자를_�
             )
             response = pool.submit(client.get, path)
             assert audit_attempt.wait(10)
-            assert response.result(timeout=20).status_code == (
-                403 if actor == "outsider" else 404
-            )
+            denied = response.result(timeout=20)
+            if actor == "outsider":
+                assert_error(denied, 403, "ACCESS_DENIED")
+            else:
+                assert_error(denied, 404, "RESOURCE_NOT_FOUND")
             deletion.result(timeout=20)
     finally:
         sa.event.remove(runtime.engine, "after_cursor_execute", hold_team_lock)

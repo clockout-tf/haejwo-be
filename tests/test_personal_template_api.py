@@ -603,11 +603,23 @@ def test_개인양식의_등록_재전송_새버전_사용중지는_소유자에
     assert (
         request("outsider", "PATCH", path, json={"enabled": False}).status_code == 404
     )
-    second = request("author", "POST", path + "/versions", files=_originals())
+    version_key = str(uuid4())
+    second = request(
+        "author", "POST", path + "/versions", key=version_key, files=_originals()
+    )
     assert second.status_code == 200, second.json()
     assert second.json()["data"]["version"] == 2
     assert second.json()["data"]["enabled"] is True
     assert second.json()["data"]["template_key"] == template["template_key"]
+    version_conflict = request(
+        "author",
+        "POST",
+        path + "/versions",
+        key=version_key,
+        params={"conflict_probe": "different-request"},
+        files=_originals(),
+    )
+    assert_error(version_conflict, 409, "IDEMPOTENCY_CONFLICT")
     paused = request("author", "PATCH", path, json={"enabled": False})
     assert paused.status_code == 200, paused.json()
     assert paused.json()["data"]["enabled"] is False
@@ -882,8 +894,19 @@ def test_예약의_양식재선택은_http에서_동의한미실행회차만변�
             "input_modes": ["direct"],
         },
     }
-    created = request("author", "POST", "/api/v1/schedules", json=config)
+    schedule_key = str(uuid4())
+    created = request(
+        "author", "POST", "/api/v1/schedules", json=config, key=schedule_key
+    )
     assert created.status_code == 201, created.json()
+    schedule_conflict = request(
+        "author",
+        "POST",
+        "/api/v1/schedules",
+        json={**config, "frequency": "weekly"},
+        key=schedule_key,
+    )
+    assert_error(schedule_conflict, 409, "IDEMPOTENCY_CONFLICT")
     schedule_id = created.json()["data"]["id"]
     with runtime.engine.begin() as connection:
         u = UnitOfWork(connection)

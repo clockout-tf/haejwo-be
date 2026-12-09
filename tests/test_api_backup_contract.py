@@ -25,11 +25,11 @@ from tests.api_contract_checks import assert_error, assert_success
 pytest_plugins = ("tests.test_report_edit_conflicts",)
 
 
-def _headers(runtime, token):
+def _headers(runtime, token, *, key=None):
     return {
         "Origin": runtime.config.origin,
         "X-CSRF-Token": csrf(runtime.config.session_secret, token),
-        "Idempotency-Key": str(uuid4()),
+        "Idempotency-Key": key or str(uuid4()),
     }
 
 
@@ -185,18 +185,27 @@ def test_백업을_준비하고_재등록하며_확인된_PDF만_보존한다(re
         )
         assert_error(denied, 404, "RESOURCE_NOT_FOUND")
         client.cookies.set("haejwo_session", owner)
+        backup_key = str(uuid4())
+        backup_headers = {
+            "Origin": runtime.config.origin,
+            "X-CSRF-Token": csrf(runtime.config.session_secret, owner),
+            "Idempotency-Key": backup_key,
+        }
         backup = client.post(
             f"/api/v1/report-revisions/{seeded['revision_id']}/backups",
             json={},
-            headers={
-                "Origin": runtime.config.origin,
-                "X-CSRF-Token": csrf(runtime.config.session_secret, owner),
-                "Idempotency-Key": str(uuid4()),
-            },
+            headers=backup_headers,
         )
         job = assert_success(
             "/report-revisions/{revision_id}/backups", "post", backup, 202
         )
+        backup_conflict = client.post(
+            f"/api/v1/report-revisions/{seeded['revision_id']}/backups",
+            params={"conflict_probe": "different-request"},
+            json={},
+            headers=backup_headers,
+        )
+        assert_error(backup_conflict, 409, "IDEMPOTENCY_CONFLICT")
         assert job["status"] == "pending"
         assert execute(runtime, job["job_id"]) is True
         packages = assert_success(

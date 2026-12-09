@@ -31,7 +31,7 @@ def authorize(client, config, token):
     }
 
 
-def test_본인_문의와_운영_답변_멱등성_및_권한회수(ops_case):
+def test_본인_문의와_운영_답변_멱등성_및_권한회수(ops_case, monkeypatch):
     operator, runtime, config, ids, sessions = ops_case
     member_config = config.model_copy(update={"api_surface": ApiSurface.MEMBER})
     member_app = create_app(member_config)
@@ -44,6 +44,20 @@ def test_본인_문의와_운영_답변_멱등성_및_권한회수(ops_case):
         base = "/api/v1/support/tickets"
         ops_base = "/api/v1/ops/support/tickets"
         assert member.get(base).status_code == 401
+        from app.api import request_body
+
+        monkeypatch.setattr(request_body, "MAX_JSON_BYTES", 1024)
+        oversized = member.post(
+            base,
+            headers=authorize(member, member_config, author),
+            json={"type": "이용 문의", "body": "x" * 2048},
+        )
+        assert_error(oversized, 413, "FILE_SIZE_LIMIT")
+        operation = member_app.openapi()["paths"]["/api/v1/support/tickets"]["post"]
+        assert operation["x-error-codes"]["413"] == ["FILE_SIZE_LIMIT"]
+        assert operation["responses"]["413"]["$ref"] == (
+            "#/components/responses/Error413"
+        )
         invalid_question = member.post(
             base,
             headers=authorize(member, member_config, author),
@@ -59,9 +73,15 @@ def test_본인_문의와_운영_답변_멱등성_및_권한회수(ops_case):
             member.post(base, headers=headers, json=question).json()["data"]["id"]
             == ticket["id"]
         )
+        conflict = member.post(
+            base,
+            headers=headers,
+            json={**question, "body": "같은 키의 다른 문의"},
+        )
+        assert_error(conflict, 409, "IDEMPOTENCY_CONFLICT")
         assert member.get(base).json()["data"]["items"] == [ticket]
         assert "requester_id" not in ticket
-        assert member.get(ops_base).status_code == 404
+        assert_error(member.get(ops_base), 404, "RESOURCE_NOT_FOUND")
         authorize(member, member_config, other)
         assert member.get(base).json()["data"]["items"] == []
         assert_error(member.get(f"{base}/{ticket['id']}"), 404, "RESOURCE_NOT_FOUND")

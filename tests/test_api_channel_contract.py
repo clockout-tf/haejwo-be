@@ -23,11 +23,11 @@ def test_알림_연동과_목적지를_연결하고_각각_해제한다(clients)
             for role in ("author", "outsider")
         }
 
-    def headers(session):
+    def headers(session, *, key=None):
         return {
             "Origin": runtime.config.origin,
             "X-CSRF-Token": csrf(runtime.config.session_secret, session),
-            "Idempotency-Key": str(uuid4()),
+            "Idempotency-Key": key or str(uuid4()),
         }
 
     with TestClient(app) as client:
@@ -102,11 +102,21 @@ def test_알림_연동과_목적지를_연결하고_각각_해제한다(clients)
         )
 
         client.cookies.set("haejwo_session", owner)
+        disconnect_key = str(uuid4())
+        deleted = client.delete(
+            channel_path, headers=headers(owner, key=disconnect_key)
+        )
         assert_success(
             "/channels/{channel_id}",
             "delete",
-            client.delete(channel_path, headers=headers(owner)),
+            deleted,
         )
+        disconnect_conflict = client.delete(
+            channel_path,
+            params={"conflict_probe": "different-request"},
+            headers=headers(owner, key=disconnect_key),
+        )
+        assert_error(disconnect_conflict, 409, "IDEMPOTENCY_CONFLICT")
         assert_error(
             client.post(
                 integration_path,

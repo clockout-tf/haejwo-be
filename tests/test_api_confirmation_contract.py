@@ -87,13 +87,26 @@ def test_확인_정정은_본인이_요청하고_팀_관리자만_처리한다(t
         404,
         "RESOURCE_NOT_FOUND",
     )
+    correction_key = str(uuid4())
     submitted = request(
-        "author", "POST", correction_path, json={"reason": "확인할 수 없었습니다"}
+        "author",
+        "POST",
+        correction_path,
+        json={"reason": "확인할 수 없었습니다"},
+        idempotency_key=correction_key,
     )
     correction = assert_success(
         "/confirmations/{confirmation_id}/correction-requests", "post", submitted, 202
     )
     assert correction["status"] == "pending"
+    conflict = request(
+        "author",
+        "POST",
+        correction_path,
+        json={"reason": "같은 요청 키의 다른 사유"},
+        idempotency_key=correction_key,
+    )
+    assert_error(conflict, 409, "IDEMPOTENCY_CONFLICT")
 
     base = f"/api/v1/admin/organizations/{ids['org']}"
     list_route = "/admin/organizations/{org_id}/confirmations"
@@ -140,8 +153,23 @@ def test_확인_정정은_본인이_요청하고_팀_관리자만_처리한다(t
     exclusion = {"user_id": ids["author"], "excluded": True, "reason": "테스트"}
     denied = request("outsider", "POST", base + "/alert-exclusions", json=exclusion)
     assert_error(denied, 404, "RESOURCE_NOT_FOUND")
-    changed = request("admin", "POST", base + "/alert-exclusions", json=exclusion)
+    exclusion_key = str(uuid4())
+    changed = request(
+        "admin",
+        "POST",
+        base + "/alert-exclusions",
+        json=exclusion,
+        idempotency_key=exclusion_key,
+    )
     assert_success("/admin/organizations/{org_id}/alert-exclusions", "post", changed)
+    conflict = request(
+        "admin",
+        "POST",
+        base + "/alert-exclusions",
+        json={**exclusion, "reason": "중복 키의 다른 내용"},
+        idempotency_key=exclusion_key,
+    )
+    assert_error(conflict, 409, "IDEMPOTENCY_CONFLICT")
     with runtime.engine.begin() as connection:
         settings = UnitOfWork(connection).one("user_settings", user_id=ids["author"])
         assert settings["all_alerts_excluded"] is True

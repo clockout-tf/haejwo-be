@@ -26,11 +26,11 @@ def test_버전_비교와_복원은_소유자에게만_허용되고_승인본을
         owner = issue_session(unit_of_work, case["owner"])
         outsider = issue_session(unit_of_work, case["outsider"])
 
-    def headers(session):
+    def headers(session, *, key=None):
         return {
             "Origin": runtime.config.origin,
             "X-CSRF-Token": csrf(runtime.config.session_secret, session),
-            "Idempotency-Key": str(uuid4()),
+            "Idempotency-Key": key or str(uuid4()),
         }
 
     with TestClient(app) as client:
@@ -88,11 +88,20 @@ def test_버전_비교와_복원은_소유자에게만_허용되고_승인본을
         )
         assert_error(denied, 404, "RESOURCE_NOT_FOUND")
         client.cookies.set("haejwo_session", owner)
+        tracking_key = str(uuid4())
         stopped = client.patch(
-            track_path, json={"tracked": False}, headers=headers(owner)
+            track_path,
+            json={"tracked": False},
+            headers=headers(owner, key=tracking_key),
         )
         result = assert_success("/documents/{document_id}/tracking", "patch", stopped)
         assert result["tracked"] is False
+        tracking_conflict = client.patch(
+            track_path,
+            json={"tracked": True},
+            headers=headers(owner, key=tracking_key),
+        )
+        assert_error(tracking_conflict, 409, "IDEMPOTENCY_CONFLICT")
 
     with case["engine"].begin() as connection:
         approval = UnitOfWork(connection).get("approvals", case["approval_id"])
