@@ -113,7 +113,7 @@ def test_정기보고_초과수신자는_최초검수성공을유지하고_자�
     }
     revision = {
         "id": "revision-id",
-        "body": {"sections": []},
+        "body": {"sections": [], "followups": []},
         "source_refs": [],
         "delivery_config": {"recipients": _recipients(51)},
     }
