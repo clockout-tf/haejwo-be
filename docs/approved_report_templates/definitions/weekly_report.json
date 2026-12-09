@@ -1,0 +1,112 @@
+{
+  "template_key": "weekly_report",
+  "version": 1,
+  "schema": {
+    "title": "주간보고서 (개인)",
+    "sections": [
+      {"id": "previous_period", "title": "전주 보고 기간"},
+      {"id": "current_period", "title": "금주 보고 기간"},
+      {"id": "previous_week_tasks", "title": "전주 주요 업무 및 진행 상황"},
+      {"id": "current_week_tasks", "title": "금주 주요 업무 및 진행 상황"},
+      {"id": "next_week_plan", "title": "차주 계획 (선택)"},
+      {"id": "author_note", "title": "비고 (사용자 직접 작성)"}
+    ],
+    "x-user-authored-sections": ["author_note"],
+    "x-report-body-schema": {
+      "type": "object",
+      "properties": {
+        "sections": {
+          "type": "array",
+          "allOf": [
+            {
+              "contains": {
+                "type": "object",
+                "properties": {
+                  "id": {"const": "previous_week_tasks"},
+                  "tables": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "headers": {"const": ["업무 구분 (선택)", "주요 업무 및 진행 상황 요약"]},
+                        "rows": {
+                          "type": "array",
+                          "contains": {
+                            "type": "array",
+                            "minItems": 2,
+                            "maxItems": 2,
+                            "items": {"type": "string"},
+                            "contains": {"type": "string", "pattern": "\\S"}
+                          }
+                        }
+                      },
+                      "required": ["headers", "rows"]
+                    }
+                  }
+                },
+                "required": ["id", "tables"]
+              }
+            },
+            {
+              "contains": {
+                "type": "object",
+                "properties": {
+                  "id": {"const": "current_week_tasks"},
+                  "tables": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "headers": {"const": ["업무 구분 (선택)", "주요 업무 및 진행 상황 요약"]},
+                        "rows": {
+                          "type": "array",
+                          "contains": {
+                            "type": "array",
+                            "minItems": 2,
+                            "maxItems": 2,
+                            "items": {"type": "string"},
+                            "contains": {"type": "string", "pattern": "\\S"}
+                          }
+                        }
+                      },
+                      "required": ["headers", "rows"]
+                    }
+                  }
+                },
+                "required": ["id", "tables"]
+              }
+            }
+          ]
+        }
+      },
+      "required": ["sections"]
+    },
+    "x-docx-mapping": {
+      "fields": [
+        {"source": "author", "table": 1, "row": 2, "column": 1},
+        {"source": "created_date", "table": 1, "row": 2, "column": 3},
+        {"source": "section", "section_id": "previous_period", "table": 2, "row": 1, "column": 2},
+        {"source": "section", "section_id": "current_period", "table": 2, "row": 2, "column": 2},
+        {"source": "section", "section_id": "next_week_plan", "table": 6, "row": 1, "column": 1},
+        {"source": "section", "section_id": "author_note", "table": 5, "row": 1, "column": 1}
+      ],
+      "repeats": [
+        {
+          "section_id": "previous_week_tasks",
+          "table": 3,
+          "first_row": 2,
+          "last_row": 4,
+          "headers": ["업무 구분 (선택)", "주요 업무 및 진행 상황 요약"]
+        },
+        {
+          "section_id": "current_week_tasks",
+          "table": 4,
+          "first_row": 2,
+          "last_row": 4,
+          "headers": ["업무 구분 (선택)", "주요 업무 및 진행 상황 요약"]
+        }
+      ],
+      "approval_table": 7
+    }
+  }
+}

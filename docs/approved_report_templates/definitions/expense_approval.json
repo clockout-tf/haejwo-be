@@ -1,0 +1,109 @@
+{
+  "template_key": "expense_approval",
+  "version": 1,
+  "schema": {
+    "title": "지출결의서",
+    "sections": [
+      {"id": "expense_title", "title": "지출 제목"},
+      {"id": "purpose", "title": "지출 목적"},
+      {"id": "payment_method", "title": "지급방법"},
+      {"id": "payment_due_date", "title": "지급 예정일"},
+      {"id": "expense_items", "title": "세부 지출 내역 (원)"},
+      {"id": "evidence", "title": "증빙자료 첨부"}
+    ],
+    "x-report-body-schema": {
+      "type": "object",
+      "properties": {
+        "sections": {
+          "type": "array",
+          "allOf": [
+            {
+              "contains": {
+                "type": "object",
+                "properties": {
+                  "id": {"const": "expense_title"},
+                  "text": {"type": "string", "pattern": "\\S"}
+                },
+                "required": ["id", "text"]
+              }
+            },
+            {
+              "contains": {
+                "type": "object",
+                "properties": {
+                  "id": {"const": "purpose"},
+                  "text": {"type": "string", "pattern": "\\S"}
+                },
+                "required": ["id", "text"]
+              }
+            },
+            {
+              "contains": {
+                "type": "object",
+                "properties": {
+                  "id": {"const": "expense_items"},
+                  "tables": {
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "headers": {"const": ["지출일자", "거래처", "지출항목", "계정과목", "세부 내역", "공급가액", "부가세", "합계금액"]},
+                        "rows": {
+                          "type": "array",
+                          "contains": {
+                            "type": "array",
+                            "minItems": 8,
+                            "maxItems": 8,
+                            "items": {"type": "string"},
+                            "contains": {"type": "string", "pattern": "\\S"}
+                          }
+                        }
+                      },
+                      "required": ["headers", "rows"]
+                    }
+                  }
+                },
+                "required": ["id", "tables"]
+              }
+            }
+          ]
+        }
+      },
+      "required": ["sections"]
+    },
+    "x-docx-mapping": {
+      "fields": [
+        {"source": "author", "table": 1, "row": 2, "column": 1},
+        {"source": "created_date", "table": 1, "row": 2, "column": 3},
+        {"source": "section", "section_id": "expense_title", "table": 2, "row": 1, "column": 2},
+        {"source": "section", "section_id": "purpose", "table": 2, "row": 2, "column": 2},
+        {"source": "section", "section_id": "payment_method", "table": 2, "row": 3, "column": 2},
+        {"source": "section", "section_id": "payment_due_date", "table": 2, "row": 4, "column": 2}
+      ],
+      "repeats": [
+        {
+          "section_id": "expense_items",
+          "table": 3,
+          "first_row": 2,
+          "last_row": 5,
+          "headers": ["지출일자", "거래처", "지출항목", "계정과목", "세부 내역", "공급가액", "부가세", "합계금액"],
+          "expense_totals": {
+            "supply_column": 6,
+            "tax_column": 7,
+            "amount_column": 8,
+            "total_row": 6
+          }
+        },
+        {
+          "section_id": "evidence",
+          "table": 4,
+          "first_row": 2,
+          "last_row": 4,
+          "headers": ["증빙 종류", "파일명 또는 링크", "관련 지출 내역"]
+        }
+      ],
+      "approval_table": 5
+    }
+  }
+}

@@ -178,6 +178,16 @@ uv run python scripts/manage_service_operator.py revoke USER_UUID
 
 승인된 공용 양식의 정의 JSON은 `template_key`, `version`, `schema`를 포함합니다. 신규 버전은 MD 작성 기준과 DOCX 원본을 함께 등록합니다.
 
+현재 승인된 양식 4종의 원본 파일, 등록 정의 JSON 및 작성 기준은 [`docs/approved_report_templates/`](docs/approved_report_templates/)에 보관합니다. 각 정의의 버전은 1이며 원본 파일명은 `01_weekly_report`, `02_periodic_report`, `03_meeting_minutes`, `04_expense_approval`입니다. 예를 들어 주간보고서는 다음과 같이 등록합니다.
+
+```sh
+uv run python scripts/register_template.py \
+  docs/approved_report_templates/definitions/weekly_report.json \
+  --apply-approved \
+  --markdown docs/approved_report_templates/01_weekly_report.md \
+  --docx docs/approved_report_templates/01_weekly_report.docx
+```
+
 `schema.x-docx-mapping`에는 비공개 출력 정의를 넣습니다. 표·행·열 번호는 1부터 시작합니다. `fields`는 확인된 항목을 원본의 빈 셀에 연결합니다. `repeats`는 `section_id`와 `source_table`(기본 1), 원본 표 번호, 머리글, 교체할 빈 행 범위를 지정합니다. 예를 들어 다음 정의는 요약을 첫 번째 표에 넣고 두 번째 표의 2~4행을 보고서 표의 실제 행으로 교체합니다.
 
 ```json
