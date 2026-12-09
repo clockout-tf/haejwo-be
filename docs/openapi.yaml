@@ -38,6 +38,7 @@ paths:
       {
         "operationId": "getMyNickname",
         "summary": "getMyNickname",
+        "x-error-codes": { "401": ["AUTH_REQUIRED", "SESSION_EXPIRED"] },
         "responses":
           {
             "200":
@@ -107,7 +108,6 @@ paths:
               },
             "401": { "$ref": "#/components/responses/Error401" },
             "403": { "$ref": "#/components/responses/Error403" },
-            "404": { "$ref": "#/components/responses/Error404" },
             "409": { "$ref": "#/components/responses/Error409" },
             "422": { "$ref": "#/components/responses/Error422" },
           },
@@ -196,6 +196,7 @@ paths:
       {
         "operationId": "listMyTemplates",
         "summary": "listMyTemplates",
+        "x-error-codes": { "401": ["AUTH_REQUIRED", "SESSION_EXPIRED"], "422": ["VALIDATION_ERROR"] },
         "responses":
           {
             "200":
@@ -226,8 +227,6 @@ paths:
                   },
               },
             "401": { "$ref": "#/components/responses/Error401" },
-            "404": { "$ref": "#/components/responses/Error404" },
-            "409": { "$ref": "#/components/responses/Error409" },
             "422": { "$ref": "#/components/responses/Error422" },
           },
         "parameters":
@@ -297,6 +296,7 @@ paths:
       {
         "operationId": "createMyTemplateVersion",
         "summary": "createMyTemplateVersion",
+        "x-error-codes": { "400": ["VALIDATION_ERROR"], "401": ["AUTH_REQUIRED", "SESSION_EXPIRED"], "403": ["CSRF_INVALID"], "404": ["RESOURCE_NOT_FOUND"], "409": ["IDEMPOTENCY_CONFLICT"], "413": ["FILE_SIZE_LIMIT", "STORAGE_QUOTA_EXCEEDED"], "422": ["INVALID_CONTENT", "VALIDATION_ERROR"], "503": ["INTEGRATION_UNAVAILABLE"] },
         "responses":
           {
             "200":
@@ -324,10 +324,14 @@ paths:
                       },
                   },
               },
+            "400": { "$ref": "#/components/responses/Error400" },
             "401": { "$ref": "#/components/responses/Error401" },
+            "403": { "$ref": "#/components/responses/Error403" },
             "404": { "$ref": "#/components/responses/Error404" },
             "409": { "$ref": "#/components/responses/Error409" },
+            "413": { "$ref": "#/components/responses/Error413" },
             "422": { "$ref": "#/components/responses/Error422" },
+            "503": { "$ref": "#/components/responses/Error503" },
           },
         "parameters":
           [
@@ -418,6 +422,7 @@ paths:
       {
         "operationId": "createSupportTicket",
         "summary": "createSupportTicket",
+        "x-error-codes": { "401": ["AUTH_REQUIRED", "SESSION_EXPIRED"], "403": ["CSRF_INVALID"], "404": ["RESOURCE_NOT_FOUND"], "409": ["IDEMPOTENCY_CONFLICT"], "422": ["VALIDATION_ERROR"] },
         "responses":
           {
             "200":
@@ -448,6 +453,7 @@ paths:
                   },
               },
             "401": { "$ref": "#/components/responses/Error401" },
+            "403": { "$ref": "#/components/responses/Error403" },
             "404": { "$ref": "#/components/responses/Error404" },
             "409": { "$ref": "#/components/responses/Error409" },
             "422": { "$ref": "#/components/responses/Error422" },
@@ -472,6 +478,7 @@ paths:
         "operationId": "listSupportTickets",
         "description": "만료된 문의는 목록에서 제외한다. 문의는 최초 등록부터 90일 보존하며 답변으로 기한을 연장하지 않는다.",
         "summary": "listSupportTickets",
+        "x-error-codes": { "401": ["AUTH_REQUIRED", "SESSION_EXPIRED"], "422": ["VALIDATION_ERROR"] },
         "responses":
           {
             "200":
@@ -502,8 +509,6 @@ paths:
                   },
               },
             "401": { "$ref": "#/components/responses/Error401" },
-            "404": { "$ref": "#/components/responses/Error404" },
-            "409": { "$ref": "#/components/responses/Error409" },
             "422": { "$ref": "#/components/responses/Error422" },
           },
         "parameters":
@@ -812,17 +817,13 @@ paths:
           {
             "303":
               {
-                "description": "운영 로그인 처리 후 운영 화면으로 리다이렉트한다. 인증 성공 시 운영 세션 쿠키를 설정한다.",
+                "description": "성공 시 운영 세션 쿠키를 설정해 운영 화면으로 리다이렉트한다. 오류도 JSON 본문 대신 login 사유를 포함한 303 리다이렉트로 반환한다.",
                 "headers":
                   {
                     "Location": { "description": "이동할 운영 화면 경로", "schema": { "type": "string" } },
                     "Set-Cookie": { "description": "인증 성공 시 운영 세션 쿠키", "schema": { "type": "string" } },
                   },
               },
-            "401": { "$ref": "#/components/responses/Error401" },
-            "404": { "$ref": "#/components/responses/Error404" },
-            "409": { "$ref": "#/components/responses/Error409" },
-            "422": { "$ref": "#/components/responses/Error422" },
           },
         "servers":
           [
@@ -859,6 +860,7 @@ paths:
       {
         "operationId": "logoutOps",
         "summary": "logoutOps",
+        "x-error-codes": { "401": ["AUTH_REQUIRED", "SESSION_EXPIRED"], "403": ["CSRF_INVALID"] },
         "responses":
           {
             "200":
@@ -887,9 +889,7 @@ paths:
                   },
               },
             "401": { "$ref": "#/components/responses/Error401" },
-            "404": { "$ref": "#/components/responses/Error404" },
-            "409": { "$ref": "#/components/responses/Error409" },
-            "422": { "$ref": "#/components/responses/Error422" },
+            "403": { "$ref": "#/components/responses/Error403" },
           },
         "servers":
           [

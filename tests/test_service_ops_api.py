@@ -1029,10 +1029,33 @@ def test_팀관리자만으로는_서비스운영API를호출할수없다(ops_ca
         )
     _login(client, config, sessions["outsider"])
 
-    response = client.get("/api/v1/ops/teams")
-
-    assert response.status_code == 403
-    assert response.json()["error"]["code"] == "ACCESS_DENIED"
+    assert_error(client.get("/api/v1/me"), 403, "ACCESS_DENIED")
+    assert_error(client.get("/api/v1/ops/teams"), 403, "ACCESS_DENIED")
+    assert_error(
+        client.get(f"/api/v1/ops/teams/{team['id']}/members"),
+        403,
+        "ACCESS_DENIED",
+    )
+    assert_error(
+        client.get(
+            f"/api/v1/ops/users/{ids['one']}/ai-usage",
+            params={
+                "period_start": "2026-11-01T00:00:00Z",
+                "period_end": "2026-11-02T00:00:00Z",
+            },
+        ),
+        403,
+        "ACCESS_DENIED",
+    )
+    assert_error(
+        client.post(
+            "/api/v1/ops/users/lookup",
+            json={"email": "member@example.test"},
+            headers=_headers(config, sessions["outsider"], mutation=True),
+        ),
+        403,
+        "ACCESS_DENIED",
+    )
     with runtime.engine.begin() as connection:
         assert (
             UnitOfWork(connection).get("organizations", team["id"])["retired_at"]
