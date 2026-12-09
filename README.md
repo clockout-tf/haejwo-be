@@ -55,7 +55,7 @@ uv run python scripts/integration_environment.py probe
 
 이 검사는 제공자에게 직접 연결하며, 앱의 연동 저장·암호화·발송 전체 흐름은 실행하지 않습니다. Slack·Discord 실제 인증값은 `.env`에 넣고 결과에는 성공·실패만 표시합니다.
 
-AWS가 준비된 후에는 별도 테스트 자원으로 다음 구성을 사용할 수 있습니다. 실제 S3 버킷과 KMS 키는 **테스트 전용**으로 준비하고 `INTEGRATION_S3_BUCKET`, `INTEGRATION_KMS_KEY_ID`에 지정합니다. `INTEGRATION_AWS_CREDENTIALS_FILE`은 해당 자원만 사용할 수 있는 AWS 공유 자격증명 파일의 경로입니다. 파일의 기본 프로필이 사용됩니다. 운영 계정이나 운영 데이터를 연결하지 않습니다.
+AWS가 준비된 후에는 별도 테스트 자원으로 다음 구성을 사용할 수 있습니다. 실제 S3 버킷과 KMS 키는 **테스트 전용**으로 준비하고 `INTEGRATION_S3_BUCKET`, `INTEGRATION_KMS_KEY_ID`에 지정합니다. `INTEGRATION_AWS_CREDENTIALS_FILE`은 해당 자원만 사용할 수 있는 AWS 공유 자격증명 파일의 경로입니다. `INTEGRATION_AWS_PROFILE`로 파일 안의 프로필을 고르며 기본값은 `default`입니다. 실행 스크립트는 선택된 프로필의 정적 액세스 키와 선택적 세션 토큰만 비밀 파일에 복사하고, 다른 프로필과 설정은 컨테이너에 전달하지 않습니다. 운영 계정이나 운영 데이터를 연결하지 않습니다.
 
 테스트 AWS 리전은 `INTEGRATION_AWS_REGION`으로 지정하며 비워두면 `ap-northeast-2`를 사용합니다. 이미 작성한 `.env`는 예제 파일을 다시 복사해 덮어쓰지 말고 필요한 항목만 추가합니다.
 
@@ -177,6 +177,16 @@ uv run python scripts/manage_service_operator.py revoke USER_UUID
 양식 원본 검증과 등록 스크립트는 같은 배포에 포함합니다. 운영 Worker를 교체하기 전에 양식 자산 테이블 마이그레이션을 적용하고, 현재 사용하는 공용 양식과 진행 중인 업무가 참조하는 양식 버전에 승인된 원본과 DOCX 매핑을 연결합니다. 등록 명령으로 모든 대상 버전의 두 원본과 매핑을 연결한 뒤 기존 버전 ID를 확인합니다. 알 수 없는 버전, 누락 원본, 배포에 사용할 격리 S3·KMS 검증이 남아 있으면 Worker를 교체하지 않습니다. 신규 생성에는 두 원본이 필요하며 검증한 MD를 작성 기준으로 사용합니다. PDF 렌더링에는 원본과 매핑이 필요하고, 이미 확정된 본문과 승인 PDF는 기존 저장본을 사용합니다.
 
 승인된 공용 양식의 정의 JSON은 `template_key`, `version`, `schema`를 포함합니다. 신규 버전은 MD 작성 기준과 DOCX 원본을 함께 등록합니다.
+
+현재 승인된 양식 4종의 원본 파일, 등록 정의 JSON 및 작성 기준은 [`docs/approved_report_templates/`](docs/approved_report_templates/)에 보관합니다. 주간보고서 정의는 v2이며 나머지 정기보고서·회의록·지출결의서 정의는 v1입니다. 원본 파일명은 `01_weekly_report`, `02_periodic_report`, `03_meeting_minutes`, `04_expense_approval`입니다. 예를 들어 주간보고서는 다음과 같이 등록합니다.
+
+```sh
+uv run python scripts/register_template.py \
+  docs/approved_report_templates/definitions/weekly_report.json \
+  --apply-approved \
+  --markdown docs/approved_report_templates/01_weekly_report.md \
+  --docx docs/approved_report_templates/01_weekly_report.docx
+```
 
 `schema.x-docx-mapping`에는 비공개 출력 정의를 넣습니다. 표·행·열 번호는 1부터 시작합니다. `fields`는 확인된 항목을 원본의 빈 셀에 연결합니다. `repeats`는 `section_id`와 `source_table`(기본 1), 원본 표 번호, 머리글, 교체할 빈 행 범위를 지정합니다. 예를 들어 다음 정의는 요약을 첫 번째 표에 넣고 두 번째 표의 2~4행을 보고서 표의 실제 행으로 교체합니다.
 

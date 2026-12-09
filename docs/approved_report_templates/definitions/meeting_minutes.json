@@ -1,0 +1,84 @@
+{
+  "template_key": "meeting_minutes",
+  "version": 1,
+  "schema": {
+    "title": "회의록",
+    "sections": [
+      {"id": "meeting_name", "title": "회의명"},
+      {"id": "meeting_datetime", "title": "회의 날짜 및 시간"},
+      {"id": "location", "title": "장소"},
+      {"id": "purpose", "title": "회의 목적"},
+      {"id": "chair", "title": "회의 주재자"},
+      {"id": "attendees", "title": "참석자"},
+      {"id": "agenda", "title": "회의 안건"},
+      {"id": "discussion", "title": "주요 논의사항 및 참석자 의견"},
+      {"id": "decisions", "title": "결정사항"},
+      {"id": "unresolved_items", "title": "미결정사항 및 이견"},
+      {"id": "next_meeting", "title": "차기 회의 일정 (필요시)"},
+      {"id": "attachments", "title": "첨부자료"}
+    ],
+    "x-report-body-schema": {
+      "type": "object",
+      "properties": {
+        "sections": {
+          "type": "array",
+          "allOf": [
+            {
+              "contains": {
+                "type": "object",
+                "properties": {
+                  "id": {"const": "discussion"},
+                  "tables": {
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "headers": {"const": ["안건 / 주제", "주요 논의사항 및 참석자 의견"]},
+                        "rows": {
+                          "type": "array",
+                          "contains": {
+                            "type": "array",
+                            "minItems": 2,
+                            "maxItems": 2,
+                            "items": {"type": "string"},
+                            "contains": {"type": "string", "pattern": "\\S"}
+                          }
+                        }
+                      },
+                      "required": ["headers", "rows"]
+                    }
+                  }
+                },
+                "required": ["id", "tables"]
+              }
+            }
+          ]
+        }
+      },
+      "required": ["sections"]
+    },
+    "x-docx-mapping": {
+      "fields": [
+        {"source": "author", "table": 1, "row": 2, "column": 1},
+        {"source": "created_date", "table": 1, "row": 2, "column": 3},
+        {"source": "section", "section_id": "meeting_name", "table": 2, "row": 1, "column": 2},
+        {"source": "section", "section_id": "meeting_datetime", "table": 2, "row": 2, "column": 2},
+        {"source": "section", "section_id": "location", "table": 2, "row": 3, "column": 2},
+        {"source": "section", "section_id": "purpose", "table": 2, "row": 4, "column": 2},
+        {"source": "section", "section_id": "chair", "table": 2, "row": 5, "column": 2},
+        {"source": "section", "section_id": "attendees", "table": 2, "row": 6, "column": 2},
+        {"source": "section", "section_id": "next_meeting", "table": 8, "row": 1, "column": 2},
+        {"source": "section", "section_id": "attachments", "table": 8, "row": 2, "column": 2}
+      ],
+      "repeats": [
+        {"section_id": "agenda", "table": 3, "first_row": 2, "last_row": 3, "headers": ["안건"]},
+        {"section_id": "discussion", "table": 4, "first_row": 2, "last_row": 3, "headers": ["안건 / 주제", "주요 논의사항 및 참석자 의견"]},
+        {"section_id": "decisions", "table": 5, "first_row": 2, "last_row": 3, "headers": ["결정 내용"]},
+        {"section_id": "unresolved_items", "table": 6, "first_row": 2, "last_row": 4, "headers": ["미결정 사항 / 이견", "추가 확인 내용"]},
+        {"from_followups": true, "table": 7, "first_row": 2, "last_row": 4, "headers": ["후속 조치", "담당자", "완료 기한"]}
+      ],
+      "approval_table": 9
+    }
+  }
+}

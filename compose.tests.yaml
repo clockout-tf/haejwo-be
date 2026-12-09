@@ -45,6 +45,8 @@ services:
       PYTHONDONTWRITEBYTECODE: "1"
     volumes:
       - ./compose.production.yaml:/app/compose.production.yaml:ro
+      - ./compose.integration.yaml:/app/compose.integration.yaml:ro
+      - ./docs/approved_report_templates:/app/docs/approved_report_templates:ro
     command: [python, -m, pytest, -q, -rs, -p, no:cacheprovider]
     read_only: true
     tmpfs: [/tmp]

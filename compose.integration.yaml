@@ -18,6 +18,7 @@ x-app: &app
     S3_BUCKET: ${INTEGRATION_S3_BUCKET:?Set the test S3 bucket}
     KMS_KEY_ID: ${INTEGRATION_KMS_KEY_ID:?Set the test KMS key}
     AWS_REGION: ${INTEGRATION_AWS_REGION:-ap-northeast-2}
+    AWS_PROFILE: ${INTEGRATION_AWS_PROFILE:-default}
     AWS_SHARED_CREDENTIALS_FILE: /run/secrets/aws_credentials
     AWS_EC2_METADATA_DISABLED: "true"
     HF_HOME: /var/cache/haejwo/huggingface

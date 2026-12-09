@@ -7,6 +7,9 @@ import subprocess
 import sys
 import tempfile
 from collections.abc import Mapping
+from configparser import ConfigParser
+from configparser import Error as ConfigParserError
+from io import StringIO
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -128,15 +131,44 @@ def prepare_environment(values: Mapping[str, str | None]) -> dict[str, str]:
     }
 
 
-def read_aws_credentials(path: str) -> str:
-    """테스트용 AWS 자격증명을 읽되 오류에 파일 경로를 포함하지 않는다."""
+def read_aws_credentials(path: str, profile: str) -> str:
+    """선택된 정적 AWS 자격증명만 전달하고 입력 오류의 경로를 감춘다."""
     try:
-        data = Path(path).expanduser().read_text(encoding="utf-8")
-        if not data.strip():
+        parser = ConfigParser(interpolation=None)
+        parser.read_string(Path(path).expanduser().read_text(encoding="utf-8"))
+        if (
+            not isinstance(profile, str)
+            or not profile.strip()
+            or parser.defaults()
+            or not parser.has_section(profile)
+        ):
             raise ValueError
-        return data
-    except OSError, UnicodeError, ValueError:
-        raise ValueError("테스트용 AWS 자격증명 파일을 확인하세요.") from None
+
+        supported_keys = (
+            "aws_access_key_id",
+            "aws_secret_access_key",
+            "aws_session_token",
+            "aws_security_token",
+        )
+        values = {
+            key: parser.get(profile, key, raw=True)
+            for key in supported_keys
+            if parser.has_option(profile, key)
+        }
+        if any(
+            not values.get(key, "").strip()
+            for key in ("aws_access_key_id", "aws_secret_access_key")
+        ):
+            raise ValueError
+
+        selected = ConfigParser(interpolation=None)
+        selected.add_section(profile)
+        selected[profile].update(values)
+        output = StringIO()
+        selected.write(output)
+        return output.getvalue()
+    except OSError, UnicodeError, ConfigParserError, ValueError:
+        raise ValueError("테스트용 AWS 프로필 자격증명 파일을 확인하세요.") from None
 
 
 def validate_test_origin(origin: str) -> None:
@@ -441,6 +473,7 @@ def main() -> int:
             print("테스트 환경에 필요한 설정이 비어 있습니다: " + ", ".join(missing))
             return 2
         try:
+            profile = values.get("INTEGRATION_AWS_PROFILE") or "default"
             validate_test_origin(values["INTEGRATION_ORIGIN"] or "")
             validate_secret_path(values.get("GOOGLE_OAUTH_JSON_PATH") or "", root)
             validate_secret_path(values["INTEGRATION_AWS_CREDENTIALS_FILE"] or "", root)
@@ -452,7 +485,7 @@ def main() -> int:
                 "slack_client_secret": prepared["INTEGRATION_SLACK_CLIENT_SECRET"],
                 "session_secret": secrets.token_urlsafe(48),
                 "aws_credentials": read_aws_credentials(
-                    values["INTEGRATION_AWS_CREDENTIALS_FILE"] or ""
+                    values["INTEGRATION_AWS_CREDENTIALS_FILE"] or "", profile
                 ),
             }
             create_secret_files(secret_dir, secret_values)
@@ -462,6 +495,7 @@ def main() -> int:
         env = {name: values[name] or "" for name in names[:-1]}
         if values.get("INTEGRATION_AWS_REGION"):
             env["INTEGRATION_AWS_REGION"] = values["INTEGRATION_AWS_REGION"] or ""
+        env["INTEGRATION_AWS_PROFILE"] = profile
     else:
         # 중지는 인증 파일의 존재나 유효성에 의존하지 않는다.
         env = {name: "unused" for name in names[:-1]}

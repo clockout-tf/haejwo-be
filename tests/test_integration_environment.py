@@ -1,7 +1,9 @@
 import json
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+import yaml
 
 from scripts import integration_environment
 from scripts.integration_environment import (
@@ -12,6 +14,8 @@ from scripts.integration_environment import (
     validate_secret_path,
     validate_test_origin,
 )
+
+ROOT = Path(__file__).resolve().parents[1]
 
 
 def test_개발_연동_키는_재시작해도_동일하고_외부에_공개되지_않는다(tmp_path):
@@ -106,16 +110,50 @@ def test_잘못된_구글_파일은_내용을_노출하지_않는다(tmp_path):
 
 def test_AWS_자격증명을_비밀_파일로_전달할_내용으로_읽는다(tmp_path):
     credentials = tmp_path / "credentials"
-    credentials.write_text("[default]\naws_access_key_id=fake\n")
-    assert (
-        read_aws_credentials(str(credentials)) == "[default]\naws_access_key_id=fake\n"
+    credentials.write_text(
+        "[default]\n"
+        "aws_access_key_id=other-id\n"
+        "aws_secret_access_key=other-secret\n\n"
+        "[haejwo-be-test-user]\n"
+        "aws_access_key_id=test-id\n"
+        "aws_secret_access_key=test-secret\n"
+        "aws_session_token=test-session\n"
+        "region=unused\n"
     )
+    selected = read_aws_credentials(str(credentials), "haejwo-be-test-user")
+
+    assert "[haejwo-be-test-user]" in selected
+    assert "[default]" not in selected
+    assert "test-id" in selected
+    assert "test-secret" in selected
+    assert "test-session" in selected
+    assert "other-secret" not in selected
+    assert "region" not in selected
+
+    default = read_aws_credentials(str(credentials), "default")
+    assert "[default]" in default
+    assert "[haejwo-be-test-user]" not in default
+
+
+def test_선택하지_않은_AWS_프로필은_자격증명_오류에_노출되지_않는다(tmp_path):
+    credentials = tmp_path / "credentials"
+    credentials.write_text(
+        "[other-profile]\n"
+        "aws_access_key_id=other-id\n"
+        "aws_secret_access_key=other-secret\n"
+    )
+
+    with pytest.raises(ValueError) as exc:
+        read_aws_credentials(str(credentials), "haejwo-be-test-user")
+
+    assert "other-secret" not in str(exc.value)
+    assert str(credentials) not in str(exc.value)
 
 
 def test_AWS_자격증명_오류에_파일_경로를_노출하지_않는다(tmp_path):
     path = str(tmp_path / "missing-private-file")
     with pytest.raises(ValueError) as exc:
-        read_aws_credentials(path)
+        read_aws_credentials(path, "default")
     assert path not in str(exc.value)
 
 
@@ -220,13 +258,22 @@ def test_중지할_때_생성한_비밀만_삭제하고_다른_파일은_보존�
     assert other.read_text() == "keep"
 
 
-def test_연동_환경은_지정한_AWS_리전을_Docker에_전달한다(tmp_path, monkeypatch):
+def test_연동_환경은_지정한_AWS_리전과_프로필을_Docker에_전달한다(
+    tmp_path, monkeypatch
+):
     google = tmp_path / "oauth.json"
     google.write_text(
         json.dumps({"web": {"client_id": "id", "client_secret": "secret"}})
     )
     credentials = tmp_path / "credentials"
-    credentials.write_text("[default]\naws_access_key_id=fake\n")
+    credentials.write_text(
+        "[default]\n"
+        "aws_access_key_id=default-id\n"
+        "aws_secret_access_key=default-secret\n\n"
+        "[haejwo-be-test-user]\n"
+        "aws_access_key_id=test-id\n"
+        "aws_secret_access_key=test-secret\n"
+    )
     values = {
         "GOOGLE_OAUTH_JSON_PATH": str(google),
         "INTEGRATION_ORIGIN": "https://example.test",
@@ -234,13 +281,19 @@ def test_연동_환경은_지정한_AWS_리전을_Docker에_전달한다(tmp_pat
         "INTEGRATION_KMS_KEY_ID": "test-key",
         "INTEGRATION_AWS_CREDENTIALS_FILE": str(credentials),
         "INTEGRATION_AWS_REGION": "eu-west-1",
+        "INTEGRATION_AWS_PROFILE": "haejwo-be-test-user",
     }
     captured = {}
+    secret_values = {}
     monkeypatch.setattr(integration_environment.sys, "argv", ["script", "up"])
     monkeypatch.setattr(
         integration_environment, "dotenv_values", lambda *a, **k: values
     )
-    monkeypatch.setattr(integration_environment, "create_secret_files", lambda *a: None)
+    monkeypatch.setattr(
+        integration_environment,
+        "create_secret_files",
+        lambda _directory, secrets: secret_values.update(secrets),
+    )
 
     def run(*_args, **kwargs):
         captured.update(kwargs["env"])
@@ -249,6 +302,18 @@ def test_연동_환경은_지정한_AWS_리전을_Docker에_전달한다(tmp_pat
     monkeypatch.setattr(integration_environment.subprocess, "run", run)
     assert integration_environment.main() == 0
     assert captured["INTEGRATION_AWS_REGION"] == "eu-west-1"
+    assert captured["INTEGRATION_AWS_PROFILE"] == "haejwo-be-test-user"
+    assert "[haejwo-be-test-user]" in secret_values["aws_credentials"]
+    assert "[default]" not in secret_values["aws_credentials"]
+    assert "default-secret" not in secret_values["aws_credentials"]
+
+
+def test_실제_연동_컨테이너는_선택한_AWS_공유_자격증명_프로필을_사용한다():
+    compose = yaml.safe_load((ROOT / "compose.integration.yaml").read_text())
+    environment = compose["services"]["api"]["environment"]
+
+    assert environment["AWS_SHARED_CREDENTIALS_FILE"] == "/run/secrets/aws_credentials"
+    assert environment["AWS_PROFILE"] == "${INTEGRATION_AWS_PROFILE:-default}"
 
 
 def test_채널_직접_검사는_AWS_없이_비밀값을_출력하지_않는다(monkeypatch, capsys):
