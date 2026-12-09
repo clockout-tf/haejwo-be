@@ -1,7 +1,9 @@
 import json
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+import yaml
 
 from scripts import integration_environment
 from scripts.integration_environment import (
@@ -220,7 +222,9 @@ def test_중지할_때_생성한_비밀만_삭제하고_다른_파일은_보존�
     assert other.read_text() == "keep"
 
 
-def test_연동_환경은_지정한_AWS_리전을_Docker에_전달한다(tmp_path, monkeypatch):
+def test_연동_환경은_지정한_AWS_리전과_프로필을_Docker에_전달한다(
+    tmp_path, monkeypatch
+):
     google = tmp_path / "oauth.json"
     google.write_text(
         json.dumps({"web": {"client_id": "id", "client_secret": "secret"}})
@@ -234,6 +238,7 @@ def test_연동_환경은_지정한_AWS_리전을_Docker에_전달한다(tmp_pat
         "INTEGRATION_KMS_KEY_ID": "test-key",
         "INTEGRATION_AWS_CREDENTIALS_FILE": str(credentials),
         "INTEGRATION_AWS_REGION": "eu-west-1",
+        "INTEGRATION_AWS_PROFILE": "haejwo-be-test-user",
     }
     captured = {}
     monkeypatch.setattr(integration_environment.sys, "argv", ["script", "up"])
@@ -249,6 +254,15 @@ def test_연동_환경은_지정한_AWS_리전을_Docker에_전달한다(tmp_pat
     monkeypatch.setattr(integration_environment.subprocess, "run", run)
     assert integration_environment.main() == 0
     assert captured["INTEGRATION_AWS_REGION"] == "eu-west-1"
+    assert captured["INTEGRATION_AWS_PROFILE"] == "haejwo-be-test-user"
+
+
+def test_실제_연동_컨테이너는_선택한_AWS_공유_자격증명_프로필을_사용한다():
+    compose = yaml.safe_load(Path("compose.integration.yaml").read_text())
+    environment = compose["services"]["api"]["environment"]
+
+    assert environment["AWS_SHARED_CREDENTIALS_FILE"] == "/run/secrets/aws_credentials"
+    assert environment["AWS_PROFILE"] == "${INTEGRATION_AWS_PROFILE:-default}"
 
 
 def test_채널_직접_검사는_AWS_없이_비밀값을_출력하지_않는다(monkeypatch, capsys):

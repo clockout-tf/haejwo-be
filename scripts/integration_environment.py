@@ -462,6 +462,9 @@ def main() -> int:
         env = {name: values[name] or "" for name in names[:-1]}
         if values.get("INTEGRATION_AWS_REGION"):
             env["INTEGRATION_AWS_REGION"] = values["INTEGRATION_AWS_REGION"] or ""
+        env["INTEGRATION_AWS_PROFILE"] = (
+            values.get("INTEGRATION_AWS_PROFILE") or "default"
+        )
     else:
         # 중지는 인증 파일의 존재나 유효성에 의존하지 않는다.
         env = {name: "unused" for name in names[:-1]}
