@@ -2,7 +2,7 @@ name: BE CI
 
 on:
   pull_request:
-    branches: [dev, main]
+    branches: [main]
     types: [opened, reopened, synchronize, edited]
   push:
     branches: [main]
@@ -17,7 +17,7 @@ concurrency:
 
 jobs:
   verify:
-    name: CPU API 검사·테스트·빌드
+    name: CPU API 검사·빌드
     if: github.event_name != 'workflow_dispatch'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -62,25 +62,9 @@ jobs:
           docker run --rm --platform linux/amd64 --network none
           haejwo-be:api-cpu python scripts/check_cpu_dependencies.py
 
-  targeted:
-    name: PR 관련 테스트
-    if: github.event_name == 'pull_request' && github.base_ref == 'dev'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    steps:
-      - name: 소스 가져오기
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-        with:
-          persist-credentials: false
-
-      - name: PR에 명시된 테스트 실행
-        env:
-          PR_BODY: ${{ github.event.pull_request.body }}
-        run: python3 -m scripts.run_pr_tests
-
   regression:
     name: 격리 환경 전체 회귀 테스트
-    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.base_ref == 'main')
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'push' || (github.event_name == 'pull_request' && github.base_ref == 'main')
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -94,7 +78,7 @@ jobs:
 
   publish:
     name: CPU API 이미지 GHCR 발행
-    needs: verify
+    needs: [verify, regression]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
