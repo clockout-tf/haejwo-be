@@ -7,6 +7,7 @@ import sqlalchemy as sa
 from app.core.ai_budget import LIMIT, JobIdentity, PricingSnapshot, budget_cost
 from app.core.config import Config
 from app.core.exceptions import require
+from app.modules.auth import user_by_id
 from app.platform.database.store import UnitOfWork
 
 
@@ -65,7 +66,7 @@ def reserve(
         "AI_PROVIDER_CONFIG_UNAVAILABLE",
         503,
     )
-    u.get("users", current["owner_id"], lock=True)
+    user_by_id(u, current["owner_id"], lock=True)
     daily_start, daily_end = _daily_period(u.timestamp)
     monthly_start, monthly_end = _monthly_period(u.timestamp)
     daily_spent = _user_cost(u, current["owner_id"], daily_start, daily_end)

@@ -47,6 +47,7 @@ from app.modules.workflow import (
     run_access,
     run_by_id,
     run_period,
+    target_jobs,
     workflow_by_id,
 )
 from app.modules.workflow import acquire as acquire
@@ -1211,7 +1212,7 @@ def request_recheck(
             and sorted(set(job["input_ref"].get("section_ids") or [])) == section_ids
             and job["input_ref"].get("edit_session_id") == target.get("edit_session_id")
             and job["input_ref"].get("draft_version") == target.get("draft_version")
-            for job in u.rows("jobs", owner_id=a, kind="check_report")
+            for job in target_jobs(u, v["id"], owner_id=a, kind="check_report")
         ),
         "INVALID_STATE",
         409,
