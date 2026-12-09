@@ -598,6 +598,11 @@ def test_개인_AI_사용량은_유효한기간과_시도만집계하고_미귀�
         params={"period_start": start.isoformat(), "period_end": end.isoformat()},
     )
     assert_error(missing_user, 404, "RESOURCE_NOT_FOUND")
+    invalid_period = client.get(
+        f"/api/v1/ops/users/{ids['one']}/ai-usage",
+        params={"period_start": end.isoformat(), "period_end": start.isoformat()},
+    )
+    assert_error(invalid_period, 422, "VALIDATION_ERROR")
 
 
 def test_개인_AI_사용량은_시작시각을_포함하고_종료시각과_다른_사용자를_제외한다(
