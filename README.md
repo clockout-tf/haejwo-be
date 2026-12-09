@@ -178,7 +178,7 @@ uv run python scripts/manage_service_operator.py revoke USER_UUID
 
 승인된 공용 양식의 정의 JSON은 `template_key`, `version`, `schema`를 포함합니다. 신규 버전은 MD 작성 기준과 DOCX 원본을 함께 등록합니다.
 
-현재 승인된 양식 4종의 원본 파일, 등록 정의 JSON 및 작성 기준은 [`docs/approved_report_templates/`](docs/approved_report_templates/)에 보관합니다. 각 정의의 버전은 1이며 원본 파일명은 `01_weekly_report`, `02_periodic_report`, `03_meeting_minutes`, `04_expense_approval`입니다. 예를 들어 주간보고서는 다음과 같이 등록합니다.
+현재 승인된 양식 4종의 원본 파일, 등록 정의 JSON 및 작성 기준은 [`docs/approved_report_templates/`](docs/approved_report_templates/)에 보관합니다. 주간보고서 정의는 v2이며 나머지 정기보고서·회의록·지출결의서 정의는 v1입니다. 원본 파일명은 `01_weekly_report`, `02_periodic_report`, `03_meeting_minutes`, `04_expense_approval`입니다. 예를 들어 주간보고서는 다음과 같이 등록합니다.
 
 ```sh
 uv run python scripts/register_template.py \
