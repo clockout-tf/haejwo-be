@@ -157,6 +157,25 @@ def test_AWS_자격증명_오류에_파일_경로를_노출하지_않는다(tmp_
     assert path not in str(exc.value)
 
 
+def test_실제_AWS_연동_환경은_백업_서명키를_요구한다(monkeypatch, capsys):
+    monkeypatch.setattr(integration_environment.sys, "argv", ["script", "up"])
+    monkeypatch.setattr(
+        integration_environment,
+        "dotenv_values",
+        lambda *a, **k: {
+            "INTEGRATION_ORIGIN": "https://example.test",
+            "INTEGRATION_S3_BUCKET": "test-bucket",
+            "INTEGRATION_KMS_KEY_ID": "test-encryption-key",
+            "INTEGRATION_AWS_CREDENTIALS_FILE": "test-credentials",
+        },
+    )
+
+    assert integration_environment.main() == 2
+    missing = capsys.readouterr().out
+    assert "BACKUP_SIGNING_KEY_ID" in missing
+    assert "BACKUP_VERIFY_KEY_IDS" in missing
+
+
 def test_설정_파일이_없어도_테스트_환경을_중지한다(monkeypatch):
     monkeypatch.setattr(integration_environment.sys, "argv", ["script", "down"])
     monkeypatch.setattr(integration_environment, "dotenv_values", lambda *a, **k: {})
@@ -279,6 +298,8 @@ def test_연동_환경은_지정한_AWS_리전과_프로필을_Docker에_전달�
         "INTEGRATION_ORIGIN": "https://example.test",
         "INTEGRATION_S3_BUCKET": "test-bucket",
         "INTEGRATION_KMS_KEY_ID": "test-key",
+        "BACKUP_SIGNING_KEY_ID": "arn:aws:kms:eu-west-1:000000000000:key/synthetic-signing-key",
+        "BACKUP_VERIFY_KEY_IDS": "arn:aws:kms:eu-west-1:000000000000:key/synthetic-signing-key",
         "INTEGRATION_AWS_CREDENTIALS_FILE": str(credentials),
         "INTEGRATION_AWS_REGION": "eu-west-1",
         "INTEGRATION_AWS_PROFILE": "haejwo-be-test-user",
@@ -303,6 +324,12 @@ def test_연동_환경은_지정한_AWS_리전과_프로필을_Docker에_전달�
     assert integration_environment.main() == 0
     assert captured["INTEGRATION_AWS_REGION"] == "eu-west-1"
     assert captured["INTEGRATION_AWS_PROFILE"] == "haejwo-be-test-user"
+    assert captured["BACKUP_SIGNING_KEY_ID"] == (
+        "arn:aws:kms:eu-west-1:000000000000:key/synthetic-signing-key"
+    )
+    assert captured["BACKUP_VERIFY_KEY_IDS"] == (
+        "arn:aws:kms:eu-west-1:000000000000:key/synthetic-signing-key"
+    )
     assert "[haejwo-be-test-user]" in secret_values["aws_credentials"]
     assert "[default]" not in secret_values["aws_credentials"]
     assert "default-secret" not in secret_values["aws_credentials"]
@@ -314,6 +341,12 @@ def test_실제_연동_컨테이너는_선택한_AWS_공유_자격증명_프로�
 
     assert environment["AWS_SHARED_CREDENTIALS_FILE"] == "/run/secrets/aws_credentials"
     assert environment["AWS_PROFILE"] == "${INTEGRATION_AWS_PROFILE:-default}"
+    assert environment["BACKUP_SIGNING_KEY_ID"] == (
+        "${BACKUP_SIGNING_KEY_ID:?Set the test backup signing key ARN}"
+    )
+    assert environment["BACKUP_VERIFY_KEY_IDS"] == (
+        "${BACKUP_VERIFY_KEY_IDS:?Set the allowed test backup verification key IDs}"
+    )
 
 
 def test_채널_직접_검사는_AWS_없이_비밀값을_출력하지_않는다(monkeypatch, capsys):

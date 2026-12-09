@@ -17,6 +17,8 @@ x-app: &app
     ORIGIN: ${INTEGRATION_ORIGIN:?Set the test HTTPS origin}
     S3_BUCKET: ${INTEGRATION_S3_BUCKET:?Set the test S3 bucket}
     KMS_KEY_ID: ${INTEGRATION_KMS_KEY_ID:?Set the test KMS key}
+    BACKUP_SIGNING_KEY_ID: ${BACKUP_SIGNING_KEY_ID:?Set the test backup signing key ARN}
+    BACKUP_VERIFY_KEY_IDS: ${BACKUP_VERIFY_KEY_IDS:?Set the allowed test backup verification key IDs}
     AWS_REGION: ${INTEGRATION_AWS_REGION:-ap-northeast-2}
     AWS_PROFILE: ${INTEGRATION_AWS_PROFILE:-default}
     AWS_SHARED_CREDENTIALS_FILE: /run/secrets/aws_credentials

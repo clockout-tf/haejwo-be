@@ -464,6 +464,8 @@ def main() -> int:
         "INTEGRATION_ORIGIN",
         "INTEGRATION_S3_BUCKET",
         "INTEGRATION_KMS_KEY_ID",
+        "BACKUP_SIGNING_KEY_ID",
+        "BACKUP_VERIFY_KEY_IDS",
         "INTEGRATION_AWS_CREDENTIALS_FILE",
     )
     if start:

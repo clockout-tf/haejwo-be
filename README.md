@@ -55,7 +55,7 @@ uv run python scripts/integration_environment.py probe
 
 이 검사는 제공자에게 직접 연결하며, 앱의 연동 저장·암호화·발송 전체 흐름은 실행하지 않습니다. Slack·Discord 실제 인증값은 `.env`에 넣고 결과에는 성공·실패만 표시합니다.
 
-AWS가 준비된 후에는 별도 테스트 자원으로 다음 구성을 사용할 수 있습니다. 실제 S3 버킷과 KMS 키는 **테스트 전용**으로 준비하고 `INTEGRATION_S3_BUCKET`, `INTEGRATION_KMS_KEY_ID`에 지정합니다. `INTEGRATION_AWS_CREDENTIALS_FILE`은 해당 자원만 사용할 수 있는 AWS 공유 자격증명 파일의 경로입니다. `INTEGRATION_AWS_PROFILE`로 파일 안의 프로필을 고르며 기본값은 `default`입니다. 실행 스크립트는 선택된 프로필의 정적 액세스 키와 선택적 세션 토큰만 비밀 파일에 복사하고, 다른 프로필과 설정은 컨테이너에 전달하지 않습니다. 운영 계정이나 운영 데이터를 연결하지 않습니다.
+AWS가 준비된 후에는 별도 테스트 자원으로 다음 구성을 사용할 수 있습니다. 실제 S3 버킷과 암호화용 KMS 키는 **테스트 전용**으로 준비하고 `INTEGRATION_S3_BUCKET`, `INTEGRATION_KMS_KEY_ID`에 지정합니다. 백업 서명에는 암호화 키와 별개의 비대칭 KMS 키를 준비해 그 ARN을 `BACKUP_SIGNING_KEY_ID`에 지정합니다. `BACKUP_VERIFY_KEY_IDS`에는 백업 검증에 허용할 키 ID/ARN을 쉼표로 구분해 입력하고, 새 서명 키의 ARN도 포함합니다. `INTEGRATION_AWS_CREDENTIALS_FILE`은 이 테스트 자원만 사용할 수 있는 AWS 공유 자격증명 파일의 경로입니다. `INTEGRATION_AWS_PROFILE`로 파일 안의 프로필을 고르며 기본값은 `default`입니다. 실행 스크립트는 선택된 프로필의 정적 액세스 키와 선택적 세션 토큰만 비밀 파일에 복사하고, 다른 프로필과 설정은 컨테이너에 전달하지 않습니다. 운영 계정이나 운영 데이터를 연결하지 않습니다.
 
 테스트 AWS 리전은 `INTEGRATION_AWS_REGION`으로 지정하며 비워두면 `ap-northeast-2`를 사용합니다. 이미 작성한 `.env`는 예제 파일을 다시 복사해 덮어쓰지 말고 필요한 항목만 추가합니다.
 
