@@ -120,7 +120,7 @@ def test_승인된_양식은_근거없는_영역을_비워도_DOCX_출력할수�
         validate_generated_content(body, schema)
         mapping = DocxMapping.model_validate(mapping_definition)
         document = open_docx((TEMPLATE_DIRECTORY / f"{source_stem}.docx").read_bytes())
-        fill_docx(
+        remaining = fill_docx(
             document,
             mapping,
             body,
@@ -135,3 +135,27 @@ def test_승인된_양식은_근거없는_영역을_비워도_DOCX_출력할수�
         saved_document = open_docx(rendered.getvalue())
 
         assert saved_document.tables[0].rows[1].cells[0].text == "검증 사용자"
+        for field in mapping_definition["fields"]:
+            if (
+                field.get("source") == "section"
+                and field["section_id"] in EMPTY_ALLOWED_SECTIONS[template_key]
+            ):
+                cell = (
+                    saved_document.tables[field["table"] - 1]
+                    .rows[field["row"] - 1]
+                    .cells[field["column"] - 1]
+                )
+                assert not cell.text.strip()
+
+        for repeat in mapping_definition["repeats"]:
+            if repeat.get("section_id") not in EMPTY_ALLOWED_SECTIONS[template_key]:
+                continue
+            blank_row = saved_document.tables[repeat["table"] - 1].rows[
+                repeat["first_row"] - 1
+            ]
+            assert all(not cell.text.strip() for cell in blank_row.cells)
+
+        assert not any(
+            section["id"] in EMPTY_ALLOWED_SECTIONS[template_key]
+            for section in remaining["sections"]
+        )
