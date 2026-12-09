@@ -1,4 +1,4 @@
-# 가상 계정과 외부 테스트 대역 전용. 실제 자격증명 입력 금지.
+# 기본은 가상 계정과 외부 테스트 대역 전용. 실제 자격증명은 Secret으로만 전달합니다.
 x-app: &app
   build:
     context: .
@@ -13,6 +13,15 @@ x-app: &app
     REDIS_URL: redis://redis:6379/0
     ELASTICSEARCH_URL: http://elasticsearch:9200
     USE_TEST_ADAPTERS: "true"
+    AI_ADAPTER: ${AI_ADAPTER:-auto}
+    GENERATION_MODEL: ${GENERATION_MODEL:-gpt-5.4-mini}
+    REVIEW_MODEL: ${REVIEW_MODEL:-gpt-5.4-mini}
+    AI_CONTEXT_LIMIT: ${AI_CONTEXT_LIMIT:-0}
+    AI_INPUT_PRICE_MICROUSD_PER_MILLION: ${AI_INPUT_PRICE_MICROUSD_PER_MILLION:-0}
+    AI_OUTPUT_PRICE_MICROUSD_PER_MILLION: ${AI_OUTPUT_PRICE_MICROUSD_PER_MILLION:-0}
+    REVIEW_AI_CONTEXT_LIMIT: ${REVIEW_AI_CONTEXT_LIMIT:-0}
+    REVIEW_AI_INPUT_PRICE_MICROUSD_PER_MILLION: ${REVIEW_AI_INPUT_PRICE_MICROUSD_PER_MILLION:-0}
+    REVIEW_AI_OUTPUT_PRICE_MICROUSD_PER_MILLION: ${REVIEW_AI_OUTPUT_PRICE_MICROUSD_PER_MILLION:-0}
     DOCUMENT_INDEX_BACKEND: elasticsearch
     STORAGE_DIR: /data/storage
     SESSION_SECRET: local-test-only-secret-do-not-use-production
@@ -80,6 +89,24 @@ services:
       default:
       integration:
         aliases: [haejwo-api]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/v1/health', timeout=2).close()"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+  operator-api:
+    <<: *app
+    environment:
+      <<: *env
+      API_SURFACE: operator
+      ORIGIN: ${OPERATOR_ORIGIN:-http://localhost:3150}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    networks:
+      default:
+      integration:
+        aliases: [haejwo-operator-api]
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/v1/health', timeout=2).close()"]
       interval: 5s

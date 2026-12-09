@@ -7,6 +7,12 @@ from urllib.parse import urlparse
 
 from app.core.contracts import dto, page
 from app.core.exceptions import require
+from app.modules.auth import active_user_by_id
+from app.modules.delivery import (
+    accepted_messages_for_approval,
+    receipt_for_recipient,
+    recipients_for_message,
+)
 from app.platform.database.store import UnitOfWork
 
 if TYPE_CHECKING:
@@ -27,15 +33,13 @@ def activate(u: UnitOfWork, approval: Row, revision: Row, message_id: str) -> li
             live=False,
         ):
             continue
-        assignee = u.one(
-            "users", id=followup["assignee_id"], status="active", lock=True
-        )
-        judge_id = followup["judge_id"]
-        judge = (
-            u.one("users", id=judge_id, status="active", lock=True)
-            if judge_id
+        assignee = (
+            active_user_by_id(u, followup["assignee_id"], lock=True)
+            if followup["assignee_id"]
             else None
         )
+        judge_id = followup["judge_id"]
+        judge = active_user_by_id(u, judge_id, lock=True) if judge_id else None
         status = (
             "cancelled"
             if not assignee
@@ -183,6 +187,38 @@ def valid_evidence_value(value: object, kind: str) -> bool:
     return isinstance(value, str) and bool(value.strip())
 
 
+def valid_required_information(fields: list[Row], values: Row) -> bool:
+    required = {field["key"]: field for field in fields}
+    if set(values) - set(required):
+        return False
+    for key, field in required.items():
+        if key not in values:
+            if field["required"]:
+                return False
+        elif not valid_evidence_value(values[key], field["type"]):
+            return False
+    return True
+
+
+def valid_submission(t: Row, sub: Row) -> bool:
+    conditions = t["conditions"]
+    links = sub["links"]
+    values = sub["values"]
+    if (not conditions["allow_links"] and links) or not all(
+        valid_url(link) for link in links
+    ):
+        return False
+    if not valid_required_information(conditions["required_information"], values):
+        return False
+    if conditions["rule_key"] == "delivery":
+        parameters = conditions["rule_parameters"]
+        if parameters["require_link"] and not links:
+            return False
+        if parameters["require_description"] and not (sub["description"] or "").strip():
+            return False
+    return True
+
+
 def submit(
     u: UnitOfWork, a: str, b: Row, p: Row, q: Row, app: Runtime
 ) -> tuple[Row, list[str]]:
@@ -195,17 +231,10 @@ def submit(
     cond = t["conditions"]
     require(cond["allow_links"] or not b["links"], "VALIDATION_ERROR", 422)
     require(all(valid_url(x) for x in b["links"]), "VALIDATION_ERROR", 422)
-    required = {f["key"]: f for f in cond["required_information"]}
     vals = b["values"]
-    require(set(vals) <= set(required), "VALIDATION_ERROR", 422)
-    valid = True
-    for key, field in required.items():
-        if key not in vals:
-            if field["required"]:
-                valid = False
-            continue
-        if not valid_evidence_value(vals[key], field["type"]):
-            valid = False
+    required_keys = {field["key"] for field in cond["required_information"]}
+    require(set(vals) <= required_keys, "VALIDATION_ERROR", 422)
+    valid = valid_required_information(cond["required_information"], vals)
     row = u.add(
         "evidence_submissions",
         task_id=t["id"],
@@ -233,7 +262,7 @@ def submit(
             "승인된 전달 제출 조건 검사",
         )
     elif rule == "manual":
-        available = t["judge_id"] and u.one("users", id=t["judge_id"], status="active")
+        available = t["judge_id"] and active_user_by_id(u, t["judge_id"])
         u.change(
             "evidence_tasks",
             {"id": t["id"]},
@@ -262,13 +291,14 @@ def judge(
     t = access(u, p["task_id"], a)
     require(t["assignee_id"] != a, "SELF_EVIDENCE_JUDGMENT", 403)
     require(t["judge_id"] == a, "ACCESS_DENIED", 403)
-    require(t["status"] not in {"satisfied", "cancelled"} and b["reason"].strip())
+    require(t["status"] == "in_review" and b["reason"].strip())
     sub = u.get("evidence_submissions", b["submission_id"])
     require(
         sub["task_id"] == t["id"] and sub["submitted_by"] != a,
         "RESOURCE_NOT_FOUND",
         404,
     )
+    require(valid_submission(t, sub), "INVALID_STATE")
     result = decide(u, t, sub["id"], b["outcome"], "human", b["reason"], a)
     return result, [t["id"]] if b["outcome"] == "satisfied" else []
 
@@ -283,7 +313,7 @@ OPERATIONS = {
 def evaluate_system(u: UnitOfWork, approval_id: str) -> list[str]:
     """승인 당시의 대상과 실제 접수/명시 확인만 근거로 판정한다."""
     completed = []
-    messages = u.rows("delivery_messages", approval_id=approval_id, status="accepted")
+    messages = accepted_messages_for_approval(u, approval_id)
     for t in u.rows("evidence_tasks", approval_id=approval_id):
         if t["status"] in {"satisfied", "cancelled"}:
             continue
@@ -293,7 +323,7 @@ def evaluate_system(u: UnitOfWork, approval_id: str) -> list[str]:
         if rule not in {"gmail_send", "receipt_confirmation"}:
             continue
         for msg in messages:
-            for recipient in u.rows("delivery_recipients", message_id=msg["id"]):
+            for recipient in recipients_for_message(u, msg["id"]):
                 if (
                     not recipient["email"]
                     or recipient["email"].casefold()
@@ -315,7 +345,7 @@ def evaluate_system(u: UnitOfWork, approval_id: str) -> list[str]:
                     rule == "receipt_confirmation"
                     and recipient["user_id_at_delivery"] == params["recipient_user_id"]
                 ):
-                    rec = u.one("receipts", recipient_id=recipient["id"])
+                    rec = receipt_for_recipient(u, recipient["id"])
                     if rec and rec["confirmed_at"]:
                         decide(
                             u,

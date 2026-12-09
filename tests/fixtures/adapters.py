@@ -1,25 +1,65 @@
 """외부 경계만 대체한다. DB/HTTP/권한/Job/PDF는 제품 코드를 실행한다."""
 
-from app.core.adapters import DoclingAdapter
+from collections.abc import Callable
+from datetime import datetime, timezone
+
+from app.core.config import Config
 from app.core.exceptions import AppError
+from app.modules.report import CURRENT_GENERATION_PROMPT_VERSION
+from app.platform.document_extraction import PdfPlumberAdapter
+from app.platform.google_adapter import GoogleAdapter
+from app.platform.openai_report import OpenAIReportAdapter
 
 
 class TestAdapters:
-    def __init__(self, config):
+    def __init__(
+        self,
+        config: Config,
+        google: GoogleAdapter | None = None,
+        *,
+        llm: OpenAIReportAdapter | None = None,
+        telemetry: object | None = None,
+    ) -> None:
         assert config.app_env == "test" and config.use_test_adapters
         self.root = config.storage_dir.parent / "mailbox"
+        self.google = google
+        self.llm = llm
+        self.telemetry = telemetry
         self.root.mkdir(parents=True, exist_ok=True)
-        self.extractor = DoclingAdapter()
+        self.extractor = PdfPlumberAdapter()
         self.send_failure = None
 
+    def _call_ai(
+        self,
+        operation: str,
+        function: Callable[..., object],
+        *args: object,
+        **kwargs: object,
+    ) -> object:
+        if self.telemetry is None:
+            return function(*args, **kwargs)
+        return self.telemetry.call("provider", operation, function, *args, **kwargs)
+
     def extract(self, data, name, media):
-        if name.lower().endswith(".pdf"):
-            from app.modules.document.extraction import pdf_page_extract
+        return self.extractor.extract(data, name, media, page_only=True)
 
-            return pdf_page_extract(data)
-        return self.extractor.extract(data, name, media)
-
-    def generate(self, sources, template):
+    def generate(
+        self,
+        sources,
+        template,
+        *,
+        prompt_version=CURRENT_GENERATION_PROMPT_VERSION,
+        on_request_started=None,
+    ):
+        if self.llm is not None:
+            return self._call_ai(
+                "generate",
+                self.llm.generate,
+                sources,
+                template,
+                prompt_version=prompt_version,
+                on_request_started=on_request_started,
+            )
         return {
             "sections": [
                 {
@@ -36,7 +76,15 @@ class TestAdapters:
             "followups": [],
         }
 
-    def check(self, body, sources):
+    def check(self, body, sources, *, on_request_started=None):
+        if self.llm is not None:
+            return self._call_ai(
+                "check",
+                self.llm.check,
+                body,
+                sources,
+                on_request_started=on_request_started,
+            )
         return []
 
     def transcribe(self, data, container, terms):
@@ -58,7 +106,12 @@ class TestAdapters:
     def collect(self, integration, folder, file_id):
         if folder != "test-folder" or file_id != "test-document":
             raise AppError("SOURCE_ACCESS_FAILED", 422)
-        return "가상 Drive 자료".encode(), "drive.txt", "text/plain"
+        return (
+            "가상 Drive 자료".encode(),
+            "drive.txt",
+            "text/plain",
+            datetime(2026, 11, 30, tzinfo=timezone.utc),
+        )
 
     def send(self, integration, message_id, mime):
         if self.send_failure:

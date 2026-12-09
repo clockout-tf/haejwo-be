@@ -8,10 +8,17 @@ from datetime import timedelta as timedelta
 from typing import TYPE_CHECKING, Any, Callable
 
 from app.core.exceptions import AppError, require
-from app.modules.auth.service import integration
+from app.modules.auth import integration
+from app.modules.report import revision_by_id
+from app.modules.review import approval_by_id
+from app.modules.settings import owned_source
+from app.modules.workflow import owned_pc_command, pc_commands_for_job
 from app.platform.storage.files import (
+    blob_for_ref,
     fetch_refs,
     file_access,
+    file_ref_by_id,
+    owned_file_ref,
     read_ref,
     read_snapshot,
     ref_snapshot,
@@ -30,26 +37,33 @@ ROLES = {
 
 # Database rows and JSON payloads are decoded dynamically by UnitOfWork.
 Row = dict[str, Any]
+StorageFacts = tuple[Row, Row, str, str, tuple[Any, ...]]
+PreparedItem = tuple[StorageFacts, str | None]
 
 
 def name_for(revision_id: str, role: str) -> str:
     return f"haejwo-{revision_id}.{ROLES[role][1]}"
 
 
-def setup(u: UnitOfWork, j: Row, app: Runtime) -> tuple[Row, Row, Row]:
+def setup(
+    u: UnitOfWork,
+    j: Row,
+    app: Runtime,
+    backup_package_for_revision: Callable[..., Row | None],
+) -> tuple[Row, Row, Row]:
     task = u.get("storage_tasks", j["target_id"], lock=True)
-    ap = u.get("approvals", task["approval_id"])
-    v = u.owner("report_revisions", ap["revision_id"], j["owner_id"])
-    source = u.owner("sources", task["source_id"], j["owner_id"], "user_id")
+    ap = approval_by_id(u, task["approval_id"])
+    v = revision_by_id(u, ap["revision_id"], owner_id=j["owner_id"])
+    source = owned_source(u, j["owner_id"], task["source_id"])
     require(
         source["purpose"] == "output" and source["status"] == "active",
         "SOURCE_ACCESS_FAILED",
         422,
     )
-    pkg = u.one("backup_packages", revision_id=v["id"], owner_id=j["owner_id"])
+    pkg = backup_package_for_revision(u, v["id"], j["owner_id"])
     require(pkg is not None, "INVALID_STATE")
     for role, (field, _) in ROLES.items():
-        ref = u.get("file_refs", pkg[field])
+        ref = file_ref_by_id(u, pkg[field])
         old = u.one("storage_items", storage_task_id=task["id"], role=role)
         if not old:
             u.add(
@@ -64,14 +78,18 @@ def setup(u: UnitOfWork, j: Row, app: Runtime) -> tuple[Row, Row, Row]:
 
 
 def prepare_item(
-    u: UnitOfWork, j: Row, app: Runtime, item_id: str
-) -> tuple[tuple[Row, Row, str, str, tuple[Any, ...]], str | None] | None:
-    task, v, source = setup(u, j, app)
+    u: UnitOfWork,
+    j: Row,
+    app: Runtime,
+    item_id: str,
+    backup_package_for_revision: Callable[..., Row | None],
+) -> PreparedItem | None:
+    task, v, source = setup(u, j, app, backup_package_for_revision)
     item = u.get("storage_items", item_id, lock=True)
     require(item["storage_task_id"] == task["id"])
     if item["status"] == "succeeded":
         return None
-    ref = u.owner("file_refs", item["file_ref_id"], j["owner_id"])
+    ref = owned_file_ref(u, item["file_ref_id"], j["owner_id"])
     it = integration(u, j["owner_id"], "drive_write")
     require(it["id"] == source["integration_id"], "OAUTH_SCOPE_REQUIRED", 403)
     return (
@@ -83,10 +101,25 @@ def prepare_item(
     ), item["external_ref"]
 
 
+def _prepared_item_matches(
+    current: PreparedItem | None,
+    expected_facts: StorageFacts,
+    allowed_external_refs: set[str | None],
+) -> bool:
+    if current is None:
+        return False
+    facts, external_ref = current
+    return (
+        facts[0]["id"] == expected_facts[0]["id"]
+        and facts[1:] == expected_facts[1:]
+        and external_ref in allowed_external_refs
+    )
+
+
 def storage_refs(u: UnitOfWork, job: Row, task: Row) -> dict[str, tuple[Any, ...]]:
     return {
         item["id"]: ref_snapshot(
-            u, u.owner("file_refs", item["file_ref_id"], job["owner_id"])
+            u, owned_file_ref(u, item["file_ref_id"], job["owner_id"])
         )
         for item in u.rows("storage_items", storage_task_id=task["id"])
     }
@@ -105,10 +138,10 @@ def queue_pc(
     for item in u.rows("storage_items", storage_task_id=task["id"]):
         if item["status"] == "succeeded":
             continue
-        ref = u.owner("file_refs", item["file_ref_id"], j["owner_id"])
+        ref = owned_file_ref(u, item["file_ref_id"], j["owner_id"])
         data = read_ref(u, app.storage, ref, verified=verified)
         key = f"pc:store:{item['id']}:{j['recovery_round']}"
-        if u.one("pc_commands", command_key=key, live=False):
+        if pc_commands_for_job(u, j["id"], command_key=key, live=False):
             continue
         target = {
             "relative_locator": name_for(v["id"], item["role"]),
@@ -117,10 +150,10 @@ def queue_pc(
             "size_bytes": len(data),
             "storage_item_id": item["id"],
         }
-        from app.modules.workflow.pc import queue_external_command
+        from app.modules.workflow import queue_external_command
 
         queue_external_command(u, j, source, "write", key, target)
-    from app.modules.workflow.service import handoff_to_pc
+    from app.modules.workflow import handoff_to_pc
 
     handoff_to_pc(u, j)
 
@@ -139,8 +172,9 @@ def mark_pc_write_unknown(u: UnitOfWork, job: Row, item_id: str, code: str) -> N
 
 
 def refresh_pc_storage_status(
-    u: UnitOfWork, job: Row, task: Row, code: str = "RESULT_UNKNOWN"
+    u: UnitOfWork, job: Row, task: Row, code: str | None = "RESULT_UNKNOWN"
 ) -> None:
+    error_code = code or "RESULT_UNKNOWN"
     states = {i["status"] for i in u.rows("storage_items", storage_task_id=task["id"])}
     status = (
         "unknown"
@@ -155,17 +189,26 @@ def refresh_pc_storage_status(
         "storage_tasks",
         {"id": task["id"]},
         status=status,
-        error_code=code if status in {"failed", "unknown"} else None,
+        error_code=error_code if status in {"failed", "unknown"} else None,
     )
     if status != "writing":
-        from app.modules.workflow.service import record_storage_outcome
+        from app.modules.workflow import record_storage_outcome
 
-        record_storage_outcome(u, job, task["id"], status, code)
+        record_storage_outcome(u, job, task["id"], status, error_code)
     elif job["status"] == "unknown":
-        from app.modules.workflow.service import resume_pc_unstarted
+        from app.modules.workflow import resume_pc_unstarted
 
         resume_pc_unstarted(u, job["id"])
     u.bump(job["owner_id"])
+
+
+def refresh_pc_job_storage_status(
+    u: UnitOfWork, job: Row, code: str | None = "RESULT_UNKNOWN"
+) -> None:
+    """Worker job 기준으로 저장 작업을 찾아 외부 결과 상태를 갱신한다."""
+    task = u.one("storage_tasks", id=job["target_id"], lock=True)
+    if task:
+        refresh_pc_storage_status(u, job, task, code)
 
 
 def pc_storage_item(u: UnitOfWork, job: Row, command: Row) -> tuple[Row, Row, Row]:
@@ -179,7 +222,7 @@ def pc_storage_item(u: UnitOfWork, job: Row, command: Row) -> tuple[Row, Row, Ro
         "PC_COMMAND_CONFLICT",
     )
     ref = file_access(u, job["owner_id"], item["file_ref_id"])
-    blob = u.get("file_blobs", ref["blob_id"])
+    blob = blob_for_ref(u, ref)
     require(blob["sha256"] == command["target"]["sha256"], "PC_COMMAND_CONFLICT")
     return task, item, blob
 
@@ -209,7 +252,7 @@ def pc_result(u: UnitOfWork, job: Row, command: Row, body: Row) -> None:
         )
     else:
         u.change("storage_items", {"id": item["id"]}, status=outcome)
-    from app.modules.workflow.pc import finish_claim
+    from app.modules.workflow import finish_claim
 
     finish_claim(u, command["id"], body)
     refresh_pc_storage_status(
@@ -218,10 +261,10 @@ def pc_result(u: UnitOfWork, job: Row, command: Row, body: Row) -> None:
 
 
 def queue_pc_reconciliation(u: UnitOfWork, job: Row) -> None:
-    from app.modules.workflow.pc import active_device
+    from app.modules.workflow import active_device
 
     task = u.get("storage_tasks", job["target_id"], lock=True)
-    source = u.owner("sources", task["source_id"], job["owner_id"], "user_id")
+    source = owned_source(u, job["owner_id"], task["source_id"])
     require(
         source["kind"] == "pc"
         and source["purpose"] == "output"
@@ -231,7 +274,7 @@ def queue_pc_reconciliation(u: UnitOfWork, job: Row) -> None:
     active_device(u, job["owner_id"], source["device_id"])
     pending = [
         c
-        for c in u.rows("pc_commands", job_id=job["id"])
+        for c in pc_commands_for_job(u, job["id"])
         if c["action"] == "check" and c["status"] in {"pending", "claimed"}
     ]
     if pending:
@@ -244,7 +287,7 @@ def queue_pc_reconciliation(u: UnitOfWork, job: Row) -> None:
     )
     commands = [
         c
-        for c in u.rows("pc_commands", job_id=job["id"], action="write")
+        for c in pc_commands_for_job(u, job["id"], action="write")
         if c["status"] == "unknown"
     ]
     count = job["reconcile_count"] + 1
@@ -258,7 +301,7 @@ def queue_pc_reconciliation(u: UnitOfWork, job: Row) -> None:
             "size_bytes": blob["size_bytes"],
             "original_command_id": command["id"],
         }
-        from app.modules.workflow.pc import queue_external_command
+        from app.modules.workflow import queue_external_command
 
         queue_external_command(
             u,
@@ -270,15 +313,15 @@ def queue_pc_reconciliation(u: UnitOfWork, job: Row) -> None:
         )
         created += 1
     require(created > 0, "RESULT_UNKNOWN")
-    from app.modules.workflow.service import record_pc_reconciliation
+    from app.modules.workflow import record_pc_reconciliation
 
     record_pc_reconciliation(u, job["id"], count)
 
 
 def pc_reconcile_result(u: UnitOfWork, job: Row, command: Row, body: Row) -> None:
     task, item, blob = pc_storage_item(u, job, command)
-    original = u.owner(
-        "pc_commands", command["target"]["original_command_id"], job["owner_id"]
+    original = owned_pc_command(
+        u, command["target"]["original_command_id"], job["owner_id"]
     )
     require(
         job["status"] == "unknown"
@@ -304,7 +347,7 @@ def pc_reconcile_result(u: UnitOfWork, job: Row, command: Row, body: Row) -> Non
         and files[0].get("sha256") == blob["sha256"]
         and files[0]["size_bytes"] == blob["size_bytes"]
     )
-    from app.modules.workflow.pc import finish_claim
+    from app.modules.workflow import finish_claim
 
     finish_claim(u, command["id"], body)
     if matched:
@@ -319,16 +362,21 @@ def pc_reconcile_result(u: UnitOfWork, job: Row, command: Row, body: Row) -> Non
     refresh_pc_storage_status(u, job, task)
 
 
-def execute_store(runtime: Runtime, j: Row, ensure_package: Callable[..., str]) -> None:
-    from app.modules.workflow.jobs import live_job, renewal, success
+def execute_store(
+    runtime: Runtime,
+    j: Row,
+    ensure_package: Callable[..., str],
+    backup_package_for_revision: Callable[..., Row | None],
+) -> None:
+    from app.modules.workflow import live_job, renewal, success
     from app.platform.database.store import UnitOfWork
 
     with runtime.engine.begin() as conn:
         u = UnitOfWork(conn)
         live_job(u, j)
         task = u.get("storage_tasks", j["target_id"])
-        ap = u.get("approvals", task["approval_id"])
-        source = u.owner("sources", task["source_id"], j["owner_id"], "user_id")
+        ap = approval_by_id(u, task["approval_id"])
+        source = owned_source(u, j["owner_id"], task["source_id"])
         require(
             source["purpose"] == "output" and source["status"] == "active",
             "SOURCE_ACCESS_FAILED",
@@ -339,7 +387,7 @@ def execute_store(runtime: Runtime, j: Row, ensure_package: Callable[..., str]) 
     with runtime.engine.begin() as conn:
         u = UnitOfWork(conn)
         live_job(u, j)
-        task, v, source = setup(u, j, runtime)
+        task, v, source = setup(u, j, runtime, backup_package_for_revision)
         refs = storage_refs(u, j, task)
         ids = list(refs)
     if source["kind"] == "pc":
@@ -348,7 +396,9 @@ def execute_store(runtime: Runtime, j: Row, ensure_package: Callable[..., str]) 
         with runtime.engine.begin() as conn:
             u = UnitOfWork(conn)
             live_job(u, j)
-            current_task, current_v, current_source = setup(u, j, runtime)
+            current_task, current_v, current_source = setup(
+                u, j, runtime, backup_package_for_revision
+            )
             require(
                 current_source == source
                 and current_v["id"] == v["id"]
@@ -362,7 +412,7 @@ def execute_store(runtime: Runtime, j: Row, ensure_package: Callable[..., str]) 
         with runtime.engine.begin() as conn:
             u = UnitOfWork(conn)
             live_job(u, j)
-            prepared = prepare_item(u, j, runtime, item_id)
+            prepared = prepare_item(u, j, runtime, item_id, backup_package_for_revision)
             if prepared is None:
                 continue
             facts, external_ref = prepared
@@ -387,12 +437,9 @@ def execute_store(runtime: Runtime, j: Row, ensure_package: Callable[..., str]) 
         with runtime.engine.begin() as conn:
             u = UnitOfWork(conn)
             live_job(u, j)
-            fresh = prepare_item(u, j, runtime, item_id)
+            fresh = prepare_item(u, j, runtime, item_id, backup_package_for_revision)
             require(
-                fresh is not None
-                and fresh[0][0]["id"] == facts[0]["id"]
-                and fresh[0][1:] == facts[1:]
-                and fresh[1] in {None, external_ref},
+                _prepared_item_matches(fresh, facts, {None, external_ref}),
                 "INVALID_STATE",
             )
             args = (fresh[0][0], facts[1]["locator"], facts[2], facts[3], data)
@@ -402,7 +449,7 @@ def execute_store(runtime: Runtime, j: Row, ensure_package: Callable[..., str]) 
                 status="writing",
                 external_ref=external_ref,
             )
-            from app.modules.workflow.service import record_external_effect_start
+            from app.modules.workflow import record_external_effect_start
 
             record_external_effect_start(u, j["attempt_id"])
         with renewal(runtime, j):
@@ -413,12 +460,11 @@ def execute_store(runtime: Runtime, j: Row, ensure_package: Callable[..., str]) 
             u = UnitOfWork(conn)
             live_job(u, j)
             try:
-                fresh = prepare_item(u, j, runtime, item_id)
+                fresh = prepare_item(
+                    u, j, runtime, item_id, backup_package_for_revision
+                )
                 require(
-                    fresh is not None
-                    and fresh[0][0]["id"] == facts[0]["id"]
-                    and fresh[0][1:] == facts[1:]
-                    and fresh[1] == external_ref,
+                    _prepared_item_matches(fresh, facts, {external_ref}),
                     "INVALID_STATE",
                 )
             except AppError:
@@ -498,23 +544,23 @@ def execute_check(
     j: Row,
     ensure_package: Callable[..., str],
     record_backup_check: Callable[..., Row],
+    owned_backup_package: Callable[..., Row],
 ) -> None:
-    from app.modules.workflow.jobs import live_job, renewal, success
+    from app.modules.workflow import live_job, renewal, success
     from app.platform.database.store import UnitOfWork
 
     package_id = ensure_package(runtime, j, j["target_id"])
     with runtime.engine.begin() as conn:
         u = UnitOfWork(conn)
         live_job(u, j)
-        v = u.owner("report_revisions", j["target_id"], j["owner_id"])
-        pkg = u.owner("backup_packages", package_id, j["owner_id"])
+        v = revision_by_id(u, j["target_id"], owner_id=j["owner_id"])
+        pkg = owned_backup_package(u, package_id, j["owner_id"])
         refs = {
-            role: ref_snapshot(u, u.owner("file_refs", pkg[field], j["owner_id"]))
+            role: ref_snapshot(u, owned_file_ref(u, pkg[field], j["owner_id"]))
             for role, (field, _) in ROLES.items()
         }
         sources = [
-            u.owner("sources", sid, j["owner_id"], "user_id")
-            for sid in j["input_ref"]["source_ids"]
+            owned_source(u, j["owner_id"], sid) for sid in j["input_ref"]["source_ids"]
         ]
     with renewal(runtime, j):
         for snapshot in refs.values():
@@ -555,18 +601,18 @@ def execute_check(
         with runtime.engine.begin() as conn:
             u = UnitOfWork(conn)
             live_job(u, j)
-            current = u.get("sources", source["id"])
+            current = owned_source(u, j["owner_id"], source["id"])
             require(
                 current == source and current["status"] == "active",
                 "SOURCE_ACCESS_FAILED",
                 422,
             )
-            u.owner("report_revisions", v["id"], j["owner_id"])
-            fresh_pkg = u.owner("backup_packages", package_id, j["owner_id"])
+            revision_by_id(u, v["id"], owner_id=j["owner_id"])
+            fresh_pkg = owned_backup_package(u, package_id, j["owner_id"])
             require(
                 {
                     role: ref_snapshot(
-                        u, u.owner("file_refs", fresh_pkg[field], j["owner_id"])
+                        u, owned_file_ref(u, fresh_pkg[field], j["owner_id"])
                     )
                     for role, (field, _) in ROLES.items()
                 }
@@ -585,7 +631,7 @@ def execute_check(
             )
             if source["kind"] == "pc" and source["device_id"]:
                 for role in ROLES:
-                    from app.modules.workflow.pc import queue_external_command
+                    from app.modules.workflow import queue_external_command
 
                     queue_external_command(
                         u,
@@ -603,8 +649,8 @@ def execute_check(
     with runtime.engine.begin() as conn:
         u = UnitOfWork(conn)
         live_job(u, j)
-        if u.rows("pc_commands", job_id=j["id"], status="pending"):
-            from app.modules.workflow.service import handoff_to_pc
+        if pc_commands_for_job(u, j["id"], status="pending"):
+            from app.modules.workflow import handoff_to_pc
 
             handoff_to_pc(u, j)
             u.bump(j["owner_id"])
@@ -613,10 +659,14 @@ def execute_check(
 
 
 def pc_check_result(
-    u: UnitOfWork, j: Row, c: Row, b: Row
+    u: UnitOfWork,
+    j: Row,
+    c: Row,
+    b: Row,
+    owned_backup_check: Callable[..., Row],
 ) -> tuple[str, dict[str, str]]:
-    check = u.owner(
-        "backup_checks", c["target"]["backup_check_id"], j["owner_id"], lock=True
+    check = owned_backup_check(
+        u, c["target"]["backup_check_id"], j["owner_id"], lock=True
     )
     require(
         check["source_id"] == c["source_id"] and check["revision_id"] == j["target_id"]
@@ -636,12 +686,12 @@ def pc_check_result(
             "INVALID_CONTENT",
             422,
         )
-    from app.modules.workflow.pc import finish_claim
+    from app.modules.workflow import finish_claim
 
     finish_claim(u, c["id"], b)
     rows = [
         x
-        for x in u.rows("pc_commands", job_id=j["id"])
+        for x in pc_commands_for_job(u, j["id"])
         if x["target"].get("backup_check_id") == check["id"]
     ]
     facts = {}

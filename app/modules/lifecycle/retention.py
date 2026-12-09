@@ -11,6 +11,7 @@ RETENTION = RetentionOwner(
             "backup_preservation_choices",
             "deletion_items",
             "deletion_tasks",
+            "team_purge_tasks",
         }
     ),
 )

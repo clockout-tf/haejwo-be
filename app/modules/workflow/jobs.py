@@ -9,16 +9,24 @@ from threading import Event, Thread
 from typing import TYPE_CHECKING, Generator
 
 from app.core.exceptions import AppError, require
+from app.modules.auth import is_active_user, user_by_id, user_if_exists
 from app.platform.database.store import UnitOfWork, utc
 
 if TYPE_CHECKING:
     from app.bootstrap import Runtime
 
-EXTERNAL = {"send_message", "generate_report", "check_report", "store_backup", "notify"}
+EXTERNAL = {
+    "send_message",
+    "send_support_email",
+    "generate_report",
+    "check_report",
+    "store_backup",
+    "notify",
+}
 # (시도 최대 시간, 실행권, 갱신 간격) — 상태 전이 6.3
 JOB_LIMITS = {
     **{k: (60, 60, 15) for k in ("notify", "validate_evidence", "index_document")},
-    "send_message": (90, 120, 30),
+    **{kind: (90, 120, 30) for kind in ("send_message", "send_support_email")},
     **{
         k: (300, 180, 45)
         for k in (
@@ -49,7 +57,7 @@ RECONCILE_DELAYS = (30, 120, 600)
 def first_check(kind: str, now: datetime) -> datetime | None:
     return (
         now + timedelta(seconds=RECONCILE_DELAYS[0])
-        if kind in {"send_message", "store_backup", "notify"}
+        if kind in {"send_message", "send_support_email", "store_backup", "notify"}
         else None
     )
 
@@ -67,7 +75,7 @@ def renew_lease(u: UnitOfWork, j: dict) -> bool:
     att = u.one("job_attempts", id=j["attempt_id"])
     if not att or att["started_at"] + timedelta(seconds=limits(row)[0]) <= u.timestamp:
         return False
-    if not u.one("users", id=row["owner_id"], status="active"):
+    if not is_active_user(u, row["owner_id"]):
         return False
     u.change(
         "jobs",
@@ -75,6 +83,30 @@ def renew_lease(u: UnitOfWork, j: dict) -> bool:
         lease_until=u.timestamp + timedelta(seconds=limits(row)[1]),
     )
     return True
+
+
+def ready_job_ids(u: UnitOfWork) -> list[str]:
+    """실행 가능한 대기 작업의 식별자를 조회한다."""
+    return [
+        job["id"]
+        for job in u.rows("jobs")
+        if job["status"] in {"pending", "retry_wait"}
+        and (not job["next_attempt_at"] or utc(job["next_attempt_at"]) <= u.timestamp)
+    ]
+
+
+def due_reconciliation_ids(u: UnitOfWork) -> list[str]:
+    """결과 대조 예정 시각이 도래한 불명확 작업을 조회한다."""
+    return [
+        job["id"]
+        for job in u.rows("jobs", status="unknown")
+        if job["next_reconcile_at"] and job["next_reconcile_at"] <= u.timestamp
+    ]
+
+
+def lock_unknown_job(u: UnitOfWork, job_id: str) -> dict | None:
+    """작업이 불명확 상태에 있을 때만 대조에 필요한 행 잠금을 획득한다."""
+    return u.one("jobs", id=job_id, status="unknown", lock=True)
 
 
 def reserve_dispatch_jobs(u: UnitOfWork) -> list[str]:
@@ -145,12 +177,68 @@ def mark_job_published(u: UnitOfWork, job_id: str) -> None:
         )
 
 
-def claim_job(u: UnitOfWork, job_id: str, worker: str) -> dict | None:
+def _blocks_ai_job(u: UnitOfWork, current: dict, other: dict) -> bool:
+    """종료한 별도 업무의 불명확 결과는 보존하되 새 업무 실행은 허용한다."""
+    if other["status"] == "running":
+        return True
+    if (
+        not current["run_id"]
+        or not other["run_id"]
+        or current["run_id"] == other["run_id"]
+        or not current["workflow_id"]
+        or not other["workflow_id"]
+        or current["workflow_id"] == other["workflow_id"]
+    ):
+        return True
+    previous_run = u.one(
+        "workflow_runs", id=other["run_id"], owner_id=current["owner_id"]
+    )
+    if (
+        previous_run is None
+        or previous_run["status"] != "ended"
+        or previous_run["workflow_id"] != other["workflow_id"]
+    ):
+        return True
+    if current["kind"] == "check_report":
+        if not other["unknown_since"]:
+            return True
+        for generation in u.rows(
+            "jobs", run_id=current["run_id"], kind="generate_report", status="succeeded"
+        ):
+            attempt = u.one(
+                "job_attempts",
+                job_id=generation["id"],
+                lease_epoch=generation["lease_epoch"],
+            )
+            if (
+                attempt
+                and attempt["outcome"] == "succeeded"
+                and utc(attempt["started_at"]) >= utc(other["unknown_since"])
+            ):
+                return False
+        return True
+    return False
+
+
+def claim_job(
+    u: UnitOfWork,
+    job_id: str,
+    worker: str,
+    *,
+    ai_adapter_selected: bool = False,
+) -> dict | None:
     j = u.one("jobs", id=job_id)
     if not j:
         return None
-    owner = u.one("users", id=j["owner_id"], lock=True)
+    owner_id = j["owner_id"]
+    owner = user_if_exists(u, owner_id, lock=True)
     j = u.one("jobs", id=job_id, lock=True)
+    # 사용자나 작업 잠금을 기다린 시간은 실행권의 시작 시각이 아니다.
+    u.timestamp = u.clock()
+    if not j or j["owner_id"] != owner_id:
+        return None
+    owner = user_if_exists(u, owner_id) if owner else None
+    j = u.one("jobs", id=job_id)
     if (
         not j
         or j["status"] not in {"pending", "retry_wait"}
@@ -163,6 +251,7 @@ def claim_job(u: UnitOfWork, job_id: str, worker: str) -> dict | None:
         x["id"] != job_id
         and x["kind"] in {"generate_report", "check_report"}
         and x["status"] in {"running", "unknown"}
+        and _blocks_ai_job(u, j, x)
         for x in u.rows("jobs", owner_id=j["owner_id"])
     ):
         return None
@@ -187,12 +276,24 @@ def claim_job(u: UnitOfWork, job_id: str, worker: str) -> dict | None:
         attempt_no=attempt,
         lease_epoch=epoch,
         started_at=u.timestamp,
+        usage_user_id=j["owner_id"]
+        if j["kind"] in {"generate_report", "check_report"}
+        else None,
+        usage_state="not_started"
+        if ai_adapter_selected and j["kind"] in {"generate_report", "check_report"}
+        else None,
     )
-    return {**u.get("jobs", job_id), "attempt_id": att["id"]}
+    return {
+        **u.get("jobs", job_id),
+        "attempt_id": att["id"],
+        "ai_adapter_selected": bool(
+            ai_adapter_selected and j["kind"] in {"generate_report", "check_report"}
+        ),
+    }
 
 
 def live_job(u: UnitOfWork, j: dict) -> dict:
-    owner = u.get("users", j["owner_id"], lock=True)
+    owner = user_by_id(u, j["owner_id"], lock=True)
     row = u.get("jobs", j["id"], lock=True)
     require(row["owner_id"] == owner["id"] and owner["status"] == "active")
     require(
@@ -231,16 +332,19 @@ def success(u: UnitOfWork, j: dict, result: dict | list | str | None) -> None:
     u.bump(j["owner_id"])
 
 
-def fail_job(
-    u: UnitOfWork, j: dict, error: AppError, *, use_test_adapters: bool
-) -> tuple[dict, str, dict] | None:
+def fail_job(u: UnitOfWork, j: dict, error: AppError) -> tuple[dict, str, dict] | None:
     u.lock_users(j["owner_id"])
     row = u.one("jobs", id=j["id"], lock=True)
     if not row or row["status"] != "running" or row["lease_epoch"] != j["lease_epoch"]:
         return
     info = error.info
     unknown = info["external_result"] == "unknown"
-    retry = info["retryable"] and not unknown and row["attempt_count"] < 3
+    retry = (
+        info["retryable"]
+        and error.auto_retry
+        and not unknown
+        and row["attempt_count"] < 3
+    )
     status = (
         "unknown"
         if unknown
@@ -258,7 +362,7 @@ def fail_job(
     )
     delay = max(
         uniform(5, 6) if row["attempt_count"] == 1 else uniform(15, 18),
-        getattr(error, "retry_after_seconds", 0),
+        getattr(error, "retry_after_seconds", 0) or 0,
     )
     u.change(
         "jobs",
@@ -282,16 +386,14 @@ def fail_job(
         error_code=info["code"],
         error_info=info,
     )
-    if row["kind"] in {"generate_report", "check_report"} and not use_test_adapters:
+    if row["kind"] in {"generate_report", "check_report"}:
         from app.modules.workflow.ai_usage import failed_usage
 
         failed_usage(u, j["attempt_id"])
     return row, status, info
 
 
-def recover_expired_jobs(
-    u: UnitOfWork, *, use_test_adapters: bool
-) -> list[tuple[dict, str, dict]]:
+def recover_expired_jobs(u: UnitOfWork) -> list[tuple[dict, str, dict]]:
     failures = []
     # Lock the captured owners before locking their jobs. New claims are
     # processed on the next sweep instead of acquiring an unexpected owner.
@@ -343,10 +445,7 @@ def recover_expired_jobs(
                 error_code=err["code"],
                 error_info=err,
             )
-            if (
-                j["kind"] in {"generate_report", "check_report"}
-                and not use_test_adapters
-            ):
+            if j["kind"] in {"generate_report", "check_report"}:
                 from app.modules.workflow.ai_usage import failed_usage
 
                 failed_usage(u, attempt["id"])
@@ -365,7 +464,9 @@ def record_send_start(u: UnitOfWork, attempt_id: str, members: dict) -> None:
 
 def block_job_run(u: UnitOfWork, run_id: str, stage: str) -> None:
     require(stage in {"input_collection", "generation", "check"})
-    u.change("workflow_runs", {"id": run_id}, status="blocked", blocked_stage=stage)
+    run = u.one("workflow_runs", id=run_id, lock=True)
+    if run and run["status"] != "ended":
+        u.change("workflow_runs", {"id": run_id}, status="blocked", blocked_stage=stage)
 
 
 def schedule_reconciliation(

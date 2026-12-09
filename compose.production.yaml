@@ -16,6 +16,7 @@ x-app: &app
     ORIGIN: ${HAEJWO_ORIGIN:?Set the public HTTPS origin}
     S3_BUCKET: ${HAEJWO_S3_BUCKET:?Set the storage bucket}
     KMS_KEY_ID: ${HAEJWO_KMS_KEY_ID:?Set the encryption key ID}
+    AWS_REGION: ${HAEJWO_AWS_REGION:-ap-northeast-2}
     BACKUP_SIGNING_KEY_ID: ${HAEJWO_BACKUP_SIGNING_KEY_ID:?Set the signing key ID}
     BACKUP_VERIFY_KEY_IDS: ${HAEJWO_BACKUP_VERIFY_KEY_IDS:?Set allowed verification key IDs}
     AI_CONTEXT_LIMIT: ${HAEJWO_AI_CONTEXT_LIMIT:?Set model context limit}
@@ -24,6 +25,8 @@ x-app: &app
     REVIEW_AI_CONTEXT_LIMIT: ${HAEJWO_REVIEW_AI_CONTEXT_LIMIT:?Set review model context limit}
     REVIEW_AI_INPUT_PRICE_MICROUSD_PER_MILLION: ${HAEJWO_REVIEW_AI_INPUT_PRICE:?Set review input price}
     REVIEW_AI_OUTPUT_PRICE_MICROUSD_PER_MILLION: ${HAEJWO_REVIEW_AI_OUTPUT_PRICE:?Set review output price}
+    AI_DAILY_COST_LIMIT_MICROUSD: ${HAEJWO_AI_DAILY_COST_LIMIT_MICROUSD:?Set per-user daily AI cost limit}
+    AI_MONTHLY_COST_LIMIT_MICROUSD: ${HAEJWO_AI_MONTHLY_COST_LIMIT_MICROUSD:?Set per-user monthly AI cost limit}
   secrets:
     - database_url
     - redis_url
@@ -46,6 +49,28 @@ services:
       application:
         aliases: [haejwo-api]
     ports: ["127.0.0.1:${HAEJWO_BACKEND_PORT:-8000}:8000"]
+  operator-api:
+    <<: *app
+    environment:
+      APP_ENV: production
+      COOKIE_SECURE: "true"
+      USE_TEST_ADAPTERS: "false"
+      API_SURFACE: operator
+      ORIGIN: ${HAEJWO_OPERATOR_ORIGIN:?Set the internal HTTPS origin}
+      MEMBER_ORIGIN: ${HAEJWO_ORIGIN:?Set the public HTTPS origin}
+      S3_BUCKET: ${HAEJWO_S3_BUCKET:?Set the storage bucket}
+      KMS_KEY_ID: ${HAEJWO_KMS_KEY_ID:?Set the encryption key ID}
+      AWS_REGION: ${HAEJWO_AWS_REGION:-ap-northeast-2}
+    secrets:
+      - database_url
+      - redis_url
+      - {source: operator_session_secret, target: session_secret}
+      - {source: operator_google_client_id, target: google_client_id}
+      - {source: operator_google_client_secret, target: google_client_secret}
+    volumes: []
+    networks:
+      operator_application:
+        aliases: [haejwo-operator-api]
   worker:
     <<: *app
     command: [celery, -A, "app.workers.celery_app:celery_app", worker, --loglevel=INFO, --queues, "control,short", --concurrency=2, --hostname=short@%h]
@@ -59,6 +84,9 @@ services:
     <<: *app
     command: [celery, -A, "app.workers.celery_app:celery_app", beat, --loglevel=INFO, --schedule=/tmp/celerybeat-schedule]
 secrets:
+  operator_session_secret: {file: "${HAEJWO_OPERATOR_SESSION_SECRET_FILE:?Set internal session secret file}"}
+  operator_google_client_id: {file: "${HAEJWO_OPERATOR_GOOGLE_CLIENT_ID_FILE:?Set internal OAuth client ID file}"}
+  operator_google_client_secret: {file: "${HAEJWO_OPERATOR_GOOGLE_CLIENT_SECRET_FILE:?Set internal OAuth client secret file}"}
   database_url: {file: "${HAEJWO_DATABASE_URL_FILE:?Set database URL secret file}"}
   redis_url: {file: "${HAEJWO_REDIS_URL_FILE:?Set Redis URL secret file}"}
   elasticsearch_url: {file: "${HAEJWO_ELASTICSEARCH_URL_FILE:?Set Elasticsearch URL secret file}"}
@@ -67,6 +95,9 @@ secrets:
   google_client_secret: {file: "${HAEJWO_GOOGLE_CLIENT_SECRET_FILE:?Set Google client secret file}"}
   openai_api_key: {file: "${HAEJWO_OPENAI_API_KEY_FILE:?Set OpenAI key secret file}"}
 networks:
+  operator_application:
+    external: true
+    name: ${HAEJWO_OPERATOR_NETWORK:?Set internal application network}
   application:
     external: true
     name: ${HAEJWO_NETWORK:?Set shared application network}

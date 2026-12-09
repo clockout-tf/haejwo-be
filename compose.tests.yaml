@@ -1,0 +1,54 @@
+# 테스트 전용 DB와 Redis만 사용한다. 실제 환경 변수와 기존 데이터 볼륨은 사용하지 않는다.
+services:
+  postgres:
+    image: postgres:18.7
+    environment:
+      POSTGRES_DB: haejwo_test
+      POSTGRES_USER: haejwo_test
+      POSTGRES_PASSWORD: local-test-only
+    tmpfs: [/var/lib/postgresql]
+    healthcheck:
+      test: [CMD-SHELL, "pg_isready -U haejwo_test -d haejwo_test"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+  redis:
+    image: redis:8.2.11
+    network_mode: service:postgres
+    depends_on:
+      postgres:
+        condition: service_healthy
+    command: [redis-server, --save, "", --appendonly, "no"]
+    healthcheck:
+      test: [CMD, redis-cli, ping]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+  tests:
+    build:
+      context: .
+      target: runtime
+      args:
+        INSTALL_DEV: 1
+        INSTALL_MODELS: 1
+        INSTALL_OBSERVABILITY: 1
+    network_mode: service:postgres
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      HAEJWO_TEST_DATABASE_URL: postgresql+psycopg://haejwo_test:local-test-only@127.0.0.1:5432/haejwo_test
+      HAEJWO_TEST_REDIS_URL: redis://127.0.0.1:6379/15
+      AWS_EC2_METADATA_DISABLED: "true"
+      PYTHONDONTWRITEBYTECODE: "1"
+    volumes:
+      - ./compose.production.yaml:/app/compose.production.yaml:ro
+      - ./compose.integration.yaml:/app/compose.integration.yaml:ro
+      - ./docs/approved_report_templates:/app/docs/approved_report_templates:ro
+    command: [python, -m, pytest, -q, -rs, -p, no:cacheprovider]
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]

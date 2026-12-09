@@ -8,27 +8,54 @@ import hmac
 import json
 import secrets
 from collections.abc import Callable
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import TYPE_CHECKING
 from urllib.parse import urlencode
 
 from fastapi.responses import RedirectResponse
 
 from app.core.exceptions import AppError, require
-from app.modules.auth.credentials import credential_guard, principal, same_credential
-from app.modules.auth.service import SCOPES, issue_session, revoke_session
+from app.core.surface import ApiSurface
+from app.modules.auth.constants import OAUTH_STATE_TTL_SECONDS
+from app.modules.auth.credentials import (
+    credential_guard_on,
+    oauth_revocation_guard,
+    principal,
+    same_credential,
+)
+from app.modules.auth.service import (
+    SCOPES,
+    _lock_user_email,
+    issue_session,
+    require_service_admin,
+    revoke_session,
+)
 from app.platform.database.store import UnitOfWork, now
 
 if TYPE_CHECKING:
     from redis import Redis
 
     from app.bootstrap import Runtime
+    from app.core.config import Config
 
 
 def redis_client(runtime: Runtime) -> Redis:
     from redis import Redis
 
     return Redis.from_url(runtime.config.redis_url, decode_responses=True)
+
+
+def _state_key(surface: ApiSurface, state: str) -> str:
+    return ("operator-oauth:" if surface is ApiSurface.OPERATOR else "oauth:") + state
+
+
+def _callback_uri(config: Config) -> str:
+    route = (
+        "/ops/auth/google/callback"
+        if config.api_surface is ApiSurface.OPERATOR
+        else "/auth/google/callback"
+    )
+    return config.origin + "/api/v1" + route
 
 
 def start(
@@ -49,6 +76,13 @@ def start(
         "VALIDATION_ERROR",
         422,
     )
+    operator = c.api_surface is ApiSurface.OPERATOR
+    if operator:
+        require(
+            b["requested_scopes"] == ["identity"] and target == "/",
+            "VALIDATION_ERROR",
+            422,
+        )
     state = secrets.token_urlsafe(32)
     nonce = secrets.token_urlsafe(32)
     verifier = secrets.token_urlsafe(48)
@@ -65,16 +99,17 @@ def start(
         "redis",
         "oauth_state_store",
         redis_client(app).set,
-        "oauth:" + state,
+        _state_key(c.api_surface, state),
         json.dumps(
             {
                 "nonce": nonce,
                 "verifier": verifier,
                 "target": target,
                 "browser_digest": hashlib.sha256(browser_binding.encode()).hexdigest(),
+                "started_at": u.timestamp.isoformat(),
             }
         ),
-        ex=600,
+        ex=OAUTH_STATE_TTL_SECONDS,
         nx=True,
     )
     challenge = (
@@ -85,16 +120,16 @@ def start(
     query = urlencode(
         {
             "client_id": c.google_client_id,
-            "redirect_uri": c.origin + "/api/v1/auth/google/callback",
+            "redirect_uri": _callback_uri(c),
             "response_type": "code",
             "scope": scopes,
             "state": state,
             "nonce": nonce,
             "code_challenge": challenge,
             "code_challenge_method": "S256",
-            "access_type": "offline",
-            "include_granted_scopes": "true",
-            "prompt": "consent",
+            "access_type": "online" if operator else "offline",
+            "include_granted_scopes": "false" if operator else "true",
+            "prompt": "select_account" if operator else "consent",
         }
     )
     return {
@@ -109,7 +144,7 @@ def exchange_callback(
     from authlib.jose import jwt
 
     c = app.config
-    key = "oauth:" + q.get("state", "")
+    key = _state_key(c.api_surface, q.get("state", ""))
     raw = app.telemetry.call(
         "redis",
         "oauth_state_lookup",
@@ -138,6 +173,7 @@ def exchange_callback(
         key,
     )
     require(consumed == raw, "OAUTH_STATE_INVALID", 400)
+    _authorization_started_at(state)
     response = app.telemetry.call(
         "provider",
         "google_oauth_exchange",
@@ -148,7 +184,7 @@ def exchange_callback(
             "grant_type": "authorization_code",
             "client_id": c.google_client_id,
             "client_secret": c.google_client_secret,
-            "redirect_uri": c.origin + "/api/v1/auth/google/callback",
+            "redirect_uri": _callback_uri(c),
             "code_verifier": state["verifier"],
         },
         timeout=15,
@@ -204,11 +240,21 @@ def _snapshot(
     return user, integration
 
 
+def _authorization_started_at(state: dict) -> datetime:
+    try:
+        value = datetime.fromisoformat(state["started_at"])
+    except KeyError, TypeError, ValueError:
+        raise AppError("OAUTH_STATE_INVALID", 400) from None
+    require(value.tzinfo is not None, "OAUTH_STATE_INVALID", 400)
+    return value
+
+
 def _matches(
     previous: dict | None,
     current: dict | None,
     old_integration: dict | None,
     new_integration: dict | None,
+    authorization_started_at: datetime,
 ) -> bool:
     if previous is None:
         return current is None
@@ -217,31 +263,35 @@ def _matches(
         and current["id"] == previous["id"]
         and current["status"] == "active"
         and (
-            same_credential(new_integration, old_integration)
+            old_integration["updated_at"] <= authorization_started_at
+            and same_credential(new_integration, old_integration)
             if old_integration
             else new_integration is None
         )
     )
 
 
-def callback(
+def _callback_locked(
     app: Runtime,
     q: dict,
     old_cookie: str | None,
     initialize_settings: Callable[[UnitOfWork, str], None],
+    mark_reauthorized: Callable[[UnitOfWork, str, str], None],
     browser_binding: str | None,
+    connection,
 ) -> RedirectResponse:
     """Exchange and encrypt outside the database transaction, then reauthorize."""
-    from app.core.adapters import GoogleAdapter
     from app.modules.auth.revocation import queue_rejected_authorization
     from app.platform.storage.files import lock_object
 
     c = app.config
     state, claims, tokens = exchange_callback(app, q, browser_binding)
+    started_at = _authorization_started_at(state)
     sub = claims["sub"]
     key = principal("google", sub)
-    adapter = getattr(app.adapters, "google", None) or GoogleAdapter(c, app.engine)
-    with credential_guard(app.engine, key) as connection:
+    adapter = app.adapters.google
+    with credential_guard_on(connection, key) as guarded_connection:
+        require(guarded_connection is not None, "INTEGRATION_UNAVAILABLE", 503)
         with connection.begin():
             u = UnitOfWork(connection)
             user, old = _snapshot(u, sub)
@@ -275,15 +325,24 @@ def callback(
             else None
         )
         token = None
+        state_expired = False
         with connection.begin():
             u = UnitOfWork(connection)
             current_user, current = _snapshot(u, sub, lock=True)
             lock_object(u, "credential:" + key)
+            if current_user is None:
+                _lock_user_email(u, claims["email"])
+            u.timestamp = u.clock()
             # For first login, recheck after the principal lock as well.
-            if current_user is None and u.one("users", google_sub=sub):
+            state_expired = u.timestamp >= started_at + timedelta(
+                seconds=OAUTH_STATE_TTL_SECONDS
+            )
+            if state_expired:
+                allowed = False
+            elif current_user is None and u.one("users", google_sub=sub):
                 allowed = False
             else:
-                allowed = _matches(user, current_user, old, current)
+                allowed = _matches(user, current_user, old, current, started_at)
             pending = u.one(
                 "credential_revocations",
                 principal_digest=key,
@@ -311,6 +370,8 @@ def callback(
                 }
                 if current:
                     u.change("integrations", {"id": current["id"]}, **credential)
+                    if SCOPES["drive_read"] in credential["granted_scopes"]:
+                        mark_reauthorized(u, current_user["id"], current["id"])
                 else:
                     u.add(
                         "integrations",
@@ -321,18 +382,24 @@ def callback(
                     )
                 token = issue_session(u, current_user["id"])
                 revoke_session(u, old_cookie)
+        if state_expired:
+            raise AppError("OAUTH_STATE_INVALID", 400)
         require(
             token,
             "OAUTH_SCOPE_REQUIRED",
             403,
             "연동 상태가 변경되었습니다. 인증을 다시 시작하세요.",
         )
-    response = RedirectResponse(state["target"], 303)
+    return _login_response(c, state["target"], token)
+
+
+def _login_response(config: Config, target: str, token: str) -> RedirectResponse:
+    response = RedirectResponse(target, 303)
     response.set_cookie(
-        "haejwo_session",
+        config.session_cookie_name,
         token,
         httponly=True,
-        secure=c.cookie_secure,
+        secure=config.cookie_secure,
         samesite="lax",
         path="/",
         max_age=86400,
@@ -340,4 +407,56 @@ def callback(
     return response
 
 
-OPERATIONS = {"startGoogleLogin": start, "completeGoogleLogin": callback}
+def _operator_callback(
+    app: Runtime, query: dict, old_cookie: str | None, browser_binding: str | None
+) -> RedirectResponse:
+    # An operator login only verifies identity. It never creates accounts or changes provider grants.
+    state, claims, _ = exchange_callback(app, query, browser_binding)
+    with app.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        require(
+            u.timestamp
+            < _authorization_started_at(state)
+            + timedelta(seconds=OAUTH_STATE_TTL_SECONDS),
+            "OAUTH_STATE_INVALID",
+            400,
+        )
+        user = u.one("users", google_sub=claims["sub"], lock=True)
+        require(user and user["status"] == "active", "ACCESS_DENIED", 403)
+        require_service_admin(u, user["id"], lock=True)
+        revoke_session(u, old_cookie)
+        token = issue_session(u, user["id"], surface=ApiSurface.OPERATOR)
+    return _login_response(app.config, "/", token)
+
+
+def callback(
+    app: Runtime,
+    q: dict,
+    old_cookie: str | None,
+    initialize_settings: Callable[[UnitOfWork, str], None],
+    browser_binding: str | None,
+    *,
+    mark_reauthorized: Callable[[UnitOfWork, str, str], None],
+) -> RedirectResponse:
+    """Hold the shared provider lock for exchange, validation, and final save."""
+    if app.config.api_surface is ApiSurface.OPERATOR:
+        return _operator_callback(app, q, old_cookie, browser_binding)
+    with oauth_revocation_guard(app.engine, exclusive=False) as connection:
+        require(connection is not None, "INTEGRATION_UNAVAILABLE", 503)
+        return _callback_locked(
+            app,
+            q,
+            old_cookie,
+            initialize_settings,
+            mark_reauthorized,
+            browser_binding,
+            connection,
+        )
+
+
+OPERATIONS = {
+    "startGoogleLogin": start,
+    "completeGoogleLogin": callback,
+    "startOpsGoogleLogin": start,
+    "completeOpsGoogleLogin": callback,
+}

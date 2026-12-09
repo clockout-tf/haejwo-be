@@ -40,12 +40,57 @@ for name, spec in SPEC.items():
                 **(
                     {"server_default": "unspecified"}
                     if name == "absence_periods" and key == "absence_type"
+                    else {"server_default": "1"}
+                    if name == "organizations" and key == "revision"
+                    else {"server_default": sa.false()}
+                    if name == "schedule_occurrences"
+                    and key == "template_override_missing"
                     else {}
                 ),
             )
         )
     sa.Table(name, metadata, *cols, *(sa.UniqueConstraint(*u) for u in spec["unique"]))
 CHECKS = {
+    "users": ["(nickname IS NULL) = (nickname_key IS NULL)"],
+    "support_tickets": ["status IN ('open','answered')"],
+    "support_messages": ["author_kind IN ('user','operator')"],
+    "support_email_deliveries": [
+        "status IN ('pending','sending','accepted','failed','unknown')"
+    ],
+    "report_template_assets": [
+        "asset_role IN ('markdown','docx')",
+        "(object_key IS NULL OR length(object_key) > 0) AND length(filename) > 0 "
+        "AND length(media_type) > 0",
+        "(asset_role = 'markdown' AND media_type = 'text/markdown') OR "
+        "(asset_role = 'docx' AND media_type = "
+        "'application/vnd.openxmlformats-officedocument.wordprocessingml.document')",
+        "sha256 ~ '^[0-9a-f]{64}$'",
+        "size_bytes > 0",
+        "object_key IS NULL OR file_ref_id IS NULL",
+    ],
+    "service_operator_grants": ["revoked_at IS NULL OR revoked_at >= granted_at"],
+    "organizations": [
+        "revision >= 1",
+        "(retired_at IS NULL AND purge_due_at IS NULL) OR "
+        "(retired_at IS NOT NULL AND purge_due_at IS NOT NULL)",
+    ],
+    "team_purge_tasks": [
+        "status IN ('pending','running','failed','succeeded')",
+        "lease_epoch >= 0 AND attempt_count >= 0",
+        "(status = 'running' AND lease_owner IS NOT NULL AND lease_until IS NOT NULL) "
+        "OR (status <> 'running' AND lease_owner IS NULL AND lease_until IS NULL)",
+        "(status = 'succeeded' AND completed_at IS NOT NULL AND expires_at IS NOT NULL) "
+        "OR (status <> 'succeeded' AND completed_at IS NULL AND expires_at IS NULL)",
+    ],
+    "service_operator_audit_events": [
+        "actor_kind IN ('operator','deployment','unauthenticated','user')",
+        "outcome IN ('succeeded','denied','failed')",
+        "action IN ('teams_read','team_create','team_retire','membership_set',"
+        "'usage_read','members_read','user_lookup','team_backup_export','grant','revoke','support_read','support_reply')",
+        "target_kind IS NULL OR target_kind IN ('team','user','grant')",
+        "(target_kind IS NULL AND target_id IS NULL) OR "
+        "(target_kind IS NOT NULL AND target_id IS NOT NULL)",
+    ],
     "credential_revocations": [
         "attempt_count BETWEEN 0 AND 3",
         "status IN ('pending','revoked','unconfirmed','not_supported')",
@@ -156,13 +201,53 @@ for name, checks in VALUE_CHECKS.items():
 for name, table in metadata.tables.items():
     if "expires_at" in table.c:
         sa.Index(f"ix_{name}_expires_at", table.c.expires_at)
+    first_primary_column = next(iter(table.primary_key.columns), None)
     for col in table.c:
-        if col.foreign_keys and not col.primary_key:
+        if col.foreign_keys and col is not first_primary_column:
             sa.Index(f"ix_{name}_{col.name}", col)
+
+report_templates = metadata.tables["report_templates"]
+template_assets = metadata.tables["report_template_assets"]
+sa.Index(
+    "uq_report_template_assets_object_key",
+    template_assets.c.object_key,
+    unique=True,
+    postgresql_where=template_assets.c.object_key.is_not(None),
+)
+users = metadata.tables["users"]
+sa.Index(
+    "uq_users_active_nickname_key",
+    users.c.nickname_key,
+    unique=True,
+    postgresql_where=sa.and_(
+        users.c.status.in_(["active", "withdrawing"]), users.c.nickname_key.is_not(None)
+    ),
+    sqlite_where=sa.and_(
+        users.c.status.in_(["active", "withdrawing"]), users.c.nickname_key.is_not(None)
+    ),
+)
+sa.Index(
+    "uq_report_templates_public_version",
+    report_templates.c.template_key,
+    report_templates.c.version,
+    unique=True,
+    postgresql_where=report_templates.c.owner_id.is_(None),
+    sqlite_where=report_templates.c.owner_id.is_(None),
+)
+sa.Index(
+    "uq_report_templates_owner_version",
+    report_templates.c.owner_id,
+    report_templates.c.template_key,
+    report_templates.c.version,
+    unique=True,
+    postgresql_where=report_templates.c.owner_id.is_not(None),
+    sqlite_where=report_templates.c.owner_id.is_not(None),
+)
 
 # ERD v1.4 §10: 최소 관계 행과 정상 행의 필수 컬럼을 구분한다.
 MINIMUM_FIELDS = {"id", "created_at", "expires_at", "access_state"}
 ACTIVE_REQUIRED = {
+    "support_tickets": "owner_id type status updated_at",
     "workflows": "owner_id start_key",
     "workflow_runs": (
         "workflow_id owner_id kind status settings_snapshot period_start "
@@ -219,6 +304,17 @@ for name, required in ACTIVE_REQUIRED.items():
     )
 
 COMPOSITE_INDEXES = {
+    "team_purge_tasks": (
+        ("status", "purge_due_at"),
+        ("status", "lease_until"),
+        ("expires_at",),
+    ),
+    "service_operator_audit_events": (
+        ("created_at", "id"),
+        ("expires_at",),
+        ("actor_id", "created_at"),
+        ("target_kind", "target_id"),
+    ),
     "credential_revocations": (
         ("principal_digest", "status"),
         ("status", "next_attempt_at"),

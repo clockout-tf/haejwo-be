@@ -1,0 +1,208 @@
+{
+  "template_key": "periodic_report",
+  "version": 1,
+  "schema": {
+    "title": "정기보고서 (제출)",
+    "sections": [
+      {
+        "id": "overview",
+        "title": "보고 개요"
+      },
+      {
+        "id": "major_work_results",
+        "title": "주요 업무 실적"
+      },
+      {
+        "id": "work_status",
+        "title": "업무 추진 현황"
+      },
+      {
+        "id": "period_changes",
+        "title": "전기 대비 변화"
+      },
+      {
+        "id": "issues",
+        "title": "문제점 및 특이사항"
+      },
+      {
+        "id": "responses",
+        "title": "대응 및 개선방안"
+      },
+      {
+        "id": "future_plans",
+        "title": "향후 추진계획"
+      },
+      {
+        "id": "requests",
+        "title": "건의 및 요청사항"
+      },
+      {
+        "id": "budget",
+        "title": "예산 (원)"
+      },
+      {
+        "id": "attachments",
+        "title": "첨부자료"
+      }
+    ],
+    "x-report-body-schema": {
+      "type": "object",
+      "properties": {
+        "sections": {
+          "type": "array",
+          "allOf": [
+            {
+              "contains": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "const": "overview"
+                  },
+                  "text": {
+                    "type": "string",
+                    "pattern": "\\S"
+                  }
+                },
+                "required": [
+                  "id",
+                  "text"
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "required": [
+        "sections"
+      ]
+    },
+    "x-docx-mapping": {
+      "fields": [
+        {
+          "source": "author",
+          "table": 1,
+          "row": 2,
+          "column": 1
+        },
+        {
+          "source": "created_date",
+          "table": 1,
+          "row": 2,
+          "column": 3
+        },
+        {
+          "source": "period",
+          "table": 2,
+          "row": 1,
+          "column": 2
+        },
+        {
+          "source": "section",
+          "section_id": "overview",
+          "table": 3,
+          "row": 1,
+          "column": 1
+        }
+      ],
+      "repeats": [
+        {
+          "section_id": "major_work_results",
+          "table": 4,
+          "first_row": 2,
+          "last_row": 4,
+          "headers": [
+            "업무명",
+            "완료 업무 및 성과"
+          ]
+        },
+        {
+          "section_id": "work_status",
+          "table": 5,
+          "first_row": 2,
+          "last_row": 4,
+          "headers": [
+            "업무명",
+            "진행률 (%)",
+            "진행 현황 및 다음 단계"
+          ]
+        },
+        {
+          "section_id": "period_changes",
+          "table": 6,
+          "first_row": 2,
+          "last_row": 3,
+          "headers": [
+            "항목",
+            "전기",
+            "금기",
+            "변화 및 사유"
+          ]
+        },
+        {
+          "section_id": "issues",
+          "table": 7,
+          "first_row": 2,
+          "last_row": 3,
+          "headers": [
+            "문제 / 특이사항",
+            "영향 및 현황"
+          ]
+        },
+        {
+          "section_id": "responses",
+          "table": 8,
+          "first_row": 2,
+          "last_row": 3,
+          "headers": [
+            "문제 / 이슈",
+            "대응 및 개선방안"
+          ]
+        },
+        {
+          "section_id": "future_plans",
+          "table": 9,
+          "first_row": 2,
+          "last_row": 3,
+          "headers": [
+            "추진 업무",
+            "계획 및 목표 일정"
+          ]
+        },
+        {
+          "section_id": "requests",
+          "table": 10,
+          "first_row": 2,
+          "last_row": 3,
+          "headers": [
+            "건의 / 요청 내용",
+            "지원·협조·의사결정 사항"
+          ]
+        },
+        {
+          "section_id": "budget",
+          "table": 11,
+          "first_row": 2,
+          "last_row": 3,
+          "headers": [
+            "예산 항목",
+            "배정액",
+            "집행액",
+            "잔액",
+            "비고"
+          ]
+        },
+        {
+          "section_id": "attachments",
+          "table": 12,
+          "first_row": 2,
+          "last_row": 3,
+          "headers": [
+            "자료명",
+            "파일명 또는 링크"
+          ]
+        }
+      ],
+      "approval_table": 13
+    }
+  }
+}

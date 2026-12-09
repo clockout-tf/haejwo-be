@@ -5,6 +5,8 @@ from typing import Literal, Self
 from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from app.core.surface import ApiSurface
+
 
 class Config(BaseSettings):
     model_config = SettingsConfigDict(
@@ -13,25 +15,37 @@ class Config(BaseSettings):
         extra="ignore",
         hide_input_in_errors=True,
     )
+    api_surface: ApiSurface = ApiSurface.MEMBER
     app_env: Literal["test", "development", "staging", "production"] = "production"
     database_url: str = Field(
         default="postgresql+psycopg://haejwo:haejwo@postgres:5432/haejwo",
         repr=False,
     )
     redis_url: str = Field(default="redis://redis:6379/0", repr=False)
+    member_lookup_per_minute_limit: int = Field(default=10, ge=1, le=1000)
+    member_lookup_per_day_limit: int = Field(default=100, ge=1, le=100_000)
     elasticsearch_url: str = Field(default="http://elasticsearch:9200", repr=False)
     document_index_backend: Literal["auto", "memory", "elasticsearch"] = "auto"
     storage_dir: Path = Path(".local/storage")
+    max_report_recipients: int = Field(default=50, ge=1, le=50)
+    report_link_allowed_domains: str = ""
     s3_bucket: str = ""
     kms_key_id: str = ""
+    local_integration_key: str = Field(default="", repr=False)
     backup_signing_key_id: str = ""
     backup_verify_key_ids: str = ""
     legacy_backup_verify_key: str = Field(default="", repr=False)
     aws_region: str = "ap-northeast-2"
+    support_recipient_key: str = Field(default="", repr=False)
+    support_gmail_credentials_file: str = Field(default="", repr=False)
+    support_gmail_sender: str = Field(default="", repr=False)
     public_mascot_url: str = ""
     otel_exporter_otlp_endpoint: str = ""
+    member_origin: str = ""
     origin: str = "http://localhost:8000"
     session_secret: str = Field(default="", repr=False)
+    nickname_reserved_words: str = "system,admin"
+    nickname_blocked_fragments: str = "씨발"
     google_client_id: str = Field(default="", repr=False)
     google_client_secret: str = Field(default="", repr=False)
     google_oauth_client_file: str = Field(default="", repr=False)
@@ -46,13 +60,27 @@ class Config(BaseSettings):
     review_ai_context_limit: int = 0
     review_ai_input_price_microusd_per_million: int = 0
     review_ai_output_price_microusd_per_million: int = 0
+    ai_daily_cost_limit_microusd: int | None = Field(default=None, ge=1)
+    ai_monthly_cost_limit_microusd: int | None = Field(default=None, ge=1)
     stt_model: str = "large-v3-turbo"
     use_test_adapters: bool = False
+    ai_adapter: Literal["auto", "openai"] = "auto"
     test_login_key: str = Field(default="", repr=False)
     test_run_id: str = ""
     cookie_secure: bool = True
     pdf_font_regular: str = "/usr/share/fonts/truetype/nanum/NanumGothic.ttf"
     pdf_font_bold: str = "/usr/share/fonts/truetype/nanum/NanumGothicBold.ttf"
+
+    @property
+    def session_cookie_name(self) -> str:
+        return self.api_surface.cookie_name_for(
+            test_mode=self.app_env == "test", secure=self.cookie_secure
+        )
+
+    @property
+    def uses_real_ai(self) -> bool:
+        """AI만 실제 OpenAI 어댑터로 실행하는지 반환한다."""
+        return self.ai_adapter == "openai" or not self.use_test_adapters
 
     @model_validator(mode="after")
     def load_google_oauth_file(self) -> Self:
@@ -83,6 +111,31 @@ class Config(BaseSettings):
         return self
 
     def validate_runtime(self) -> None:
+        if (
+            self.api_surface is ApiSurface.MEMBER
+            and (
+                self.app_env in {"staging", "production"}
+                or (
+                    self.app_env == "development"
+                    and self.uses_real_ai
+                    and bool(self.openai_api_key)
+                )
+            )
+            and (
+                self.ai_daily_cost_limit_microusd is None
+                or self.ai_monthly_cost_limit_microusd is None
+            )
+        ):
+            raise RuntimeError("AI 일·월 사용자 비용 한도 설정이 필요합니다")
+        if self.member_lookup_per_day_limit < self.member_lookup_per_minute_limit:
+            raise RuntimeError("24시간 조회 한도는 1분 조회 한도 이상이어야 합니다")
+        if self.local_integration_key and (
+            self.app_env != "development"
+            or len(self.local_integration_key.encode()) < 32
+            or self.s3_bucket
+            or self.kms_key_id
+        ):
+            raise RuntimeError("로컬 연동 키는 별도 개발 환경에서만 사용할 수 있습니다")
         if self.document_index_backend == "memory" and self.app_env != "test":
             raise RuntimeError("메모리 검색 대역은 test 환경에서만 허용")
         if self.use_test_adapters and self.app_env != "test":
@@ -113,6 +166,16 @@ class Config(BaseSettings):
                 or self.origin.endswith("/")
             ):
                 raise RuntimeError("운영 ORIGIN은 경로 없는 HTTPS 주소여야 합니다")
+            if self.api_surface is ApiSurface.OPERATOR:
+                member = urlsplit(self.member_origin)
+                if (
+                    member.scheme != "https"
+                    or not member.hostname
+                    or member.hostname == origin.hostname
+                ):
+                    raise RuntimeError(
+                        "운영 콘솔에는 회원 앱과 다른 HTTPS 호스트가 필요합니다"
+                    )
             db = make_url(self.database_url)
             if (
                 db.get_backend_name() != "postgresql"
@@ -130,7 +193,9 @@ class Config(BaseSettings):
             ):
                 raise RuntimeError("운영 Redis는 TLS가 필요합니다")
             search = urlsplit(self.elasticsearch_url)
-            if search.scheme != "https" or not search.hostname:
+            if self.api_surface is ApiSurface.MEMBER and (
+                search.scheme != "https" or not search.hostname
+            ):
                 raise RuntimeError("운영 Elasticsearch는 HTTPS가 필요합니다")
             if not self.google_client_id or not self.google_client_secret:
                 raise RuntimeError("운영 Google OAuth 설정이 필요합니다")

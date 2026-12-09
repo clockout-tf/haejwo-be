@@ -9,15 +9,14 @@ from typing import TYPE_CHECKING
 from app.core.contracts import digest, dto, page
 from app.core.exceptions import require
 from app.modules.lifecycle.signing import ManifestSigner
-from app.modules.report.service import revision_access
-from app.modules.workflow.service import register_job
+from app.modules.report import backup_snapshot, owned_revision, revision_access
+from app.modules.workflow import register_job
 from app.platform.database.store import uid
 from app.platform.storage.files import (
     create_ref,
-    file_dto,
+    file_dto_for_id,
     prepare_object,
     read_snapshot,
-    ref_snapshot,
     sha,
 )
 
@@ -53,9 +52,45 @@ def update_backup_check(u: UnitOfWork, check_id: str, facts: Row) -> None:
     u.change("backup_checks", {"id": check_id}, **facts, checked_at=u.timestamp)
 
 
+def backup_package_for_revision(
+    u: UnitOfWork, revision_id: str, owner_id: str
+) -> Row | None:
+    """보고서 소유자 기준으로 현재 사용 가능한 백업 패키지를 찾는다."""
+    return u.one("backup_packages", revision_id=revision_id, owner_id=owner_id)
+
+
+def owned_backup_package(u: UnitOfWork, package_id: str, owner_id: str) -> Row:
+    """소유자의 백업 패키지에 접근한다."""
+    return u.owner("backup_packages", package_id, owner_id)
+
+
+def owned_backup_check(
+    u: UnitOfWork, check_id: str, owner_id: str, *, lock: bool = False
+) -> Row:
+    """소유자의 백업 검사 결과를 조회하고 필요하면 잠근다."""
+    return u.owner("backup_checks", check_id, owner_id, lock=lock)
+
+
+def pdf_only_preservation_choice(
+    u: UnitOfWork, owner_id: str, revision_id: str
+) -> Row | None:
+    """보고서의 PDF 전용 보존 결정을 조회한다."""
+    return u.one(
+        "backup_preservation_choices", owner_id=owner_id, revision_id=revision_id
+    )
+
+
+def backup_retention_state(
+    u: UnitOfWork, revision_id: str, owner_id: str
+) -> tuple[list[Row], bool]:
+    """보존 알림 판정에 필요한 최신 유효 검사와 PDF 전용 결정을 반환한다."""
+    checks = u.rows("backup_checks", revision_id=revision_id, owner_id=owner_id)
+    return checks, pdf_only_preservation_choice(u, owner_id, revision_id) is not None
+
+
 def backup_dto(u: UnitOfWork, r: Row) -> Row:
     def f(key: str) -> Row | None:
-        return file_dto(u, u.one("file_refs", id=r[key])) if r[key] else None
+        return file_dto_for_id(u, r[key]) if r[key] else None
 
     return dto(
         "BackupPackage",
@@ -72,54 +107,20 @@ def prepare(u: UnitOfWork, a: str, b: Row, p: Row, q: Row, app: Runtime) -> Row:
     return {"job_id": j["id"], "status": j["status"]}
 
 
-def backup_snapshot(
-    u: UnitOfWork, revision_id: str, owner_id: str, app: Runtime
-) -> tuple[tuple[str, str, str, str, str, int], bytes, Row]:
-    v = u.owner("report_revisions", revision_id, owner_id)
-    output = u.one("report_outputs", revision_id=v["id"], audience_key="full")
-    require(output is not None, "INVALID_STATE")
-    pdf = u.get("file_refs", output["file_ref_id"])
-    pdf_snapshot = ref_snapshot(u, pdf)
-    rep = u.get("reports", v["report_id"])
-    run = u.one("workflow_runs", id=v["run_id"]) if v["run_id"] else None
-    body = {
-        "report_id": v["report_id"],
-        "revision_id": v["id"],
-        "version_no": v["version_no"],
-        "parent_revision_id": v["parent_revision_id"],
-        "title": v["title"],
-        "body": v["body"],
-        "source_refs": v["source_refs"],
-        "workflow_id": v["workflow_id"],
-        "template_id": v["template_id"],
-        "known_max_version": rep["known_max_version"],
-        "period_start": run["period_start"].isoformat() if run else None,
-        "period_end": run["period_end"].isoformat() if run else None,
-    }
-    data = json.dumps(body, sort_keys=True, ensure_ascii=False).encode()
-    facts = {
-        "owner_id": owner_id,
-        "revision_id": revision_id,
-        "pdf_sha256": pdf_snapshot[-2],
-        "json_sha256": sha(data),
-    }
-    return pdf_snapshot, data, facts
-
-
 def ensure_package(runtime: Runtime, job: Row, revision_id: str) -> str:
     """Freeze facts, sign outside DB locks, then authorize and compare again."""
-    from app.modules.workflow.jobs import live_job, renewal
+    from app.modules.workflow import live_job, renewal
     from app.platform.database.store import UnitOfWork
 
     owner_id = job["owner_id"]
     with runtime.engine.begin() as conn:
         u = UnitOfWork(conn)
         live_job(u, job)
-        u.owner("report_revisions", revision_id, owner_id)
+        owned_revision(u, revision_id, owner_id)
         previous = u.one("backup_packages", revision_id=revision_id, owner_id=owner_id)
         if previous:
             return previous["id"]
-        snapshot = backup_snapshot(u, revision_id, owner_id, runtime)
+        snapshot = backup_snapshot(u, revision_id, owner_id)
     pdf_snapshot, data, facts = snapshot
     with renewal(runtime, job):
         read_snapshot(runtime.storage, pdf_snapshot)
@@ -132,14 +133,16 @@ def ensure_package(runtime: Runtime, job: Row, revision_id: str) -> str:
         read_snapshot(runtime.storage, pdf_snapshot)
     with runtime.engine.begin() as conn:
         u = UnitOfWork(conn)
-        u.get("users", owner_id, lock=True)
+        from app.modules.auth import user_by_id
+
+        user_by_id(u, owner_id, lock=True)
         live_job(u, job)
-        u.owner("report_revisions", revision_id, owner_id, lock=True)
+        owned_revision(u, revision_id, owner_id, lock=True)
         previous = u.one("backup_packages", revision_id=revision_id, owner_id=owner_id)
         if previous:
             return previous["id"]
         require(
-            backup_snapshot(u, revision_id, owner_id, runtime) == snapshot,
+            backup_snapshot(u, revision_id, owner_id) == snapshot,
             "BACKUP_INVALID",
             422,
             "서명 중 백업 대상이 변경되었습니다.",
@@ -187,7 +190,7 @@ def ensure_package(runtime: Runtime, job: Row, revision_id: str) -> str:
 
 
 def execute_prepare(runtime: Runtime, job: Row) -> None:
-    from app.modules.workflow.jobs import success
+    from app.modules.workflow import success
     from app.platform.database.store import UnitOfWork
 
     result = ensure_package(runtime, job, job["target_id"])
@@ -264,8 +267,10 @@ OPERATIONS = {
 
 def check_backup(u: UnitOfWork, a: str, b: Row, p: Row, q: Row, app: Runtime) -> Row:
     v = revision_access(u, b["revision_id"], a, True)
+    from app.modules.settings import owned_source
+
     for sid in b["source_ids"]:
-        source = u.owner("sources", sid, a, "user_id")
+        source = owned_source(u, a, sid)
         require(
             source["purpose"] == "output" and source["status"] == "active",
             "INVALID_STATE",
@@ -298,10 +303,10 @@ class VerifiedBackup:
 def backup_uploads(
     u: UnitOfWork, actor: str, body: Row, *, lock: bool = False
 ) -> tuple[Row, ...]:
+    from app.platform.storage.files import upload_reservation
+
     keys = ("pdf_upload_id", "json_upload_id", "manifest_upload_id")
-    uploads = tuple(
-        u.owner("upload_reservations", body[key], actor, lock=lock) for key in keys
-    )
+    uploads = tuple(upload_reservation(u, body[key], actor, lock=lock) for key in keys)
     require(
         len({row["id"] for row in uploads}) == 3
         and all(
@@ -322,7 +327,7 @@ def verify_backup_uploads(
 ) -> VerifiedBackup:
     """Read and verify frozen upload bytes without holding a database transaction."""
     from app.core.exceptions import AppError
-    from app.modules.report.service import validate_body
+    from app.modules.report import validate_body
 
     try:
         pdf, raw, manifest = [
@@ -397,8 +402,8 @@ def import_backup(
     from datetime import timedelta
     from uuid import UUID
 
-    from app.modules.report.service import new_revision
-    from app.modules.settings.service import time_value
+    from app.modules.report import new_revision
+    from app.modules.settings import time_value
 
     try:
         require(
@@ -416,8 +421,11 @@ def import_backup(
                 require(str(UUID(data[key])) == data[key], "BACKUP_INVALID", 422)
     except ValueError, TypeError, KeyError:
         raise AppError("BACKUP_INVALID", 422) from None
-    rep = u.one("reports", id=data["report_id"], lock=True, live=False)
-    existing = u.one("report_revisions", id=data["revision_id"], lock=True, live=False)
+    from app.modules.report import backup_restore_context
+
+    context = backup_restore_context(u, a, data)
+    rep = context["report"]
+    existing = context["revision"]
     if rep:
         require(
             rep["owner_id"] == a or rep["access_state"] == "purged",
@@ -434,11 +442,7 @@ def import_backup(
             "BACKUP_INVALID",
             422,
         )
-    collisions = [
-        r
-        for r in u.rows("report_revisions", report_id=data["report_id"], owner_id=a)
-        if r["version_no"] == data["version_no"] and r["id"] != data["revision_id"]
-    ]
+    collisions = context["collisions"]
 
     def result(status: str, id: str | None = None) -> Row:
         return {
@@ -473,14 +477,20 @@ def import_backup(
     template_id = data["template_id"]
     if rep and rep["access_state"] != "purged":
         require(rep["workflow_id"] == workflow_id, "BACKUP_INVALID", 422)
-    w = u.one("workflows", id=workflow_id, lock=True, live=False)
+    from app.modules.workflow import backup_restore_context
+
+    w = backup_restore_context(u, workflow_id)
     if w:
         require(
             w["owner_id"] == a or w["access_state"] == "purged", "BACKUP_INVALID", 422
         )
-    other = u.one("reports", workflow_id=workflow_id, live=False)
+    from app.modules.report import report_for_workflow
+
+    other = report_for_workflow(u, workflow_id, live=False)
     require(not other or other["id"] == data["report_id"], "BACKUP_CONFLICT")
-    template = u.one("report_templates", id=template_id, enabled=True)
+    from app.modules.settings import template_if_enabled
+
+    template = template_if_enabled(u, template_id, a)
     # 과거 양식이 더 이상 존재하지 않으면 내용 재등록은 가능하지만 검토·재생성에는 사용할 수 없다.
     template_id = template["id"] if template else None
     try:
@@ -493,12 +503,12 @@ def import_backup(
         require(start < end, "BACKUP_INVALID", 422)
     except TypeError, ValueError:
         raise AppError("BACKUP_INVALID", 422) from None
-    from app.modules.report.service import (
+    from app.modules.report import (
         ensure_restored_report,
         register_restored_revision,
         retain_known_version,
     )
-    from app.modules.workflow.service import (
+    from app.modules.workflow import (
         register_restored_run,
         restore_workflow,
         resume_editing,
@@ -531,9 +541,10 @@ def import_backup(
                 409,
                 "기존 충돌 버전이 여러 개입니다. 직접 비교·복원하세요.",
             )
-        slot = u.one("active_slots", owner_id=a)
-        if slot:
-            run = u.get("workflow_runs", slot["run_id"])
+        from app.modules.workflow import active_run_for_owner
+
+        run = active_run_for_owner(u, a)
+        if run:
             require(
                 run["workflow_id"] == workflow_id
                 and run["status"] in {"editing", "review_pending"},
@@ -543,15 +554,11 @@ def import_backup(
             run = register_restored_run(
                 u, workflow_id, a, template_id, snapshot, start, end, editable=True
             )
-        require(
-            not any(
-                e["dirty"] and e["status"] == "editing"
-                for e in u.rows("edit_sessions", report_id=rep["id"])
-            ),
-            "INVALID_STATE",
-        )
-        from app.modules.reminder.service import close_request
-        from app.modules.review.service import close_pending_reviews
+        from app.modules.report import has_dirty_edit_session
+
+        require(not has_dirty_edit_session(u, rep["id"]), "INVALID_STATE")
+        from app.modules.reminder import close_request
+        from app.modules.review import close_pending_reviews
 
         for review_id in close_pending_reviews(
             u, status="superseded", workflow_id=workflow_id
@@ -561,7 +568,7 @@ def import_backup(
         retain_known_version(u, rep["id"], known)
         rev = new_revision(
             u,
-            u.get("reports", rep["id"]),
+            rep,
             run,
             chosen["body"],
             chosen["title"],

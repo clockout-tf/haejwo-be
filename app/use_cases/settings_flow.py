@@ -1,8 +1,10 @@
 """Settings mutations and their reminder projection share the request transaction."""
 
 from app.bootstrap import Runtime
-from app.modules.reminder.service import refresh_confirmations
-from app.modules.settings import service as settings
+from app.core.exceptions import require
+from app.modules import settings
+from app.modules.reminder import refresh_confirmations
+from app.modules.settings import personal_templates
 from app.platform.database.store import UnitOfWork
 
 
@@ -33,9 +35,41 @@ def delete_absence(
 def admin_exclude(
     u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime
 ) -> dict:
+    target = b["user_id"]
     result = settings.admin_exclude(u, a, b, p, q, app)
-    refresh_confirmations(u, b["user_id"])
+    exclusion_released = result.pop("_alert_exclusion_released")
+    refresh_confirmations(u, target, alert_exclusion_released=exclusion_released)
     return result
+
+
+def list_my_templates(
+    u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime
+) -> dict:
+    return personal_templates.list_personal_templates(u, a, q)
+
+
+def create_my_template(
+    u: UnitOfWork,
+    a: str,
+    b: dict,
+    p: dict,
+    q: dict,
+    app: Runtime,
+    *,
+    verified: personal_templates.VerifiedPersonalTemplate | None = None,
+) -> dict:
+    require(verified is not None, "INVALID_STATE")
+    return personal_templates.register_personal_template(
+        u, a, app.storage, verified, previous_id=p.get("template_id")
+    )
+
+
+def set_my_template_enabled(
+    u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime
+) -> dict:
+    return personal_templates.set_personal_template_enabled(
+        u, a, p["template_id"], b["enabled"]
+    )
 
 
 OPERATIONS = {
@@ -44,6 +78,10 @@ OPERATIONS = {
     "removeAbsence": delete_absence,
     "adminCorrectAbsence": update_absence,
     "adminExclude": admin_exclude,
+    "listMyTemplates": list_my_templates,
+    "createMyTemplate": create_my_template,
+    "createMyTemplateVersion": create_my_template,
+    "setMyTemplateEnabled": set_my_template_enabled,
 }
 
 

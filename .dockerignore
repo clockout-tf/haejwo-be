@@ -1,3 +1,23 @@
+# 빌드에 필요한 파일만 컨텍스트에 포함한다.
+*
+!app/
+!app/**
+!docs/
+!docs/openapi.yaml
+!migrations/
+!migrations/**
+!scripts/
+!scripts/**
+!tests/
+!tests/**
+!docker/
+!docker/**
+!pyproject.toml
+!uv.lock
+!.python-version
+!alembic.ini
+!Dockerfile
+
 .git
 .gitignore
 .dockerignore

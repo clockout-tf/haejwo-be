@@ -1,6 +1,7 @@
 # Local configuration and credentials (at any depth)
 .env
 .env.*
+!/.env.example
 .envrc
 .envrc.*
 .local/

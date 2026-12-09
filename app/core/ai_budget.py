@@ -4,7 +4,6 @@ from typing import Literal, NotRequired, Protocol, TypeAlias, TypedDict
 
 from app.core.exceptions import AppError as AppError
 from app.core.exceptions import require
-from app.platform.database.store import UnitOfWork
 
 LIMIT = 300_000
 OUTPUT_LIMIT = 8000
@@ -120,33 +119,3 @@ def estimate_request(
     }
     require(budget_cost(estimate, OUTPUT_LIMIT, pricing) <= LIMIT, "AI_COST_LIMIT")
     return estimate, OUTPUT_LIMIT, pricing
-
-
-def reserve(
-    u: UnitOfWork,
-    job: JobIdentity,
-    input_estimate: int,
-    output_limit: int,
-    pricing: PricingSnapshot,
-) -> None:
-    from app.modules.workflow.ai_usage import reserve as operation
-
-    return operation(u, job, input_estimate, output_limit, pricing)
-
-
-def record_usage(
-    u: UnitOfWork,
-    job: JobIdentity,
-    input_tokens: int | None,
-    output_tokens: int | None,
-    provider_id: str | None,
-) -> bool:
-    from app.modules.workflow.ai_usage import record_usage as operation
-
-    return operation(u, job, input_tokens, output_tokens, provider_id)
-
-
-def failed_usage(u: UnitOfWork, attempt_id: str) -> None:
-    from app.modules.workflow.ai_usage import failed_usage as operation
-
-    return operation(u, attempt_id)

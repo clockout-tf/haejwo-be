@@ -1,0 +1,44 @@
+# 전체 격리 회귀와 문서 검색 전용 테스트가 같은 Elasticsearch를 사용한다.
+services:
+  elasticsearch:
+    build:
+      context: .
+      dockerfile: docker/elasticsearch.Dockerfile
+    network_mode: service:postgres
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      discovery.type: single-node
+      cluster.name: ${COMPOSE_PROJECT_NAME}
+      xpack.security.enabled: "false"
+      ES_JAVA_OPTS: "-Xms512m -Xmx512m"
+    tmpfs:
+      - /usr/share/elasticsearch/data:uid=1000,gid=0,mode=0700
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          curl -fsS 'http://127.0.0.1:9200/_cluster/health?wait_for_status=yellow&timeout=5s'
+          >/dev/null &&
+          curl -fsS http://127.0.0.1:9200/_cat/plugins | grep -q analysis-nori
+      interval: 5s
+      timeout: 10s
+      retries: 30
+  tests:
+    depends_on:
+      elasticsearch:
+        condition: service_healthy
+    environment:
+      HAEJWO_TEST_ELASTICSEARCH_URL: http://127.0.0.1:9200
+      HAEJWO_TEST_ELASTICSEARCH_CLUSTER: ${COMPOSE_PROJECT_NAME}
+    command:
+      - python
+      - -m
+      - pytest
+      - -q
+      - -rs
+      - -p
+      - no:cacheprovider
+      - -o
+      - "python_files=test_*.py *_test.py document_search_regression.py"

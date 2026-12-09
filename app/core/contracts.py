@@ -6,10 +6,10 @@ import yaml
 from fastapi.encoders import jsonable_encoder
 from jsonschema import Draft202012Validator, FormatChecker
 
-from app.core.exceptions import AppError
+from app.core.exceptions import AppError, require
 
 ROOT = Path(__file__).resolve().parents[2]
-CONTRACT = yaml.safe_load((ROOT / "docs/openapi_v1.4.0.yaml").read_text())
+CONTRACT = yaml.safe_load((ROOT / "docs/openapi.yaml").read_text())
 SCHEMAS = CONTRACT["components"]["schemas"]
 
 
@@ -38,6 +38,21 @@ def validate(schema: dict, value: object) -> None:
             "계약의 입력 형식 또는 필드를 확인하세요.",
             origin="client",
         )
+
+
+def validate_recipients(recipients: list[dict], limit: int | None = None) -> None:
+    schema = {
+        "type": "array",
+        "items": {
+            "type": "object",
+            "required": ["email"],
+            "properties": {"email": SCHEMAS["RecipientInput"]["properties"]["email"]},
+        },
+    }
+    if limit is not None:
+        require(type(limit) is int and limit >= 0, "VALIDATION_ERROR", 422)
+        schema["maxItems"] = limit
+    validate(schema, recipients)
 
 
 def dto(name: str, row: dict, **extra: object) -> dict:

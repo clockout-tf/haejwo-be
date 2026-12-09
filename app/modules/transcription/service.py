@@ -1,13 +1,27 @@
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from app.core.contracts import dto, page
 from app.core.exceptions import require
-from app.modules.auth.service import admin
-from app.modules.workflow.service import register_job, run_access
+from app.modules.auth import (
+    active_memberships_for_user,
+    admin,
+    advance_organization_revision,
+    lock_organization,
+    membership_for_user_org,
+)
+from app.modules.document import inputs_for_run
+from app.modules.settings import device_for_user, template_by_id
+from app.modules.workflow import register_job, run_access
 from app.platform.database.store import uid
-from app.platform.storage.files import create_ref, sha
+from app.platform.storage.files import (
+    blob_for_ref,
+    create_ref,
+    file_ref_by_id,
+    ref_snapshot,
+    sha,
+)
 
 if TYPE_CHECKING:
     from app.bootstrap import Runtime
@@ -16,20 +30,54 @@ if TYPE_CHECKING:
 
 
 def recording_dto(u: UnitOfWork, r: dict) -> dict:
+    chunks = u.rows("audio_chunks", recording_id=r["id"])
+    missing_ranges = r["missing_ranges"]
+    if r["expected_chunk_count"] is not None:
+        received = {chunk["seq"] for chunk in chunks}
+        missing_ranges = [
+            {"start": seq, "end": seq}
+            for seq in range(r["expected_chunk_count"])
+            if seq not in received
+        ]
     return dto(
         "Recording",
         r,
-        received_sequences=sorted(
-            c["seq"] for c in u.rows("audio_chunks", recording_id=r["id"])
-        ),
+        received_sequences=sorted(chunk["seq"] for chunk in chunks),
+        missing_ranges=missing_ranges,
     )
+
+
+def transcript_by_id(u: UnitOfWork, transcript_id: str) -> dict:
+    """전사 원본 행을 조회한다."""
+    return u.get("transcripts", transcript_id)
+
+
+def transcript_if_exists(u: UnitOfWork, transcript_id: str) -> dict | None:
+    """현재 유효한 전사 버전이 있으면 반환한다."""
+    return u.one("transcripts", id=transcript_id)
+
+
+def recording_by_id(u: UnitOfWork, recording_id: str, *, lock: bool = False) -> dict:
+    """녹음 원본 행을 조회한다."""
+    return u.get("recordings", recording_id, lock=lock)
+
+
+def recording_if_exists(u: UnitOfWork, recording_id: str) -> dict | None:
+    """현재 유효한 녹음 원본이 있으면 반환한다."""
+    return u.one("recordings", id=recording_id)
+
+
+def recording_for_owner(u: UnitOfWork, recording_id: str, owner_id: str) -> dict:
+    return u.owner("recordings", recording_id, owner_id)
 
 
 def start(u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime) -> dict:
     r = run_access(u, p["run_id"], a, True)
     require(r["status"] == "collecting" and r["generation_input_snapshot"] is None)
-    u.owner("devices", b["device_id"], a, "user_id")
-    require(len(u.rows("input_items", run_id=r["id"])) < 20, "FILE_COUNT_LIMIT", 413)
+    require(
+        device_for_user(u, a, b["device_id"]) is not None, "RESOURCE_NOT_FOUND", 404
+    )
+    require(len(inputs_for_run(u, r["id"])) < 20, "FILE_COUNT_LIMIT", 413)
     rec = u.add(
         "recordings",
         run_id=r["id"],
@@ -39,7 +87,7 @@ def start(u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime) -> dic
         missing_ranges=[],
         **b,
     )
-    from app.modules.document.service import add_recording_input
+    from app.modules.document import add_recording_input
 
     add_recording_input(u, r["id"], rec["id"])
     return recording_dto(u, rec)
@@ -120,9 +168,9 @@ def chunk(
 def dictionary_for_run(u: UnitOfWork, run: dict) -> str | None:
     """One version can be recorded by the existing contract; never guess an \
 ambiguous scope."""
-    template = u.get("report_templates", run["template_id"])
+    template = template_by_id(u, run["template_id"], run["owner_id"])
     exact, general = [], []
-    for member in u.rows("org_memberships", user_id=run["owner_id"], active=True):
+    for member in active_memberships_for_user(u, run["owner_id"]):
         for dictionary in u.rows("dictionaries", org_id=member["org_id"]):
             version = (
                 u.one(
@@ -162,12 +210,7 @@ def fixed_dictionary(
     version = u.get("dictionary_versions", version_id)
     dictionary = u.get("dictionaries", version["dictionary_id"])
     require(
-        u.one(
-            "org_memberships",
-            user_id=owner_id,
-            org_id=dictionary["org_id"],
-            active=True,
-        ),
+        membership_for_user_org(u, owner_id, dictionary["org_id"]),
         "ACCESS_DENIED",
         403,
     )
@@ -207,6 +250,40 @@ def correct_segments(segments: list[dict], entries: list[dict]) -> list[dict]:
         }
         for segment in segments
     ]
+
+
+def audio_snapshot(u: UnitOfWork, recording: dict[str, Any]) -> list[dict[str, Any]]:
+    """준비/확정 사이에 유효 참조 또는 해시가 바뀌지 않았는지 비교한다."""
+    chunks = sorted(
+        u.rows("audio_chunks", recording_id=recording["id"]), key=lambda c: c["seq"]
+    )
+    validate_recording_timeline(
+        chunks, recording["expected_chunk_count"], recording["duration_ms"]
+    )
+    result = []
+    for chunk in chunks:
+        ref = file_ref_by_id(u, chunk["file_ref_id"])
+        blob = blob_for_ref(u, ref)
+        require(
+            ref["owner_id"] == recording["owner_id"]
+            and blob["state"] == "available"
+            and blob["sha256"] == chunk["sha256"],
+            "INVALID_CONTENT",
+            422,
+        )
+        result.append(
+            {
+                "seq": chunk["seq"],
+                "ref_id": ref["id"],
+                "blob_id": blob["id"],
+                "sha256": blob["sha256"],
+                "size": blob["size_bytes"],
+                "file_snapshot": ref_snapshot(u, ref),
+                "offset_ms": chunk["offset_ms"],
+                "duration_ms": chunk["duration_ms"],
+            }
+        )
+    return result
 
 
 def validate_recording_timeline(
@@ -362,16 +439,25 @@ def transcribe_job(
         segments=seg,
         codec_info=codec_info,
     )
-    from app.modules.document.service import complete_recording_input
+    from app.modules.document import complete_recording_input
 
     complete_recording_input(u, rec["id"], transcript["id"])
     return transcript["id"]
 
 
-def transcript(u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime) -> dict:
+def transcript(
+    u: UnitOfWork,
+    a: str,
+    b: dict,
+    p: dict,
+    q: dict,
+    app: Runtime,
+    *,
+    reviewer_assigned: bool = False,
+) -> dict:
     r = u.get("transcripts", p["transcript_id"])
     rec = u.get("recordings", r["recording_id"])
-    run_access(u, rec["run_id"], a)
+    run_access(u, rec["run_id"], a, reviewer_assigned=reviewer_assigned)
     return dto("Transcript", r)
 
 
@@ -392,7 +478,9 @@ def list_dict(u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime) ->
 
 
 def create_dict(u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime) -> dict:
+    org = lock_organization(u, p["org_id"])
     admin(u, a, p["org_id"])
+    require(org["retired_at"] is None, "RESOURCE_NOT_FOUND", 404)
     require(b["expected_version_id"] is None, "DICTIONARY_VERSION_CONFLICT")
     d = u.add("dictionaries", org_id=p["org_id"], scope=b["scope"])
     v = u.add(
@@ -404,11 +492,14 @@ def create_dict(u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime) 
         active=True,
     )
     u.change("dictionaries", {"id": d["id"]}, active_version_id=v["id"])
+    advance_organization_revision(u, org["id"], org["revision"])
     return dict_dto(u, u.get("dictionaries", d["id"]))
 
 
 def update_dict(u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime) -> dict:
+    org = lock_organization(u, p["org_id"])
     admin(u, a, p["org_id"])
+    require(org["retired_at"] is None, "RESOURCE_NOT_FOUND", 404)
     d = u.get("dictionaries", p["dictionary_id"], lock=True)
     require(d["org_id"] == p["org_id"], "RESOURCE_NOT_FOUND", 404)
     require(
@@ -427,6 +518,7 @@ def update_dict(u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime) 
     u.change(
         "dictionaries", {"id": d["id"]}, active_version_id=v["id"], scope=b["scope"]
     )
+    advance_organization_revision(u, org["id"], org["revision"])
     return dict_dto(u, u.get("dictionaries", d["id"]))
 
 
@@ -436,7 +528,6 @@ OPERATIONS = {
     "putAudioChunk": chunk,
     "finishRecording": finish,
     "interruptRecording": interrupt,
-    "getTranscript": transcript,
     "listDictionaries": list_dict,
     "createDictionary": create_dict,
     "updateDictionary": update_dict,
@@ -459,3 +550,38 @@ def freeze_input_transcript(u: UnitOfWork, item: dict) -> dict:
         "locator": "전사 구간",
         "catalog_digest": catalog_digest,
     }
+
+
+def purge_team_dictionaries(u: UnitOfWork, org_id: str) -> None:
+    """팀 삭제 대상의 단어집과 버전을 transcription 소유 데이터에서 제거한다."""
+    for dictionary in u.rows("dictionaries", org_id=org_id, lock=True):
+        u.change("dictionaries", {"id": dictionary["id"]}, active_version_id=None)
+        for version in u.rows(
+            "dictionary_versions", dictionary_id=dictionary["id"], lock=True
+        ):
+            u.remove("dictionary_versions", id=version["id"])
+        u.remove("dictionaries", id=dictionary["id"])
+
+
+def team_backup_dictionaries(u: UnitOfWork, org_id: str) -> list[dict]:
+    """팀 백업용 단어집 스냅샷을 transcription 소유 데이터에서 만든다."""
+    dictionaries = []
+    for dictionary in u.rows("dictionaries", org_id=org_id):
+        versions = u.rows("dictionary_versions", dictionary_id=dictionary["id"])
+        dictionaries.append(
+            {
+                "id": dictionary["id"],
+                "scope": dictionary["scope"],
+                "active_version_id": dictionary["active_version_id"],
+                "versions": [
+                    {
+                        "id": version["id"],
+                        "version_no": version["version_no"],
+                        "entries": version["entries"],
+                        "active": version["active"],
+                    }
+                    for version in versions
+                ],
+            }
+        )
+    return dictionaries

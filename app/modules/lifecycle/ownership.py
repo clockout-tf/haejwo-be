@@ -6,17 +6,19 @@ from functools import lru_cache
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Mapping
 
-from app.modules.auth.retention import RETENTION as AUTH
-from app.modules.delivery.retention import RETENTION as DELIVERY
-from app.modules.document.retention import RETENTION as DOCUMENT
-from app.modules.evidence.retention import RETENTION as EVIDENCE
+from app.modules.auth import RETENTION as AUTH
+from app.modules.delivery import RETENTION as DELIVERY
+from app.modules.document import RETENTION as DOCUMENT
+from app.modules.evidence import RETENTION as EVIDENCE
 from app.modules.lifecycle.retention import RETENTION as LIFECYCLE
-from app.modules.reminder.retention import RETENTION as REMINDER
-from app.modules.report.retention import RETENTION as REPORT
-from app.modules.review.retention import RETENTION as REVIEW
-from app.modules.settings.retention import RETENTION as SETTINGS
-from app.modules.transcription.retention import RETENTION as TRANSCRIPTION
-from app.modules.workflow.retention import RETENTION as WORKFLOW
+from app.modules.reminder import RETENTION as REMINDER
+from app.modules.report import RETENTION as REPORT
+from app.modules.review import RETENTION as REVIEW
+from app.modules.service_ops import RETENTION as SERVICE_OPS
+from app.modules.settings import RETENTION as SETTINGS
+from app.modules.support import RETENTION as SUPPORT
+from app.modules.transcription import RETENTION as TRANSCRIPTION
+from app.modules.workflow import RETENTION as WORKFLOW
 from app.platform.database.retention_contract import RETENTION as DATABASE
 from app.platform.database.schema import SPEC
 from app.platform.storage.retention import RETENTION as STORAGE
@@ -39,6 +41,8 @@ def retention_owners() -> Mapping[str, RetentionOwner]:
         REPORT,
         REVIEW,
         DELIVERY,
+        SERVICE_OPS,
+        SUPPORT,
         EVIDENCE,
         REMINDER,
         LIFECYCLE,

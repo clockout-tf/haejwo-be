@@ -1,0 +1,162 @@
+# AWS 없이 실제 외부 서비스 연동을 검증하는 개발 환경.
+x-app: &app
+  image: haejwo-development-runtime:local
+  build:
+    context: .
+    target: runtime
+    args:
+      INSTALL_DEV: 1
+      INSTALL_MODELS: 1
+      INSTALL_OBSERVABILITY: 1
+  environment:
+    APP_ENV: development
+    USE_TEST_ADAPTERS: "false"
+    COOKIE_SECURE: "true"
+    DATABASE_URL: postgresql+psycopg://integration:integration-only@postgres:5432/integration
+    REDIS_URL: redis://redis:6379/0
+    ELASTICSEARCH_URL: http://elasticsearch:9200
+    ORIGIN: ${INTEGRATION_ORIGIN:?Set the test HTTPS origin}
+    STORAGE_DIR: /data/storage
+    AWS_EC2_METADATA_DISABLED: "true"
+    HF_HOME: /var/cache/haejwo/huggingface
+    XDG_CACHE_HOME: /var/cache/haejwo
+    TORCH_HOME: /var/cache/haejwo/torch
+  secrets:
+    - google_client_id
+    - google_client_secret
+    - slack_client_id
+    - slack_client_secret
+    - session_secret
+    - local_integration_key
+  volumes:
+    - model-cache:/var/cache/haejwo
+    - local-files:/data/storage
+  depends_on:
+    postgres:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+    elasticsearch:
+      condition: service_healthy
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+
+services:
+  frontend:
+    image: haejwo-development-frontend:local
+    build:
+      context: ../frontend
+      args:
+        NEXT_PUBLIC_LOCAL_TEST_LOGIN: "false"
+    expose: ["3000"]
+    healthcheck:
+      test: [CMD, node, -e, "fetch('http://127.0.0.1:3000/privacy').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+  gateway:
+    image: node:26.13.1-bookworm-slim
+    command: [node, /app/gateway.mjs]
+    volumes: ["../frontend/scripts/gateway.mjs:/app/gateway.mjs:ro"]
+    environment:
+      BACKEND_URL: http://api:8000
+      FRONTEND_URL: http://frontend:3000
+      PORT: "3000"
+      ENABLE_TEST_LOGIN: "false"
+    depends_on:
+      frontend:
+        condition: service_healthy
+      api:
+        condition: service_started
+  https:
+    image: node:26.13.1-bookworm-slim
+    command: [node, /app/development_tls.mjs]
+    volumes:
+      - "./scripts/development_tls.mjs:/app/development_tls.mjs:ro"
+      - "${INTEGRATION_TLS_DIR:?Set the TLS directory}:/run/development-tls:ro"
+    ports: ["127.0.0.1:3000:3000"]
+    depends_on: [gateway]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+  postgres:
+    image: postgres:18.7
+    environment:
+      POSTGRES_DB: integration
+      POSTGRES_USER: integration
+      POSTGRES_PASSWORD: integration-only
+    volumes: [postgres-data:/var/lib/postgresql]
+    healthcheck:
+      test: [CMD-SHELL, "pg_isready -U integration -d integration"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+  redis:
+    image: redis:8.2.11
+    healthcheck:
+      test: [CMD, redis-cli, ping]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+  elasticsearch:
+    build:
+      context: .
+      dockerfile: docker/elasticsearch.Dockerfile
+    environment:
+      discovery.type: single-node
+      xpack.security.enabled: "false"
+      ES_JAVA_OPTS: -Xms512m -Xmx512m
+    volumes: [search-data:/usr/share/elasticsearch/data]
+    healthcheck:
+      test: [CMD-SHELL, "curl -fsS 'http://localhost:9200/_cluster/health?wait_for_status=yellow&timeout=5s' >/dev/null && curl -fsS http://localhost:9200/_cat/plugins | grep analysis-nori"]
+      interval: 10s
+      timeout: 8s
+      retries: 30
+  migrate:
+    <<: *app
+    command: [alembic, upgrade, head]
+  api:
+    <<: *app
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    ports: ["127.0.0.1:8011:8000"]
+  worker:
+    <<: *app
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    command: [celery, -A, "app.workers.celery_app:celery_app", worker, --loglevel=INFO, --queues, "control,short", --concurrency=2]
+  worker-long:
+    <<: *app
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    command: [celery, -A, "app.workers.celery_app:celery_app", worker, --loglevel=INFO, --queues, long, --concurrency=1]
+  worker-control:
+    <<: *app
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    command: [celery, -A, "app.workers.celery_app:celery_app", worker, --loglevel=INFO, --queues, control, --concurrency=1]
+  beat:
+    <<: *app
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    command: [celery, -A, "app.workers.celery_app:celery_app", beat, --loglevel=INFO, --schedule=/tmp/celerybeat-schedule]
+
+secrets:
+  google_client_id: {file: "${INTEGRATION_SECRETS_DIR:?Set the secret directory}/google_client_id"}
+  google_client_secret: {file: "${INTEGRATION_SECRETS_DIR:?Set the secret directory}/google_client_secret"}
+  slack_client_id: {file: "${INTEGRATION_SECRETS_DIR:?Set the secret directory}/slack_client_id"}
+  slack_client_secret: {file: "${INTEGRATION_SECRETS_DIR:?Set the secret directory}/slack_client_secret"}
+  session_secret: {file: "${INTEGRATION_SECRETS_DIR:?Set the secret directory}/session_secret"}
+  local_integration_key: {file: "${INTEGRATION_SECRETS_DIR:?Set the secret directory}/local_integration_key"}
+volumes:
+  postgres-data: {}
+  search-data: {}
+  model-cache: {}
+  local-files: {}

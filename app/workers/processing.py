@@ -4,55 +4,31 @@ DB 실행권을 갱신할 수 있도록 모델 및 문서 변환은 트랜잭션
 완료 단계는 입력·권한·실행 상태를 다시 검사한다.
 """
 
+from collections.abc import Callable
 from typing import Any
 
 from app.bootstrap import Runtime
 from app.core.contracts import digest
 from app.core.exceptions import require
-from app.modules.document.service import persist_document
-from app.modules.report import service as report
-from app.modules.transcription.service import (
+from app.modules import document, report, settings, workflow
+from app.modules.report import SUPPORTED_GENERATION_PROMPT_VERSIONS
+from app.modules.settings import template_asset_snapshot
+from app.modules.transcription import (
+    audio_snapshot,
     fixed_dictionary,
+    recording_by_id,
     transcribe_job,
-    validate_recording_timeline,
+    transcript_by_id,
 )
 from app.platform.database.store import UnitOfWork
-from app.platform.storage.files import prepare_object, read_snapshot, ref_snapshot, sha
+from app.platform.storage.files import (
+    file_ref_by_id,
+    prepare_object,
+    read_snapshot,
+    sha,
+    upload_reservation,
+)
 from app.use_cases.input_flow import finalize_collection, try_generation
-
-
-def audio_snapshot(u: UnitOfWork, recording: dict[str, Any]) -> list[dict[str, Any]]:
-    """준비/확정 사이에 유효 참조 또는 해시가 바뀌지 않았는지 비교한다."""
-    chunks = sorted(
-        u.rows("audio_chunks", recording_id=recording["id"]), key=lambda c: c["seq"]
-    )
-    validate_recording_timeline(
-        chunks, recording["expected_chunk_count"], recording["duration_ms"]
-    )
-    result = []
-    for chunk in chunks:
-        ref = u.get("file_refs", chunk["file_ref_id"])
-        blob = u.get("file_blobs", ref["blob_id"])
-        require(
-            ref["owner_id"] == recording["owner_id"]
-            and blob["state"] == "available"
-            and blob["sha256"] == chunk["sha256"],
-            "INVALID_CONTENT",
-            422,
-        )
-        result.append(
-            {
-                "seq": chunk["seq"],
-                "ref_id": ref["id"],
-                "blob_id": blob["id"],
-                "sha256": blob["sha256"],
-                "size": blob["size_bytes"],
-                "file_snapshot": ref_snapshot(u, ref),
-                "offset_ms": chunk["offset_ms"],
-                "duration_ms": chunk["duration_ms"],
-            }
-        )
-    return result
 
 
 def prepare_call(
@@ -63,44 +39,47 @@ def prepare_call(
     lock_edit: bool = False,
 ) -> dict[str, Any]:
     kind = j["kind"]
-    run = u.get("workflow_runs", j["run_id"])
+    run = workflow.run_by_id(u, j["run_id"])
     require(run["status"] not in {"ended", "approved"})
     if kind == "generate_report":
         require(run["status"] == "generating")
         snapshot = run["generation_input_snapshot"]
         require(digest(snapshot) == digest(j["input_ref"]), "INVALID_STATE")
-        template = u.get("report_templates", snapshot["template_id"])
+        template = settings.template_by_id(u, snapshot["template_id"], run["owner_id"])
+        schema = settings.public_template_schema(template["schema"])
         require(
             template["version"] == snapshot["template_version"]
-            and digest(template["schema"]) == snapshot["template_digest"],
+            and digest(schema) == snapshot["template_digest"],
             "INVALID_STATE",
         )
         require(
             app.config.generation_model == snapshot["generation_model"]
             and app.config.review_model == snapshot["review_model"]
-            and snapshot["prompt_version"] == "1",
+            and snapshot["prompt_version"] in SUPPORTED_GENERATION_PROMPT_VERSIONS,
             "AI_PROVIDER_CONFIG_UNAVAILABLE",
             503,
         )
         return {
             "sources": report.sources(u, run),
-            "template": template["schema"],
+            "template": schema,
+            "template_definition": template["schema"],
+            "template_assets": template_asset_snapshot(
+                u, template["id"], run["owner_id"]
+            ),
             "snapshot": snapshot,
         }
     if kind == "check_report":
-        v = u.get("report_revisions", j["target_id"])
+        v = report.revision_by_id(u, j["target_id"])
         refs = []
         for ref in v["source_refs"]:
             if ref["kind"] == "document":
-                from app.modules.document.extraction import catalog
-
-                version = u.get("document_versions", ref["version_id"])
+                version = document.version_by_id(u, ref["version_id"])
                 require(
                     version["owner_id"] == j["owner_id"] and version["file_ref_id"],
                     "RESOURCE_NOT_FOUND",
                     404,
                 )
-                u.get("file_refs", version["file_ref_id"])
+                file_ref_by_id(u, version["file_ref_id"])
                 require(
                     not ref.get("extraction_version")
                     or ref["extraction_version"] == version["extraction_version"],
@@ -113,7 +92,7 @@ def prepare_call(
                     else next(
                         (
                             b["text"]
-                            for b in catalog(version)
+                            for b in document.catalog(version)
                             if b["locator"] == ref["locator"]
                         ),
                         None,
@@ -121,10 +100,10 @@ def prepare_call(
                 )
                 require(text is not None, "INVALID_CONTENT", 422)
             else:
-                transcript = u.get("transcripts", ref["version_id"])
-                rec = u.get("recordings", transcript["recording_id"])
+                transcript = transcript_by_id(u, ref["version_id"])
+                rec = recording_by_id(u, transcript["recording_id"])
                 require(rec["owner_id"] == j["owner_id"], "RESOURCE_NOT_FOUND", 404)
-                from app.modules.transcription.service import transcript_catalog
+                from app.modules.transcription import transcript_catalog
 
                 text = (
                     transcript["corrected_text"]
@@ -145,12 +124,8 @@ def prepare_call(
         target = j["input_ref"]
         body = v["body"]
         if target.get("edit_session_id"):
-            edit = u.owner(
-                "edit_sessions",
-                target["edit_session_id"],
-                j["owner_id"],
-                "user_id",
-                lock=lock_edit,
+            edit = report.owned_edit_session(
+                u, target["edit_session_id"], j["owner_id"], lock=lock_edit
             )
             require(
                 edit["status"] == "editing"
@@ -177,10 +152,12 @@ def prepare_call(
                 "sections": [
                     s for s in body["sections"] if s["id"] in target["section_ids"]
                 ],
+                # 후속 업무에는 섹션 식별자가 없어 부분 재검수 범위를 판정할 수 없다.
+                "followups": [],
             }
         return {"sources": refs, "body": body, "review_model": model}
     if kind == "transcribe":
-        r = u.get("recordings", j["target_id"])
+        r = recording_by_id(u, j["target_id"])
         require(r["status"] == "ready")
         chunks = audio_snapshot(u, r)
         fixed = j["input_ref"]
@@ -200,9 +177,9 @@ def prepare_call(
             "terms": terms,
         }
     if j["input_ref"].get("discover"):
-        from app.modules.auth.service import integration
+        from app.modules.auth import integration
 
-        source = u.owner("sources", j["target_id"], run["owner_id"], "user_id")
+        source = settings.owned_source(u, run["owner_id"], j["target_id"])
         require(source["status"] == "active" and source["purpose"] == "input")
         integ = integration(u, run["owner_id"], "drive_read")
         require(integ["id"] == source["integration_id"], "OAUTH_SCOPE_REQUIRED", 403)
@@ -213,32 +190,50 @@ def prepare_call(
             "end": run["period_end"],
             "title_query": run["settings_snapshot"].get("title_query", ""),
         }
-    item = u.get("input_items", j["target_id"])
+    item = document.input_item_by_id(u, j["target_id"])
     require(item["status"] == "acquiring" and run["generation_input_snapshot"] is None)
     if kind == "extract_document":
-        upload = u.get("upload_reservations", j["input_ref"]["upload_id"])
+        upload = upload_reservation(u, j["input_ref"]["upload_id"], j["owner_id"])
         require(upload["status"] == "staged" and upload["id"] == item["upload_id"])
         return {
             "upload": upload,
             "name": upload["filename"],
             "media": upload["media_type"],
         }
-    source = u.get("sources", item["source_id"])
+    source = settings.owned_source(u, run["owner_id"], item["source_id"])
     require(source["status"] == "active" and source["purpose"] == "input")
-    from app.modules.auth.service import integration
+    from app.modules.auth import integration
 
     integ = integration(u, run["owner_id"], "drive_read")
     require(integ["id"] == source["integration_id"], "OAUTH_SCOPE_REQUIRED", 403)
     return {"source": source, "integration": integ, "external_id": item["external_id"]}
 
 
-def perform_call(j: dict[str, Any], prepared: dict[str, Any], app: Runtime) -> Any:
+def perform_call(
+    j: dict[str, Any],
+    prepared: dict[str, Any],
+    app: Runtime,
+    *,
+    generation_template: dict | None = None,
+    on_request_started: Callable[[], None] | None = None,
+) -> Any:
     kind = j["kind"]
     p = prepared
     if kind == "generate_report":
-        return app.adapters.generate(p["sources"], p["template"])
+        if not j.get("ai_adapter_selected", False):
+            return app.adapters.generate(p["sources"], generation_template)
+        return app.adapters.generate(
+            p["sources"],
+            generation_template,
+            prompt_version=p["snapshot"]["prompt_version"],
+            on_request_started=on_request_started,
+        )
     if kind == "check_report":
-        return app.adapters.check(p["body"], p["sources"])
+        if not j.get("ai_adapter_selected", False):
+            return app.adapters.check(p["body"], p["sources"])
+        return app.adapters.check(
+            p["body"], p["sources"], on_request_started=on_request_started
+        )
     if kind == "transcribe":
         from app.modules.transcription.audio import prepare_audio
 
@@ -267,12 +262,13 @@ def perform_call(j: dict[str, Any], prepared: dict[str, Any], app: Runtime) -> A
         data = app.storage.read(p["upload"]["staged_object_key"])
         require(sha(data) == p["upload"]["sha256"], "INVALID_CONTENT", 422)
         name, media = p["name"], p["media"]
+        modified_at = None
     else:
-        data, name, media = app.adapters.collect(
+        data, name, media, modified_at = app.adapters.collect(
             p["integration"], p["source"]["locator"], p["external_id"]
         )
     text = app.adapters.extract(data, name, media)
-    return data, name, media, text, prepare_object(app.storage, data)
+    return data, name, media, text, prepare_object(app.storage, data), modified_at
 
 
 def finish_call(
@@ -286,7 +282,7 @@ def finish_call(
     draft_recheck = kind == "check_report" and bool(
         j["input_ref"].get("edit_session_id")
     )
-    run = u.get("workflow_runs", j["run_id"], lock=not draft_recheck)
+    run = workflow.run_by_id(u, j["run_id"], lock=not draft_recheck)
     require(run["status"] not in {"ended", "approved"})
     if kind in {"generate_report", "check_report"}:
         require(
@@ -296,9 +292,18 @@ def finish_call(
         )
         if kind == "generate_report":
             return report.generate_job(u, j, app, result, prepared)
-        return report.check_job(u, j, app, result)
+        from app.modules.report.content_warnings import (
+            detect_content_warnings,
+            parse_allowed_domains,
+        )
+
+        allowed_domains = parse_allowed_domains(app.config.report_link_allowed_domains)
+        findings = detect_content_warnings(
+            prepared["body"], prepared["sources"], allowed_domains
+        )
+        return report.check_job(u, j, app, result, safety_findings=findings)
     if kind == "transcribe":
-        recording = u.get("recordings", j["target_id"], lock=True)
+        recording = recording_by_id(u, j["target_id"], lock=True)
         require(
             recording["status"] == "ready"
             and recording["container"] == prepared["container"]
@@ -321,7 +326,7 @@ def finish_call(
         try_generation(u, run["id"], app)
         return result_id
     if j["input_ref"].get("discover"):
-        from app.modules.document.service import register_discovered_inputs
+        from app.modules.document import register_discovered_inputs
 
         fresh = prepare_call(u, j, app)
         require(
@@ -334,11 +339,11 @@ def finish_call(
         register_discovered_inputs(u, run, fresh["source"]["id"], result)
         finalize_collection(u, run, app, ignore_job=j["id"])
         return None
-    item = u.get("input_items", j["target_id"], lock=True)
+    item = document.input_item_by_id(u, j["target_id"], lock=True)
     require(item["status"] == "acquiring" and run["generation_input_snapshot"] is None)
     upload = None
     if kind == "extract_document":
-        upload = u.get("upload_reservations", prepared["upload"]["id"])
+        upload = upload_reservation(u, prepared["upload"]["id"], j["owner_id"])
         require(
             upload["status"] == "staged"
             and upload["id"] == item["upload_id"]
@@ -352,8 +357,8 @@ def finish_call(
             "SOURCE_ACCESS_FAILED",
             422,
         )
-    data, name, media, text, prepared_object = result
-    v = persist_document(
+    data, name, media, text, prepared_object, modified_at = result
+    v = document.persist_document(
         u,
         app,
         item,
@@ -364,8 +369,9 @@ def finish_call(
         upload,
         prepared_text=text,
         prepared_object=prepared_object,
+        source_modified_at=modified_at,
     )
-    from app.modules.document.service import complete_document_input
+    from app.modules.document import complete_document_input
 
     complete_document_input(u, item["id"], v["id"])
     try_generation(u, run["id"], app)

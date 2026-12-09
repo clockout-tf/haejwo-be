@@ -69,6 +69,11 @@ KINDS.update(
         "device": "devices",
         "channel_destination": "channel_destinations",
         "absence_period": "absence_periods",
+        "report_template": "report_templates",
+        "report_template_asset": "report_template_assets",
+        "support_ticket": "support_tickets",
+        "support_message": "support_messages",
+        "support_email_delivery": "support_email_deliveries",
         "org_membership": "org_memberships",
         "settings_change_record": "settings_change_records",
     }
@@ -118,36 +123,35 @@ def expand(u: UnitOfWork, roots: list) -> dict:
             "audio_chunks",
             "recordings",
             "backup_packages",
+            "report_template_assets",
         }:
+            from app.platform.storage.files import file_ref_record
+
             # 승인 첨부는 기존 원본 참조일 수 있으므로 approval_files에서 바이트를 연쇄 삭제하지 않는다.
             for col in ("file_ref_id", "pdf_ref_id", "json_ref_id", "manifest_ref_id"):
                 if row.get(col):
-                    ref = u.one("file_refs", id=row[col], live=False)
+                    ref = file_ref_record(u, row[col], live=False)
                     if ref:
                         # backup PDF는 보고서 출력 참조를 재사용한다. 별도 백업만 삭제할 때는 보존한다.
-                        if (
-                            table == "backup_packages"
-                            and col == "pdf_ref_id"
-                            and u.one(
-                                "report_outputs", file_ref_id=ref["id"], live=False
-                            )
-                        ):
-                            continue
+                        if table == "backup_packages" and col == "pdf_ref_id":
+                            from app.modules.report import has_file_ref
+
+                            if has_file_ref(u, ref["id"], live=False):
+                                continue
                         pending.append(("file_refs", ref))
         if table == "file_refs":
+            from app.platform.storage.files import grants_for_resource
+
             pending.extend(
                 ("resource_grants", r)
-                for r in u.rows(
-                    "resource_grants",
-                    resource_kind="file_ref",
-                    resource_id=rid,
-                    live=False,
-                )
+                for r in grants_for_resource(u, "file_ref", rid, live=False)
             )
         if table == "schedules":
+            from app.modules.workflow import schedule_occurrences_for_schedule
+
             pending.extend(
                 ("schedule_occurrences", r)
-                for r in u.rows("schedule_occurrences", schedule_id=rid, live=False)
+                for r in schedule_occurrences_for_schedule(u, rid, live=False)
             )
         if table not in {
             "jobs",
@@ -156,18 +160,19 @@ def expand(u: UnitOfWork, roots: list) -> dict:
             "deletion_items",
             "command_keys",
         }:
+            from app.modules.reminder import requests_for_subject
+            from app.modules.workflow import target_jobs
+
+            pending.extend(("jobs", r) for r in target_jobs(u, rid, live=False))
             pending.extend(
-                ("jobs", r) for r in u.rows("jobs", target_id=rid, live=False)
-            )
-            pending.extend(
-                ("requests", r) for r in u.rows("requests", subject_id=rid, live=False)
+                ("requests", r) for r in requests_for_subject(u, rid, live=False)
             )
     return found
 
 
 def disable_reference(u: UnitOfWork, table: str, row: dict) -> None:
     """삭제될 참조의 상태를 먼저 무효화한다(독립 성공 기록은 변경하지 않음)."""
-    from app.modules.reminder.service import cancel_notifications, close_request
+    from app.modules.reminder import cancel_notifications, close_request
 
     rid = row.get("id")
     if table in {"workflow_runs", "input_items"}:
@@ -177,17 +182,17 @@ def disable_reference(u: UnitOfWork, table: str, row: dict) -> None:
             u, "run_id" if table == "workflow_runs" else "input_id", rid
         )
     if table in {"document_versions", "transcripts"}:
-        from app.modules.document.service import invalidate_source_version
+        from app.modules.document import invalidate_source_version
 
         invalidate_source_version(u, table, rid)
     elif table == "reports":
         if row.get("workflow_id"):
-            from app.modules.workflow.service import end_report_runs
+            from app.modules.workflow import end_report_runs
 
             end_report_runs(u, row["workflow_id"])
     elif table == "report_revisions":
-        from app.modules.report.service import invalidate_revision
-        from app.modules.review.service import cancel_expiring_revision_reviews
+        from app.modules.report import invalidate_revision
+        from app.modules.review import cancel_expiring_revision_reviews
 
         close_request(u, "deletion_warning", rid)
         invalidate_revision(u, rid)
@@ -195,12 +200,19 @@ def disable_reference(u: UnitOfWork, table: str, row: dict) -> None:
             close_request(u, "review", review_id)
             close_request(u, "revision", review_id)
     elif table == "workflow_runs":
-        from app.modules.workflow.service import release_run_slot
+        from app.modules.workflow import release_run_slot
 
         release_run_slot(u, rid)
         close_request(u, "input_recovery", rid)
     elif table == "file_refs":
+        from app.modules.settings import disable_personal_templates_for_file_ref
+
+        disable_personal_templates_for_file_ref(u, rid)
         revoke_file_grants(u, rid)
+    elif table == "report_templates":
+        from app.modules.workflow import invalidate_template_overrides
+
+        invalidate_template_overrides(u, rid)
     elif table == "review_requests":
         close_request(u, "review", rid)
         close_request(u, "revision", rid)
@@ -214,9 +226,9 @@ def disable_reference(u: UnitOfWork, table: str, row: dict) -> None:
         table not in {"jobs", "job_attempts", "deletion_tasks", "deletion_items"}
         and rid
     ):
-        from app.modules.workflow.service import invalidate_job
+        from app.modules.workflow import invalidate_job, target_jobs
 
-        for job in u.rows("jobs", target_id=rid, lock=True):
+        for job in target_jobs(u, rid, live=True, lock=True):
             invalidate_job(u, job)
 
 
@@ -234,6 +246,15 @@ def purge_rows(
     u: UnitOfWork, runtime: Any, selected: dict, *, independent: bool
 ) -> set[str]:
     """삭제 가능한 자식부터 반복 정리. 독립 유효 자식이 있을 때만 최소 행 유지."""
+    # 양식 선택은 사용자 → 양식 순서로 잠근다. 만료 정리도 같은 순서를
+    # 사용해야 양식 참조 FK 검사와 사용자 상태 갱신이 서로 기다리지 않는다.
+    u.lock_users(
+        *(
+            row["owner_id"]
+            for (table, _), row in selected.items()
+            if table == "file_refs" and row["kind"] == "report_template"
+        )
+    )
     affected_blobs = {
         row["blob_id"] for (table, _), row in selected.items() if table == "file_refs"
     }
@@ -266,6 +287,10 @@ def purge_rows(
                 from app.platform.storage.files import queue_object_deletion
 
                 queue_object_deletion(u, row["staged_object_key"])
+            if table == "report_template_assets" and row["object_key"]:
+                from app.platform.storage.files import queue_object_deletion
+
+                queue_object_deletion(u, row["object_key"])
             retention_owners()[table].remove(u, table, dict(pk))
             del remaining[key]
             progressed = True
@@ -296,41 +321,61 @@ def expire_due(u: UnitOfWork, runtime: Any) -> None:
                 "purged",
             }:
                 selected[identity(u, table, row)] = row
+    # 답변 등록이 먼저 시작됐다면 완료를 기다린 후 자식 관계를 다시 읽는다.
+    u.lock_users(
+        *(
+            row["owner_id"]
+            for (table, _), row in selected.items()
+            if table == "support_tickets"
+        )
+    )
     # 임시 편집 및 슬롯은 부모 기한을 넘어 실행할 수 없다.
     for (table, _), row in list(selected.items()):
+        if table == "support_tickets":
+            # 문의에 종속된 답변과 발송 정보는 남은 기한과 관계없이 함께 삭제한다.
+            current = u.one(table, id=row["id"], live=False, lock=True)
+            if current and current["expires_at"] <= u.timestamp:
+                selected.update(expand(u, [(table, current)]))
+            else:
+                selected.pop(identity(u, table, row), None)
         if table in {"report_revisions", "reports", "workflow_runs"}:
-            col = {
-                "report_revisions": "base_revision_id",
-                "reports": "report_id",
-                "workflow_runs": "run_id",
-            }[table]
-            for edit in u.rows("edit_sessions", live=False, **{col: row["id"]}):
+            from app.modules.report import expiring_edit_sessions
+
+            for edit in expiring_edit_sessions(u, table, row["id"]):
                 selected[identity(u, "edit_sessions", edit)] = edit
         if table == "file_refs":
-            for grant in u.rows(
-                "resource_grants",
-                resource_kind="file_ref",
-                resource_id=row["id"],
-                live=False,
-            ):
+            from app.modules.settings import template_assets_for_file_ref
+            from app.platform.storage.files import grants_for_resource
+
+            for grant in grants_for_resource(u, "file_ref", row["id"], live=False):
                 selected[identity(u, "resource_grants", grant)] = grant
+            for asset in template_assets_for_file_ref(u, row["id"]):
+                selected[identity(u, "report_template_assets", asset)] = asset
     if selected:
         purge_rows(u, runtime, selected, independent=True)
-    from app.modules.settings.service import expire_absences
+    from app.modules.settings import expire_absences
 
     expire_absences(u)
 
 
 def withdraw(u: UnitOfWork, runtime: Any, actor: str) -> None:
-    user = u.one("users", id=actor, lock=True, live=False)
-    if not user or user["status"] != "withdrawing":
+    from app.modules.auth import (
+        deletion_root,
+        disconnect_integration,
+        user_integration_ids,
+    )
+
+    user = deletion_root(u, actor, lock=True)
+    if not user:
+        return
+    if user["status"] != "withdrawing":
         return
     detach_account_participation(u, actor)
-    # Also cover accounts already marked withdrawing before this migration.
-    from app.modules.auth.revocation import enqueue
+    for integration_id in user_integration_ids(u, actor):
+        disconnect_integration(u, integration_id, actor)
+    from app.modules.service_ops import anonymize_user_audit
 
-    for integration in u.rows("integrations", user_id=actor, lock=True):
-        enqueue(u, integration)
+    anonymize_user_audit(u, actor)
     selected = expand(u, [("users", user)])
     purge_rows(u, runtime, selected, independent=False)
     record_minimum_audit(u, "account_withdrawal", "succeeded")
@@ -338,18 +383,18 @@ def withdraw(u: UnitOfWork, runtime: Any, actor: str) -> None:
 
 def detach_account_participation(u: UnitOfWork, actor: str) -> None:
     # 타인의 독립 업무의 검토/증빙 배정은 취소하거나 명시적으로 재배정해야 한다.
-    from app.modules.review.service import withdraw_reviewer
+    from app.modules.review import withdraw_reviewer
 
     withdraw_reviewer(u, actor)
-    from app.modules.evidence.service import withdraw_participant
-    from app.modules.reminder.service import close_request
+    from app.modules.evidence import withdraw_participant
+    from app.modules.reminder import close_request
 
     for task_id in withdraw_participant(u, actor):
         close_request(u, "evidence", task_id)
     # 수신자/검토자 등 타인의 독립 소유 데이터는 actor FK만 해제한다.
-    from app.modules.delivery.service import withdraw_recipient
+    from app.modules.delivery import withdraw_recipient
 
     withdraw_recipient(u, actor)
-    from app.modules.workflow.jobs import remove_membership_identity
+    from app.modules.workflow import remove_membership_identity
 
     remove_membership_identity(u, actor)

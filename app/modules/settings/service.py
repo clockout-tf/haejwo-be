@@ -4,9 +4,20 @@ from datetime import datetime, timezone
 from typing import TYPE_CHECKING
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from app.core.contracts import dto, page
+from app.core.contracts import dto, page, validate_recipients
 from app.core.exceptions import AppError, require
-from app.modules.auth.service import admin, integration
+from app.modules.auth import (
+    active_member_user_ids,
+    active_user_by_id,
+    admin,
+    integration,
+    owned_integration,
+)
+from app.modules.settings.template_assets import (
+    has_personal_template_originals,
+    template_by_id,
+)
+from app.modules.settings.template_definition import PRIVATE_TEMPLATE_KEYS
 from app.platform.database.store import UnitOfWork
 
 if TYPE_CHECKING:
@@ -42,14 +53,41 @@ def record_schedule_version(
         )
 
 
-def remember_deletion_scope(u: UnitOfWork, actor: str, scope: str) -> None:
-    row = u.one("user_settings", user_id=actor)
+def _change_settings(
+    u: UnitOfWork, actor: str, current: dict, **values: object
+) -> None:
     u.change(
         "user_settings",
         {"user_id": actor},
-        deletion_default=scope,
-        settings_version=row["settings_version"] + 1,
+        settings_version=current["settings_version"] + 1,
+        **values,
     )
+
+
+def remember_deletion_scope(u: UnitOfWork, actor: str, scope: str) -> None:
+    row = u.one("user_settings", user_id=actor)
+    _change_settings(u, actor, row, deletion_default=scope)
+
+
+def schedule_defaults_for_version(
+    u: UnitOfWork, user_id: str, schedule_id: str, version: int
+) -> dict | None:
+    """예약 버전에 저장된 당시 입력 설정을 반환한다."""
+    histories = u.rows(
+        "settings_change_records",
+        user_id=user_id,
+        affected_id=schedule_id,
+        kind="schedule_version",
+    )
+    match = next(
+        (
+            row
+            for row in histories
+            if row["change_summary"].get("schedule_version") == version
+        ),
+        None,
+    )
+    return match["change_summary"]["config"]["defaults"] if match else None
 
 
 def disable_integration_channels(u: UnitOfWork, integration_id: str) -> None:
@@ -60,6 +98,75 @@ def disable_integration_channels(u: UnitOfWork, integration_id: str) -> None:
 def disconnect_source(u: UnitOfWork, source_id: str, actor: str) -> None:
     u.owner("sources", source_id, actor, "user_id")
     u.change("sources", {"id": source_id}, status="disconnected")
+
+
+def owned_source(u: UnitOfWork, actor: str, source_id: str) -> dict:
+    """사용자가 소유한 자료 출처를 반환한다."""
+    return u.owner("sources", source_id, actor, "user_id")
+
+
+def source_for_user(u: UnitOfWork, actor: str, source_id: str) -> dict | None:
+    """사용자 소유 자료 출처를 선택적으로 조회한다."""
+    return u.one("sources", id=source_id, user_id=actor)
+
+
+def is_pc_source(u: UnitOfWork, source_id: str) -> bool:
+    """대조 명령의 분기에 필요한 PC 출처 여부를 반환한다."""
+    return u.one("sources", id=source_id, kind="pc") is not None
+
+
+def device_for_user(u: UnitOfWork, actor: str, device_id: str) -> dict | None:
+    """사용자 소유 PC 기기를 선택적으로 조회한다."""
+    return u.one("devices", id=device_id, user_id=actor)
+
+
+def user_source_ids(
+    u: UnitOfWork, actor: str, integration_id: str | None = None
+) -> list[str]:
+    """사용자 자료 출처 ID를 반환하며 연동 기준으로 좁힐 수 있다."""
+    filters = {"user_id": actor}
+    if integration_id:
+        filters["integration_id"] = integration_id
+    return [row["id"] for row in u.rows("sources", **filters)]
+
+
+def sources_for_user(
+    u: UnitOfWork,
+    actor: str,
+    *,
+    integration_id: str | None = None,
+    status: str | None = None,
+) -> list[dict]:
+    """사용자 소유 출처 목록을 연동·상태 조건으로 조회한다."""
+    filters = {"user_id": actor}
+    if integration_id is not None:
+        filters["integration_id"] = integration_id
+    if status is not None:
+        filters["status"] = status
+    return u.rows("sources", **filters)
+
+
+def absences_for_user(u: UnitOfWork, user_id: str) -> list[dict]:
+    return u.rows("absence_periods", user_id=user_id)
+
+
+def exclusion_changes_for_user(u: UnitOfWork, user_id: str) -> list[dict]:
+    return u.rows("settings_change_records", user_id=user_id, kind="alert_exclusion")
+
+
+def enabled_channel_destinations(u: UnitOfWork, user_id: str) -> list[dict]:
+    return u.rows("channel_destinations", user_id=user_id, enabled=True)
+
+
+def enabled_channel_destination(
+    u: UnitOfWork, user_id: str, destination_id: str
+) -> dict | None:
+    return u.one(
+        "channel_destinations",
+        id=destination_id,
+        user_id=user_id,
+        enabled=True,
+    )
 
 
 def expire_absences(u: UnitOfWork) -> None:
@@ -101,6 +208,49 @@ def time_value(s: str) -> datetime:
     return datetime.fromisoformat(s.replace("Z", "+00:00"))
 
 
+def template_if_enabled(u: UnitOfWork, template_id: str, owner_id: str) -> dict | None:
+    """사용자가 선택할 수 있는 활성 공용 또는 본인 양식을 반환한다."""
+    template = u.one("report_templates", id=template_id, enabled=True)
+    if (
+        template
+        and template["owner_id"] in {None, owner_id}
+        and (
+            template["owner_id"] is None or has_personal_template_originals(u, template)
+        )
+    ):
+        return template
+    return None
+
+
+def public_template_schema(schema: dict) -> dict:
+    """Exclude the private rendering definition from public data and generation."""
+    return {
+        key: value for key, value in schema.items() if key not in PRIVATE_TEMPLATE_KEYS
+    }
+
+
+def _template_response(row: dict) -> dict:
+    public_schema = public_template_schema(row["schema"])
+    return dto(
+        "Template",
+        row,
+        schema=public_schema,
+        title=public_schema.get("title", row["template_key"]),
+    )
+
+
+def enabled_templates(u: UnitOfWork, owner_id: str) -> list[dict]:
+    rows = [
+        *u.rows("report_templates", enabled=True, owner_id=None),
+        *u.rows("report_templates", enabled=True, owner_id=owner_id),
+    ]
+    return [
+        _template_response(row)
+        for row in rows
+        if row["owner_id"] is None or has_personal_template_originals(u, row)
+    ]
+
+
 def get_settings(
     u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime
 ) -> dict:
@@ -118,12 +268,17 @@ def update_settings(
     values = {k: v for k, v in b.items() if k != "expected_settings_version"}
     if "timezone" in values:
         tz(values["timezone"])
-    u.change(
-        "user_settings",
-        {"user_id": a},
-        settings_version=old["settings_version"] + 1,
-        **values,
-    )
+    if defaults := values.get("defaults"):
+        validate_recipients(
+            defaults.get("recipients", []), app.config.max_report_recipients
+        )
+        template_id = defaults.get("template_id")
+        require(
+            not template_id or template_if_enabled(u, template_id, a) is not None,
+            "RESOURCE_NOT_FOUND",
+            404,
+        )
+    _change_settings(u, a, old, **values)
     return get_settings(u, a, b, p, q, app)
 
 
@@ -136,6 +291,37 @@ def list_absences(
     u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime
 ) -> dict:
     return page([dto("Absence", r) for r in u.rows("absence_periods", user_id=a)], q)
+
+
+def admin_list_team_members(
+    u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime
+) -> dict:
+    admin(u, a, p["org_id"])
+    members = []
+    for user_id in sorted(active_member_user_ids(u, p["org_id"])):
+        user = active_user_by_id(u, user_id)
+        if user is None:
+            continue
+        preferences = u.one("user_settings", user_id=user_id)
+        members.append(
+            {
+                "user_id": user_id,
+                "display_name": user["display_name"],
+                "all_alerts_excluded": bool(
+                    preferences and preferences["all_alerts_excluded"]
+                ),
+            }
+        )
+    return page(members, q, key="user_id")
+
+
+def admin_list_team_absences(
+    u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime
+) -> dict:
+    user_id = p["user_id"]
+    admin(u, a, p["org_id"], user_id)
+    require(active_user_by_id(u, user_id) is not None, "RESOURCE_NOT_FOUND", 404)
+    return page([dto("Absence", row) for row in absences_for_user(u, user_id)], q)
 
 
 def absence_values(b: dict, previous_type: str = "unspecified") -> dict:
@@ -206,86 +392,23 @@ def delete_absence(
     return {}
 
 
-def register_template(
-    u: UnitOfWork, template_key: str, version: int, schema: dict
-) -> dict:
-    """Register an operator-approved definition, without modifying prior versions."""
-    import re
-
-    from app.platform.storage.files import lock_object
-
-    def text(value, maximum):
-        return isinstance(value, str) and bool(value.strip()) and len(value) <= maximum
-
-    require(
-        isinstance(template_key, str)
-        and bool(re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,63}", template_key))
-        and type(version) is int
-        and 1 <= version <= 2147483647,
-        "VALIDATION_ERROR",
-        422,
-    )
-    require(
-        isinstance(schema, dict)
-        and set(schema) == {"title", "sections"}
-        and text(schema["title"], 200)
-        and isinstance(schema["sections"], list)
-        and 1 <= len(schema["sections"]) <= 100,
-        "VALIDATION_ERROR",
-        422,
-    )
-    section_ids = []
-    for section in schema["sections"]:
-        if isinstance(section, str):
-            identifier = section
-        else:
-            require(
-                isinstance(section, dict)
-                and set(section) == {"id", "title"}
-                and text(section["title"], 200),
-                "VALIDATION_ERROR",
-                422,
-            )
-            identifier = section["id"]
-        require(
-            text(identifier, 128) and identifier not in section_ids,
-            "VALIDATION_ERROR",
-            422,
-        )
-        section_ids.append(identifier)
-    lock_object(u, "template:" + template_key)
-    versions = u.rows("report_templates", template_key=template_key, lock=True)
-    existing = next((row for row in versions if row["version"] == version), None)
-    if existing:
-        require(existing["schema"] == schema, "IDEMPOTENCY_CONFLICT", 409)
-        return dto("Template", existing, title=schema["title"])
-    require(
-        not versions or version > max(row["version"] for row in versions),
-        "INVALID_STATE",
-        409,
-    )
-    row = u.add(
-        "report_templates",
-        template_key=template_key,
-        version=version,
-        schema=schema,
-        enabled=True,
-    )
-    return dto("Template", row, title=schema["title"])
-
-
 def get_template(
     u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime
 ) -> dict:
-    row = u.get("report_templates", p["template_id"])
+    row = template_by_id(u, p["template_id"], a)
     require(row["enabled"], "RESOURCE_NOT_FOUND", 404)
-    return dto("Template", row, title=row["schema"].get("title", row["template_key"]))
+    return _template_response(row)
 
 
 def list_sources(
     u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime
 ) -> dict:
-    return page([dto("Source", r) for r in u.rows("sources", user_id=a)], q)
+    visible_sources = [
+        dto("Source", source)
+        for source in sources_for_user(u, a)
+        if source["kind"] != "drive" or source["status"] != "disconnected"
+    ]
+    return page(visible_sources, q)
 
 
 def source_integration(u: UnitOfWork, actor: str, body: dict) -> dict:
@@ -359,13 +482,10 @@ def admin_exclude(
 ) -> dict:
     admin(u, a, p["org_id"], b["user_id"])
     target = b["user_id"]
-    row = settings(u, target)
-    u.change(
-        "user_settings",
-        {"user_id": target},
-        all_alerts_excluded=b["excluded"],
-        settings_version=row["settings_version"] + 1,
-    )
+    settings(u, target)
+    row = u.one("user_settings", user_id=target, lock=True)
+    previously_excluded = row["all_alerts_excluded"]
+    _change_settings(u, target, row, all_alerts_excluded=b["excluded"])
     u.add(
         "settings_change_records",
         user_id=target,
@@ -375,7 +495,7 @@ def admin_exclude(
         reason=b["reason"],
     )
     u.bump(target)
-    return {}
+    return {"_alert_exclusion_released": previously_excluded and not b["excluded"]}
 
 
 OPERATIONS = {
@@ -383,6 +503,8 @@ OPERATIONS = {
     "updateSettings": update_settings,
     "saveGuideProgress": save_guide,
     "listAbsences": list_absences,
+    "adminListTeamMembers": admin_list_team_members,
+    "adminListTeamAbsences": admin_list_team_absences,
     "getTemplate": get_template,
     "listSources": list_sources,
     "registerSource": register_source,
@@ -416,7 +538,7 @@ def verify_connection(
     """Provider exchange and credential protection; no business DB transaction."""
     import json
 
-    from app.modules.auth.oauth import redis_client
+    from app.modules.auth import oauth_redis_client as redis_client
 
     provider = body["provider"]
     credential = body.get("credential")
@@ -510,7 +632,7 @@ def finish_connection(
     require(verified is not None, "INVALID_STATE", 409)
     if "status" in verified:
         return verified
-    from app.modules.auth.service import save_channel_integration
+    from app.modules.auth import save_channel_integration
 
     id = save_channel_integration(
         u, a, b["provider"], verified["account"], verified["protected"]
@@ -519,7 +641,7 @@ def finish_connection(
 
 
 def channel_integration(u: UnitOfWork, actor: str, body: dict) -> dict:
-    row = u.owner("integrations", body["integration_id"], actor, "user_id")
+    row = owned_integration(u, actor, body["integration_id"])
     require(
         row["provider"] == body["provider"] and row["status"] == "active",
         "SOURCE_ACCESS_FAILED",
@@ -539,7 +661,7 @@ def connect_channel(
     verified: dict | None = None,
 ) -> dict:
     it = channel_integration(u, a, b)
-    from app.modules.auth.credentials import same_credential
+    from app.modules.auth import same_credential
 
     require(verified and same_credential(it, verified), "SOURCE_ACCESS_FAILED", 422)
     row = u.one(

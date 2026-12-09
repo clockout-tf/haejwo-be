@@ -1,18 +1,16 @@
 """Run termination, retry and scheduling compose owner transitions."""
 
 from app.bootstrap import Runtime
+from app.core.contracts import page
 from app.core.exceptions import AppError, require
-from app.modules.document import service as document
-from app.modules.reminder import service as reminder
-from app.modules.report import service as report
-from app.modules.review import service as review
-from app.modules.workflow import service as workflow
+from app.modules import delivery, document, reminder, report, review, settings, workflow
+from app.modules.document import reauthorized
 from app.platform.database.store import UnitOfWork
-from app.use_cases.input_flow import try_generation
+from app.use_cases.input_flow import run_dto, try_generation
 
 
 def end_run(u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime) -> dict:
-    result = workflow.end_run(u, a, b, p, q, app)
+    ended = workflow.end_run(u, a, b, p, q, app)
     run_id = p["run_id"]
     for revision_id in report.run_revision_ids(u, run_id):
         for review_id in review.close_pending_reviews(
@@ -21,18 +19,156 @@ def end_run(u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime) -> d
             reminder.close_request(u, "review", review_id)
     report.cancel_run_edits(u, run_id)
     reminder.close_request(u, "input_recovery", run_id)
-    return result
+    return run_dto(u, ended)
+
+
+def start_workflow(
+    u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime
+) -> dict:
+    created = workflow.start(u, a, b, p, q, app)
+    w, run = created["workflow"], created["run"]
+    return {
+        "workflow": workflow.workflow_dto(u, w),
+        "run": run_dto(u, run),
+    }
+
+
+def get_workflow(
+    u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime
+) -> dict:
+    row = authorized_read(u, p["workflow_id"], a)
+    latest = report.report_for_workflow(u, row["id"])
+    return workflow.workflow_dto(
+        u, row, latest_report_id=latest["id"] if latest else None
+    )
+
+
+def list_workflows(
+    u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime
+) -> dict:
+    rows = workflow.workflows_for_owner(u, a)
+    rows.extend(
+        workflow.workflow_by_id(u, assignment["workflow_id"])
+        for assignment in review.assignments_for_reviewer(u, a)
+    )
+    return page(
+        [
+            workflow.workflow_dto(
+                u,
+                row,
+                latest_report_id=(report.report_for_workflow(u, row["id"]) or {}).get(
+                    "id"
+                ),
+            )
+            for row in rows
+        ],
+        q,
+    )
+
+
+def authorized_read(u: UnitOfWork, workflow_id: str, actor: str) -> dict:
+    row = workflow.workflow_by_id(u, workflow_id)
+    reviewer_assigned = row["owner_id"] != actor and review.can_review_workflow(
+        u, workflow_id, actor
+    )
+    return workflow.access(u, workflow_id, actor, reviewer_assigned=reviewer_assigned)
+
+
+def get_run(u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime) -> dict:
+    run = workflow.run_by_id(u, p["run_id"])
+    owner = authorized_read(u, run["workflow_id"], a)["owner_id"]
+    return run_dto(
+        u,
+        workflow.run_access(
+            u,
+            p["run_id"],
+            a,
+            reviewer_assigned=owner != a,
+        ),
+    )
+
+
+def list_runs(u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime) -> dict:
+    authorized_read(u, p["workflow_id"], a)
+    return page(
+        [run_dto(u, row) for row in workflow.runs_for_workflow(u, p["workflow_id"])],
+        q,
+    )
+
+
+def list_jobs(u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime) -> dict:
+    run = workflow.run_by_id(u, p["run_id"])
+    reviewer_assigned = run["owner_id"] != a and review.can_review_workflow(
+        u, run["workflow_id"], a
+    )
+    return workflow.list_jobs(u, a, b, p, q, app, reviewer_assigned=reviewer_assigned)
+
+
+def _legacy_storage_preflight(u: UnitOfWork, job: dict) -> bool:
+    task = (
+        delivery.storage_task_if_exists(u, job["target_id"])
+        if job["kind"] == "store_backup" and job["status"] == "failed"
+        else None
+    )
+    return bool(
+        task
+        and task["status"] == "failed"
+        and task["error_code"] == "INTEGRATION_UNAVAILABLE"
+        and not delivery.storage_items_for_task(u, task["id"], live=False)
+    )
+
+
+def get_job(u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime) -> dict:
+    job = workflow.owned_job(u, p["job_id"], a)
+    return workflow.get_job(
+        u,
+        a,
+        b,
+        p,
+        q,
+        app,
+        legacy_storage_preflight=_legacy_storage_preflight(u, job),
+    )
 
 
 def retry_job(u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime) -> dict:
-    result, input_id = workflow.retry_job(u, a, b, p, q, app)
+    job = workflow.owned_job(u, p["job_id"], a, lock=True)
+    legacy_storage_preflight = _legacy_storage_preflight(u, job)
+    recording_inputs = (
+        [
+            item
+            for item in document.inputs_for_run(u, job["run_id"])
+            if item["recording_id"] == job["target_id"]
+        ]
+        if job["kind"] == "transcribe" and job["run_id"]
+        else []
+    )
+    require(
+        not any(item["status"] == "excluded" for item in recording_inputs),
+        "JOB_NOT_RETRYABLE",
+    )
+    recording_input_ids = [
+        item["id"] for item in recording_inputs if item["status"] == "failed"
+    ]
+    result, input_id = workflow.retry_job(
+        u,
+        a,
+        b,
+        p,
+        q,
+        app,
+        scope_reauthorized=reauthorized(u, job),
+        legacy_storage_preflight=legacy_storage_preflight,
+    )
     if input_id:
         document.retry_failed_input(u, input_id)
+    for recording_input_id in recording_input_ids:
+        document.retry_failed_input(u, recording_input_id)
     return result
 
 
 def activate_waiting_edit(u: UnitOfWork, run: dict) -> bool:
-    edit_id = workflow.activate_waiting_edit(u, run)
+    edit_id = workflow.activate_waiting_edit(u, run, report.waiting_edit_for_run)
     if edit_id:
         report.activate_waiting_session(u, edit_id)
         return True
@@ -53,16 +189,16 @@ def schedule_tick(u: UnitOfWork, app: Runtime) -> None:
 def reconcile_unknown(
     u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime
 ) -> dict:
-    j = u.owner("jobs", p["job_id"], a, lock=True)
+    j = workflow.owned_job(u, p["job_id"], a, lock=True)
     require(j["status"] == "unknown", "INVALID_STATE")
     if j["kind"] == "store_backup" and b["resolution"] == "request_reconciliation":
-        task = u.get("storage_tasks", j["target_id"])
-        source = u.owner("sources", task["source_id"], a, "user_id")
+        task = delivery.storage_task_by_id(u, j["target_id"])
+        source = settings.owned_source(u, a, task["source_id"])
         if source["kind"] == "pc":
-            from app.modules.delivery.storage_jobs import queue_pc_reconciliation
+            from app.modules.delivery import queue_pc_reconciliation
 
             queue_pc_reconciliation(u, j)
-            return workflow.job_dto(u.get("jobs", j["id"]))
+            return workflow.job_dto(workflow.job_by_id(u, j["id"]))
     # 사용자 선언으로 접수/미접수를 확정할 수 없다. 테스트 제공자는 로컬 파일의 존재로만 접수를 확인한다.
     if (
         app.config.use_test_adapters
@@ -72,7 +208,7 @@ def reconcile_unknown(
         from app.use_cases.delivery_flow import finalize_send
 
         path = app.adapters.root / f"{j['target_id']}.eml"
-        attempt = u.one("job_attempts", job_id=j["id"], lease_epoch=j["lease_epoch"])
+        attempt = workflow.job_attempt_for_lease(u, j["id"], j["lease_epoch"])
         if (
             path.is_file()
             and attempt
@@ -86,10 +222,10 @@ def reconcile_unknown(
                 attempt["recipient_membership_snapshot"],
             )
             workflow.complete_local_reconciliation(u, j)
-            return workflow.job_dto(u.get("jobs", j["id"]))
+            return workflow.job_dto(workflow.job_by_id(u, j["id"]))
     # 사용자 진술은 성공 증거가 아니다. Worker가 기존 접수 ID/해시만 대조한다.
     if b["resolution"] == "request_reconciliation":
-        from app.modules.workflow.jobs import RECONCILE_DELAYS as DELAYS
+        from app.modules.workflow import RECONCILE_DELAYS as DELAYS
         from app.workers.reconciliation import prepare
 
         require(
@@ -99,10 +235,10 @@ def reconcile_unknown(
             "대조 횟수 상한에 도달했습니다.",
         )
         if prepare(u, j, app) is not None:
-            from app.modules.workflow.jobs import schedule_reconciliation
+            from app.modules.workflow import schedule_reconciliation
 
             schedule_reconciliation(u, j["id"], u.timestamp)
-            return workflow.job_dto(u.get("jobs", j["id"]))
+            return workflow.job_dto(workflow.job_by_id(u, j["id"]))
     raise AppError(
         "RESULT_UNKNOWN",
         409,
@@ -111,6 +247,13 @@ def reconcile_unknown(
 
 
 OPERATIONS = {
+    "getJob": get_job,
+    "startWorkflow": start_workflow,
+    "getWorkflow": get_workflow,
+    "listWorkflows": list_workflows,
+    "getRun": get_run,
+    "listRuns": list_runs,
+    "listRunJobs": list_jobs,
     "endRun": end_run,
     "retryJob": retry_job,
     "reconcileUnknown": reconcile_unknown,

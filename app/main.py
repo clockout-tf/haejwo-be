@@ -1,76 +1,108 @@
-import asyncio
 import hmac
-import json
 import logging
 import re
 import secrets
 from contextlib import asynccontextmanager
+from datetime import datetime, timezone
 from typing import Any
 from uuid import UUID
 
 from fastapi import FastAPI, Request
 from fastapi.encoders import jsonable_encoder
-from fastapi.responses import JSONResponse, Response, StreamingResponse
+from fastapi.exception_handlers import http_exception_handler
+from fastapi.responses import JSONResponse, RedirectResponse, Response
+from redis.exceptions import RedisError
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from starlette.concurrency import run_in_threadpool
-from starlette.formparsers import MultiPartException, MultiPartParser
+from starlette.exceptions import HTTPException as StarletteHTTPException
+from starlette.routing import Match
 
-from app.bootstrap import COMMAND_KEY, Runtime
+from app.api import dashboard as dashboard_api
+from app.api.authentication import (
+    authenticate_request,
+    counts_as_activity,
+    require_mutation_csrf,
+)
+from app.api.events import stream_events
+from app.api.operations_audit import audit_backup_failure, audit_ops_failure
+from app.api.request_body import read_request_body
+from app.api.testing import create_test_router
+from app.bootstrap import COMMAND_KEY, ApiRuntime, Runtime
 from app.core.config import Config
-from app.core.contracts import CONTRACT, digest, dto, resolve, validate
+from app.core.contracts import CONTRACT, digest, resolve, validate
 from app.core.exceptions import AppError, require
-from app.modules.auth import oauth
-from app.modules.auth import service as auth
-from app.modules.auth.service import (
-    authenticate,
+from app.core.surface import ApiSurface
+from app.modules import (
+    auth,
+    delivery,
+    document,
+    evidence,
+    lifecycle,
+    reminder,
+    report,
+    review,
+    service_ops,
+    settings,
+    support,
+    transcription,
+    workflow,
+)
+from app.modules.auth import (
     csrf,
-    issue_session,
+    oauth,
     revoke_session,
     touch_session,
 )
-from app.modules.auth.service import token_digest as token_digest
-from app.modules.delivery import service as delivery
-from app.modules.document import service as document
-from app.modules.evidence import service as evidence
 from app.modules.lifecycle import deletion
-from app.modules.lifecycle import service as lifecycle
-from app.modules.reminder import service as reminder
-from app.modules.report import service as report
-from app.modules.review import service as review
-from app.modules.settings import service as settings
-from app.modules.transcription import service as transcription
 from app.modules.workflow import pc
-from app.modules.workflow import service as workflow
-from app.platform.database.commands import record_command, remove_expired_command
-from app.platform.database.store import UnitOfWork, now, run_db_transaction
+from app.platform.database.commands import (
+    find_command,
+    record_command,
+    remove_expired_command,
+)
+from app.platform.database.store import UnitOfWork, run_uow_transaction
 from app.platform.database.store import uid as uid
+from app.platform.lookup_admission import LookupAdmission
 from app.platform.observability import AccessTelemetry, request_id
 from app.platform.storage.files import (
     fetch_refs,
     file_access,
-    prepare_object,
-    read_snapshot,
     ref_snapshot,
     sha,
-    validate_stage,
 )
 from app.use_cases import (
+    auth_flow,
     delivery_flow,
+    document_flow,
     input_flow,
     pc_flow,
+    reminder_flow,
+    report_flow,
+    request_flow,
     review_flow,
+    service_ops_flow,
     settings_flow,
+    support_flow,
+    transcription_flow,
     workflow_flow,
 )
 
 MODULES = [
+    dashboard_api,
+    auth_flow,
     pc_flow,
+    document_flow,
     input_flow,
     workflow_flow,
+    report_flow,
+    reminder_flow,
     delivery_flow,
     settings_flow,
     review_flow,
+    support_flow,
+    service_ops_flow,
+    transcription_flow,
     pc,
     deletion,
     auth,
@@ -85,29 +117,29 @@ MODULES = [
     evidence,
     reminder,
     lifecycle,
+    support,
+    service_ops,
 ]
 OPERATIONS = {
     key: value for module in MODULES for key, value in module.OPERATIONS.items()
 }
-PUBLIC = {"startGoogleLogin", "completeGoogleLogin", "getHealth"}
-NO_KEY = PUBLIC | {"logout", "heartbeatDevice", "heartbeatEdit"}
-MAX_JSON_BYTES = 2_000_000
-MAX_MULTIPART_BYTES = 51_000_000
-
-
-class MultipartLimit(MultiPartException):
-    pass
-
-
-async def bounded_stream(request: Request, limit: int, *, multipart: bool = False):
-    size = 0
-    async for chunk in request.stream():
-        size += len(chunk)
-        if size > limit:
-            if multipart:
-                raise MultipartLimit("request too large")
-            raise AppError("FILE_SIZE_LIMIT", 413)
-        yield chunk
+PUBLIC = {
+    "startGoogleLogin",
+    "completeGoogleLogin",
+    "startOpsGoogleLogin",
+    "completeOpsGoogleLogin",
+    "getHealth",
+}
+NO_KEY = PUBLIC | {
+    "logout",
+    "logoutOps",
+    "heartbeatDevice",
+    "heartbeatEdit",
+    "exportTeamBackup",
+    "lookupOpsUser",
+    "adminLookupMember",
+}
+LOOKUP_OPERATIONS = {"adminLookupMember", "lookupReviewer"}
 
 
 def command_digest(body: Any, path: dict[str, Any], query: dict[str, Any]) -> str:
@@ -123,85 +155,15 @@ def command_digest(body: Any, path: dict[str, Any], query: dict[str, Any]) -> st
         if isinstance(body, dict)
         else canonical(body)
     )
-    return digest({"body": normalized, "path": path, "query": query})
-
-
-def counts_as_activity(
-    u: UnitOfWork, op: str, body: dict[str, Any], path: dict[str, Any]
-) -> bool:
-    """자동 PC 수집·heartbeat는 사용자의 직접 활동이 아니다."""
-    if op in {
-        "heartbeatDevice",
-        "heartbeatEdit",
-        "claimPcCommand",
-        "submitPcResult",
-        "logout",
-    }:
-        return False
-    if op == "reserveUpload":
-        return body["purpose"] != "pc_result"
-    if op in {"uploadContent", "releaseUpload"}:
-        reservation = u.one("upload_reservations", id=path["upload_id"], live=False)
-        return bool(reservation and reservation["purpose"] != "pc_result")
-    return True
-
-
-def authenticate_request(
-    u: UnitOfWork, cookie: str | None, expected_user: str | None
-) -> dict[str, Any]:
-    user = authenticate(u, cookie)
-    require(
-        expected_user is None or expected_user == user["id"],
-        "SESSION_EXPIRED",
-        401,
-        "다른 계정으로 전환되었습니다. 다시 로그인하세요.",
+    return digest(
+        {
+            "body": normalized,
+            "path": path,
+            "query": {
+                key: value for key, value in query.items() if not key.startswith("_")
+            },
+        }
     )
-    return user
-
-
-def dashboard(
-    u: UnitOfWork,
-    a: str,
-    b: dict[str, Any],
-    p: dict[str, Any],
-    q: dict[str, Any],
-    app: Runtime,
-) -> dict[str, Any]:
-    slot = u.one("active_slots", owner_id=a)
-    return {
-        "active_run": workflow.run_dto(u, run)
-        if (run := u.one("workflow_runs", id=slot["run_id"]) if slot else None)
-        else None,
-        "checklist": [
-            reminder.request_dto(u, r)
-            for r in u.rows("requests", target_user_id=a, status="open")
-        ],
-        "review_pending": review.list_reviews(u, a, b, p, {}, app)["items"],
-        "defaults": settings.settings(u, a)["defaults"],
-        "templates": [
-            dto("Template", r, title=r["schema"].get("title", r["template_key"]))
-            for r in u.rows("report_templates", enabled=True)
-        ],
-    }
-
-
-def sync(
-    u: UnitOfWork,
-    a: str,
-    b: dict[str, Any],
-    p: dict[str, Any],
-    q: dict[str, Any],
-    app: Runtime,
-) -> dict[str, Any]:
-    d = dashboard(u, a, b, p, q, app)
-    return {
-        "state_version": u.get("users", a)["state_version"],
-        "server_time": u.timestamp,
-        "active_run": d["active_run"],
-        "requests": d["checklist"],
-        "review_pending": d["review_pending"],
-        "pending_pc_commands": pc.pending_commands(u, a),
-    }
 
 
 def health(
@@ -216,7 +178,7 @@ def health(
     return {"status": "ok"}
 
 
-OPERATIONS.update({"getDashboard": dashboard, "getSync": sync, "getHealth": health})
+OPERATIONS.update({"getHealth": health})
 
 
 def create_app(config: Config | None = None) -> FastAPI:
@@ -225,7 +187,11 @@ def create_app(config: Config | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app):
         if not hasattr(app.state, "runtime"):
-            app.state.runtime = Runtime(config)
+            app.state.runtime = (
+                ApiRuntime(config)
+                if config.api_surface is ApiSurface.OPERATOR
+                else Runtime(config)
+            )
         yield
         app.state.runtime.telemetry.shutdown()
         app.state.runtime.engine.dispose()
@@ -234,23 +200,87 @@ def create_app(config: Config | None = None) -> FastAPI:
         title="해줘 backend",
         version="0.1.0",
         lifespan=lifespan,
-        docs_url="/docs",
-        openapi_url="/openapi.json",
+        docs_url=None,
+        redoc_url=None,
+        openapi_url=None,
     )
 
     def runtime():
         return app.state.runtime
 
+    def audit_engine():
+        return runtime().engine
+
     app.add_middleware(AccessTelemetry, runtime=runtime)
 
     @app.exception_handler(AppError)
     async def app_error(request, exc):
+        try:
+            await run_in_threadpool(
+                audit_backup_failure, audit_engine, request, exc.status
+            )
+            await run_in_threadpool(
+                audit_ops_failure, audit_engine, request, exc.status
+            )
+        except Exception:
+            exc = AppError("INTERNAL_ERROR", 500, owner="backend")
         request.scope["haejwo_error_code"] = exc.info["code"]
+        headers = {"Cache-Control": "no-store"}
+        if config.api_surface is ApiSurface.OPERATOR and request.scope.get(
+            "haejwo_operation"
+        ) in {"completeGoogleLogin", "completeOpsGoogleLogin"}:
+            reason = {"ACCESS_DENIED": "denied", "OAUTH_STATE_INVALID": "expired"}.get(
+                exc.info["code"], "unavailable"
+            )
+            return RedirectResponse(f"/?login={reason}", 303, headers=headers)
+        if (
+            config.api_surface is ApiSurface.OPERATOR
+            and request.scope.get("haejwo_operation") == "completeGoogleLogin"
+        ):
+            reason = {"ACCESS_DENIED": "denied", "OAUTH_STATE_INVALID": "expired"}.get(
+                exc.info["code"], "unavailable"
+            )
+            return RedirectResponse(f"/?login={reason}", 303, headers=headers)
+        if (
+            exc.status == 429
+            and exc.info["code"] in {"REQUEST_RATE_LIMIT", "SSE_CONNECTION_LIMIT"}
+            and isinstance(exc.retry_after_seconds, int)
+            and not isinstance(exc.retry_after_seconds, bool)
+        ):
+            headers["Retry-After"] = str(exc.retry_after_seconds)
         return JSONResponse(
             {"error": exc.info},
             status_code=exc.status,
-            headers={"Cache-Control": "no-store"},
+            headers=headers,
         )
+
+    @app.exception_handler(StarletteHTTPException)
+    async def http_error(request, exc):
+        if exc.status_code == 404 and request.url.path.startswith("/api/v1/"):
+            return await app_error(
+                request, AppError("RESOURCE_NOT_FOUND", 404, "대상을 찾을 수 없습니다.")
+            )
+        if exc.status_code == 405 and request.url.path.startswith("/api/v1/"):
+            allowed = set()
+            for route in app.routes:
+                match, _ = route.matches(request.scope)
+                if match is Match.PARTIAL:
+                    allowed.update(getattr(route, "methods", None) or ())
+            response = await app_error(
+                request,
+                AppError(
+                    "METHOD_NOT_ALLOWED",
+                    405,
+                    "허용된 HTTP 메서드를 확인하세요.",
+                    owner="undetermined",
+                ),
+            )
+            if response.status_code == 405:
+                response.headers["Allow"] = ", ".join(sorted(allowed)) or (
+                    exc.headers or {}
+                ).get("Allow", "")
+            return response
+        return await http_exception_handler(request, exc)
 
     @app.exception_handler(Exception)
     async def generic_error(request, exc):
@@ -258,44 +288,65 @@ def create_app(config: Config | None = None) -> FastAPI:
             "request failed exception=%s", type(exc).__name__
         )
         e = AppError("INTERNAL_ERROR", 500, owner="backend")
+        try:
+            await run_in_threadpool(audit_backup_failure, audit_engine, request, 500)
+            await run_in_threadpool(audit_ops_failure, audit_engine, request, 500)
+        except Exception:
+            logging.getLogger("haejwo").error("team backup audit failed")
         return JSONResponse(
             {"error": e.info}, status_code=500, headers={"Cache-Control": "no-store"}
         )
 
     def dispatch(request, op, body, path, query, status, success_schema):
         rt = runtime()
-        cookie = request.cookies.get("haejwo_session")
+        cookie = config.api_surface.session_token(
+            request.cookies,
+            test_mode=config.app_env == "test",
+            secure=config.cookie_secure,
+        )
         expected_user = request.headers.get("X-Haejwo-User")
         method = request.method
         is_mutation = method not in {"GET", "HEAD"}
         _actor = None
-        req_id = request_id()
+        req_id = request.scope.get("haejwo_request_id") or request_id()
         key = request.headers.get("Idempotency-Key", "")
         binding_name = (
             "haejwo_test_oauth"
             if rt.config.app_env == "test"
-            else "__Host-haejwo_oauth"
+            else ("__Host-haejwo_oauth" if rt.config.cookie_secure else "haejwo_oauth")
         )
+        if config.api_surface is ApiSurface.OPERATOR:
+            binding_name += "_operator"
         binding = request.cookies.get(binding_name, "")
-        if op == "startGoogleLogin" and not re.fullmatch(
+        if op in {"startGoogleLogin", "startOpsGoogleLogin"} and not re.fullmatch(
             r"[A-Za-z0-9_-]{32,128}", binding
         ):
             binding = secrets.token_urlsafe(32)
         try:
-            if op == "completeGoogleLogin":
-                return oauth.callback(
+            if op in {"completeGoogleLogin", "completeOpsGoogleLogin"}:
+                return auth_flow.complete_google_login(
                     rt,
                     query,
                     cookie,
-                    settings.initialize,
                     request.cookies.get(binding_name),
                 )
-            verified_backup = None
-            verified_settings = None
-            prepared_upload = None
-            verified_review = None
-            prepared_pc = None
-            verified_document = None
+            prepared_request = request_flow.RequestPreparation()
+            physical_usage = None
+            if (
+                op == "getOpsUsage"
+                and query.get("scope") == "service"
+                and not query.get("user_id")
+                and not query.get("org_id")
+                and rt.physical_storage
+            ):
+                with rt.engine.begin() as conn:
+                    u = UnitOfWork(conn)
+                    owner = authenticate_request(u, cookie, expected_user)["id"]
+                    request.scope["haejwo_actor_id"] = owner
+                    auth.require_service_admin(u, owner, lock=False)
+                physical_bytes = rt.physical_storage.physical_usage()
+                if physical_bytes is not None:
+                    physical_usage = (physical_bytes, datetime.now(timezone.utc))
             if op == "downloadFile":
                 with rt.engine.begin() as conn:
                     u = UnitOfWork(conn)
@@ -303,101 +354,46 @@ def create_app(config: Config | None = None) -> FastAPI:
                     snapshot = ref_snapshot(
                         u, file_access(u, owner, path["file_ref_id"])
                     )
-                verified_document = fetch_refs(rt.storage, [snapshot])
-            if (
-                op
-                in {
-                    "importBackup",
-                    "uploadContent",
-                    "putAudioChunk",
-                    "requestReview",
-                    "approveReport",
-                    "restoreDocument",
-                    "submitPcResult",
-                }
-                or op in settings_flow.REMOTE_OPERATIONS
-            ):
+                prepared_request = request_flow.RequestPreparation(
+                    document=fetch_refs(rt.storage, [snapshot])
+                )
+            if request_flow.needs_verification(op):
                 # Authenticate before IO and reauthenticate before the commit.
                 # Do not retain a business transaction during provider verification.
                 with rt.engine.begin() as conn:
                     u = UnitOfWork(conn)
                     owner = authenticate_request(u, cookie, expected_user)["id"]
-                    require(
-                        request.headers.get("origin") == rt.config.origin
-                        and hmac.compare_digest(
-                            request.headers.get("X-CSRF-Token", ""),
-                            csrf(rt.config.session_secret, cookie),
-                        ),
-                        "CSRF_INVALID",
-                        403,
+                    require_mutation_csrf(
+                        request,
+                        cookie,
+                        expected_origin=rt.config.origin,
+                        session_secret=rt.config.session_secret,
                     )
                     require(1 <= len(key) <= 128, "VALIDATION_ERROR", 422)
-                    prior = u.one("command_keys", user_id=owner, scope=op, key=key)
+                    prior = find_command(u, owner, op, key)
                     if prior:
                         require(
                             prior["request_digest"]
                             == command_digest(body, path, query),
                             "IDEMPOTENCY_CONFLICT",
                         )
-                    context = None
                     if not prior:
-                        if op == "uploadContent":
-                            validate_stage(u, owner, path["upload_id"], body)
-                        elif op == "putAudioChunk":
-                            _, old_chunk = transcription.chunk_context(
-                                u, owner, body, path
-                            )
-                            context = old_chunk is None
-                        elif op == "restoreDocument":
-                            context = document.restore_context(u, owner, body, path)[-1]
-                        elif op == "submitPcResult":
-                            context = pc_flow.read_context(
-                                u, owner, body, path, query, rt
-                            )
-                        elif op in {"requestReview", "approveReport"}:
-                            context = review.file_verification_context(
-                                u, owner, body, path, rt, op
-                            )
-                        else:
-                            context = (
-                                lifecycle.backup_uploads(u, owner, body)
-                                if op == "importBackup"
-                                else settings_flow.verification_context(
-                                    u, op, owner, body
-                                )
-                            )
+                        context = request_flow.verification_context(
+                            u, op, owner, body, path, query, rt
+                        )
                 if not prior:
-                    if op == "importBackup":
-                        verified_backup = lifecycle.verify_backup_uploads(
-                            rt, owner, context
-                        )
-                    elif op == "uploadContent":
-                        prepared_upload = prepare_object(rt.storage, body)
-                    elif op == "putAudioChunk":
-                        if context:
-                            prepared_upload = prepare_object(rt.storage, body["file"])
-                    elif op == "restoreDocument":
-                        raw = read_snapshot(rt.storage, context)
-                        verified_document = (
-                            context,
-                            raw,
-                            prepare_object(rt.storage, raw),
-                        )
-                    elif op == "submitPcResult":
-                        prepared_pc = pc_flow.perform_read(rt, context)
-                    elif op in {"requestReview", "approveReport"}:
-                        verified_review = fetch_refs(rt.storage, context)
-                    else:
-                        verified_settings = settings_flow.verify_remote(
-                            rt, op, owner, body, context
-                        )
+                    prepared_request = request_flow.verify_request(
+                        rt, op, owner, body, context
+                    )
 
-            def commit_request(conn):
-                u = UnitOfWork(conn)
+            def commit_request(u: UnitOfWork):
                 actor = None
                 if op not in PUBLIC:
                     user = authenticate_request(u, cookie, expected_user)
                     actor = user["id"]
+                    if config.api_surface is ApiSurface.OPERATOR and op == "getMe":
+                        auth.require_service_admin(u, actor)
+                    request.scope["haejwo_actor_id"] = actor
                     if op == "getRequest":
                         # An authenticated detail retrieval is an opportunity,
                         # not a confirmation.
@@ -407,32 +403,57 @@ def create_app(config: Config | None = None) -> FastAPI:
                             csrf(rt.config.session_secret, cookie),
                         )
                     if is_mutation:
-                        require(
-                            request.headers.get("origin") == rt.config.origin
-                            and hmac.compare_digest(
-                                request.headers.get("X-CSRF-Token", ""),
-                                csrf(rt.config.session_secret, cookie),
-                            ),
-                            "CSRF_INVALID",
-                            403,
+                        require_mutation_csrf(
+                            request,
+                            cookie,
+                            expected_origin=rt.config.origin,
+                            session_secret=rt.config.session_secret,
                         )
                         participants = None
-                        if op in review_flow.REVIEW_MUTATIONS:
+                        if op in service_ops.MUTATIONS:
+                            participants = auth.service_operator_mutation_users(
+                                u, actor, op, body, path
+                            )
+                            query["_locked_user_ids"] = participants
+                        elif op in review_flow.REVIEW_MUTATIONS:
                             participants = review_flow.mutation_users(
                                 u, actor, op, body, path
                             )
+                        elif op == "createOpsSupportReply":
+                            participants = support_flow.reply_participants(
+                                u, actor, path
+                            )
+                        elif op == "adminAddTeamMember":
+                            auth.admin(u, actor, path["org_id"])
+                            participants = [actor, path["user_id"]]
+                        if participants is not None:
                             u.lock_users(*participants)
-                        u.get("users", actor, lock=True)
+                        auth.user_by_id(u, actor, lock=True)
                         # 잠금을 기다리는 사이 세션이 만료되거나 회수될 수 있다.
                         u.timestamp = u.clock()
                         authenticate_request(u, cookie, expected_user)
                         if participants is not None:
+                            if op in service_ops.MUTATIONS:
+                                current_participants = (
+                                    auth.service_operator_mutation_users(
+                                        u, actor, op, body, path
+                                    )
+                                )
+                            elif op == "createOpsSupportReply":
+                                current_participants = support_flow.reply_participants(
+                                    u, actor, path
+                                )
+                            elif op == "adminAddTeamMember":
+                                current_participants = participants
+                            else:
+                                current_participants = review_flow.mutation_users(
+                                    u, actor, op, body, path
+                                )
                             require(
-                                review_flow.mutation_users(u, actor, op, body, path)
-                                <= participants,
+                                set(current_participants) <= set(participants),
                                 "INVALID_STATE",
                                 409,
-                                "검토 관계가 변경되었습니다. 다시 시도하세요.",
+                                "변경 대상이 바뀌었습니다. 다시 시도하세요.",
                             )
                 record = None
                 request_digest = None
@@ -444,9 +465,7 @@ def create_app(config: Config | None = None) -> FastAPI:
                         "Idempotency-Key가 필요합니다.",
                     )
                     request_digest = command_digest(body, path, query)
-                    record = u.one(
-                        "command_keys", user_id=actor, scope=op, key=key, live=False
-                    )
+                    record = find_command(u, actor, op, key, live=False)
                     if record and record["expires_at"] <= u.timestamp:
                         remove_expired_command(u, actor, op, key)
                         record = None
@@ -462,87 +481,59 @@ def create_app(config: Config | None = None) -> FastAPI:
                 if not record:
                     token = COMMAND_KEY.set(key)
                     try:
-                        if op == "logout":
+                        if op in {"logout", "logoutOps"}:
                             revoke_session(u, cookie)
                             value = {}
-                        elif op == "startGoogleLogin":
+                        elif op in {"startGoogleLogin", "startOpsGoogleLogin"}:
+                            login_body = (
+                                {"requested_scopes": ["identity"], "return_to": "/"}
+                                if op == "startOpsGoogleLogin"
+                                else body
+                            )
                             value = oauth.start(
-                                u, actor, body, path, query, rt, browser_binding=binding
+                                u,
+                                actor,
+                                login_body,
+                                path,
+                                query,
+                                rt,
+                                browser_binding=binding,
                             )
-                        elif op == "importBackup":
-                            value = lifecycle.import_backup(
+                        elif op == "getOpsUsage":
+                            value = service_ops_flow.get_storage_usage(
                                 u,
                                 actor,
                                 body,
                                 path,
                                 query,
                                 rt,
-                                verified=verified_backup,
-                            )
-                        elif op == "uploadContent":
-                            require(prepared_upload is not None)
-                            value = document.upload_content(
-                                u,
-                                actor,
-                                body,
-                                path,
-                                query,
-                                rt,
-                                prepared=prepared_upload,
-                            )
-                        elif op == "putAudioChunk":
-                            value = transcription.chunk(
-                                u,
-                                actor,
-                                body,
-                                path,
-                                query,
-                                rt,
-                                prepared=prepared_upload,
-                            )
-                        elif op in {"restoreDocument", "downloadFile"}:
-                            value = OPERATIONS[op](
-                                u,
-                                actor,
-                                body,
-                                path,
-                                query,
-                                rt,
-                                verified=verified_document,
-                            )
-                        elif op == "submitPcResult":
-                            value = pc_flow.result(
-                                u, actor, body, path, query, rt, prepared=prepared_pc
-                            )
-                        elif op in {"requestReview", "approveReport"}:
-                            require(verified_review is not None)
-                            value = OPERATIONS[op](
-                                u,
-                                actor,
-                                body,
-                                path,
-                                query,
-                                rt,
-                                verified=verified_review,
-                            )
-                        elif op in settings_flow.REMOTE_OPERATIONS:
-                            value = OPERATIONS[op](
-                                u,
-                                actor,
-                                body,
-                                path,
-                                query,
-                                rt,
-                                verified=verified_settings,
+                                physical_usage=physical_usage,
                             )
                         else:
-                            value = OPERATIONS[op](u, actor, body, path, query, rt)
+                            handled, value = request_flow.execute_prepared(
+                                u,
+                                rt,
+                                op,
+                                actor,
+                                body,
+                                path,
+                                query,
+                                OPERATIONS[op],
+                                prepared_request,
+                            )
+                            if not handled:
+                                value = OPERATIONS[op](u, actor, body, path, query, rt)
                     finally:
                         COMMAND_KEY.reset(token)
                     if is_mutation and actor:
-                        if op not in {"heartbeatDevice", "heartbeatEdit"}:
+                        if op not in {
+                            "heartbeatDevice",
+                            "heartbeatEdit",
+                            "lookupOpsUser",
+                            "adminLookupMember",
+                        }:
                             u.bump(actor)
-                        if counts_as_activity(u, op, body, path):
+                        if counts_as_activity(u, actor, op, body, path):
                             touch_session(u, cookie)
                         if op not in NO_KEY:
                             ref = (
@@ -579,8 +570,15 @@ def create_app(config: Config | None = None) -> FastAPI:
                         "request_id": req_id,
                         "server_time": u.timestamp,
                         **(
-                            {"state_version": u.get("users", actor)["state_version"]}
+                            {
+                                "state_version": auth.user_by_id(u, actor)[
+                                    "state_version"
+                                ]
+                            }
                             if actor
+                            and success_schema
+                            and "state_version"
+                            in resolve(success_schema).get("properties", {})
                             else {}
                         ),
                     }
@@ -601,7 +599,7 @@ def create_app(config: Config | None = None) -> FastAPI:
                 response = JSONResponse(
                     payload, status_code=status, headers={"Cache-Control": "no-store"}
                 )
-                if op == "startGoogleLogin":
+                if op in {"startGoogleLogin", "startOpsGoogleLogin"}:
                     response.set_cookie(
                         binding_name,
                         binding,
@@ -615,12 +613,25 @@ def create_app(config: Config | None = None) -> FastAPI:
                     response.headers["X-CSRF-Token"] = csrf(
                         rt.config.session_secret, cookie
                     )
-                if op == "logout":
-                    response.delete_cookie("haejwo_session", path="/")
+                if op in {"logout", "logoutOps"}:
+                    response.delete_cookie(
+                        config.session_cookie_name,
+                        path="/",
+                        secure=config.cookie_secure,
+                        httponly=True,
+                        samesite="lax",
+                    )
                 return response
 
-            return run_db_transaction(rt.engine, commit_request, retry=op not in PUBLIC)
+            return run_uow_transaction(
+                rt.engine,
+                commit_request,
+                retry=op not in PUBLIC,
+                repeatable_read=op in service_ops.AUDIT_ACTIONS,
+            )
         except SQLAlchemyError as error:
+            if op == "exportTeamBackup":
+                raise AppError("INTERNAL_ERROR", 500, owner="backend") from None
             if op == "getHealth":
                 raise AppError(
                     "SERVICE_UNAVAILABLE",
@@ -633,14 +644,77 @@ def create_app(config: Config | None = None) -> FastAPI:
                     "INVALID_STATE", 409, "데이터 무결성 제약을 확인하세요."
                 ) from None
             raise
+        except Exception as error:
+            if op == "exportTeamBackup" and not isinstance(error, AppError):
+                raise AppError("INTERNAL_ERROR", 500, owner="backend") from None
+            raise
 
     def route_factory(operation, status, success_schema):
         op = operation["operationId"]
 
+        async def admit_lookup_request(
+            request: Request,
+            rt: Runtime,
+            path: dict[str, Any],
+            query: dict[str, Any],
+        ) -> None:
+            cookie = config.api_surface.session_token(
+                request.cookies,
+                test_mode=config.app_env == "test",
+                secure=config.cookie_secure,
+            )
+
+            def authorize_lookup() -> str:
+                with rt.engine.begin() as conn:
+                    u = UnitOfWork(conn)
+                    actor = authenticate_request(
+                        u, cookie, request.headers.get("X-Haejwo-User")
+                    )["id"]
+                    if op == "adminLookupMember":
+                        require_mutation_csrf(
+                            request,
+                            cookie,
+                            expected_origin=rt.config.origin,
+                            session_secret=rt.config.session_secret,
+                        )
+                        auth.authorize_admin_member_lookup(u, actor, path["org_id"])
+                    else:
+                        auth.authorize_reviewer_lookup(u, actor, query["nickname"])
+                return actor
+
+            actor = await run_in_threadpool(authorize_lookup)
+            admission = LookupAdmission.from_url(
+                rt.config.redis_url,
+                rt.telemetry,
+                rt.config.member_lookup_per_minute_limit,
+                rt.config.member_lookup_per_day_limit,
+            )
+            try:
+                decision = await admission.admit(actor, op)
+            except RedisError:
+                raise AppError(
+                    "LOOKUP_ADMISSION_UNAVAILABLE",
+                    503,
+                    retryable=True,
+                    owner="operator",
+                ) from None
+            finally:
+                await admission.close()
+            if not decision.allowed:
+                raise AppError(
+                    "REQUEST_RATE_LIMIT",
+                    429,
+                    retryable=True,
+                    retry_after_seconds=decision.retry_after_seconds,
+                    owner="frontend",
+                )
+
         async def endpoint(request: Request):
             request.scope["haejwo_operation"] = op
+            request.scope["haejwo_request_id"] = request_id()
             path = dict(request.path_params)
             query = dict(request.query_params)
+            query["_request_id"] = request.scope["haejwo_request_id"]
             for key, value in path.items():
                 if key.endswith("_id"):
                     try:
@@ -663,73 +737,34 @@ def create_app(config: Config | None = None) -> FastAPI:
                                 raise AppError("VALIDATION_ERROR", 422) from None
                         validate(schema, value)
                         query[name] = value
-            content = operation.get("requestBody", {}).get("content", {})
-            body = {}
             if op not in PUBLIC and request.method not in {"GET", "HEAD"}:
-                cookie = request.cookies.get("haejwo_session")
+                cookie = config.api_surface.session_token(
+                    request.cookies,
+                    test_mode=config.app_env == "test",
+                    secure=config.cookie_secure,
+                )
                 require(bool(cookie), "AUTH_REQUIRED", 401, "로그인이 필요합니다.")
                 rt = runtime()
 
                 def preauthorize():
                     with rt.engine.begin() as conn:
-                        authenticate_request(
+                        user = authenticate_request(
                             UnitOfWork(conn),
                             cookie,
                             request.headers.get("X-Haejwo-User"),
                         )
-                    require(
-                        request.headers.get("origin") == rt.config.origin
-                        and hmac.compare_digest(
-                            request.headers.get("X-CSRF-Token", ""),
-                            csrf(rt.config.session_secret, cookie),
-                        ),
-                        "CSRF_INVALID",
-                        403,
+                    request.scope["haejwo_actor_id"] = user["id"]
+                    require_mutation_csrf(
+                        request,
+                        cookie,
+                        expected_origin=rt.config.origin,
+                        session_secret=rt.config.session_secret,
                     )
 
                 await run_in_threadpool(preauthorize)
-            if "application/json" in content:
-                raw = b"".join(
-                    [chunk async for chunk in bounded_stream(request, MAX_JSON_BYTES)]
-                )
-                if raw:
-                    try:
-                        body = json.loads(raw)
-                    except ValueError:
-                        raise AppError("VALIDATION_ERROR", 422) from None
-                validate(content["application/json"]["schema"], body)
-            elif "application/octet-stream" in content:
-                buf = bytearray()
-                async for chunk in request.stream():
-                    buf.extend(chunk)
-                    require(len(buf) <= 50_000_000, "FILE_SIZE_LIMIT", 413)
-                body = bytes(buf)
-            elif "multipart/form-data" in content:
-                try:
-                    form = await MultiPartParser(
-                        request.headers,
-                        bounded_stream(request, MAX_MULTIPART_BYTES, multipart=True),
-                        max_files=1,
-                        max_fields=20,
-                    ).parse()
-                except MultipartLimit:
-                    raise AppError("FILE_SIZE_LIMIT", 413) from None
-                except MultiPartException:
-                    raise AppError("VALIDATION_ERROR", 400) from None
-                async with form:
-                    body = dict(form)
-                    for k in ("seq", "offset_ms", "duration_ms"):
-                        try:
-                            body[k] = int(body[k])
-                        except ValueError, TypeError, KeyError:
-                            raise AppError("VALIDATION_ERROR", 422) from None
-                    require(hasattr(body.get("file"), "read"), "VALIDATION_ERROR", 422)
-                    validate(
-                        content["multipart/form-data"]["schema"],
-                        {**body, "file": "binary"},
-                    )
-                    body["file"] = await body["file"].read(50_000_001)
-                    require(len(body["file"]) <= 50_000_000, "FILE_SIZE_LIMIT", 413)
+            body = await read_request_body(request, operation)
+            if op in LOOKUP_OPERATIONS:
+                await admit_lookup_request(request, runtime(), path, query)
             return await run_in_threadpool(
                 dispatch, request, op, body, path, query, status, success_schema
             )
@@ -740,9 +775,11 @@ def create_app(config: Config | None = None) -> FastAPI:
     # 구현된 경로만 공개한다. 미구현 경로는 계약 원본에 남겨 추적한다.
     active = {}
     for path, methods in CONTRACT["paths"].items():
+        if not config.api_surface.allows(path):
+            continue
         for method, op in methods.items():
             if not isinstance(op, dict) or op.get("operationId") not in (
-                OPERATIONS.keys() | {"logout"}
+                OPERATIONS.keys() | {"logout", "logoutOps"}
             ):
                 continue
             status = int(
@@ -763,104 +800,17 @@ def create_app(config: Config | None = None) -> FastAPI:
             )
             active.setdefault("/api/v1" + path, {})[method] = op
 
-    @app.get("/api/v1/events", operation_id="streamEvents")
-    async def events(request: Request):
-        request.scope["haejwo_operation"] = "streamEvents"
-        cookie = request.cookies.get("haejwo_session")
-
-        def read_state():
-            with runtime().engine.begin() as conn:
-                return authenticate_request(
-                    UnitOfWork(conn), cookie, request.headers.get("X-Haejwo-User")
-                )["state_version"]
-
-        await run_in_threadpool(read_state)
-
-        async def stream():
-            prior = -1
-            tick = 0
-            while not await request.is_disconnected():
-                try:
-                    value = await run_in_threadpool(read_state)
-                except AppError:
-                    return
-                if value != prior:
-                    event = {
-                        "state_version": value,
-                        "areas": ["all"],
-                        "server_time": now().isoformat(),
-                    }
-                    yield (
-                        f"id: {value}\n"
-                        "event: state_changed\n"
-                        f"data: {json.dumps(event)}\n\n"
-                    )
-                    prior = value
-                if tick % 8 == 0:
-                    yield ": heartbeat\n\n"
-                tick += 1
-                await asyncio.sleep(2)
-
-        return StreamingResponse(
-            stream(),
-            media_type="text/event-stream",
-            headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
+    if config.api_surface is ApiSurface.MEMBER:
+        app.add_api_route(
+            "/api/v1/events",
+            stream_events,
+            methods=["GET"],
+            operation_id="streamEvents",
         )
 
-    active["/api/v1/events"] = CONTRACT["paths"]["/events"]
+        active["/api/v1/events"] = CONTRACT["paths"]["/events"]
     if config.app_env == "test" and config.use_test_adapters:
-
-        @app.get("/test/isolation", include_in_schema=False)
-        def test_isolation(request: Request):
-            # Only a fresh run named by the isolated runner may prepare fixtures.
-            require(
-                bool(config.test_login_key)
-                and hmac.compare_digest(
-                    request.headers.get("X-Test-Key", ""), config.test_login_key
-                ),
-                "ACCESS_DENIED",
-                403,
-            )
-            import re
-
-            require(
-                bool(re.fullmatch(r"haejwo-e2e-[a-z0-9]{12,32}", config.test_run_id)),
-                "RESOURCE_NOT_FOUND",
-                404,
-            )
-            return JSONResponse(
-                {"run_id": config.test_run_id}, headers={"Cache-Control": "no-store"}
-            )
-
-        @app.post("/test/session", include_in_schema=False)
-        def test_login(request: Request, email: str):
-            request.scope["haejwo_operation"] = "testSession"
-            require(
-                bool(config.test_login_key)
-                and hmac.compare_digest(
-                    request.headers.get("X-Test-Key", ""), config.test_login_key
-                ),
-                "ACCESS_DENIED",
-                403,
-            )
-            with runtime().engine.begin() as conn:
-                u = UnitOfWork(conn)
-                user = u.one("users", email=email, status="active")
-                require(
-                    user and email.endswith("@example.test"), "RESOURCE_NOT_FOUND", 404
-                )
-                previous = request.cookies.get("haejwo_session")
-                revoke_session(u, previous)
-                token = issue_session(u, user["id"])
-            resp = JSONResponse({"user_id": user["id"]})
-            resp.set_cookie(
-                "haejwo_session",
-                token,
-                httponly=True,
-                secure=config.cookie_secure,
-                samesite="lax",
-            )
-            return resp
+        app.include_router(create_test_router(config))
 
     # 실제 노출한 계약만 Swagger에 표시한다. 원본 전체 YAML은 별도 보존.
     app.openapi = lambda: {**CONTRACT, "servers": [{"url": "/"}], "paths": active}

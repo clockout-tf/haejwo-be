@@ -3,13 +3,10 @@
 from app.bootstrap import Runtime
 from app.core.contracts import page
 from app.core.exceptions import AppError, require
-from app.modules.auth.service import integration
-from app.modules.delivery import service as delivery
-from app.modules.reminder import service as reminder
-from app.modules.report import service as report
-from app.modules.review import service as review
+from app.modules import delivery, reminder, report, review, workflow
+from app.modules.auth import integration
 from app.platform.database.store import UnitOfWork
-from app.platform.storage.files import ref_snapshot, sha
+from app.platform.storage.files import owned_file_ref, ref_snapshot, sha
 
 REVIEW_MUTATIONS = {
     "approveReport",
@@ -39,25 +36,16 @@ def mutation_users(
         if operation == "setReviewer":
             users.add(body["reviewer_id"])
     elif operation == "commitEdit":
-        edit = u.owner("edit_sessions", path["edit_id"], actor, "user_id")
-        parent = report.report_access(u, edit["report_id"], actor, True, lock=False)
-        workflow_id = parent["workflow_id"]
+        workflow_id = report.workflow_id_for_edit_owner(u, path["edit_id"], actor)
     elif operation == "restoreReport":
         workflow_id = report.report_access(
             u, path["report_id"], actor, True, lock=False
         )["workflow_id"]
     elif operation == "endRun":
-        workflow_id = u.owner("workflow_runs", path["run_id"], actor)["workflow_id"]
+        workflow_id = workflow.owned_run(u, path["run_id"], actor)["workflow_id"]
     else:
         return users
-    assignment = u.one("review_assignments", workflow_id=workflow_id)
-    if assignment and assignment["reviewer_id"]:
-        users.add(assignment["reviewer_id"])
-    users.update(
-        row["reviewer_id"]
-        for row in u.rows("review_requests", workflow_id=workflow_id)
-        if row["reviewer_id"]
-    )
+    users.update(review.participant_ids_for_workflow(u, workflow_id))
     return users
 
 
@@ -179,11 +167,10 @@ def output_review_inputs(u: UnitOfWork, job: dict) -> list[tuple]:
     revision, reviewer, _ = report.auto_review_context(u, job["target_id"])
     ref_ids = review.linked_files(u, revision)
     ref_ids.update(
-        row["file_ref_id"]
-        for row in u.rows("report_outputs", revision_id=revision["id"])
+        row["file_ref_id"] for row in report.outputs_for_revision(u, revision["id"])
     )
     return [
-        ref_snapshot(u, u.owner("file_refs", ref_id, revision["owner_id"]))
+        ref_snapshot(u, owned_file_ref(u, ref_id, revision["owner_id"]))
         for ref_id in sorted(ref_ids)
     ]
 
@@ -211,8 +198,8 @@ def finish_outputs(
         )
         files = dict(verified or {})
         for output_id in output_ids:
-            output = u.get("report_outputs", output_id)
-            ref = u.owner("file_refs", output["file_ref_id"], owner)
+            output = report.output_by_id(u, output_id)
+            ref = owned_file_ref(u, output["file_ref_id"], owner)
             facts = ref_snapshot(u, ref)
             if ref["id"] not in files:
                 require(output["audience_key"] in rendered, "ATTACHMENT_UNAVAILABLE")

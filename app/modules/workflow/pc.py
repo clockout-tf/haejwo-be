@@ -10,7 +10,8 @@ from typing import TYPE_CHECKING
 from app.core.contracts import dto, page
 from app.core.exceptions import AppError as AppError
 from app.core.exceptions import require
-from app.modules.auth.service import token_digest
+from app.modules.auth import token_digest
+from app.modules.settings import device_for_user, owned_source
 from app.modules.workflow.service import register_job
 from app.platform.database.store import utc
 
@@ -204,7 +205,7 @@ def expire_claims(
 
 def begin_collection(u: UnitOfWork, run: dict) -> None:
     for sid in run["settings_snapshot"]["source_ids"]:
-        s = u.owner("sources", sid, run["owner_id"], "user_id")
+        s = owned_source(u, run["owner_id"], sid)
         if s["kind"] == "pc":
             queue(u, run, s, "list", {})
         elif s["kind"] == "drive":
@@ -221,7 +222,8 @@ def begin_collection(u: UnitOfWork, run: dict) -> None:
 
 
 def active_device(u: UnitOfWork, a: str, device: str) -> dict:
-    d = u.owner("devices", device, a, "user_id")
+    d = device_for_user(u, a, device)
+    require(d is not None, "RESOURCE_NOT_FOUND", 404)
     require(
         d["revoked_at"] is None
         and utc(d["last_seen_at"]) + timedelta(seconds=90) > u.timestamp,
@@ -233,7 +235,7 @@ def active_device(u: UnitOfWork, a: str, device: str) -> dict:
 def claimable(u: UnitOfWork, command: dict) -> bool:
     if command["status"] != "pending" or not command["source_id"]:
         return False
-    source = u.one("sources", id=command["source_id"], user_id=command["owner_id"])
+    source = owned_source(u, command["owner_id"], command["source_id"])
     job = u.one("jobs", id=command["job_id"], owner_id=command["owner_id"])
     if (
         not source
@@ -253,6 +255,11 @@ def claimable(u: UnitOfWork, command: dict) -> bool:
     )
 
 
+def pc_command_dto(u: UnitOfWork, command_id: str) -> dict:
+    """최신 명령 상태를 API 응답 형식으로 반환한다."""
+    return dto("PcCommand", u.get("pc_commands", command_id))
+
+
 def pending_commands(u: UnitOfWork, actor: str, **filters: str) -> list[dict]:
     return [
         dto("PcCommand", row)
@@ -269,7 +276,7 @@ def listing(u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime) -> d
 def claim(u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime) -> dict:
     active_device(u, a, b["device_id"])
     c = u.owner("pc_commands", p["command_id"], a, lock=True)
-    s = u.owner("sources", c["source_id"], a, "user_id")
+    s = owned_source(u, a, c["source_id"])
     require(
         s["status"] == "active"
         and c["device_id"] == b["device_id"]
@@ -289,7 +296,7 @@ def claim(u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime) -> dic
         claim_until=u.timestamp + timedelta(minutes=2),
     )
     return {
-        "command": dto("PcCommand", u.get("pc_commands", c["id"])),
+        "command": pc_command_dto(u, c["id"]),
         "claim_token": token,
     }
 
@@ -320,7 +327,7 @@ def authorize_result(
         ),
         "PC_COMMAND_CONFLICT",
     )
-    s = u.owner("sources", c["source_id"], a, "user_id")
+    s = owned_source(u, a, c["source_id"])
     require(s["status"] == "active", "PC_PERMISSION_REVOKED")
     j = u.owner("jobs", c["job_id"], a)
     return c, s, j

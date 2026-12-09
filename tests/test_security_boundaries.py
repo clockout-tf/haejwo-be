@@ -1,37 +1,51 @@
-"""Security boundary regression tests using isolated SQLite and provider stubs."""
+"""Security boundary tests using isolated PostgreSQL and provider stubs."""
 
 from urllib.parse import parse_qs, urlsplit
 from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
+from redis import Redis
+from sqlalchemy.exc import SQLAlchemyError
 
+import app.main as main
 from app.bootstrap import Runtime
 from app.core.config import Config
+from app.core.contracts import SCHEMAS, validate
 from app.main import create_app
 from app.modules.auth import oauth
 from app.modules.auth.service import csrf, issue_session
 from app.platform.database.schema import metadata
 from app.platform.database.store import UnitOfWork
 from scripts.seed import seed
+from tests.fixtures.pdf_fonts import nanum_font_paths
 
 
 @pytest.fixture
-def clients(tmp_path):
+def clients(tmp_path, postgres_database_url, isolated_redis_url):
+    regular, bold = nanum_font_paths()
     config = Config(
         app_env="test",
         use_test_adapters=True,
         cookie_secure=False,
-        database_url=f"sqlite:///{tmp_path}/test.db",
+        database_url=postgres_database_url,
+        redis_url=isolated_redis_url,
         document_index_backend="memory",
         storage_dir=tmp_path / "storage",
         session_secret="local-test-only",
         google_client_id="fixture-client",
         origin="http://testserver",
+        pdf_font_regular=regular,
+        pdf_font_bold=bold,
     )
     runtime = Runtime(config)
     metadata.create_all(runtime.engine)
     ids = seed(runtime.engine)
+    redis = Redis.from_url(isolated_redis_url)
+    redis.delete(
+        *(f"member-lookup:admission:{{{user_id}}}" for user_id in ids.values())
+    )
+    redis.close()
     app = create_app(config)
     app.state.runtime = runtime
     yield app, runtime, ids
@@ -47,23 +61,61 @@ def test_unauthenticated_large_body_is_rejected_before_validation(clients):
     assert response.status_code == 401
 
 
+def test_상태확인중_DB_오류는_503으로_반환한다(clients, monkeypatch):
+    app, _, _ = clients
+
+    def unavailable(*args, **kwargs):
+        raise SQLAlchemyError("database unavailable")
+
+    monkeypatch.setattr(main, "run_uow_transaction", unavailable)
+    response = TestClient(app).get("/api/v1/health")
+    assert response.status_code == 503
+    assert response.json()["error"]["code"] == "SERVICE_UNAVAILABLE"
+    validate(SCHEMAS["ErrorResponse"], response.json())
+
+
+def test_Google_로그인설정이_없으면_연동불가를_반환한다(clients, monkeypatch):
+    app, runtime, _ = clients
+    monkeypatch.setattr(runtime.config, "google_client_id", "")
+    response = TestClient(app).post(
+        "/api/v1/auth/google/start",
+        json={"requested_scopes": [], "return_to": "/"},
+    )
+    assert response.status_code == 503
+    assert response.json()["error"]["code"] == "INTEGRATION_UNAVAILABLE"
+    validate(SCHEMAS["ErrorResponse"], response.json())
+
+
+def test_인증되지_않은_멀티파트_요청은_본문_검사보다_먼저_차단한다(clients):
+    app, _, _ = clients
+    response = TestClient(app).put(
+        f"/api/v1/recordings/{uuid4()}/chunks/0",
+        files={"file": ("chunk.wav", b"x" * 2048, "audio/wav")},
+    )
+    assert response.status_code == 401
+
+
 def test_public_json_is_stream_limited(clients, monkeypatch):
-    import app.main as main
+    from app.api import request_body
 
     app, _, _ = clients
-    monkeypatch.setattr(main, "MAX_JSON_BYTES", 1024)
+    monkeypatch.setattr(request_body, "MAX_JSON_BYTES", 1024)
     response = TestClient(app).post(
         "/api/v1/auth/google/start",
         json={"requested_scopes": [], "return_to": "/" + "x" * 2048},
     )
     assert response.status_code == 413
+    assert response.json()["error"]["code"] == "FILE_SIZE_LIMIT"
+    assert response.json()["error"]["request_id"] == response.headers["X-Request-ID"]
+    assert response.headers["Cache-Control"] == "no-store"
+    validate(SCHEMAS["ErrorResponse"], response.json())
 
 
 def test_authenticated_multipart_is_stream_limited(clients, monkeypatch):
-    import app.main as main
+    from app.api import request_body
 
     app, runtime, ids = clients
-    monkeypatch.setattr(main, "MAX_MULTIPART_BYTES", 1024)
+    monkeypatch.setattr(request_body, "MAX_MULTIPART_BYTES", 1024)
     with runtime.engine.begin() as connection:
         token = issue_session(UnitOfWork(connection), ids["author"])
     client = TestClient(app)
@@ -78,6 +130,10 @@ def test_authenticated_multipart_is_stream_limited(clients, monkeypatch):
         },
     )
     assert response.status_code == 413
+    assert response.json()["error"]["code"] == "FILE_SIZE_LIMIT"
+    assert response.json()["error"]["request_id"] == response.headers["X-Request-ID"]
+    assert response.headers["Cache-Control"] == "no-store"
+    validate(SCHEMAS["ErrorResponse"], response.json())
 
 
 def test_google_state_is_bound_to_initiating_browser(clients, monkeypatch):
@@ -155,6 +211,7 @@ def test_google_state_is_bound_to_initiating_browser(clients, monkeypatch):
         follow_redirects=False,
     )
     assert bad.status_code == 400
+    assert bad.json()["error"]["code"] == "OAUTH_STATE_INVALID"
     assert calls == [] and cache.get("oauth:" + state)
     valid = first.get(
         "/api/v1/auth/google/callback",
@@ -170,6 +227,7 @@ def test_google_state_is_bound_to_initiating_browser(clients, monkeypatch):
         follow_redirects=False,
     )
     assert replay.status_code == 400
+    assert replay.json()["error"]["code"] == "OAUTH_STATE_INVALID"
 
 
 def production_config(**overrides):
@@ -184,6 +242,8 @@ def production_config(**overrides):
         "session_secret": "a" * 32,
         "google_client_id": "fixture-client",
         "google_client_secret": "fixture-secret",
+        "ai_daily_cost_limit_microusd": 1_000_000,
+        "ai_monthly_cost_limit_microusd": 10_000_000,
     }
     values.update(overrides)
     return Config(_env_file=None, _secrets_dir=None, **values)
@@ -256,6 +316,8 @@ def test_runtime_secrets_are_read_from_files(tmp_path):
         origin="https://app.example.test",
         cookie_secure=True,
         use_test_adapters=False,
+        ai_daily_cost_limit_microusd=1_000_000,
+        ai_monthly_cost_limit_microusd=10_000_000,
     )
     config.validate_runtime()
     assert config.database_url == values["database_url"]

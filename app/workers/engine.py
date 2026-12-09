@@ -1,13 +1,41 @@
 from datetime import timedelta as timedelta
-from typing import Any, Literal
+from typing import Any
 
 from app.bootstrap import Runtime
 from app.core.exceptions import AppError, require
-from app.modules.delivery.service import prepare_send, render_send, send_snapshot
-from app.modules.lifecycle.deletion import execute_purge
-from app.modules.lifecycle.service import execute_prepare as backup_job
-from app.modules.reminder.service import tick as reminder_tick
-from app.modules.workflow.jobs import (
+from app.modules.auth import lock_users_for_maintenance, withdrawing_user_ids_for_update
+from app.modules.delivery import (
+    execute_check,
+    execute_store,
+    prepare_send,
+    record_send_failure,
+    record_storage_failure,
+    render_send,
+    send_snapshot,
+)
+from app.modules.document import inputs_for_run, record_input_failure
+from app.modules.lifecycle import (
+    backup_package_for_revision,
+    ensure_package,
+    execute_purge,
+    owned_backup_package,
+    record_backup_check,
+    record_purge_failure,
+)
+from app.modules.lifecycle import (
+    execute_prepare as backup_job,
+)
+from app.modules.reminder import (
+    record_notification_failure,
+)
+from app.modules.report import AIResponse
+from app.modules.settings import (
+    USER_AUTHORED_SECTIONS,
+    template_asset_snapshot,
+    template_writing_guide,
+    verify_template_assets,
+)
+from app.modules.workflow import (
     EXTERNAL,
     block_job_run,
     claim_job,
@@ -15,21 +43,17 @@ from app.modules.workflow.jobs import (
     limits,
     live_job,
     mark_job_published,
+    ready_job_ids,
+    record_external_effect_start,
+    record_external_receipt,
     record_send_start,
     recover_expired_jobs,
     renewal,
     reserve_dispatch_jobs,
     success,
 )
-from app.modules.workflow.jobs import JOB_LIMITS as JOB_LIMITS
-from app.modules.workflow.jobs import first_check as first_check
-from app.modules.workflow.jobs import renew as renew
-from app.modules.workflow.jobs import renew_lease as renew_lease
-from app.modules.workflow.service import (
-    record_external_effect_start,
-    record_external_receipt,
-)
-from app.platform.database.store import UnitOfWork, run_db_transaction, utc
+from app.platform.database.store import UnitOfWork, run_uow_transaction
+from app.platform.docx_output import DOCX_MAPPING
 from app.use_cases.delivery_flow import finalize_send
 from app.use_cases.review_flow import finish_outputs, output_review_inputs
 from app.workers.reconciliation import reconcile_due
@@ -41,29 +65,25 @@ def dispatch_options(job: dict[str, Any]) -> dict[str, Any]:
     return {"queue": queue, "time_limit": limits(job)[0] + 5}
 
 
-def ai_budget_role(job_kind: str) -> Literal["review", "generation"]:
-    if job_kind == "check_report":
-        return "review"
-    if job_kind == "generate_report":
-        return "generation"
-    raise ValueError("job is not an AI report operation")
-
-
 def reserve_dispatch(runtime: Runtime) -> list[str]:
-    return run_db_transaction(
-        runtime.engine, lambda conn: reserve_dispatch_jobs(UnitOfWork(conn))
-    )
+    return run_uow_transaction(runtime.engine, reserve_dispatch_jobs)
 
 
 def mark_published(runtime: Runtime, job_id: str) -> None:
-    return run_db_transaction(
-        runtime.engine, lambda conn: mark_job_published(UnitOfWork(conn), job_id)
-    )
+    return run_uow_transaction(runtime.engine, lambda u: mark_job_published(u, job_id))
 
 
 def claim(runtime: Runtime, job_id: str, worker: str) -> dict[str, Any] | None:
-    return run_db_transaction(
-        runtime.engine, lambda conn: claim_job(UnitOfWork(conn), job_id, worker)
+    config = getattr(runtime, "config", None)
+    ai_adapter_selected = bool(getattr(config, "uses_real_ai", False))
+    return run_uow_transaction(
+        runtime.engine,
+        lambda u: claim_job(
+            u,
+            job_id,
+            worker,
+            ai_adapter_selected=ai_adapter_selected,
+        ),
     )
 
 
@@ -76,49 +96,64 @@ def update_failure_target(
     """Coordinate target-specific failure within the caller's transaction."""
     kind = job["kind"]
     if kind == "send_message":
-        from app.modules.delivery.service import record_send_failure
-
         record_send_failure(u, job["target_id"], status, info["code"])
     elif kind == "notify":
-        from app.modules.reminder.service import record_notification_failure
-
         record_notification_failure(u, job["target_id"], status, info["code"])
     elif kind == "store_backup":
-        from app.modules.delivery.storage_jobs import record_storage_failure
-
         record_storage_failure(u, job["target_id"], status, info["code"])
     elif kind == "purge_data":
-        from app.modules.lifecycle.deletion import record_purge_failure
-
         record_purge_failure(u, job["target_id"], status)
+    elif kind == "send_support_email":
+        from app.modules.support import record_failure
+
+        record_failure(u, job["target_id"], status)
     elif status not in {"pending", "retry_wait"}:
         if job["input_ref"].get("discover"):
             block_job_run(u, job["run_id"], "input_collection")
         elif kind in {"extract_document", "collect_document"}:
-            from app.modules.document.service import record_input_failure
-
             record_input_failure(u, job["target_id"], info)
+        elif kind == "transcribe":
+            input_item = next(
+                (
+                    item
+                    for item in inputs_for_run(u, job["run_id"])
+                    if item["recording_id"] == job["target_id"]
+                ),
+                None,
+            )
+            require(input_item is not None)
+            if input_item["status"] != "excluded":
+                record_input_failure(u, input_item["id"], info)
         elif (
             kind in {"generate_report", "check_report"}
             and job["run_id"]
-            and not job["input_ref"].get("edit_session_id")
+            and (kind == "check_report" or not job["input_ref"].get("edit_session_id"))
         ):
-            block_job_run(
-                u, job["run_id"], "generation" if kind == "generate_report" else "check"
-            )
+            if kind == "check_report" and info["code"] in {
+                "AI_COST_LIMIT",
+                "AI_INPUT_LIMIT",
+            }:
+                from app.modules import report
+
+                report.fail_check_for_limit(u, job, info["code"])
+            if not job["input_ref"].get("edit_session_id") and not job["input_ref"].get(
+                "section_ids"
+            ):
+                block_job_run(
+                    u,
+                    job["run_id"],
+                    "generation" if kind == "generate_report" else "check",
+                )
     u.bump(job["owner_id"])
 
 
 def fail(runtime: Runtime, j: dict[str, Any], error: AppError) -> None:
-    def commit_failure(conn):
-        u = UnitOfWork(conn)
-        failure = fail_job(
-            u, j, error, use_test_adapters=runtime.config.use_test_adapters
-        )
+    def commit_failure(u: UnitOfWork):
+        failure = fail_job(u, j, error)
         if failure:
             update_failure_target(u, *failure)
 
-    return run_db_transaction(runtime.engine, commit_failure)
+    return run_uow_transaction(runtime.engine, commit_failure)
 
 
 def execute(
@@ -158,35 +193,76 @@ def _execute_claimed(runtime, j, before_claim):
 
     deadline = deadlines.start(limits(j)[0] - (monotonic() - before_claim))
     started = False
+    ai_adapter_selected = j.get("ai_adapter_selected", False)
+
+    def on_ai_request_started() -> None:
+        nonlocal started
+        from app.modules.workflow.ai_usage import request_started
+
+        with runtime.engine.begin() as conn:
+            u = UnitOfWork(conn)
+            live_job(u, j)
+            request_started(u, j)
+        started = True
+
     try:
         if j["kind"] == "index_document":
             from app.modules.document.search import execute_index
 
             execute_index(runtime, j)
         elif j["kind"] == "track_document":
-            from app.modules.document.tracking import execute as track_execute
+            from app.modules.document import execute
 
-            track_execute(runtime, j)
+            execute(runtime, j)
         elif j["kind"] == "notify":
             from app.modules.reminder.channel_jobs import execute_notify
 
             started = True
             execute_notify(runtime, j)
         elif j["kind"] == "store_backup":
-            from app.modules.delivery.storage_jobs import execute_store
-
             started = True
-            from app.modules.lifecycle.service import ensure_package
-
-            execute_store(runtime, j, ensure_package)
+            execute_store(runtime, j, ensure_package, backup_package_for_revision)
         elif j["kind"] == "check_backup":
-            from app.modules.delivery.storage_jobs import execute_check
-            from app.modules.lifecycle.service import (
+            execute_check(
+                runtime,
+                j,
                 ensure_package,
                 record_backup_check,
+                owned_backup_package,
+            )
+        elif j["kind"] == "send_support_email":
+            from app.modules.support import (
+                email_snapshot,
+                mark_accepted,
+                mark_sending,
+                reveal_address,
             )
 
-            execute_check(runtime, j, ensure_package, record_backup_check)
+            with runtime.engine.begin() as conn:
+                u = UnitOfWork(conn)
+                live_job(u, j)
+                snapshot = email_snapshot(u, j)
+            recipient = reveal_address(runtime.config, snapshot.recipient_ciphertext)
+            with renewal(runtime, j):
+                token = runtime.support_gmail.access_token()
+            with runtime.engine.begin() as conn:
+                u = UnitOfWork(conn)
+                live_job(u, j)
+                mark_sending(u, j, snapshot)
+                live_job(u, j)
+                record_external_effect_start(u, j["attempt_id"])
+            started = True
+            with renewal(runtime, j):
+                provider = runtime.support_gmail.send(token, recipient, snapshot.body)
+            with runtime.engine.begin() as conn:
+                u = UnitOfWork(conn)
+                live_job(u, j)
+                record_external_receipt(u, j["attempt_id"], provider)
+            with runtime.engine.begin() as conn:
+                u = UnitOfWork(conn)
+                live_job(u, j)
+                mark_accepted(u, snapshot.delivery_id, provider)
+                success(u, j, snapshot.delivery_id)
         elif j["kind"] == "send_message":
             with runtime.engine.begin() as conn:
                 u = UnitOfWork(conn)
@@ -222,39 +298,88 @@ def _execute_claimed(runtime, j, before_claim):
         }:
             from app.workers.processing import finish_call, perform_call, prepare_call
 
+            verified_assets = None
+            generation_template = None
+            if j["kind"] == "generate_report":
+                with runtime.engine.begin() as conn:
+                    u = UnitOfWork(conn)
+                    live_job(u, j)
+                    verified_assets = template_asset_snapshot(
+                        u, j["input_ref"].get("template_id"), j["owner_id"]
+                    )
+                with renewal(runtime, j):
+                    originals = verify_template_assets(runtime.storage, verified_assets)
+                    writing_guide = template_writing_guide(originals["markdown"])
+
             with runtime.engine.begin() as conn:
                 u = UnitOfWork(conn)
                 live_job(u, j)
                 prepared = prepare_call(u, j, runtime)
+                if verified_assets is not None:
+                    require(
+                        prepared["template_assets"] == verified_assets, "INVALID_STATE"
+                    )
+                    definition = prepared["template_definition"]
+                    repeated_tables = definition.get(DOCX_MAPPING, {}).get(
+                        "repeats", []
+                    )
+                    generation_template = {
+                        **prepared["template"],
+                        "writing_guide": writing_guide,
+                        "user_authored_section_ids": definition.get(
+                            USER_AUTHORED_SECTIONS, []
+                        ),
+                        "table_columns": [
+                            {
+                                "section_id": table["section_id"],
+                                "table": table.get("source_table", 1),
+                                "headers": table["headers"],
+                            }
+                            for table in repeated_tables
+                            if not table.get("from_followups")
+                        ],
+                    }
                 if (
                     j["kind"] in {"generate_report", "check_report"}
-                    and not runtime.config.use_test_adapters
+                    and ai_adapter_selected
                 ):
-                    from app.core.ai_budget import estimate_request
                     from app.modules.workflow.ai_usage import reserve
 
                     llm = runtime.adapters.llm
-                    budget_role = ai_budget_role(j["kind"])
-                    args = (
-                        llm.generation_args(prepared["sources"], prepared["template"])
+                    require(llm is not None, "AI_PROVIDER_CONFIG_UNAVAILABLE", 503)
+                    estimate = (
+                        llm.estimate_generation(
+                            runtime.config,
+                            prepared["sources"],
+                            generation_template,
+                            prompt_version=prepared["snapshot"]["prompt_version"],
+                        )
                         if j["kind"] == "generate_report"
-                        else llm.review_args(prepared["body"], prepared["sources"])
+                        else llm.estimate_review(
+                            runtime.config, prepared["body"], prepared["sources"]
+                        )
                     )
-                    reserve(
-                        u,
-                        j,
-                        *estimate_request(runtime.config, *args, role=budget_role),
-                    )
-                if j["kind"] in EXTERNAL:
+                    reserve(u, j, *estimate, config=runtime.config)
+                if j["kind"] in EXTERNAL and j["kind"] not in {
+                    "generate_report",
+                    "check_report",
+                }:
                     record_external_effect_start(u, j["attempt_id"])
-            started = j["kind"] in EXTERNAL
+            started = j["kind"] in EXTERNAL and j["kind"] not in {
+                "generate_report",
+                "check_report",
+            }
             with renewal(runtime, j):
-                result = perform_call(j, prepared, runtime)
-            if (
-                j["kind"] in {"generate_report", "check_report"}
-                and not runtime.config.use_test_adapters
-            ):
-                from app.core.adapters import AIResponse
+                result = perform_call(
+                    j,
+                    prepared,
+                    runtime,
+                    generation_template=generation_template,
+                    on_request_started=(
+                        on_ai_request_started if ai_adapter_selected else None
+                    ),
+                )
+            if j["kind"] in {"generate_report", "check_report"} and ai_adapter_selected:
                 from app.modules.workflow.ai_usage import record_usage
 
                 require(isinstance(result, AIResponse), "INVALID_CONTENT", 422)
@@ -281,7 +406,7 @@ def _execute_claimed(runtime, j, before_claim):
         elif j["kind"] == "prepare_backup":
             backup_job(runtime, j)
         elif j["kind"] == "prepare_pdf":
-            from app.modules.report.service import (
+            from app.modules.report import (
                 missing_outputs,
                 output_snapshot,
                 render_outputs,
@@ -290,7 +415,7 @@ def _execute_claimed(runtime, j, before_claim):
             with runtime.engine.begin() as conn:
                 u = UnitOfWork(conn)
                 live_job(u, j)
-                snapshot = output_snapshot(u, j)
+                snapshot = output_snapshot(u, j, runtime.config.max_report_recipients)
                 missing = missing_outputs(u, snapshot)
                 refs = output_review_inputs(u, j)
             with renewal(runtime, j):
@@ -312,6 +437,12 @@ def _execute_claimed(runtime, j, before_claim):
             )
         return True
     except AppError as exc:
+        if (
+            j["kind"] == "send_support_email"
+            and started
+            and exc.info["external_result"] == "not_applicable"
+        ):
+            exc = AppError("RESULT_UNKNOWN", 409, external_result="unknown")
         fail(runtime, j, exc)
         return False
     except Exception as exc:
@@ -338,35 +469,32 @@ def _execute_claimed(runtime, j, before_claim):
 def due(runtime: Runtime) -> list[str]:
     with runtime.engine.begin() as conn:
         u = UnitOfWork(conn)
-        return [
-            j["id"]
-            for j in u.rows("jobs")
-            if j["status"] in {"pending", "retry_wait"}
-            and (not j["next_attempt_at"] or utc(j["next_attempt_at"]) <= u.timestamp)
-        ]
+        return ready_job_ids(u)
 
 
 def recover(runtime: Runtime) -> None:
-    def maintain(conn):
-        u = UnitOfWork(conn)
+    from app.modules.lifecycle.team_purge import process_due as process_due_team_purges
+
+    process_due_team_purges(runtime)
+
+    def maintain(u: UnitOfWork):
         # A single bounded internal sweep can touch many owners. Lock users
         # in ID order before jobs, reports, references or state bumps.
-        u.lock_users(*(row["id"] for row in u.rows("users", live=False)))
-        for failure in recover_expired_jobs(
-            u, use_test_adapters=runtime.config.use_test_adapters
-        ):
+        lock_users_for_maintenance(u)
+        for failure in recover_expired_jobs(u):
             update_failure_target(u, *failure)
         from app.modules.lifecycle.maintenance import expire_temporary
         from app.modules.lifecycle.purge import expire_due, withdraw
 
-        for user in u.rows("users", status="withdrawing", lock=True):
-            withdraw(u, runtime, user["id"])
+        for user_id in withdrawing_user_ids_for_update(u):
+            withdraw(u, runtime, user_id)
         expire_temporary(u, runtime)
         expire_due(u, runtime)
+        from app.use_cases.reminder_flow import tick as reminder_tick
         from app.use_cases.workflow_flow import schedule_tick
 
         schedule_tick(u, runtime)
-        from app.modules.document.tracking import tick as tracking_tick
+        from app.modules.document import tick as tracking_tick
 
         tracking_tick(u)
         reminder_tick(u)
@@ -374,7 +502,7 @@ def recover(runtime: Runtime) -> None:
 
         queue_pending(u)
 
-    run_db_transaction(runtime.engine, maintain)
+    run_uow_transaction(runtime.engine, maintain)
     from app.modules.lifecycle.purge import purge_pending_blobs
 
     purge_pending_blobs(runtime)
@@ -385,7 +513,7 @@ def recover(runtime: Runtime) -> None:
     from app.modules.document.search import remove_stale
 
     remove_stale(runtime)
-    from app.modules.auth.revocation import process_due
+    from app.modules.auth import process_due
 
     process_due(runtime)
     reconcile_due(runtime)

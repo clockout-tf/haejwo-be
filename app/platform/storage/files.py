@@ -3,7 +3,7 @@ import os
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Iterator, Protocol
 from uuid import UUID
 
@@ -36,6 +36,48 @@ def managed_object(key: str) -> bool:
         return False
 
 
+def service_logical_usage(
+    u: UnitOfWork, owner_ids: set[str] | None = None, *, as_of: datetime | None = None
+) -> dict[str, int]:
+    """조회 시점에 유효한 참조와 업로드 예약의 논리 저장량을 집계한다."""
+    as_of = as_of or u.timestamp
+    refs = u.table("file_refs")
+    blobs = u.table("file_blobs")
+    users = u.table("users")
+    ref_query = (
+        sa.select(sa.func.coalesce(sa.func.sum(blobs.c.size_bytes), 0))
+        .select_from(
+            refs.join(blobs, refs.c.blob_id == blobs.c.id).join(
+                users, users.c.id == refs.c.owner_id
+            )
+        )
+        .where(
+            refs.c.access_state == "active",
+            refs.c.expires_at > as_of,
+            blobs.c.state == "available",
+            users.c.status == "active",
+        )
+    )
+    reservations = u.table("upload_reservations")
+    reservation_query = sa.select(
+        sa.func.coalesce(sa.func.sum(reservations.c.declared_bytes), 0)
+    ).where(
+        reservations.c.status.in_(["reserved", "staged"]),
+        reservations.c.expires_at > as_of,
+    )
+    if owner_ids is not None:
+        if not owner_ids:
+            return {"used_bytes": 0, "reserved_bytes": 0}
+        ref_query = ref_query.where(refs.c.owner_id.in_(owner_ids))
+        reservation_query = reservation_query.where(
+            reservations.c.owner_id.in_(owner_ids)
+        )
+    return {
+        "used_bytes": int(u.connection.execute(ref_query).scalar_one()),
+        "reserved_bytes": int(u.connection.execute(reservation_query).scalar_one()),
+    }
+
+
 def lock_object(u: UnitOfWork, key: str, *, wait: bool = True) -> bool:
     """Protect writes and orphan reconciliation with the same PG lock."""
     if u.connection.dialect.name != "postgresql":
@@ -55,9 +97,17 @@ def lock_object(u: UnitOfWork, key: str, *, wait: bool = True) -> bool:
 
 class ObjectStorage(Protocol):
     def put(self, key: str, data: bytes) -> None: ...
+
+    def put_if_absent(self, key: str, data: bytes) -> bool: ...
+
     def read(self, key: str) -> bytes: ...
+
+    def read_if_exists(self, key: str) -> bytes | None: ...
+
     def delete(self, key: str) -> None: ...
     def old_objects(self, cutoff: datetime) -> Iterator[str]: ...
+
+    def physical_usage(self) -> int | None: ...
 
 
 class LocalStorage:
@@ -66,17 +116,57 @@ class LocalStorage:
         root.mkdir(parents=True, exist_ok=True)
 
     def _path(self, key: str) -> Path:
-        require("/" not in key and ".." not in key, "INVALID_STATE")
-        return self.root / key
+        path = PurePosixPath(key)
+        template_asset_key = (
+            len(path.parts) == 5
+            and path.parts[:2] == ("system", "templates")
+            and bool(path.parts[2])
+            and path.parts[3].startswith("v")
+            and path.parts[3][1:].isdigit()
+            and path.parts[4] in {"template.md", "template.docx"}
+        )
+        flat_key = "/" not in key and ".." not in key
+        require(
+            bool(key)
+            and not path.is_absolute()
+            and "\\" not in key
+            and all(part not in {"", ".", ".."} for part in path.parts),
+            "INVALID_STATE",
+        )
+        require(template_asset_key or flat_key, "INVALID_STATE")
+        root = self.root.resolve()
+        target = root.joinpath(*path.parts).resolve()
+        require(root in target.parents, "INVALID_STATE")
+        return target
 
     def put(self, key: str, data: bytes) -> None:
         target = self._path(key)
+        target.parent.mkdir(parents=True, exist_ok=True)
         tmp = self._path(object_key())
+        tmp.parent.mkdir(parents=True, exist_ok=True)
         tmp.write_bytes(data)
         os.replace(tmp, target)
 
+    def put_if_absent(self, key: str, data: bytes) -> bool:
+        target = self._path(key)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        tmp = self._path(object_key())
+        tmp.parent.mkdir(parents=True, exist_ok=True)
+        tmp.write_bytes(data)
+        try:
+            os.link(tmp, target)
+        except FileExistsError:
+            return False
+        finally:
+            tmp.unlink(missing_ok=True)
+        return True
+
     def read(self, key: str) -> bytes:
         return self._path(key).read_bytes()
+
+    def read_if_exists(self, key: str) -> bytes | None:
+        path = self._path(key)
+        return path.read_bytes() if path.is_file() else None
 
     def delete(self, key: str) -> None:
         self._path(key).unlink(missing_ok=True)
@@ -86,6 +176,22 @@ class LocalStorage:
             if managed_object(path.name) and path.is_file() and not path.is_symlink():
                 if datetime.fromtimestamp(path.stat().st_mtime, timezone.utc) <= cutoff:
                     yield path.name
+
+    def physical_usage(self) -> int | None:
+        return None
+
+
+def _storage_read_error(*, retryable: bool) -> AppError:
+    return AppError(
+        "INTEGRATION_UNAVAILABLE",
+        503,
+        "파일 저장소에 접근할 수 없습니다.",
+        stage="storage",
+        origin="external_service",
+        owner="backend",
+        external_result="confirmed_failure",
+        retryable=retryable,
+    )
 
 
 class S3Storage:
@@ -105,8 +211,68 @@ class S3Storage:
             SSEKMSKeyId=self.key_id,
         )
 
+    def put_if_absent(self, key: str, data: bytes) -> bool:
+        from botocore.exceptions import ClientError
+
+        try:
+            self.client.put_object(
+                Bucket=self.bucket,
+                Key=key,
+                Body=data,
+                ServerSideEncryption="aws:kms",
+                SSEKMSKeyId=self.key_id,
+                IfNoneMatch="*",
+            )
+        except ClientError as error:
+            status = error.response.get("ResponseMetadata", {}).get("HTTPStatusCode")
+            code = error.response.get("Error", {}).get("Code")
+            if status in {409, 412} or code in {
+                "ConditionalRequestConflict",
+                "PreconditionFailed",
+            }:
+                return False
+            raise
+        return True
+
     def read(self, key: str) -> bytes:
         return self.client.get_object(Bucket=self.bucket, Key=key)["Body"].read()
+
+    def read_if_exists(self, key: str) -> bytes | None:
+        from botocore.exceptions import (
+            BotoCoreError,
+            ClientError,
+            HTTPClientError,
+            IncompleteReadError,
+        )
+        from botocore.exceptions import ConnectionError as BotocoreConnectionError
+
+        try:
+            return self.read(key)
+        except ClientError as error:
+            response = error.response
+            code = response.get("Error", {}).get("Code")
+            if code in {"NoSuchKey", "NotFound", "404"}:
+                return None
+            status = response.get("ResponseMetadata", {}).get("HTTPStatusCode")
+            retryable = (
+                status in {408, 429}
+                or (status is not None and status >= 500)
+                or code
+                in {
+                    "RequestTimeout",
+                    "RequestTimeoutException",
+                    "SlowDown",
+                    "Throttling",
+                    "ThrottlingException",
+                    "InternalError",
+                    "ServiceUnavailable",
+                }
+            )
+            raise _storage_read_error(retryable=retryable) from None
+        except BotocoreConnectionError, HTTPClientError, IncompleteReadError:
+            raise _storage_read_error(retryable=True) from None
+        except BotoCoreError:
+            raise _storage_read_error(retryable=False) from None
 
     def delete(self, key: str) -> None:
         # A plain DELETE in a versioned or suspended bucket can leave all
@@ -142,6 +308,21 @@ class S3Storage:
                         newest[key] = modified
         yield from (key for key, modified in newest.items() if modified <= cutoff)
 
+    def physical_usage(self) -> int | None:
+        """Return stored bytes across current and noncurrent S3 object versions."""
+        from botocore.exceptions import BotoCoreError, ClientError
+
+        try:
+            return sum(
+                int(version["Size"])
+                for page in self.client.get_paginator("list_object_versions").paginate(
+                    Bucket=self.bucket
+                )
+                for version in page.get("Versions", [])
+            )
+        except BotoCoreError, ClientError:
+            return None
+
 
 def sha(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
@@ -158,7 +339,7 @@ def reserve(u: UnitOfWork, actor: str, body: dict, key: str) -> dict:
     size = body["size_bytes"]
     require(0 < size <= MAX_FILE, "FILE_SIZE_LIMIT", 413)
     if body["purpose"] == "input":
-        from app.modules.workflow.service import run_access
+        from app.modules.workflow import run_access
 
         run = run_access(u, body.get("run_id"), actor, True)
         item = u.get("input_items", body.get("input_id"))
@@ -477,10 +658,19 @@ def create_ref(
     return ref
 
 
+def _require_template_owner(ref: dict, actor: str) -> None:
+    require(
+        ref["kind"] != "report_template" or ref["owner_id"] == actor,
+        "RESOURCE_NOT_FOUND",
+        404,
+    )
+
+
 def file_access(
     u: UnitOfWork, actor: str, ref_id: str, *, required_role: str | None = None
 ) -> dict:
     ref = u.get("file_refs", ref_id)
+    _require_template_owner(ref, actor)
     require(
         u.one("users", id=ref["owner_id"], status="active"), "RESOURCE_NOT_FOUND", 404
     )
@@ -519,6 +709,79 @@ def file_access(
 
         require(any(valid(g) for g in grants), "RESOURCE_NOT_FOUND", 404)
     return ref
+
+
+def owned_file_ref(u: UnitOfWork, ref_id: str, owner_id: str) -> dict:
+    """소유자만 허용하는 파일 참조 조회를 수행한다."""
+    return u.owner("file_refs", ref_id, owner_id)
+
+
+def upload_reservation(
+    u: UnitOfWork, upload_id: str, owner_id: str, *, lock: bool = False
+) -> dict:
+    """업로드 소유자가 예약을 조회한다."""
+    return u.owner("upload_reservations", upload_id, owner_id, lock=lock)
+
+
+def upload_reservation_for_owner(
+    u: UnitOfWork,
+    upload_id: str,
+    owner_id: str,
+    *,
+    live: bool = True,
+    lock: bool = False,
+) -> dict | None:
+    """소유자 조건을 적용한 업로드 예약 조회를 수행한다."""
+    return u.one(
+        "upload_reservations",
+        id=upload_id,
+        owner_id=owner_id,
+        live=live,
+        lock=lock,
+    )
+
+
+def blob_for_ref(u: UnitOfWork, ref: dict) -> dict | None:
+    """파일 참조가 가리키는 blob 메타데이터를 storage 모듈에서 조회한다."""
+    return u.get("file_blobs", ref["blob_id"]) if ref else None
+
+
+def file_ref_by_id(u: UnitOfWork, ref_id: str) -> dict:
+    """파일 참조 원본 행을 조회한다."""
+    return u.get("file_refs", ref_id)
+
+
+def file_ref_record(u: UnitOfWork, ref_id: str, *, live: bool = False) -> dict | None:
+    """삭제 영향 확장용 파일 참조 행을 반환한다."""
+    return u.one("file_refs", id=ref_id, live=live)
+
+
+def grants_for_resource(
+    u: UnitOfWork,
+    resource_kind: str,
+    resource_id: str,
+    *,
+    live: bool = False,
+) -> list[dict]:
+    """파일 자원 접근 권한 행을 반환한다."""
+    return u.rows(
+        "resource_grants",
+        resource_kind=resource_kind,
+        resource_id=resource_id,
+        live=live,
+    )
+
+
+def review_file_grants_for_user(
+    u: UnitOfWork, user_id: str, workflow_id: str
+) -> list[dict]:
+    """사용자에게 부여된 특정 업무의 활성 검토 파일 권한을 반환한다."""
+    return u.rows(
+        "resource_grants",
+        user_id=user_id,
+        role=f"review:{workflow_id}",
+        resource_kind="file_ref",
+    )
 
 
 def ref_snapshot(u: UnitOfWork, ref: dict) -> tuple[str, str, str, str, str, int]:
@@ -586,7 +849,13 @@ def file_dto(u: UnitOfWork, ref: dict | None) -> dict | None:
     return dto("FileRef", ref, size_bytes=blob["size_bytes"], sha256=blob["sha256"])
 
 
+def file_dto_for_id(u: UnitOfWork, ref_id: str) -> dict | None:
+    """호출자가 이미 권한을 확인한 파일 참조의 메타데이터를 반환한다."""
+    return file_dto(u, u.one("file_refs", id=ref_id))
+
+
 def grant(u: UnitOfWork, ref: dict, actor: str, role: str) -> None:
+    _require_template_owner(ref, actor)
     existing = u.one(
         "resource_grants",
         resource_kind="file_ref",
