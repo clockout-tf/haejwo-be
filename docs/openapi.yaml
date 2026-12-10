@@ -1,11 +1,11 @@
 openapi: 3.1.0
 info:
   title: 해줘 API 계약
-  version: 1.13.5
-  description: 개인별 AI 사용량과 서비스·개인 저장량 및 팀 필터를 구분한 HTTP 설계 계약. 조회 API 계정별 공통 한도와 실패 안내를 포함한다. 총 153 operation. 신규 계약의 구현·런타임 인수 검증은 별도로 확인한다.
+  version: 1.13.6
+  description: 개인별 AI 사용량과 서비스·개인 저장량 및 팀 필터를 구분한 HTTP 설계 계약. 총 153 operation. 신규 계약의 구현·런타임 인수 검증은 별도로 확인한다.
   x-document-info:
-    current_version: 1.13.5
-    updated_at: "2026-12-08"
+    current_version: 1.13.6
+    updated_at: "2026-12-10"
     responsibility: HTTP 기계 판독 계약
     basis: 상세 기능 · 유스케이스 · 시스템 구조도 · API v1.18 · ADR-018/019/021/022
     status: 현행 설계 기준
@@ -132,6 +132,7 @@ paths:
         "operationId": "lookupReviewer",
         "summary": "lookupReviewer",
         "description": "정확한 닉네임으로 활성 검토자를 찾는다. 두 가입자 조회 API는 인증 계정 UUID를 기준으로 합산해 최근 60초 10회, 최근 24시간 100회까지 허용한다. 초과 시 DB 조회 없이 429 REQUEST_RATE_LIMIT과 Retry-After를 반환하며, Redis 제한 저장소 장애 시 503 LOOKUP_ADMISSION_UNAVAILABLE을 반환한다.",
+        "x-error-codes": { "401": ["AUTH_REQUIRED", "SESSION_EXPIRED"], "404": ["RESOURCE_NOT_FOUND"], "409": ["INVALID_STATE"], "422": ["VALIDATION_ERROR"], "429": ["REQUEST_RATE_LIMIT"], "503": ["LOOKUP_ADMISSION_UNAVAILABLE"] },
         "responses":
           {
             "200":
@@ -178,15 +179,6 @@ paths:
               "schema": { "type": "string", "minLength": 2, "maxLength": 30 },
             },
           ],
-        "x-error-codes":
-          {
-            "401": ["AUTH_REQUIRED", "SESSION_EXPIRED"],
-            "404": ["RESOURCE_NOT_FOUND"],
-            "409": ["INVALID_STATE"],
-            "422": ["VALIDATION_ERROR"],
-            "429": ["REQUEST_RATE_LIMIT"],
-            "503": ["LOOKUP_ADMISSION_UNAVAILABLE"],
-          },
         "x-ui-error-action": "429는 Retry-After 이후 다시 시도하고, 503은 제한 저장소의 일시 장애로 구분해 안내한다.",
       }
   /templates/mine:
@@ -11727,8 +11719,8 @@ components:
           type: string
           format: email
           maxLength: 254
-          pattern: '^(?=[^@]{1,64}@)[A-Za-z0-9!#$%&''*+/=?^_`{|}~-]+(?:\.[A-Za-z0-9!#$%&''*+/=?^_`{|}~-]+)*@(?=[^@]{1,253}(?![\s\S]))[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*(?![\s\S])'
           description: 이메일
+          pattern: '^(?=[^@]{1,64}@)[A-Za-z0-9!#$%&''*+/=?^_`{|}~-]+(?:\.[A-Za-z0-9!#$%&''*+/=?^_`{|}~-]+)*@(?=[^@]{1,253}(?![\s\S]))[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*(?![\s\S])'
         address_kind:
           type: string
           enum:
@@ -12273,6 +12265,18 @@ components:
           description:
             "업무 작성 실행의 상태. 값: waiting_slot=활성 업무 슬롯 확보 대기; collecting=입력 확보 중; generating=AI 초안 생성 중; checking=최초
             AI 검수 중; editing=편집 중; review_pending=독립 보고서 검토 대기; approved=승인 확정; blocked=해결 대기 또는 실행 차단; ended=명시 종료"
+        input_modes:
+          type: array
+          items:
+            type: string
+            enum:
+              - recording
+              - automatic
+              - direct
+          minItems: 1
+          maxItems: 3
+          uniqueItems: true
+          description: 해당 실행에 적용된 입력 방식. 사용자 현재 기본값과 구분.
         period_start:
           type: string
           format: date-time
@@ -12328,6 +12332,7 @@ components:
         - workflow_id
         - kind
         - status
+        - input_modes
         - period_start
         - period_end
         - deadline_at
@@ -14424,7 +14429,7 @@ components:
             - link_warning
             - instruction_warning
           description:
-            "AI 검수 후보와 서버 안전 경고 종류. duplicate=중복 후보; missing=AI 누락 후보; contradiction=모순 후보; uncertain=AI 불확실 정보 후보; link_warning=원문 근거 또는 허용 정책 확인이 필요한 외부 링크; instruction_warning=원문 AI 지시 인용"
+            "AI 검수 후보와 서버 안전 경고 종류. 값: duplicate=중복 후보; missing=AI 누락 후보; contradiction=모순 후보; uncertain=AI 불확실 정보 후보; link_warning=원문 근거 또는 허용 정책 확인이 필요한 외부 링크; instruction_warning=원문 AI 지시 인용"
         message:
           type: string
           description: 안전하게 표시할 메시지
@@ -14439,7 +14444,7 @@ components:
         - kind
         - message
         - source_refs
-      description: AI 검수 후보와 근거
+      description: AI 검수 후보 또는 서버 안전 경고와 근거
     ReviewerInput:
       type: object
       properties:
@@ -18346,9 +18351,6 @@ x-request-body-policy:
   protected_mutations: 경로/쿼리 검증 후 본문 읽기 전에 세션·선택 계정·Origin·CSRF 검사, dispatch 및 TX 확정 시 재검사
   ops_json_max_bytes: 16384
 x-version-history:
-  - version: 1.13.5
-    date: "2026-12-08"
-    change: 계정별 가입자 검색 공통 한도, Retry-After와 Redis 장애 503 오류 계약 추가
   - version: 1.13.4
     date: "2026-12-03"
     change: 팀 관리자의 활성 구성원 및 부재 기간 조회 계약 추가

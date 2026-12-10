@@ -320,6 +320,7 @@ def run_dto(u: UnitOfWork, row: dict, *, input_ready: bool) -> dict:
         "Run",
         row,
         slot_held=bool(u.one("active_slots", run_id=row["id"])),
+        input_modes=row["settings_snapshot"]["input_modes"],
         input_ready=input_ready,
     )
 
