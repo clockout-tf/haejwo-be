@@ -15,6 +15,8 @@ from tests.fixtures.template_assets import seed_template_assets
 
 NAMESPACE = UUID("720c0a73-f8b1-45d8-a67a-ff87c0580001")
 ROLES = {
+    "flow": "Flow 실습 작성자",
+    "service-admin": "서비스 관리자",
     "author": "작성자",
     "reviewer": "검토자",
     "recipient": "수신자",
@@ -50,7 +52,7 @@ def seed(engine, storage: ObjectStorage | None = None):
                     state_version=1,
                 )
                 initialize(u, user)
-                if role != "outsider":
+                if role not in {"outsider", "service-admin"}:
                     u.add(
                         "org_memberships",
                         org_id=result["org"],
@@ -58,15 +60,16 @@ def seed(engine, storage: ObjectStorage | None = None):
                         is_admin=role == "admin",
                         active=True,
                     )
-                u.add(
-                    "integrations",
-                    user_id=user,
-                    provider="google",
-                    account_ref="test-" + role,
-                    granted_scopes=["drive_read", "drive_write", "gmail_send"],
-                    encrypted_credentials={"fixture": True},
-                    status="active",
-                )
+                if role != "service-admin":
+                    u.add(
+                        "integrations",
+                        user_id=user,
+                        provider="google",
+                        account_ref="test-" + role,
+                        granted_scopes=["drive_read", "drive_write", "gmail_send"],
+                        encrypted_credentials={"fixture": True},
+                        status="active",
+                    )
         if not u.one("report_templates", id=result["template"]):
             u.add(
                 "report_templates",

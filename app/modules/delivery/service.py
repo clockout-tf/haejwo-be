@@ -131,6 +131,8 @@ def recipient_dto(u: UnitOfWork, r: Row) -> Row:
         registered_at_delivery=bool(r["user_id_at_delivery"]),
         receipt_id=receipt["id"] if receipt else None,
         accepted_at=msg["accepted_at"],
+        viewed_at=receipt["viewed_at"] if receipt else None,
+        confirmed_at=receipt["confirmed_at"] if receipt else None,
     )
 
 
