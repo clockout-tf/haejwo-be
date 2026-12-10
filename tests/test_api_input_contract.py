@@ -178,6 +178,50 @@ def test_직접_자료_선택과_파일_연결_후_제외하면_생성을_시작
             )
 
 
+
+def test_실행_상태와_이력은_저장된_입력_방식을_반환한다(
+    input_case, postgres_database_url, tmp_path
+):
+    case = input_case
+    runtime = _runtime(tmp_path / "runtime", postgres_database_url)
+    runtime.storage = case["storage"]
+    app = create_app(runtime.config)
+    app.state.runtime = runtime
+    run_id = case["run"]["id"]
+    workflow_id = case["workflow"]["id"]
+    expected_modes = ["recording", "automatic"]
+
+    with case["engine"].begin() as connection:
+        unit_of_work = UnitOfWork(connection)
+        run = unit_of_work.get("workflow_runs", run_id)
+        unit_of_work.change(
+            "workflow_runs",
+            {"id": run_id},
+            settings_snapshot={
+                **run["settings_snapshot"],
+                "input_modes": expected_modes,
+            },
+        )
+        owner = issue_session(unit_of_work, case["ids"]["author"])
+
+    with TestClient(app) as client:
+        client.cookies.set("haejwo_session", owner)
+        current = assert_success(
+            "/runs/{run_id}",
+            "get",
+            client.get(f"/api/v1/runs/{run_id}"),
+        )
+        history = assert_success(
+            "/workflows/{workflow_id}/runs",
+            "get",
+            client.get(f"/api/v1/workflows/{workflow_id}/runs"),
+        )
+
+    assert current["input_modes"] == expected_modes
+    listed_run = next(row for row in history["items"] if row["id"] == run_id)
+    assert listed_run["input_modes"] == expected_modes
+
+
 def test_파일명제어문자와_위장파일을_거부하고_한글파일은_처리한다(
     input_case, postgres_database_url, tmp_path
 ):
