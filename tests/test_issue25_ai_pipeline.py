@@ -2162,6 +2162,7 @@ def test_postgresql_생성완료후_같은_업무시작키를_재전송해도_�
             initial_data = initial.json()["data"]
             workflow_id = initial_data["workflow"]["id"]
             run_id = initial_data["run"]["id"]
+            assert initial_data["run"]["input_modes"] == body["input_modes"]
 
             content = b"Decision: verify the original meeting note."
             with runtime.engine.begin() as connection:

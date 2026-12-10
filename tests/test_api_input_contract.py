@@ -132,12 +132,11 @@ def test_직접_자료_선택과_파일_연결_후_제외하면_생성을_시작
             json={"input_modes": ["direct"]},
             headers=headers(owner),
         )
-        assert (
-            assert_success(
-                "/runs/{run_id}/input-selection/complete", "post", completed
-            )["input_ready"]
-            is False
+        completed_data = assert_success(
+            "/runs/{run_id}/input-selection/complete", "post", completed
         )
+        assert completed_data["input_ready"] is False
+        assert completed_data["input_modes"] == ["direct"]
         excluded = client.post(
             f"/api/v1/inputs/{item['id']}/actions",
             json={"action": "exclude"},
@@ -177,6 +176,76 @@ def test_직접_자료_선택과_파일_연결_후_제외하면_생성을_시작
                 "INVALID_STATE",
             )
 
+
+def test_업무_시작과_선택_종료후_사용자_기본값이_변경돼도_실행_입력_방식은_유지된다(
+    input_case, postgres_database_url, tmp_path
+):
+    case = input_case
+    runtime = _runtime(tmp_path / "runtime", postgres_database_url)
+    runtime.storage = case["storage"]
+    app = create_app(runtime.config)
+    app.state.runtime = runtime
+    with case["engine"].begin() as connection:
+        owner = issue_session(UnitOfWork(connection), case["ids"]["reviewer"])
+
+    def headers():
+        return {
+            "Origin": runtime.config.origin,
+            "X-CSRF-Token": csrf(runtime.config.session_secret, owner),
+            "Idempotency-Key": str(uuid4()),
+        }
+
+    start_body = {
+        "template_id": case["ids"]["template"],
+        "input_modes": ["recording", "direct"],
+        "source_ids": [],
+    }
+    with TestClient(app) as client:
+        client.cookies.set("haejwo_session", owner)
+        started = client.post("/api/v1/workflows", json=start_body, headers=headers())
+        started_data = assert_success("/workflows", "post", started, 201)
+        run_id = started_data["run"]["id"]
+        assert started_data["run"]["input_modes"] == ["recording", "direct"]
+
+        selected = client.post(
+            f"/api/v1/runs/{run_id}/inputs",
+            json={"source_kind": "direct", "client_filename": "자료.txt"},
+            headers=headers(),
+        )
+        assert_success("/runs/{run_id}/inputs", "post", selected, 201)
+
+        completed = client.post(
+            f"/api/v1/runs/{run_id}/input-selection/complete",
+            json={"input_modes": ["direct"]},
+            headers=headers(),
+        )
+        completed_data = assert_success(
+            "/runs/{run_id}/input-selection/complete", "post", completed
+        )
+        assert completed_data["input_modes"] == ["direct"]
+
+        current_settings = assert_success(
+            "/settings", "get", client.get("/api/v1/settings")
+        )
+        changed_defaults = {
+            **current_settings["defaults"],
+            "input_modes": ["recording"],
+        }
+        updated_settings = client.patch(
+            "/api/v1/settings",
+            json={
+                "expected_settings_version": current_settings["settings_version"],
+                "defaults": changed_defaults,
+            },
+            headers=headers(),
+        )
+        updated_data = assert_success("/settings", "patch", updated_settings)
+        assert updated_data["defaults"]["input_modes"] == ["recording"]
+
+        current_run = assert_success(
+            "/runs/{run_id}", "get", client.get(f"/api/v1/runs/{run_id}")
+        )
+        assert current_run["input_modes"] == ["direct"]
 
 
 def test_실행_상태와_이력은_저장된_입력_방식을_반환한다(
