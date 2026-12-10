@@ -14761,6 +14761,18 @@ components:
               description: 해당 전달 메시지의 Gmail 접수 확인 시각. 실제 도착·열람 시각이 아니다.
             - type: "null"
           description: 해당 전달 메시지의 Gmail 접수 확인 시각. 실제 도착·열람 시각이 아니다.
+        viewed_at:
+          anyOf:
+            - type: string
+              format: date-time
+            - type: "null"
+          description: 가입 수신자가 서비스에서 전달본을 실제로 연 시각
+        confirmed_at:
+          anyOf:
+            - type: string
+              format: date-time
+            - type: "null"
+          description: 가입 수신자가 전달본을 명시적으로 확인한 시각
       additionalProperties: false
       required:
         - id
@@ -14771,6 +14783,8 @@ components:
         - delivery_roles
         - message_id
         - accepted_at
+        - viewed_at
+        - confirmed_at
       description: 메시지별 수신 대상 정보
     StorageTask:
       type: object
