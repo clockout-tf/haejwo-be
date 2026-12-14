@@ -32,6 +32,13 @@ def test_개발_환경에서_실제_연동_자격증명을_암호화하여_복�
     assert channel.token({"encrypted_credentials": protected_channel}) == secret
 
 
+def test_환경변수의_elasticsearch_ca_경로를_설정으로_읽는다(monkeypatch):
+    monkeypatch.setenv("ELASTICSEARCH_CA_CERTS", "/etc/haejwo-ca/ca.crt")
+    config = Config(_env_file=None, _secrets_dir=None)
+
+    assert config.elasticsearch_ca_certs == "/etc/haejwo-ca/ca.crt"
+
+
 @pytest.mark.parametrize("environment", ["test", "staging", "production"])
 def test_로컬_연동_암호화는_개발_환경에서만_허용한다(environment):
     config = Config(
@@ -71,6 +78,13 @@ def test_개발_키가_바뀌거나_암호문이_손상되면_복호화하지_�
 
 def test_AWS_없이_개발_환경은_실제_연동과_로컬_저장소를_사용한다(tmp_path, monkeypatch):
     monkeypatch.setattr(bootstrap, "PdfRenderer", lambda *_: object())
+    received_index_options = {}
+
+    class DocumentIndexProbe:
+        def __init__(self, url, *, ca_certs=""):
+            received_index_options.update(url=url, ca_certs=ca_certs)
+
+    monkeypatch.setattr("app.platform.document_index.DocumentIndex", DocumentIndexProbe)
     config = Config(
         _env_file=None,
         _secrets_dir=None,
@@ -79,12 +93,17 @@ def test_AWS_없이_개발_환경은_실제_연동과_로컬_저장소를_사용
         session_secret="s" * 40,
         storage_dir=tmp_path,
         document_index_backend="elasticsearch",
+        elasticsearch_ca_certs="/tmp/test-only-ca.crt",
         use_test_adapters=False,
     )
     runtime = bootstrap.Runtime(config)
     try:
         assert isinstance(runtime.adapters.google, GoogleAdapter)
         assert isinstance(runtime.storage, LocalStorage)
+        assert received_index_options == {
+            "url": config.elasticsearch_url,
+            "ca_certs": config.elasticsearch_ca_certs,
+        }
     finally:
         runtime.engine.dispose()
         runtime.telemetry.shutdown()

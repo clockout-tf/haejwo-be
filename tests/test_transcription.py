@@ -1,5 +1,6 @@
 """실제 PostgreSQL을 사용해 단어집과 녹음 조각 경계를 검증한다."""
 
+import builtins
 import math
 import os
 import struct
@@ -674,6 +675,118 @@ def test_실제_한국어_webm_전사와_worker_실패를_저장한다(
             assert input_item["status"] == "failed"
             assert input_item["error_code"] == "EXTRACTION_FAILED"
             assert u.one("transcripts", recording_id=failed_recording["id"]) is None
+    finally:
+        runtime.telemetry.shutdown()
+        runtime.engine.dispose()
+
+
+def test_stt_models_extra가_없으면_worker가_재시도없이_실패를_노출한다(
+    database, postgres_database_url, tmp_path, monkeypatch
+):
+    from app.modules.workflow.service import job_dto
+    from app.platform.speech_recognition import FasterWhisperAdapter
+
+    regular, bold = nanum_font_paths()
+    runtime = Runtime(
+        Config(
+            _env_file=None,
+            app_env="test",
+            use_test_adapters=True,
+            cookie_secure=False,
+            database_url=postgres_database_url,
+            document_index_backend="memory",
+            storage_dir=tmp_path / "storage",
+            session_secret="test-session-secret",
+            pdf_font_regular=regular,
+            pdf_font_bold=bold,
+        )
+    )
+    original_import = builtins.__import__
+
+    def import_without_models(name, *args, **kwargs):
+        if name == "faster_whisper":
+            raise ModuleNotFoundError("faster_whisper test dependency is absent")
+        return original_import(name, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "__import__", import_without_models)
+    runtime.adapters.transcribe = FasterWhisperAdapter(
+        runtime.config.stt_model
+    ).transcribe
+
+    try:
+        metadata.create_all(runtime.engine)
+        with database.begin() as connection:
+            u = UnitOfWork(connection)
+            org = u.add("organizations", name="STT 의존성 누락 검증")
+            author = add_user(u, org["id"], is_admin=True)
+            template = u.add(
+                "report_templates",
+                template_key="test-weekly",
+                version=1,
+                schema={"title": "테스트"},
+                enabled=True,
+            )
+            run = add_run(u, author["id"], template["id"])
+            device = u.add("devices", user_id=author["id"], last_seen_at=u.timestamp)
+            recording = transcription.start(
+                u,
+                author["id"],
+                {
+                    "device_id": device["id"],
+                    "mode": "meeting",
+                    "codec": "opus",
+                    "container": "webm",
+                },
+                {"run_id": run["id"]},
+                {},
+                runtime,
+            )
+            audio = b"test audio reaches the STT adapter"
+            transcription.chunk(
+                u,
+                author["id"],
+                {
+                    "chunk_key": "missing-model-chunk",
+                    "seq": 0,
+                    "offset_ms": 0,
+                    "duration_ms": 1000,
+                    "sha256": sha(audio),
+                    "file": audio,
+                },
+                {"recording_id": recording["id"], "seq": 0},
+                {},
+                runtime,
+                prepared=prepare_object(runtime.storage, audio),
+            )
+            transcription.finish(
+                u,
+                author["id"],
+                {"expected_chunk_count": 1, "duration_ms": 1000},
+                {"recording_id": recording["id"]},
+                {},
+                runtime,
+            )
+            job = u.one("jobs", target_id=recording["id"], kind="transcribe")
+            job_id = job["id"]
+
+        assert execute(runtime, job_id) is False
+
+        with runtime.engine.begin() as connection:
+            u = UnitOfWork(connection)
+            failed_job = u.get("jobs", job_id)
+            visible_job = job_dto(failed_job)
+            assert failed_job["status"] == "failed"
+            assert failed_job["error_code"] == "INTEGRATION_UNAVAILABLE"
+            assert failed_job["error_info"]["retryable"] is False
+            assert failed_job["error_info"]["external_result"] == "not_started"
+            assert failed_job["attempt_count"] == 1
+            input_item = u.one("input_items", recording_id=failed_job["target_id"])
+            assert input_item["status"] == "failed"
+            assert input_item["error_code"] == "INTEGRATION_UNAVAILABLE"
+            assert visible_job["status"] == "failed"
+            assert visible_job["error_code"] == "INTEGRATION_UNAVAILABLE"
+            assert visible_job["error"]["retryable"] is False
+            assert visible_job["error"]["external_result"] == "not_started"
     finally:
         runtime.telemetry.shutdown()
         runtime.engine.dispose()

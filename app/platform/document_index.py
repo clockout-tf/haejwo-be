@@ -11,11 +11,12 @@ INDEX = "haejwo-document-versions-v1"
 
 
 class DocumentIndex:
-    def __init__(self, url: str) -> None:
+    def __init__(self, url: str, *, ca_certs: str = "") -> None:
         from elasticsearch import Elasticsearch
 
+        tls_options = {"ca_certs": ca_certs} if ca_certs else {}
         self.client: Elasticsearch = Elasticsearch(
-            url, request_timeout=10, max_retries=0
+            url, request_timeout=10, max_retries=0, **tls_options
         )
 
     def ensure(self) -> None:
