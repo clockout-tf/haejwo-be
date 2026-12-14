@@ -27,7 +27,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def _definition(key):
     definition = json.loads(
-        (ROOT / f"tests/fixtures/poc/{key}-definition.json").read_text()
+        (ROOT / f"tests/fixtures/reports/{key}-definition.json").read_text()
     )
     profile = json.loads(
         (ROOT / f"app/use_cases/print_layouts/{key}.json").read_text()

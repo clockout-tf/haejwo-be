@@ -351,7 +351,7 @@ def test_column_unit_override_preserves_raw_measurement_and_legacy_default(
 
     definition = json.loads(
         (
-            Path(__file__).parent / "fixtures/poc/D06-01-current-definition.json"
+            Path(__file__).parent / "fixtures/reports/D06-01-current-definition.json"
         ).read_text()
     )
     definition[FLOW_PRINT_LAYOUT] = {"version": 1}
@@ -426,7 +426,7 @@ def test_d11_03_시나리오_표시값만_반올림하고_원시_계산값은_�
     from app.modules.report.domain_calculations import compute
 
     definition = json.loads(
-        (Path(__file__).parent / "fixtures/poc/D11-03-definition.json").read_text(
+        (Path(__file__).parent / "fixtures/reports/D11-03-definition.json").read_text(
             encoding="utf-8"
         )
     )

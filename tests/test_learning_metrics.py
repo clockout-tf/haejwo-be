@@ -6,7 +6,7 @@ from uuid import UUID
 
 from app.modules.report.calculations import PreparedInput
 from app.modules.report.domain_calculations import compute
-from tests.test_poc_registered_calculation import FIXTURES
+from tests.test_registered_calculation import FIXTURES
 
 DEFINITION = json.loads((FIXTURES / "D05-01-definition.json").read_bytes())
 ROLE = DEFINITION["calculation_plan"]["input_roles"][0]["id"]

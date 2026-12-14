@@ -10,10 +10,10 @@ from pypdf import PdfReader
 from app.platform.database.store import UnitOfWork
 from app.workers.engine import execute
 from scripts.register_template import main
-from tests.test_poc_company import company_case
-from tests.test_poc_exhibition import DEFINITION, END, START
-from tests.test_poc_registered_calculation import FIXTURES, _call, _upload
+from tests.test_company_workflows import company_case
+from tests.test_exhibition_metrics import DEFINITION, END, START
 from tests.test_public_flow_template import _export
+from tests.test_registered_calculation import FIXTURES, _call, _upload
 
 __all__ = ["company_case"]
 

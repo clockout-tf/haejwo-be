@@ -7,7 +7,7 @@ import pytest
 
 from app.use_cases.template_candidate import DOCX, PDF, build_candidate
 
-FIXTURES = Path(__file__).with_name("fixtures") / "poc"
+FIXTURES = Path(__file__).with_name("fixtures") / "reports"
 
 
 @pytest.mark.parametrize(

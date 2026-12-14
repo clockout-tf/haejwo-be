@@ -17,7 +17,7 @@ from app.modules.report.public_calculations.calculation import definition_bindin
 def test_source_guidance_keeps_campaign_rows_and_user_trial_inputs():
     root = Path(__file__).resolve().parents[1]
     definition = json.loads(
-        (root / "tests/fixtures/poc/D09-02-definition.json").read_text()
+        (root / "tests/fixtures/reports/D09-02-definition.json").read_text()
     )
     validate(SCHEMAS["TemplateDefinition"], public_template_schema(definition))
     profile = json.loads(

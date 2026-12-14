@@ -16,7 +16,7 @@ def _read(relative_path):
 
 
 def test_position_points_keep_source_booth_labels_and_original_facts():
-    definition = _read("tests/fixtures/poc/D06-01-definition.json")
+    definition = _read("tests/fixtures/reports/D06-01-definition.json")
     mapping = _read("app/modules/report/public_calculations/D06-01.bindings.json")
     values = ReportValues(
         {},
@@ -45,7 +45,7 @@ def test_position_points_keep_source_booth_labels_and_original_facts():
 
 
 def test_layout_preserves_quality_and_source_without_duplicate_content():
-    definition = _read("tests/fixtures/poc/D06-01-definition.json")
+    definition = _read("tests/fixtures/reports/D06-01-definition.json")
     profile = _read("app/use_cases/print_layouts/D06-01.json")["print_layout"]
     validate(SCHEMAS["TemplateDefinition"], public_template_schema(definition))
     validate_profile(profile, definition["document_spec"])

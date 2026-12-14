@@ -11,7 +11,7 @@ import pytest
 from app.core.contracts import SCHEMAS, validate
 from app.core.exceptions import AppError
 
-FIXTURES = Path(__file__).with_name("fixtures") / "poc"
+FIXTURES = Path(__file__).with_name("fixtures") / "reports"
 
 
 def _calculate(raw: bytes):

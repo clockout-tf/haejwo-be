@@ -12,9 +12,9 @@ from app.modules.workflow import register_job
 from app.platform.database.store import UnitOfWork
 from app.platform.storage.files import create_ref, sha
 from app.use_cases.workflow_flow import schedule_tick
-from tests.test_poc_company import company_case
-from tests.test_poc_company_registration import _data
-from tests.test_poc_registered_calculation import _register
+from tests.test_company_registration import _data
+from tests.test_company_workflows import company_case
+from tests.test_registered_calculation import _register
 
 __all__ = ["company_case"]
 

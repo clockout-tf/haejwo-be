@@ -23,8 +23,8 @@ from app.modules.report.flow_generation import (
 )
 from app.modules.report.native_flow import document_facts
 from app.use_cases.native_source_layout import convert_source_layout
+from tests.test_company_workflows import company_case
 from tests.test_native_approved_flow import _approved_original
-from tests.test_poc_company import company_case
 
 __all__ = ["company_case"]
 

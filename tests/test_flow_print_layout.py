@@ -18,7 +18,7 @@ from tests.fixtures.pdf_fonts import pdf_font_paths
 @pytest.mark.parametrize("invalid_label", [None, "storage", "undeclared_label"])
 def test_inline_stacked_labels_require_declared_text_facts(invalid_label):
     definition = json.loads(
-        (Path(__file__).parent / "fixtures/poc/D11-03-definition.json").read_text()
+        (Path(__file__).parent / "fixtures/reports/D11-03-definition.json").read_text()
     )
     chart = next(
         block

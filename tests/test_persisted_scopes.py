@@ -6,9 +6,9 @@ import pytest
 import sqlalchemy as sa
 
 from app.platform.database.store import UnitOfWork
-from tests.test_poc_company import company_case
-from tests.test_poc_company_delivery import _approve, _company_form, _connect
-from tests.test_poc_company_registration import _change_member, _data
+from tests.test_company_delivery import _approve, _company_form, _connect
+from tests.test_company_registration import _change_member, _data
+from tests.test_company_workflows import company_case
 
 __all__ = ["company_case"]
 

@@ -24,7 +24,7 @@ def test_all_thirty_active_forms_have_source_layout_and_form_fingerprints():
 def test_all_thirty_source_profiles_resolve_their_actual_declared_blocks():
     for key in PUBLIC_DOMAINS:
         definition = json.loads(
-            (ROOT / "tests/fixtures/poc" / (key + "-definition.json")).read_text()
+            (ROOT / "tests/fixtures/reports" / (key + "-definition.json")).read_text()
         )
         definition["_flow_poc_verification"] = {
             "source_sha256": public_print_layout.PUBLIC_LAYOUT_SOURCE_HASHES[key],

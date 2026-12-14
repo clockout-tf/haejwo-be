@@ -22,7 +22,7 @@ from tests.fixtures.pdf_fonts import pdf_font_paths
 def test_d11_print_preserves_facts_and_readable_source_data(template_key):
     root = Path(__file__).resolve().parents[1]
     definition = json.loads(
-        (root / f"tests/fixtures/poc/{template_key}-definition.json").read_text()
+        (root / f"tests/fixtures/reports/{template_key}-definition.json").read_text()
     )
     profile = json.loads(
         (root / f"app/use_cases/print_layouts/{template_key}.json").read_text()

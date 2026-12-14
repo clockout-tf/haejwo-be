@@ -31,7 +31,7 @@ from app.modules.report.public_calculations.operations_metadata import (
 def source_grid():
     root = Path(__file__).resolve().parents[1]
     definition = json.loads(
-        (root / "tests/fixtures/poc/D13-01-definition.json").read_bytes()
+        (root / "tests/fixtures/reports/D13-01-definition.json").read_bytes()
     )
     profile = json.loads(
         (root / "app/use_cases/print_layouts/D13-01.json").read_bytes()
@@ -125,7 +125,7 @@ def test_d13_restored_facts_keep_source_token_precision_and_http_summary(
     backend_root = Path(__file__).resolve().parents[1]
     definition = json.loads(
         (
-            Path(__file__).parent / "fixtures/poc/D13-01-current-definition.json"
+            Path(__file__).parent / "fixtures/reports/D13-01-current-definition.json"
         ).read_bytes()
     )
     profile = json.loads(
@@ -242,7 +242,7 @@ def test_hourly_partial_state_marks_only_an_incomplete_final_bucket():
     backend_root = Path(__file__).resolve().parents[1]
     definition = json.loads(
         (
-            Path(__file__).parent / "fixtures/poc/D13-01-current-definition.json"
+            Path(__file__).parent / "fixtures/reports/D13-01-current-definition.json"
         ).read_bytes()
     )
     profile = json.loads(

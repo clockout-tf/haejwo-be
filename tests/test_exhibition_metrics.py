@@ -10,7 +10,7 @@ import pytest
 from app.modules.report.calculations import PreparedInput
 from app.modules.report.domain_calculations import compute
 from app.modules.report.exhibition import _benchmark_label, _zone_display_name
-from tests.test_poc_registered_calculation import FIXTURES
+from tests.test_registered_calculation import FIXTURES
 
 DEFINITION = json.loads((FIXTURES / "D06-02-definition.json").read_bytes())
 START = datetime.fromisoformat("2025-09-01T00:00:00+09:00")

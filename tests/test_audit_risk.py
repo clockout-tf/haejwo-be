@@ -10,7 +10,7 @@ import pytest
 from app.modules.report.audit_risk import _risk_level
 from app.modules.report.calculations import PreparedInput
 from app.modules.report.domain_calculations import compute
-from tests.test_poc_registered_calculation import FIXTURES
+from tests.test_registered_calculation import FIXTURES
 
 DEFINITION = json.loads((FIXTURES / "D10-03-definition.json").read_bytes())
 ROLES = [role["id"] for role in DEFINITION["calculation_plan"]["input_roles"]]

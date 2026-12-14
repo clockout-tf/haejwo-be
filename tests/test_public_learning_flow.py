@@ -4,10 +4,10 @@ import hashlib
 import json
 
 from app.use_cases.public_flow_templates import register_verified
-from tests.test_poc_company import company_case
-from tests.test_poc_learning import DEFINITION, ROLE, SAMPLE
-from tests.test_poc_registered_calculation import FIXTURES
+from tests.test_company_workflows import company_case
+from tests.test_learning_metrics import DEFINITION, ROLE, SAMPLE
 from tests.test_public_flow_template import _export, _generate_report
+from tests.test_registered_calculation import FIXTURES
 
 __all__ = ["company_case"]
 

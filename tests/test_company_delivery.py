@@ -6,9 +6,9 @@ from app.core.exceptions import AppError
 from app.platform.database.store import UnitOfWork
 from app.use_cases.template_candidate import DOCX, sample_body
 from app.workers.engine import execute
-from tests.test_poc_company import company_case
-from tests.test_poc_company_registration import ORIGINAL, _change_member, _data
-from tests.test_poc_flow_recipient_projection import _recipient
+from tests.test_company_registration import ORIGINAL, _change_member, _data
+from tests.test_company_workflows import company_case
+from tests.test_flow_recipient_projection import _recipient
 
 __all__ = ["company_case"]
 

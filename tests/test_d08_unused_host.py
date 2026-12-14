@@ -17,7 +17,8 @@ from app.modules.report.public_calculations.performance_facts import (
 from app.use_cases.public_flow_templates import compute
 
 DEFINITION = (
-    Path(__file__).parent / "fixtures/poc/D08-01-reference-precision-definition.json"
+    Path(__file__).parent
+    / "fixtures/reports/D08-01-reference-precision-definition.json"
 )
 
 

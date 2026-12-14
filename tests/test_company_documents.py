@@ -4,7 +4,7 @@ from hashlib import sha256
 
 from app.modules.auth.service import begin_withdrawal
 from app.platform.database.store import UnitOfWork
-from tests.test_poc_company import _create, company_case
+from tests.test_company_workflows import _create, company_case
 
 __all__ = ["company_case"]
 

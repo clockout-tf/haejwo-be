@@ -41,7 +41,7 @@ def company_case(postgres_database_url, tmp_path, validate_pdf_test_fonts):
         for actor in ("operator", "alice", "bob", "charlie"):
             row = u.add(
                 "users",
-                google_sub=f"poc-company-{actor}",
+                google_sub=f"fixture-company-{actor}",
                 email=f"{actor}@example.test",
                 display_name=actor,
                 status="active",
@@ -172,7 +172,7 @@ def _start_private_run(request, runtime, actor_id):
         initialize(u, actor_id)
         template = u.add(
             "report_templates",
-            template_key="poc-personal-native",
+            template_key="fixture-personal-native",
             schema={"title": "월간 기록", "sections": ["summary"]},
             version=1,
             enabled=True,
@@ -279,7 +279,7 @@ def test_회사_업무가_행위자와_소유자를_분리하고_타사_접근�
         initialize(u, ids["alice"])
         template = u.add(
             "report_templates",
-            template_key="poc-company-native",
+            template_key="fixture-company-native",
             schema={"title": "회사 보고", "sections": ["summary"]},
             version=1,
             enabled=True,
@@ -400,7 +400,7 @@ def test_v2_편집_API가_실제_Revision의_사실을_고정한_채_작성값�
     from pathlib import Path
 
     request, ids, runtime = company_case
-    fixtures = Path(__file__).with_name("fixtures") / "poc"
+    fixtures = Path(__file__).with_name("fixtures") / "reports"
     definition = json.loads((fixtures / "personal_fixture.json").read_bytes())
     original = json.loads((fixtures / "personal_fixture_body.json").read_bytes())
     run = _start_private_run(request, runtime, ids["alice"])
@@ -700,7 +700,9 @@ def test_미등록_원본_한_파일에서_개인_양식의_검증과_버전_등
     from app.workers.engine import execute
 
     request, ids, runtime = company_case
-    source = Path(__file__).with_name("fixtures") / "poc" / f"blank-weekly.{extension}"
+    source = (
+        Path(__file__).with_name("fixtures") / "reports" / f"blank-weekly.{extension}"
+    )
     content = source.read_bytes()
     owner = {"kind": "user", "user_id": ids["alice"]}
     reserve = request(

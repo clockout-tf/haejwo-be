@@ -5,7 +5,7 @@ from uuid import uuid4
 
 from app.platform.database.store import UnitOfWork
 from app.use_cases.workflow_flow import schedule_tick
-from tests.test_poc_company import _create, company_case
+from tests.test_company_workflows import _create, company_case
 
 __all__ = ["company_case"]
 

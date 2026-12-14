@@ -14,7 +14,9 @@ from app.modules.report.flow_generation import generated_body
 
 
 def definition(template_key):
-    path = Path(__file__).parent / "fixtures/poc" / f"{template_key}-definition.json"
+    path = (
+        Path(__file__).parent / "fixtures/reports" / f"{template_key}-definition.json"
+    )
     template = json.loads(path.read_bytes())
     for field in template["fields"]:
         if field["origin"] == "authored":

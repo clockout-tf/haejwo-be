@@ -143,7 +143,7 @@ def test_hidden_middle_or_lower_region_never_leaves_an_orphan_connector():
 
 def test_profile_rejects_unanchored_or_interrupted_connectors():
     definition = json.loads(
-        (ROOT / "tests/fixtures/poc/D10-01-definition.json").read_text()
+        (ROOT / "tests/fixtures/reports/D10-01-definition.json").read_text()
     )
     profile = json.loads(
         (ROOT / "app/use_cases/print_layouts/D10-01.json").read_text()

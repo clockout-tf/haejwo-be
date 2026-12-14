@@ -17,7 +17,7 @@ from app.modules.report.flow_print_layout import validate_profile
 from app.modules.report.renderer import PdfRenderer
 
 KST = ZoneInfo("Asia/Seoul")
-DEFINITION_PATH = Path(__file__).parent / "fixtures/poc/D04-03-definition.json"
+DEFINITION_PATH = Path(__file__).parent / "fixtures/reports/D04-03-definition.json"
 
 
 def _record(doc_id: str, theme: str) -> dict:

@@ -11,7 +11,7 @@ from pathlib import Path
 from app.modules.report.calculations import PreparedInput
 from app.use_cases.public_flow_templates import compute
 
-FIXTURES = Path(__file__).parent / "fixtures/poc"
+FIXTURES = Path(__file__).parent / "fixtures/reports"
 CURRENT = FIXTURES / "D08-01-reference-precision-definition.json"
 LEGACY = FIXTURES / "D08-01-definition.json"
 LOG_ROLE = "korean_server_benchmark_logs"

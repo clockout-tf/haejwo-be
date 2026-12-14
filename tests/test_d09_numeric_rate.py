@@ -8,7 +8,7 @@ from app.modules.report.public_calculations.calculation import definition_bindin
 
 
 def test_existing_suspected_rate_is_decimal_percent_and_retains_missing_status():
-    path = Path(__file__).parent / "fixtures/poc/D09-01-definition.json"
+    path = Path(__file__).parent / "fixtures/reports/D09-01-definition.json"
     definition = json.loads(path.read_text())
     field = next(
         field for field in definition["fields"] if field["field_id"] == "suspected_rate"

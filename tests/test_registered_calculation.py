@@ -8,11 +8,11 @@ import pytest
 
 from app.platform.database.store import UnitOfWork
 from app.workers.engine import execute
-from tests.test_poc_company import company_case
+from tests.test_company_workflows import company_case
 
 __all__ = ["company_case"]
 
-FIXTURES = Path(__file__).with_name("fixtures") / "poc"
+FIXTURES = Path(__file__).with_name("fixtures") / "reports"
 START = "2025-01-01T00:00:00+09:00"
 END = "2025-03-01T00:00:00+09:00"
 EMPTY_CSV = "task_id,date,state\n"

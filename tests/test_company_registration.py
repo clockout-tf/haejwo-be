@@ -12,11 +12,11 @@ from app.platform.database.store import UnitOfWork
 from app.use_cases import template_registrations as registrations
 from app.use_cases.template_candidate import DOCX
 from app.workers.engine import claim, execute
-from tests.test_poc_company import company_case
+from tests.test_company_workflows import company_case
 
 __all__ = ["company_case"]
 
-ORIGINAL = Path(__file__).parent / "fixtures" / "poc" / "blank-weekly.docx"
+ORIGINAL = Path(__file__).parent / "fixtures" / "reports" / "blank-weekly.docx"
 
 
 def _data(response, expected):

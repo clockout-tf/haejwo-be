@@ -12,7 +12,7 @@ from app.modules.report.public_calculations.performance_facts import (
     server_time_unit_quality,
 )
 
-DEFINITION = Path(__file__).parent / "fixtures/poc/D08-01-definition.json"
+DEFINITION = Path(__file__).parent / "fixtures/reports/D08-01-definition.json"
 HEADER = "run_id,host_id,git_tag,test_name,metric_value,unit,p95_latency,duration_s,error_log,cpu_model"
 ROW = "r1,h1,v1,cpu_prime_64k,10,ops/sec,3,4,,CPU"
 

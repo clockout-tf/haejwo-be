@@ -19,7 +19,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def _verified_definition(template_key="D04-02"):
     definition = json.loads(
-        (ROOT / f"tests/fixtures/poc/{template_key}-definition.json").read_text()
+        (ROOT / f"tests/fixtures/reports/{template_key}-definition.json").read_text()
     )
     source_sha256 = PUBLIC_LAYOUT_SOURCE_HASHES[template_key]
     return {

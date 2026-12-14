@@ -14,7 +14,7 @@ from app.modules.report.public_calculations.performance import (
     server_benchmark_report,
 )
 
-DEFINITION = Path(__file__).parent / "fixtures/poc/D08-01-definition.json"
+DEFINITION = Path(__file__).parent / "fixtures/reports/D08-01-definition.json"
 LOG_ROLE = "korean_server_benchmark_logs"
 HOST_ROLE = "korean_server_host_metadata"
 LOG_CONTENT = (

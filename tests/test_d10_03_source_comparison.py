@@ -14,7 +14,7 @@ from app.modules.report.audit_risk import Risk, _tables
 from app.modules.report.calculations import PreparedInput
 from app.modules.report.domain_calculations import compute
 from app.modules.report.flow_print_layout import validate_profile
-from tests.test_poc_audit_risk import PERIOD, ROLES, SCOPE, calculate, sample
+from tests.test_audit_risk import PERIOD, ROLES, SCOPE, calculate, sample
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -58,7 +58,7 @@ def test_empty_current_period_does_not_fabricate_zero_metrics():
 
 def test_older_definition_keeps_original_facts_and_provenance():
     definition = json.loads(
-        (ROOT / "tests/fixtures/poc/D10-03-definition.json").read_text()
+        (ROOT / "tests/fixtures/reports/D10-03-definition.json").read_text()
     )
     legacy = deepcopy(definition)
     legacy["calculation_plan"]["outputs"].remove("source_period_comparison")
@@ -101,7 +101,7 @@ def test_thresholds_use_observed_days_and_include_exact_boundaries():
 
 def test_bound_comparison_keeps_four_columns_and_facts_locked():
     definition = json.loads(
-        (ROOT / "tests/fixtures/poc/D10-03-definition.json").read_text()
+        (ROOT / "tests/fixtures/reports/D10-03-definition.json").read_text()
     )
     profile = json.loads(
         (ROOT / "app/use_cases/print_layouts/D10-03.json").read_text()

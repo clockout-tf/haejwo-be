@@ -25,10 +25,10 @@ from tests.test_approved_report_templates import (
     TEMPLATE_SOURCES,
     TEMPLATE_VERSIONS,
 )
-from tests.test_poc_company import company_case
-from tests.test_poc_flow_recipient_projection import _recipient
-from tests.test_poc_registered_calculation import _call
+from tests.test_company_workflows import company_case
+from tests.test_flow_recipient_projection import _recipient
 from tests.test_public_flow_template import _export, _generate_report
+from tests.test_registered_calculation import _call
 
 __all__ = ["company_case"]
 

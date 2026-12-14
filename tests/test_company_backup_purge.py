@@ -5,10 +5,10 @@ from uuid import uuid4
 from app.modules.auth.service import SCOPES
 from app.platform.database.store import UnitOfWork
 from app.workers.engine import execute, recover
-from tests.test_poc_company_delivery import _approve, _company_form, _connect
-from tests.test_poc_company_registration import _change_member
+from tests.test_company_delivery import _approve, _company_form, _connect
+from tests.test_company_registration import _change_member
 
-pytest_plugins = ("tests.test_poc_company",)
+pytest_plugins = ("tests.test_company_workflows",)
 
 
 def _make_company_report_check(

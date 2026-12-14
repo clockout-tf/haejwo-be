@@ -6,9 +6,9 @@ from uuid import uuid4
 
 from app.platform.database.store import UnitOfWork
 from app.workers.engine import execute
-from tests.test_poc_company import company_case
-from tests.test_poc_company_delivery import _approve, _company_form
-from tests.test_poc_company_registration import _change_member, _data
+from tests.test_company_delivery import _approve, _company_form
+from tests.test_company_registration import _change_member, _data
+from tests.test_company_workflows import company_case
 
 __all__ = ["company_case"]
 

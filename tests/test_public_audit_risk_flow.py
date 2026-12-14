@@ -5,11 +5,11 @@ import json
 import sys
 
 from scripts.register_template import main
-from tests.test_poc_audit_risk import PERIOD, SCOPE, sample
-from tests.test_poc_company import company_case
-from tests.test_poc_registered_calculation import FIXTURES
+from tests.test_audit_risk import PERIOD, SCOPE, sample
+from tests.test_company_workflows import company_case
 from tests.test_public_exhibition_flow import _generate_with_roles
 from tests.test_public_flow_template import _export
+from tests.test_registered_calculation import FIXTURES
 
 __all__ = ["company_case"]
 

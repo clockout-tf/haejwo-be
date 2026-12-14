@@ -9,7 +9,7 @@ from app.modules.settings.templates import register_template
 from app.platform.database.store import UnitOfWork
 from app.platform.storage.files import sha
 from app.workers.engine import execute, recover
-from tests.test_poc_company import company_case
+from tests.test_company_workflows import company_case
 
 __all__ = ["company_case"]
 

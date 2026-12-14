@@ -14,7 +14,7 @@ from app.modules.report.flow_print_layout import (
     validate_row_cell_bindings,
 )
 
-FIXTURE = Path(__file__).parent / "fixtures/poc/D08-01-definition.json"
+FIXTURE = Path(__file__).parent / "fixtures/reports/D08-01-definition.json"
 RULE = {"field_id": "judgment", "equals": "보완 필요", "color": "#FCEDEB"}
 
 

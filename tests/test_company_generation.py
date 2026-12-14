@@ -9,8 +9,8 @@ from app.modules.settings.service import initialize
 from app.modules.settings.templates import register_template
 from app.platform.database.store import UnitOfWork
 from app.workers.engine import execute, recover
-from tests.test_poc_company import _create, company_case
-from tests.test_poc_company_purge import _import
+from tests.test_company_purge import _import
+from tests.test_company_workflows import _create, company_case
 
 __all__ = ["company_case"]
 

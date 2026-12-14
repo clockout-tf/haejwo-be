@@ -664,7 +664,7 @@ def test_source_card_definitions_and_profiles_validate_the_shared_contract(
 ):
     root = Path(__file__).resolve().parents[1]
     definition = json.loads(
-        (root / f"tests/fixtures/poc/{template_key}-definition.json").read_bytes()
+        (root / f"tests/fixtures/reports/{template_key}-definition.json").read_bytes()
     )
     profile_data = json.loads(
         (root / f"app/use_cases/print_layouts/{template_key}.json").read_bytes()

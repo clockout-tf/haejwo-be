@@ -11,7 +11,7 @@ from app.core.exceptions import AppError
 from app.modules.report.calculations import PreparedInput, normalize_input
 from app.use_cases.public_flow_templates import compute
 
-DEFINITION = Path(__file__).parent / "fixtures/poc/D08-01-definition.json"
+DEFINITION = Path(__file__).parent / "fixtures/reports/D08-01-definition.json"
 HEADER = "run_id,host_id,git_tag,test_name,metric_value,unit,p95_latency,duration_s,error_log,cpu_model"
 HOSTS = [
     {

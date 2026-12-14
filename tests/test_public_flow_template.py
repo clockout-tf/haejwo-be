@@ -20,8 +20,8 @@ from app.platform.database.store import UnitOfWork
 from app.use_cases.public_flow_templates import register_verified
 from app.workers.engine import execute
 from scripts.register_template import main
-from tests.test_poc_company import company_case
-from tests.test_poc_registered_calculation import FIXTURES, _call, _upload
+from tests.test_company_workflows import company_case
+from tests.test_registered_calculation import FIXTURES, _call, _upload
 
 __all__ = ["company_case"]
 

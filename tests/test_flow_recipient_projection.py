@@ -12,8 +12,8 @@ from app.core.contracts import digest
 from app.platform.database.store import UnitOfWork
 from app.platform.storage.files import sha
 from app.workers.engine import execute
-from tests.test_poc_company import company_case
-from tests.test_poc_registered_calculation import FIXTURES, _call, _register
+from tests.test_company_workflows import company_case
+from tests.test_registered_calculation import FIXTURES, _call, _register
 
 __all__ = ["company_case"]
 

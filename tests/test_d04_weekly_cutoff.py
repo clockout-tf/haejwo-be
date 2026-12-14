@@ -12,7 +12,7 @@ from app.core.exceptions import AppError
 from app.modules.report.calculations import PreparedInput
 from app.modules.report.domain_calculations import compute
 
-DEFINITION = Path(__file__).parent / "fixtures/poc/D04-02-definition.json"
+DEFINITION = Path(__file__).parent / "fixtures/reports/D04-02-definition.json"
 REPORT_DATE = "2025-12-15"
 START = datetime.fromisoformat("2025-12-08T00:00:00+09:00")
 END = datetime.fromisoformat("2025-12-15T00:00:00+09:00")

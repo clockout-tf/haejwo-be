@@ -7,10 +7,10 @@ from zipfile import ZipFile
 
 from app.platform.database.store import UnitOfWork
 from app.workers.engine import execute
-from tests.test_poc_company import company_case
-from tests.test_poc_company_delivery import _approve, _company_form, _connect
-from tests.test_poc_company_registration import _change_member, _data
-from tests.test_poc_registered_calculation import FIXTURES, _register
+from tests.test_company_delivery import _approve, _company_form, _connect
+from tests.test_company_registration import _change_member, _data
+from tests.test_company_workflows import company_case
+from tests.test_registered_calculation import FIXTURES, _register
 
 __all__ = ["company_case"]
 

@@ -3,7 +3,7 @@
 from app.platform.database.store import UnitOfWork
 from app.platform.storage.files import create_ref
 from app.workers.engine import recover
-from tests.test_poc_company import _create, company_case
+from tests.test_company_workflows import _create, company_case
 
 __all__ = ["company_case"]
 

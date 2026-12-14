@@ -20,7 +20,7 @@ LAYOUT_DIRECTORY = ROOT / "app" / "use_cases" / "print_layouts"
 
 def _verified_d04_definition():
     definition = json.loads(
-        (ROOT / "tests/fixtures/poc/D04-02-definition.json").read_text()
+        (ROOT / "tests/fixtures/reports/D04-02-definition.json").read_text()
     )
     source_sha256 = public_print_layout.PUBLIC_LAYOUT_SOURCE_HASHES["D04-02"]
     return {
@@ -58,7 +58,9 @@ def test_all_registered_sources_load_only_their_verified_layouts():
         source_sha256,
     ) in public_print_layout.PUBLIC_LAYOUT_SOURCE_HASHES.items():
         definition = json.loads(
-            (ROOT / f"tests/fixtures/poc/{template_key}-definition.json").read_text()
+            (
+                ROOT / f"tests/fixtures/reports/{template_key}-definition.json"
+            ).read_text()
         )
         verified = {
             **definition,
@@ -190,7 +192,7 @@ def test_chart_profile_rejects_reversed_scale_and_wrong_series_palette():
     from app.modules.report.flow_print_layout import validate_profile
 
     definition = json.loads(
-        (ROOT / "tests/fixtures/poc/D10-03-definition.json").read_text()
+        (ROOT / "tests/fixtures/reports/D10-03-definition.json").read_text()
     )
     profile = json.loads((LAYOUT_DIRECTORY / "D10-03.json").read_text())["print_layout"]
 
@@ -574,7 +576,7 @@ def test_chart_labels_match_series_and_only_resolve_declared_fields():
     from app.modules.report.bound_document import _chart_series_labels, _format
 
     definition = json.loads(
-        (ROOT / "tests/fixtures/poc/D06-02-definition.json").read_text()
+        (ROOT / "tests/fixtures/reports/D06-02-definition.json").read_text()
     )
     chart = next(
         block
@@ -870,7 +872,7 @@ def test_canonical_d06_pattern_rows_format_ratio_values_but_keep_text_literal(
     from app.modules.report import bound_document
 
     source = json.loads(
-        (ROOT / "tests/fixtures/poc/D06-01-definition.json").read_text()
+        (ROOT / "tests/fixtures/reports/D06-01-definition.json").read_text()
     )
     source_block = next(
         block
@@ -1564,7 +1566,7 @@ def test_verified_profile_loads_internal_reference_and_rejects_bad_binding(
 ):
     template_key = "D09-01"
     definition = json.loads(
-        (ROOT / f"tests/fixtures/poc/{template_key}-definition.json").read_text()
+        (ROOT / f"tests/fixtures/reports/{template_key}-definition.json").read_text()
     )
     profile_data = json.loads((LAYOUT_DIRECTORY / f"{template_key}.json").read_text())
     reference = {

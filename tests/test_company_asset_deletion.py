@@ -5,10 +5,10 @@ from uuid import uuid4
 from app.platform.database.store import UnitOfWork
 from app.platform.storage.files import create_ref
 from app.workers.engine import recover
-from tests.test_poc_company import _create, company_case
-from tests.test_poc_company_delivery import _approve, _company_form, _connect
-from tests.test_poc_company_purge import _import
-from tests.test_poc_company_registration import _change_member
+from tests.test_company_delivery import _approve, _company_form, _connect
+from tests.test_company_purge import _import
+from tests.test_company_registration import _change_member
+from tests.test_company_workflows import _create, company_case
 
 __all__ = ["company_case"]
 

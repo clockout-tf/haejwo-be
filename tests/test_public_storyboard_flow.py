@@ -22,9 +22,9 @@ from app.use_cases.public_flow_templates import (
     register_verified,
 )
 from tests.fixtures.pdf_fonts import pdf_font_paths
-from tests.test_poc_company import company_case
-from tests.test_poc_registered_calculation import FIXTURES, _call
+from tests.test_company_workflows import company_case
 from tests.test_public_flow_template import PERIOD, _export, _generate_report
+from tests.test_registered_calculation import FIXTURES, _call
 
 __all__ = ["company_case"]
 

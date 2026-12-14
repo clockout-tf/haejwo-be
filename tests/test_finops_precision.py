@@ -19,7 +19,7 @@ from app.modules.report.public_calculations.finops_precision import precision_mo
 from app.modules.report.public_calculations.finops_variants import _money_units
 
 DEFINITION = json.loads(
-    (Path(__file__).parent / "fixtures/poc/D11-03-definition.json").read_text()
+    (Path(__file__).parent / "fixtures/reports/D11-03-definition.json").read_text()
 )
 
 

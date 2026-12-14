@@ -7,9 +7,9 @@ import pytest
 from app.modules.auth import begin_withdrawal
 from app.platform.database.store import UnitOfWork
 from app.platform.storage.files import read_ref
-from tests.test_poc_company import _create, company_case
-from tests.test_poc_company_delivery import _approve, _company_form, _connect
-from tests.test_poc_company_registration import _change_member, _data
+from tests.test_company_delivery import _approve, _company_form, _connect
+from tests.test_company_registration import _change_member, _data
+from tests.test_company_workflows import _create, company_case
 
 __all__ = ["company_case"]
 
