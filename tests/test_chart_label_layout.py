@@ -953,9 +953,7 @@ def test_table_authored_overlay_binding_must_reference_a_declared_authored_colum
                     "properties": {
                         "rows": {
                             "properties": {
-                                "row-1": {
-                                    "properties": {"memo": {"type": "string"}}
-                                }
+                                "row-1": {"properties": {"memo": {"type": "string"}}}
                             }
                         }
                     }
@@ -987,9 +985,7 @@ def test_table_authored_overlay_binding_must_reference_a_declared_authored_colum
 
     invalid = deepcopy(definition)
     table = next(
-        block
-        for block in invalid["document_spec"]["blocks"]
-        if block["id"] == "table"
+        block for block in invalid["document_spec"]["blocks"] if block["id"] == "table"
     )
     table["columns"][-1]["binding"]["column_id"] = "missing_authored_cell"
     with pytest.raises(AppError):

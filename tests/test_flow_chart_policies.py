@@ -2118,9 +2118,7 @@ def test_reference_binding_projects_fact_without_exposing_internal_field():
             "overall_numeric": 31.25,
             "points": {
                 "order": ["point-1"],
-                "rows": {
-                    "point-1": {"x": "1", "value": 80, "size": 16, "series": "A"}
-                },
+                "rows": {"point-1": {"x": "1", "value": 80, "size": 16, "series": "A"}},
             },
         },
         "authored": {},
@@ -2131,10 +2129,7 @@ def test_reference_binding_projects_fact_without_exposing_internal_field():
     policy = document["print_layout"]["charts"]["chart"]
     assert "y_reference_binding" not in policy
     assert policy["y_reference_lines"] == [{"value": 31.25, "label": "전체"}]
-    assert (
-        "y_reference_binding"
-        in definition[FLOW_PRINT_LAYOUT]["charts"]["chart"]
-    )
+    assert "y_reference_binding" in definition[FLOW_PRINT_LAYOUT]["charts"]["chart"]
     data["facts"]["overall_numeric"] = None
     with pytest.raises(AppError):
         bind(definition, {"layout_patch": empty_layout(), "data": data}, **args)
