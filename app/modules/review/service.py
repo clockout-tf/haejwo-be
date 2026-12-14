@@ -264,6 +264,17 @@ def review_access(
     v = revision_by_id(u, r["revision_id"])
     rep = report_by_id(u, v["report_id"])
     author = review_author(u, v)
+    if v["owner_company_id"] and not (decide or lock):
+        require(
+            rep["owner_company_id"] == v["owner_company_id"],
+            "RESOURCE_NOT_FOUND",
+            404,
+        )
+        assigned = r["reviewer_id"] == a and bool(
+            u.one("review_assignments", workflow_id=v["workflow_id"], reviewer_id=a)
+        )
+        rep = report_access(u, rep["id"], a, reviewer_assigned=assigned)
+        return r, v, rep
     if lock:
         user_by_id(u, author, lock=True)
     if v["owner_company_id"]:
@@ -612,6 +623,13 @@ def get_review(u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime) -
     if rep["latest_revision_id"] != v["id"]:
         blockers.append("REVISION_CONFLICT")
     allowed = r["status"] == "pending" and a == r["reviewer_id"] and not blockers
+    if allowed and v["owner_company_id"]:
+        try:
+            review_access(u, r["id"], a, True, lock=False)
+        except AppError as error:
+            if error.status not in {403, 404, 409}:
+                raise
+            allowed = False
     findings = [
         f
         for c in checks_for_revision(u, v["id"])
