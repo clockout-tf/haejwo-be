@@ -142,7 +142,7 @@ def _summary(
         },
         "numerator": str(completions),
         "denominator": str(total),
-        "normalizer_version": "poc-learning-v1",
+        "normalizer_version": "learning-v1",
         "selection_manifest_ref_id": None,
     }
     key = "e_" + digest(proof)

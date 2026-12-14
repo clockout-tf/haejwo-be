@@ -180,7 +180,7 @@ def _proof(
         },
         "numerator": None,
         "denominator": None,
-        "normalizer_version": "poc-audit-risk-v1",
+        "normalizer_version": "audit-risk-v1",
         "selection_manifest_ref_id": None,
     }
 

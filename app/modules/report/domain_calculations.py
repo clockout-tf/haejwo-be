@@ -271,7 +271,7 @@ def _company_update(
         "counts": {"selected": len(ids)},
         "numerator": None,
         "denominator": None,
-        "normalizer_version": "poc-structured-v1",
+        "normalizer_version": "structured-v1",
         "selection_manifest_ref_id": None,
     }
     key = "e_" + digest(proof)
@@ -538,7 +538,7 @@ def compute(
         "counts": {"current": len(current), "previous": len(previous)},
         "numerator": None,
         "denominator": None,
-        "normalizer_version": "poc-structured-v1",
+        "normalizer_version": "structured-v1",
         "selection_manifest_ref_id": None,
     }
     key = "e_" + digest(proof)

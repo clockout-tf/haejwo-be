@@ -1191,7 +1191,7 @@ def server_benchmark_report(
             section(
                 "limits",
                 "운영 적용 계획 및 검증 한계",
-                "기획 고정 임계치(0.60/3.0/1.5)를 적용한 PoC입니다. 오류 미기록은 확정 정상 라벨이 아니며 태그 분리가 독립적인 시간 외 검증을 의미하지 않습니다. 실제 장애·원인·자동 조치를 확정하지 않습니다.",
+                "기획 고정 임계치(0.60/3.0/1.5)를 적용했습니다. 오류 미기록은 확정 정상 라벨이 아니며 태그 분리가 독립적인 시간 외 검증을 의미하지 않습니다. 실제 장애·원인·자동 조치를 확정하지 않습니다.",
             ),
         ]
         checks.update(
@@ -1259,7 +1259,7 @@ def server_benchmark_report(
         ],
         "verification": {
             "level": "raw_computed",
-            "notes": "원천 실행 CSV와 서버 JSON에서 계산. 예시 보고서 숫자는 입력으로 쓰지 않음.",
+            "notes": "원천 실행 CSV와 서버 JSON에서 계산합니다.",
             "module": "d08-performance-v1",
             **checks,
         },

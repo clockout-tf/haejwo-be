@@ -1234,7 +1234,7 @@ def _learning(template_id, tables, scope):
             ],
             notes,
             [
-                "원본 예시의 부트스트랩 구간·가상 강의명·수동 선정 우선순위는 자동 재현하지 않습니다. 이 PoC는 실제 관측 집계와 규칙 기반 후보를 제공합니다."
+                "부트스트랩 구간은 산출하지 않으며, 실제 관측 집계와 규칙 기반 후보를 제공합니다."
             ],
         )
         return learning_facts(
@@ -1405,7 +1405,7 @@ def _learning(template_id, tables, scope):
             _section(
                 "operations",
                 "운영 시 확인사항",
-                "발송 전 최신 학습 상태·수료·수신 동의를 확인합니다. 이 PoC는 후보만 생성하며 안내를 발송하지 않습니다.",
+                "발송 전 최신 학습 상태·수료·수신 동의를 확인합니다. 후보만 생성하며 안내를 발송하지 않습니다.",
             ),
             _section(
                 "experiment",
@@ -1418,7 +1418,7 @@ def _learning(template_id, tables, scope):
             "최근 7일에 다른 검증 학습 활동이 있으면 캠페인에서 제외합니다. P1→P2→P3, 같은 우선순위는 진도가 높은 강의→content_id 순으로 1인1강의 선정."
         ],
         [
-            "예시 보고서의 사후 7일 재개율 구간과 가정 기반 검정력 계산은 이 PoC에서 실행하지 않습니다."
+            "사후 7일 재개율 구간과 가정 기반 검정력은 산출하지 않습니다."
         ],
     )
     return learning_facts(

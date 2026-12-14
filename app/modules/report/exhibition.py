@@ -330,7 +330,7 @@ def _output(
         },
         "numerator": None,
         "denominator": None,
-        "normalizer_version": "poc-exhibition-v1",
+        "normalizer_version": "exhibition-v1",
         "selection_manifest_ref_id": None,
     }
     provenance = {}

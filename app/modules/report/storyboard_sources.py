@@ -120,7 +120,7 @@ def _display_proof(
         },
         "numerator": None,
         "denominator": None,
-        "normalizer_version": "poc-d01-source-display-v1",
+        "normalizer_version": "storyboard-source-display-v1",
         "selection_manifest_ref_id": None,
     }, first_pass_ids
 

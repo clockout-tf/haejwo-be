@@ -324,7 +324,7 @@ def compute(
         "counts": {role: frame.height for role, frame in frames.items()},
         "numerator": None,
         "denominator": None,
-        "normalizer_version": "poc-benchmark-v1",
+        "normalizer_version": "benchmark-v1",
         "selection_manifest_ref_id": None,
     }
     key_default = "e_" + digest(proof)

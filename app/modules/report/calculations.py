@@ -464,7 +464,7 @@ def _evidence(
         "denominator": str(_encode(value.denominator))
         if value.denominator is not None
         else None,
-        "normalizer_version": "poc-structured-v1",
+        "normalizer_version": "structured-v1",
         "selection_manifest_ref_id": None,
     }
 

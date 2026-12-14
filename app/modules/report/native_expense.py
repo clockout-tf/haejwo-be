@@ -145,7 +145,7 @@ def compute(
         "counts": {"receipts": len(raw)},
         "numerator": None,
         "denominator": None,
-        "normalizer_version": "poc-structured-v1",
+        "normalizer_version": "structured-v1",
         "selection_manifest_ref_id": None,
     }
     evidence = "e_" + digest(proof)
