@@ -12,6 +12,7 @@ from app.main import create_app
 from app.modules.auth import csrf, oauth
 from app.modules.auth.service import issue_session
 from app.platform.database.store import UnitOfWork
+from tests.api_contract_checks import assert_error
 
 pytest_plugins = ["tests.test_service_ops_api"]
 
@@ -26,8 +27,12 @@ def test_회원과_운영_세션은_서로_바꿔_쓸_수_없다(ops_case):
     with TestClient(member_app) as member:
         member.cookies.set(ApiSurface.MEMBER.cookie_name, member_token)
         assert member.get("/api/v1/me").status_code == 200
-        assert member.get("/api/v1/ops/teams").status_code == 404
-        assert member.post("/api/v1/ops/auth/google/start").status_code == 404
+        assert_error(member.get("/api/v1/ops/teams"), 404, "RESOURCE_NOT_FOUND")
+        assert_error(
+            member.post("/api/v1/ops/auth/google/start"),
+            404,
+            "RESOURCE_NOT_FOUND",
+        )
         assert member.get("/openapi.json").status_code == 404
         assert ApiSurface.OPERATOR.cookie_name == "__Host-haejwo_ops"
         assert config.session_cookie_name == "haejwo_test_ops_session"
@@ -37,7 +42,7 @@ def test_회원과_운영_세션은_서로_바꿔_쓸_수_없다(ops_case):
         assert operator.get("/api/v1/ops/teams").status_code == 401
         operator.cookies.set(config.session_cookie_name, sessions["operator"])
         assert operator.get("/api/v1/ops/teams").status_code == 200
-        assert operator.get("/api/v1/dashboard").status_code == 404
+        assert_error(operator.get("/api/v1/dashboard"), 404, "RESOURCE_NOT_FOUND")
         member.cookies.set(ApiSurface.MEMBER.cookie_name, sessions["operator"])
         assert member.get("/api/v1/me").status_code == 401
         member.cookies.set(

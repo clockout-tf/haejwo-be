@@ -42,7 +42,7 @@ def test_최신_api_계약의_서비스_운영_경로를_모두_구현한다():
         if "operationId" in operation
     }
 
-    assert spec["info"]["version"] == "1.13.5"
+    assert spec["info"]["version"] == "1.13.6"
     assert (
         "getOpsUserAiUsage"
         == CONTRACT["paths"]["/ops/users/{user_id}/ai-usage"]["get"]["operationId"]
@@ -75,6 +75,18 @@ def test_최신_api_계약에_팀관리자_구성원_경로를_반영한다():
         if isinstance(operation, dict) and "operationId" in operation
     ]
     assert len(all_operations) == 153
+
+
+def test_본인_닉네임_조회는_실제로_발생하는_오류만_계약한다():
+    operation = CONTRACT["paths"]["/me/nickname"]["get"]
+
+    assert operation["x-error-codes"] == {
+        "401": ["AUTH_REQUIRED", "SESSION_EXPIRED"],
+        "404": ["RESOURCE_NOT_FOUND"],
+    }
+    assert {"401", "404"} <= operation["responses"].keys()
+    assert "409" not in operation["responses"]
+    assert "422" not in operation["responses"]
 
 
 @pytest.mark.parametrize(

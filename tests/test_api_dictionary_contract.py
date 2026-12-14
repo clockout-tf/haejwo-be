@@ -1,5 +1,7 @@
 """팀 단어집의 HTTP 계약, 버전 충돌 및 관리자 권한을 검증한다."""
 
+from uuid import uuid4
+
 from tests.api_contract_checks import assert_error, assert_success
 
 pytest_plugins = ("tests.test_team_absence_api",)
@@ -16,11 +18,23 @@ def test_팀_단어집_생성_변경과_버전_충돌_및_타인_접근을_검�
     assert_error(
         request("outsider", "POST", path, json=body), 404, "RESOURCE_NOT_FOUND"
     )
+    create_key = str(uuid4())
     created = assert_success(
-        route, "post", request("admin", "POST", path, json=body), 201
+        route,
+        "post",
+        request("admin", "POST", path, json=body, idempotency_key=create_key),
+        201,
     )
     assert created["version_no"] == 1
     assert created["entries"] == [entry]
+    conflict = request(
+        "admin",
+        "POST",
+        path,
+        json={**body, "entries": [{**entry, "term": "다른 단어"}]},
+        idempotency_key=create_key,
+    )
+    assert_error(conflict, 409, "IDEMPOTENCY_CONFLICT")
     listing = assert_success(route, "get", request("admin", "GET", path))
     assert [item["id"] for item in listing["items"]] == [created["id"]]
 

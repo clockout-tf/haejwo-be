@@ -123,12 +123,27 @@ def test_부재_등록_재전송_수정_삭제와_타인_접근을_검증한다(
     )
     assert row["id"] in {item["id"] for item in own_absences["items"]}
     updated = {**absence, "absence_type": "vacation"}
-    response = client.patch(path, json=updated, headers=_headers(runtime, owner))
+    update_key = str(uuid4())
+    update_headers = _headers(runtime, owner, key=update_key)
+    response = client.patch(path, json=updated, headers=update_headers)
     saved = assert_success("/settings/absences/{absence_id}", "patch", response, 200)
     assert saved["id"] == row["id"]
     assert saved["absence_type"] == "vacation"
-    response = client.delete(path, headers=_headers(runtime, owner))
+    update_conflict = client.patch(
+        path,
+        json={**updated, "absence_type": "annual_leave"},
+        headers=update_headers,
+    )
+    assert_error(update_conflict, 409, "IDEMPOTENCY_CONFLICT")
+    delete_headers = _headers(runtime, owner)
+    response = client.delete(path, headers=delete_headers)
     assert_success("/settings/absences/{absence_id}", "delete", response, 200)
+    delete_conflict = client.delete(
+        path,
+        params={"conflict_probe": "different-request"},
+        headers=delete_headers,
+    )
+    assert_error(delete_conflict, 409, "IDEMPOTENCY_CONFLICT")
     assert client.get("/api/v1/settings/absences").json()["data"]["items"] == []
 
 

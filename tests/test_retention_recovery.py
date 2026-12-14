@@ -684,6 +684,13 @@ def test_첨부_만료후_수신자는_보고서만_조회하고_대기중_발�
     receipt = assert_success("/received-reports/{recipient_id}/view", "post", view)
     assert receipt["viewed_at"] is not None
     assert receipt["confirmed_at"] is None
+    view_conflict = client.post(
+        f"/api/v1/received-reports/{recipient['id']}/view",
+        params={"conflict_probe": "different-request"},
+        json={},
+        headers=headers,
+    )
+    assert_error(view_conflict, 409, "IDEMPOTENCY_CONFLICT")
     headers["Idempotency-Key"] = str(uuid4())
     confirmation = client.post(
         f"/api/v1/received-reports/{recipient['id']}/confirm", json={}, headers=headers
@@ -691,6 +698,13 @@ def test_첨부_만료후_수신자는_보고서만_조회하고_대기중_발�
     receipt = assert_success(
         "/received-reports/{recipient_id}/confirm", "post", confirmation
     )
+    confirm_conflict = client.post(
+        f"/api/v1/received-reports/{recipient['id']}/confirm",
+        params={"conflict_probe": "different-request"},
+        json={},
+        headers=headers,
+    )
+    assert_error(confirm_conflict, 409, "IDEMPOTENCY_CONFLICT")
     assert receipt["confirmed_at"] is not None
     before_download = client.get(f"/api/v1/files/{attachment['id']}")
     assert before_download.status_code == 200

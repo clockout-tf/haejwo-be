@@ -25,6 +25,7 @@ class Config(BaseSettings):
     member_lookup_per_minute_limit: int = Field(default=10, ge=1, le=1000)
     member_lookup_per_day_limit: int = Field(default=100, ge=1, le=100_000)
     elasticsearch_url: str = Field(default="http://elasticsearch:9200", repr=False)
+    elasticsearch_ca_certs: str = ""
     document_index_backend: Literal["auto", "memory", "elasticsearch"] = "auto"
     storage_dir: Path = Path(".local/storage")
     max_report_recipients: int = Field(default=50, ge=1, le=50)
