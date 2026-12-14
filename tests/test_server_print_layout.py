@@ -9,7 +9,7 @@ import pytest
 
 from app.core.contracts import digest
 from app.core.exceptions import AppError
-from app.core.template_payload import public_template_schema
+from app.core.template_payload import PUBLIC_FLOW_VERIFICATION, public_template_schema
 from app.modules.report import server_print_layout
 from app.modules.report.public_print_layout import PUBLIC_LAYOUT_SOURCE_HASHES
 from app.modules.report.server_print_layout import PrintLayoutProfile, load_profile
@@ -24,7 +24,7 @@ def _verified_definition(template_key="D04-02"):
     source_sha256 = PUBLIC_LAYOUT_SOURCE_HASHES[template_key]
     return {
         **definition,
-        "_flow_poc_verification": {
+        PUBLIC_FLOW_VERIFICATION: {
             "source_sha256": source_sha256,
             "definition_sha256": digest(public_template_schema(definition)),
         },
@@ -41,7 +41,7 @@ def test_only_verified_public_profiles_are_looked_up(monkeypatch):
     assert load_profile({**verified, "template_key": "../D04-02"}) is None
     assert (
         load_profile(
-            {**verified, "_flow_poc_verification": {"source_sha256": "0" * 64}}
+            {**verified, PUBLIC_FLOW_VERIFICATION: {"source_sha256": "0" * 64}}
         )
         is None
     )
@@ -53,7 +53,7 @@ def test_invalid_registered_profile_fails_with_a_clean_application_error(
     tmp_path, monkeypatch
 ):
     definition = _verified_definition()
-    source_sha256 = definition["_flow_poc_verification"]["source_sha256"]
+    source_sha256 = definition[PUBLIC_FLOW_VERIFICATION]["source_sha256"]
     layout_directory = tmp_path / "layouts"
     layout_directory.mkdir()
     (layout_directory / "D04-02.json").write_text(

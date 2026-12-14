@@ -5,7 +5,11 @@ from pathlib import Path
 
 from app.core.contracts import digest
 from app.core.exceptions import AppError, require
-from app.core.template_payload import FLOW_PRINT_LAYOUT, public_template_schema
+from app.core.template_payload import (
+    FLOW_PRINT_LAYOUT,
+    PUBLIC_FLOW_VERIFICATION,
+    public_template_schema,
+)
 from app.modules.report.flow_print_layout import (
     validate_chart_reference_bindings,
     validate_profile,
@@ -33,7 +37,7 @@ def load_profile(definition: dict) -> dict | None:
     if source_sha256 is None:
         return None
 
-    verification = definition.get("_flow_poc_verification")
+    verification = definition.get(PUBLIC_FLOW_VERIFICATION)
     if (
         not isinstance(verification, dict)
         or verification.get("source_sha256") != source_sha256

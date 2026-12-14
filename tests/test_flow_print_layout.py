@@ -8,6 +8,7 @@ import pdfplumber
 import pytest
 
 from app.core.exceptions import AppError
+from app.core.template_payload import PUBLIC_FLOW_VERIFICATION
 from app.modules.report.flow_pdf import render
 from app.modules.report.flow_print_layout import validate_row_cell_bindings
 from app.modules.report.renderer import PdfRenderer
@@ -442,7 +443,7 @@ def _d04_print_profile():
         {
             "template_key": "D04-02",
             "owner": {"kind": "public"},
-            "_flow_poc_verification": {"source_sha256": source_hash},
+            PUBLIC_FLOW_VERIFICATION: {"source_sha256": source_hash},
             "document_spec": {
                 "blocks": [
                     {

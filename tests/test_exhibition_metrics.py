@@ -7,6 +7,7 @@ from uuid import UUID
 
 import pytest
 
+from app.core.template_payload import PUBLIC_FLOW_VERIFICATION
 from app.modules.report.calculations import PreparedInput
 from app.modules.report.domain_calculations import compute
 from app.modules.report.exhibition import _benchmark_label, _zone_display_name
@@ -162,7 +163,7 @@ def test_신규_표시명_정의와_등록_인쇄_프로필_해시가_일치한�
     path = FIXTURES / "D06-02-current-definition.json"
     definition = json.loads(path.read_text())
     validate(SCHEMAS["TemplateDefinition"], definition)
-    definition["_flow_poc_verification"] = {
+    definition[PUBLIC_FLOW_VERIFICATION] = {
         "source_sha256": PUBLIC_LAYOUT_SOURCE_HASHES["D06-02"],
         "definition_sha256": digest(definition),
     }

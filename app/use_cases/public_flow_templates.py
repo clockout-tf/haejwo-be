@@ -8,7 +8,11 @@ from uuid import UUID
 
 from app.core.contracts import SCHEMAS, digest, validate
 from app.core.exceptions import require
-from app.core.template_payload import FLOW_PRINT_LAYOUT, USER_AUTHORED_SECTIONS
+from app.core.template_payload import (
+    FLOW_PRINT_LAYOUT,
+    PUBLIC_FLOW_VERIFICATION,
+    USER_AUTHORED_SECTIONS,
+)
 from app.modules.document import input_format
 from app.modules.report.bound_document import bind
 from app.modules.report.calculations import PreparedInput
@@ -32,7 +36,6 @@ from app.use_cases.public_flow_source_oracles import observed_source_variant
 if TYPE_CHECKING:
     from app.bootstrap import Runtime
 
-VERIFICATION_KEY = "_flow_poc_verification"
 MEDIA_TYPES = {
     "csv": "text/csv",
     "json": "application/json",
@@ -282,7 +285,7 @@ def register_verified(
     )
     registered = {
         **definition,
-        VERIFICATION_KEY: {
+        PUBLIC_FLOW_VERIFICATION: {
             "definition_sha256": digest(public_definition),
             "source_sha256": source_sha,
         },
@@ -347,7 +350,7 @@ def register_verified(
             owner_id=None,
             template_key=key,
             version=version,
-            schema={**registered, VERIFICATION_KEY: verification},
+            schema={**registered, PUBLIC_FLOW_VERIFICATION: verification},
             enabled=True,
         )
         u.add(
