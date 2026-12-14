@@ -12,6 +12,7 @@ from zipfile import ZipFile
 import pytest
 import sqlalchemy as sa
 
+from app.core.config import Config
 from app.core.exceptions import AppError
 from app.modules.lifecycle import deletion
 from app.platform.database.schema import metadata
@@ -309,6 +310,29 @@ def test_백업_공개계약은_소유와_live_조회_잠금_조건을_보존한
         assert error.value.status == 404
 
 
+def test_회사_백업확인은_운영환경에서도_전체_PDF를_요구한다(database):
+    from app.modules.lifecycle.service import ensure_package
+
+    test_config = Config(_env_file=None, app_env="test", use_test_adapters=True)
+    runtime = SimpleNamespace(
+        engine=database,
+        storage=None,
+        config=test_config.model_copy(update={"app_env": "production"}),
+    )
+    job = {
+        "owner_id": None,
+        "owner_company_id": str(uuid4()),
+        "actor_user_id": str(uuid4()),
+        "kind": "check_backup",
+    }
+
+    with pytest.raises(AppError) as error:
+        ensure_package(runtime, job, str(uuid4()))
+
+    assert error.value.info["code"] == "BACKUP_INVALID"
+    assert error.value.status == 422
+
+
 def test_만료되거나_삭제된_업무회차는_백업기간을_비워둔다(database):
     from datetime import timedelta
 
@@ -515,7 +539,11 @@ def test_동일_보고서_백업을_동시에_준비해도_패키지는_한번�
             pdf_ref
         ),
     )
-    runtime = SimpleNamespace(engine=database, storage=None, config=None)
+    runtime = SimpleNamespace(
+        engine=database,
+        storage=None,
+        config=Config(_env_file=None, app_env="test", use_test_adapters=True),
+    )
 
     with ThreadPoolExecutor(max_workers=2) as pool:
         results = list(
