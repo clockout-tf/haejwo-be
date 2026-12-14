@@ -1,0 +1,52 @@
+{
+  "body_format": "template_data_v2",
+  "data": {
+    "facts": {
+      "planned_count": {
+        "value": 10,
+        "unit": "count",
+        "status": "available",
+        "verification": "scenario",
+        "evidence_ids": [
+          "sample"
+        ]
+      },
+      "completed_count": {
+        "value": 8,
+        "unit": "count",
+        "status": "available",
+        "verification": "scenario",
+        "evidence_ids": [
+          "sample"
+        ]
+      },
+      "completion_rate": {
+        "value": "80",
+        "unit": "percent",
+        "status": "available",
+        "verification": "scenario",
+        "evidence_ids": [
+          "sample"
+        ]
+      }
+    },
+    "authored": {
+      "analysis": "8건을 완료했다.",
+      "next_goal": 12
+    },
+    "provenance": {
+      "sample": {
+        "kind": "sample",
+        "label": "합성 구조 검증 데이터"
+      }
+    },
+    "authored_evidence": {}
+  },
+  "layout_patch": {
+    "block_order": [],
+    "hidden_block_ids": [],
+    "tables": [],
+    "styles": []
+  },
+  "followups": []
+}

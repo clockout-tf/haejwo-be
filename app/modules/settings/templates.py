@@ -119,7 +119,11 @@ def register_template(
     )
     lock_object(u, "template:" + template_key)
     versions = u.rows(
-        "report_templates", template_key=template_key, owner_id=None, lock=True
+        "report_templates",
+        template_key=template_key,
+        owner_id=None,
+        owner_company_id=None,
+        lock=True,
     )
     existing = next((row for row in versions if row["version"] == version), None)
     if existing:
@@ -370,6 +374,7 @@ def cleanup_unlinked_template_asset(
         "report_templates",
         template_key=template_key,
         owner_id=None,
+        owner_company_id=None,
         version=version,
         lock=True,
     )

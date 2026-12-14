@@ -1,0 +1,317 @@
+{
+  "source_sha256": "353537c4037bf8c4916a38faacc09d3d896ce7ed41a39137d999fa18f1fc5ad4",
+  "print_layout": {
+    "version": 1,
+    "page": {
+      "width_pt": 595.304,
+      "height_pt": 841.89,
+      "margin_left_pt": 51.1,
+      "margin_right_pt": 51.1,
+      "margin_top_pt": 53.71,
+      "margin_bottom_pt": 35
+    },
+    "theme": {
+      "accent": "#164C49",
+      "default_font_size_pt": 9,
+      "body_line_height": 1.2,
+      "title_size_pt": 27.0
+    },
+    "rows": [
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "source_p01_t0004"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "industry_context"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "comparison_selection"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "analysis_span"
+            ]
+          }
+        ]
+      },
+      {
+        "gap_pt": 19.95,
+        "regions": [
+          {
+            "width_pct": 25.75,
+            "padding_pt": 8.85,
+            "min_height_pt": 503.55,
+            "background": "#EEF5F2",
+            "block_ids": [
+              "source_p01_t0005",
+              "selected_docs",
+              "source_p01_t0006",
+              "source_p01_t0007",
+              "judgment_counts",
+              "source_p01_t0009",
+              "limits_and_timing",
+              "source_p01_t0010",
+              "source_documents",
+              "citation_convention"
+            ]
+          },
+          {
+            "width_pct": 74.25,
+            "block_ids": [
+              "source_p01_t0012",
+              "industry_interpretation",
+              "source_p01_t0013",
+              "company_evidence",
+              "company_qualitative",
+              "source_p01_t0021",
+              "comparison_strategy"
+            ]
+          }
+        ],
+        "rule_before": {
+          "color": "#007E78",
+          "width_pt": 1.25
+        }
+      }
+    ],
+    "block_styles": {
+      "industry_context": {
+        "space_after_pt": 0,
+        "foreground": "#007E78",
+        "font_size_pt": 27.0,
+        "line_height": 1.35,
+        "bold": true
+      },
+      "analysis_span": {
+        "space_after_pt": 0,
+        "foreground": "#647675",
+        "font_size_pt": 9.0
+      },
+      "selected_docs": {
+        "space_after_pt": 0,
+        "foreground": "#007E78",
+        "font_size_pt": 26.0,
+        "line_height": 1.35,
+        "bold": true,
+        "background": "#EEF5F2"
+      },
+      "comparison_selection": {
+        "space_after_pt": 0,
+        "foreground": "#202C2E",
+        "font_size_pt": 15.0,
+        "bold": true
+      },
+      "industry_interpretation": {
+        "space_after_pt": 0,
+        "foreground": "#202C2E",
+        "font_size_pt": 10.0,
+        "line_height": 2.07
+      },
+      "limits_and_timing": {
+        "space_after_pt": 0,
+        "foreground": "#202C2E",
+        "font_size_pt": 9.0,
+        "line_height": 1.96,
+        "background": "#EEF5F2"
+      },
+      "comparison_strategy": {
+        "space_after_pt": 0,
+        "foreground": "#202C2E",
+        "font_size_pt": 10.0,
+        "line_height": 2.07
+      },
+      "company_evidence": {
+        "space_after_pt": 0
+      },
+      "company_qualitative": {
+        "space_after_pt": 0
+      },
+      "judgment_counts": {
+        "space_after_pt": 0,
+        "foreground": "#202C2E",
+        "font_size_pt": 9,
+        "background": "#EEF5F2",
+        "bold": false
+      },
+      "source_documents": {
+        "space_after_pt": 0,
+        "foreground": "#647675",
+        "font_size_pt": 8,
+        "background": "#EEF5F2"
+      },
+      "citation_convention": {
+        "space_after_pt": 0,
+        "foreground": "#647675",
+        "font_size_pt": 8,
+        "background": "#EEF5F2"
+      },
+      "source_p01_t0012": {
+        "space_after_pt": 0,
+        "foreground": "#202C2E",
+        "font_size_pt": 11.5,
+        "bold": true
+      },
+      "source_p01_t0009": {
+        "space_after_pt": 0,
+        "foreground": "#164C49",
+        "font_size_pt": 9.0,
+        "bold": true,
+        "background": "#EEF5F2"
+      },
+      "source_p01_t0021": {
+        "space_after_pt": 0,
+        "foreground": "#202C2E",
+        "font_size_pt": 11.5,
+        "bold": true
+      },
+      "source_p01_t0004": {
+        "space_after_pt": 0,
+        "foreground": "#007E78",
+        "font_size_pt": 9.0,
+        "bold": true
+      },
+      "source_p01_t0005": {
+        "space_after_pt": 0,
+        "foreground": "#164C49",
+        "font_size_pt": 9.0,
+        "bold": true,
+        "background": "#EEF5F2"
+      },
+      "source_p01_t0006": {
+        "space_after_pt": 0,
+        "foreground": "#164C49",
+        "font_size_pt": 9.0,
+        "bold": true,
+        "background": "#EEF5F2"
+      },
+      "source_p01_t0007": {
+        "space_after_pt": 0,
+        "foreground": "#164C49",
+        "font_size_pt": 9.0,
+        "bold": true,
+        "background": "#EEF5F2"
+      },
+      "source_p01_t0010": {
+        "space_after_pt": 0,
+        "foreground": "#164C49",
+        "font_size_pt": 9.0,
+        "bold": true,
+        "background": "#EEF5F2"
+      },
+      "source_p01_t0013": {
+        "space_after_pt": 0,
+        "foreground": "#202C2E",
+        "font_size_pt": 11.5,
+        "bold": true
+      }
+    },
+    "tables": {
+      "company_evidence": {
+        "row_rule": "horizontal",
+        "border_width_pt": 0.5,
+        "header_background": "#EEF5F2",
+        "header_foreground": "#164C49",
+        "title_style": {
+          "font_size_pt": 9.0,
+          "foreground": "#164c49",
+          "bold": true
+        },
+        "hidden_column_ids": [
+          "source_id"
+        ]
+      },
+      "company_qualitative": {
+        "row_rule": "horizontal",
+        "border_width_pt": 0.5,
+        "header_background": "#EEF5F2",
+        "header_foreground": "#164C49",
+        "title_style": {
+          "font_size_pt": 9.0,
+          "foreground": "#164c49",
+          "bold": true
+        }
+      },
+      "judgment_counts": {
+        "row_rule": "horizontal",
+        "border_width_pt": 0.5,
+        "title_style": {
+          "font_size_pt": 9.0,
+          "foreground": "#164c49",
+          "bold": true
+        }
+      }
+    },
+    "charts": {},
+    "show_section_rule": false,
+    "header_style": {
+      "border_style": "solid",
+      "border_color": "#C9D8D5",
+      "border_width_pt": 0.6000000238418579,
+      "font_size_pt": 11.0,
+      "foreground": "#164c49"
+    },
+    "footer_style": {
+      "border_style": "solid",
+      "border_color": "#C9D8D5",
+      "border_width_pt": 0.5
+    },
+    "title_block_id": "industry_context",
+    "header_text": "INVESTLENS",
+    "header_align": "left",
+    "block_layouts": {
+      "analysis_span": {
+        "min_height_pt": 49.0
+      },
+      "selected_docs": {
+        "min_height_pt": 38.53
+      },
+      "comparison_selection": {
+        "min_height_pt": 35.66
+      },
+      "industry_interpretation": {
+        "min_height_pt": 72.11
+      },
+      "limits_and_timing": {
+        "min_height_pt": 43.2
+      },
+      "comparison_strategy": {
+        "min_height_pt": 67.12
+      }
+    },
+    "repeat_styles": {
+      "source_documents": {
+        "gap_pt": 8,
+        "padding_pt": 0,
+        "min_height_pt": 0
+      }
+    },
+    "header_right_text": "   RESEARCH  /  DOCUMENT INTELLIGENCE",
+    "header_right_style": {
+      "font_size_pt": 8.0,
+      "foreground": "#647675"
+    }
+  }
+}

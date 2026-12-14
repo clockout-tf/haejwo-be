@@ -12,7 +12,17 @@ from app.modules.auth import integration
 from app.modules.report import revision_by_id
 from app.modules.review import approval_by_id
 from app.modules.settings import owned_source
-from app.modules.workflow import owned_pc_command, pc_commands_for_job
+from app.modules.workflow import (
+    company_pc_enabled,
+    company_pc_jobs,
+    invalidate_job,
+    job_actor,
+    job_by_id,
+    owned_pc_command,
+    pc_commands_for_job,
+    record_storage_outcome,
+    revoke_company_pc_commands,
+)
 from app.platform.storage.files import (
     blob_for_ref,
     fetch_refs,
@@ -45,6 +55,32 @@ def name_for(revision_id: str, role: str) -> str:
     return f"haejwo-{revision_id}.{ROLES[role][1]}"
 
 
+def _output_source(u: UnitOfWork, job: Row, task: Row, approval: Row) -> Row:
+    source = owned_source(u, job_actor(job), task["source_id"])
+    require(
+        source["purpose"] == "output" and source["status"] == "active",
+        "SOURCE_ACCESS_FAILED",
+        422,
+    )
+    if job.get("owner_company_id"):
+        pinned = approval["snapshot"].get("pc_sender", {})
+        require(
+            source["kind"] == "pc"
+            and pinned.get("user_id") == job_actor(job)
+            and source["id"] in pinned.get("source_ids", []),
+            "APPROVAL_OUTPUT_MISMATCH",
+        )
+    return source
+
+
+def _storage_ref(u: UnitOfWork, job: Row, ref_id: str) -> Row:
+    if company_id := job.get("owner_company_id"):
+        ref = file_ref_by_id(u, ref_id)
+        require(ref["owner_company_id"] == company_id, "RESOURCE_NOT_FOUND", 404)
+        return ref
+    return owned_file_ref(u, ref_id, job["owner_id"])
+
+
 def setup(
     u: UnitOfWork,
     j: Row,
@@ -54,16 +90,16 @@ def setup(
     task = u.get("storage_tasks", j["target_id"], lock=True)
     ap = approval_by_id(u, task["approval_id"])
     v = revision_by_id(u, ap["revision_id"], owner_id=j["owner_id"])
-    source = owned_source(u, j["owner_id"], task["source_id"])
-    require(
-        source["purpose"] == "output" and source["status"] == "active",
-        "SOURCE_ACCESS_FAILED",
-        422,
-    )
-    pkg = backup_package_for_revision(u, v["id"], j["owner_id"])
+    source = _output_source(u, j, task, ap)
+    company_id = j.get("owner_company_id")
+    if company_id:
+        require(v["owner_company_id"] == company_id, "RESOURCE_NOT_FOUND", 404)
+        pkg = backup_package_for_revision(u, v["id"], None, company_id=company_id)
+    else:
+        pkg = backup_package_for_revision(u, v["id"], j["owner_id"])
     require(pkg is not None, "INVALID_STATE")
     for role, (field, _) in ROLES.items():
-        ref = file_ref_by_id(u, pkg[field])
+        ref = _storage_ref(u, j, pkg[field])
         old = u.one("storage_items", storage_task_id=task["id"], role=role)
         if not old:
             u.add(
@@ -118,9 +154,7 @@ def _prepared_item_matches(
 
 def storage_refs(u: UnitOfWork, job: Row, task: Row) -> dict[str, tuple[Any, ...]]:
     return {
-        item["id"]: ref_snapshot(
-            u, owned_file_ref(u, item["file_ref_id"], job["owner_id"])
-        )
+        item["id"]: ref_snapshot(u, _storage_ref(u, job, item["file_ref_id"]))
         for item in u.rows("storage_items", storage_task_id=task["id"])
     }
 
@@ -138,7 +172,7 @@ def queue_pc(
     for item in u.rows("storage_items", storage_task_id=task["id"]):
         if item["status"] == "succeeded":
             continue
-        ref = owned_file_ref(u, item["file_ref_id"], j["owner_id"])
+        ref = _storage_ref(u, j, item["file_ref_id"])
         data = read_ref(u, app.storage, ref, verified=verified)
         key = f"pc:store:{item['id']}:{j['recovery_round']}"
         if pc_commands_for_job(u, j["id"], command_key=key, live=False):
@@ -192,14 +226,12 @@ def refresh_pc_storage_status(
         error_code=error_code if status in {"failed", "unknown"} else None,
     )
     if status != "writing":
-        from app.modules.workflow import record_storage_outcome
-
         record_storage_outcome(u, job, task["id"], status, error_code)
     elif job["status"] == "unknown":
         from app.modules.workflow import resume_pc_unstarted
 
         resume_pc_unstarted(u, job["id"])
-    u.bump(job["owner_id"])
+    u.bump(job_actor(job))
 
 
 def refresh_pc_job_storage_status(
@@ -209,6 +241,46 @@ def refresh_pc_job_storage_status(
     task = u.one("storage_tasks", id=job["target_id"], lock=True)
     if task:
         refresh_pc_storage_status(u, job, task, code)
+
+
+def block_company_pc_storage(
+    u: UnitOfWork,
+    actor: str,
+    *,
+    company_id: str | None = None,
+    source_id: str | None = None,
+) -> None:
+    require(company_id or source_id)
+    for candidate in company_pc_jobs(u, actor, company_id):
+        task = u.one("storage_tasks", id=candidate["target_id"], lock=True)
+        if not task or (source_id and task["source_id"] != source_id):
+            continue
+        job = job_by_id(u, candidate["id"], lock=True)
+        if job["status"] in {"succeeded", "cancelled"}:
+            continue
+        invalidate_job(u, job)
+        revoke_company_pc_commands(u, job["id"])
+        for command in pc_commands_for_job(u, job["id"], action="write"):
+            if command["status"] == "unknown":
+                mark_pc_write_unknown(
+                    u, job, command["target"]["storage_item_id"], "RESULT_UNKNOWN"
+                )
+            elif command["status"] == "cancelled":
+                u.change(
+                    "storage_items",
+                    {"id": command["target"]["storage_item_id"]},
+                    status="failed",
+                )
+        if u.rows("storage_items", storage_task_id=task["id"], status="unknown"):
+            record_storage_outcome(u, job, task["id"], "unknown", "RESULT_UNKNOWN")
+            invalidate_job(u, job_by_id(u, job["id"]))
+        else:
+            record_storage_failure(
+                u,
+                task["id"],
+                "failed",
+                "SOURCE_ACCESS_FAILED" if source_id else "ACCESS_DENIED",
+            )
 
 
 def pc_storage_item(u: UnitOfWork, job: Row, command: Row) -> tuple[Row, Row, Row]:
@@ -221,7 +293,10 @@ def pc_storage_item(u: UnitOfWork, job: Row, command: Row) -> tuple[Row, Row, Ro
         and item["file_ref_id"] == command["target"]["file_ref_id"],
         "PC_COMMAND_CONFLICT",
     )
-    ref = file_access(u, job["owner_id"], item["file_ref_id"])
+    if job.get("owner_company_id"):
+        ref = _storage_ref(u, job, item["file_ref_id"])
+    else:
+        ref = file_access(u, job["owner_id"], item["file_ref_id"])
     blob = blob_for_ref(u, ref)
     require(blob["sha256"] == command["target"]["sha256"], "PC_COMMAND_CONFLICT")
     return task, item, blob
@@ -264,14 +339,14 @@ def queue_pc_reconciliation(u: UnitOfWork, job: Row) -> None:
     from app.modules.workflow import active_device
 
     task = u.get("storage_tasks", job["target_id"], lock=True)
-    source = owned_source(u, job["owner_id"], task["source_id"])
+    source = owned_source(u, job_actor(job), task["source_id"])
     require(
         source["kind"] == "pc"
         and source["purpose"] == "output"
         and source["status"] == "active",
         "RESULT_UNKNOWN",
     )
-    active_device(u, job["owner_id"], source["device_id"])
+    active_device(u, job_actor(job), source["device_id"])
     pending = [
         c
         for c in pc_commands_for_job(u, job["id"])
@@ -321,7 +396,7 @@ def queue_pc_reconciliation(u: UnitOfWork, job: Row) -> None:
 def pc_reconcile_result(u: UnitOfWork, job: Row, command: Row, body: Row) -> None:
     task, item, blob = pc_storage_item(u, job, command)
     original = owned_pc_command(
-        u, command["target"]["original_command_id"], job["owner_id"]
+        u, command["target"]["original_command_id"], job_actor(job)
     )
     require(
         job["status"] == "unknown"
@@ -376,12 +451,9 @@ def execute_store(
         live_job(u, j)
         task = u.get("storage_tasks", j["target_id"])
         ap = approval_by_id(u, task["approval_id"])
-        source = owned_source(u, j["owner_id"], task["source_id"])
-        require(
-            source["purpose"] == "output" and source["status"] == "active",
-            "SOURCE_ACCESS_FAILED",
-            422,
-        )
+        source = _output_source(u, j, task, ap)
+        if j.get("owner_company_id"):
+            require(company_pc_enabled(runtime))
         revision_id = ap["revision_id"]
     ensure_package(runtime, j, revision_id)
     with runtime.engine.begin() as conn:
@@ -553,15 +625,28 @@ def execute_check(
     with runtime.engine.begin() as conn:
         u = UnitOfWork(conn)
         live_job(u, j)
-        v = revision_by_id(u, j["target_id"], owner_id=j["owner_id"])
-        pkg = owned_backup_package(u, package_id, j["owner_id"])
+        company_id = j.get("owner_company_id")
+        v = revision_by_id(
+            u, j["target_id"], owner_id=j["owner_id"] if not company_id else None
+        )
+        if company_id:
+            require(v["owner_company_id"] == company_id, "RESOURCE_NOT_FOUND", 404)
+        pkg = owned_backup_package(u, package_id, j["owner_id"], company_id=company_id)
         refs = {
-            role: ref_snapshot(u, owned_file_ref(u, pkg[field], j["owner_id"]))
+            role: ref_snapshot(u, _storage_ref(u, j, pkg[field]))
             for role, (field, _) in ROLES.items()
         }
         sources = [
-            owned_source(u, j["owner_id"], sid) for sid in j["input_ref"]["source_ids"]
+            owned_source(u, job_actor(j), sid) for sid in j["input_ref"]["source_ids"]
         ]
+    require(
+        all(
+            source["purpose"] == "output" and source["status"] == "active"
+            for source in sources
+        ),
+        "SOURCE_ACCESS_FAILED",
+        422,
+    )
     with renewal(runtime, j):
         for snapshot in refs.values():
             read_snapshot(runtime.storage, snapshot)
@@ -582,7 +667,7 @@ def execute_check(
             try:
                 with runtime.engine.begin() as conn:
                     u = UnitOfWork(conn)
-                    it = integration(u, j["owner_id"], "drive_write")
+                    it = integration(u, job_actor(j), "drive_write")
                     require(
                         it["id"] == source["integration_id"],
                         "OAUTH_SCOPE_REQUIRED",
@@ -601,33 +686,45 @@ def execute_check(
         with runtime.engine.begin() as conn:
             u = UnitOfWork(conn)
             live_job(u, j)
-            current = owned_source(u, j["owner_id"], source["id"])
+            current = owned_source(u, job_actor(j), source["id"])
             require(
                 current == source and current["status"] == "active",
                 "SOURCE_ACCESS_FAILED",
                 422,
             )
-            revision_by_id(u, v["id"], owner_id=j["owner_id"])
-            fresh_pkg = owned_backup_package(u, package_id, j["owner_id"])
+            revision_by_id(
+                u,
+                v["id"],
+                owner_id=j["owner_id"] if not company_id else None,
+            )
+            if company_id:
+                require(v["owner_company_id"] == company_id, "RESOURCE_NOT_FOUND", 404)
+            fresh_pkg = owned_backup_package(
+                u, package_id, j["owner_id"], company_id=company_id
+            )
             require(
                 {
-                    role: ref_snapshot(
-                        u, owned_file_ref(u, fresh_pkg[field], j["owner_id"])
-                    )
+                    role: ref_snapshot(u, _storage_ref(u, j, fresh_pkg[field]))
                     for role, (field, _) in ROLES.items()
                 }
                 == refs,
                 "INVALID_STATE",
             )
             if source["kind"] == "drive" and values["integrity"] != "unverified":
-                current_it = integration(u, j["owner_id"], "drive_write")
+                current_it = integration(u, job_actor(j), "drive_write")
                 require(
                     current_it["id"] == source["integration_id"],
                     "OAUTH_SCOPE_REQUIRED",
                     403,
                 )
             check = record_backup_check(
-                u, pkg["id"], j["owner_id"], source["id"], v, values
+                u,
+                pkg["id"],
+                j["owner_id"],
+                source["id"],
+                v,
+                values,
+                company_id=company_id,
             )
             if source["kind"] == "pc" and source["device_id"]:
                 for role in ROLES:
@@ -653,7 +750,7 @@ def execute_check(
             from app.modules.workflow import handoff_to_pc
 
             handoff_to_pc(u, j)
-            u.bump(j["owner_id"])
+            u.bump(job_actor(j))
         else:
             success(u, j, None)
 
@@ -666,7 +763,11 @@ def pc_check_result(
     owned_backup_check: Callable[..., Row],
 ) -> tuple[str, dict[str, str]]:
     check = owned_backup_check(
-        u, c["target"]["backup_check_id"], j["owner_id"], lock=True
+        u,
+        c["target"]["backup_check_id"],
+        j["owner_id"],
+        company_id=j.get("owner_company_id"),
+        lock=True,
     )
     require(
         check["source_id"] == c["source_id"] and check["revision_id"] == j["target_id"]

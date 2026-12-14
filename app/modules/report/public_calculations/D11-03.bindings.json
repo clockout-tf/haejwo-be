@@ -1,0 +1,504 @@
+{
+  "template_key": "D11-03",
+  "format": "layout-bindings-v1",
+  "source": {
+    "form_sha256": "cda5b31f76db69f8bc1455638430647f98839a240473d5fade6d1d8b18645259",
+    "pdf_sha256": "b0169b5d6f0f44830f0c1d5d9b66bb167eb7ca2c6ce8722958ccae274cf23fe7",
+    "reference_pages": 2,
+    "reference_table_count": 0
+  },
+  "fields": {
+    "report_title": {
+      "kind": "root",
+      "key": "title"
+    },
+    "observed_month": {
+      "kind": "root",
+      "key": "subtitle"
+    },
+    "assumed_saving": {
+      "kind": "metric",
+      "section": "scope",
+      "metric": "saving"
+    },
+    "estimated_after": {
+      "kind": "metric",
+      "section": "scope",
+      "metric": "after"
+    },
+    "incomplete_tag_cost": {
+      "kind": "metric",
+      "section": "scope",
+      "metric": "incomplete"
+    },
+    "saving_share": {
+      "kind": "cell",
+      "table": "finops-scenarios",
+      "row": null,
+      "key": "share",
+      "match": {
+        "label": "기본"
+      }
+    },
+    "incomplete_tag_share": {
+      "kind": "calculation",
+      "op": "subtract",
+      "args": [
+        100,
+        {
+          "kind": "cell",
+          "table": "finops-tag-quality",
+          "row": null,
+          "key": "share",
+          "match": {
+            "label": "완전 분류"
+          }
+        }
+      ]
+    },
+    "cost_pools": {
+      "kind": "table",
+      "table": "finops-optimization-scope",
+      "row_id_key": "label",
+      "columns": {
+        "label": {
+          "source": "label",
+          "type": "text",
+          "unit": "none"
+        },
+        "cost": {
+          "source": "cost",
+          "type": "decimal",
+          "unit": "cost_source_unit"
+        },
+        "share": {
+          "source": "share",
+          "type": "decimal",
+          "unit": "percent"
+        }
+      }
+    },
+    "scenario_totals": {
+      "kind": "table",
+      "table": "finops-scenarios",
+      "row_id_key": "label",
+      "columns": {
+        "label": {
+          "source": "label",
+          "type": "text",
+          "unit": "none"
+        },
+        "storage_rate": {
+          "source": "storage_rate",
+          "type": "decimal",
+          "unit": "percent"
+        },
+        "compute_rate": {
+          "source": "compute_rate",
+          "type": "decimal",
+          "unit": "percent"
+        },
+        "saving": {
+          "source": "saving",
+          "type": "decimal",
+          "unit": "cost_source_unit"
+        },
+        "share": {
+          "source": "share",
+          "type": "decimal",
+          "unit": "percent"
+        },
+        "after": {
+          "source": "after",
+          "type": "decimal",
+          "unit": "cost_source_unit"
+        }
+      }
+    },
+    "scenario_parts": {
+      "kind": "table",
+      "table": "finops-scenario-parts",
+      "row_id_key": "label",
+      "columns": {
+        "label": {
+          "source": "label",
+          "type": "text",
+          "unit": "none"
+        },
+        "storage": {
+          "source": "storage",
+          "type": "decimal",
+          "unit": "cost_source_unit"
+        },
+        "compute": {
+          "source": "compute",
+          "type": "decimal",
+          "unit": "cost_source_unit"
+        },
+        "saving_label": {
+          "source": "saving_label",
+          "type": "text",
+          "unit": "none"
+        },
+        "share_label": {
+          "source": "share_label",
+          "type": "text",
+          "unit": "none"
+        },
+        "rate_label": {
+          "source": "rate_label",
+          "type": "text",
+          "unit": "none"
+        }
+      }
+    },
+    "cost_waterfall": {
+      "kind": "table",
+      "table": "finops-cost-before-after",
+      "row_id_key": "label",
+      "columns": {
+        "label": {
+          "source": "label",
+          "type": "text",
+          "unit": "none"
+        },
+        "start": {
+          "source": "start",
+          "type": "decimal",
+          "unit": "cost_source_unit"
+        },
+        "end": {
+          "source": "end",
+          "type": "decimal",
+          "unit": "cost_source_unit"
+        },
+        "cost": {
+          "source": "cost",
+          "type": "decimal",
+          "unit": "cost_source_unit"
+        }
+      }
+    },
+    "top_resources_storage": {
+      "kind": "table",
+      "table": "finops-top-storage",
+      "row_id_keys": [
+        "resource",
+        "project",
+        "sku"
+      ],
+      "order": "reference_order; no padding",
+      "columns": {
+        "resource": {
+          "source": "resource",
+          "type": "text",
+          "unit": "none"
+        },
+        "project": {
+          "source": "project",
+          "type": "text",
+          "unit": "none"
+        },
+        "sku": {
+          "source": "sku",
+          "type": "text",
+          "unit": "none"
+        },
+        "project_sku": {
+          "source": {
+            "kind": "compound",
+            "parts": [
+              {
+                "kind": "row",
+                "key": "project"
+              },
+              " / ",
+              {
+                "kind": "row",
+                "key": "sku"
+              }
+            ]
+          },
+          "type": "text",
+          "unit": "none"
+        },
+        "cost": {
+          "source": "cost",
+          "type": "decimal",
+          "unit": "cost_source_unit"
+        },
+        "resource_label": {
+          "source": {
+            "kind": "compound",
+            "parts": [
+              {
+                "kind": "row",
+                "key": "resource"
+              },
+              "\n",
+              {
+                "kind": "row",
+                "key": "project"
+              },
+              " · ",
+              {
+                "kind": "row",
+                "key": "sku"
+              }
+            ]
+          },
+          "type": "text",
+          "unit": "none"
+        }
+      }
+    },
+    "top_resources_nonprod": {
+      "kind": "table",
+      "table": "finops-top-nonprod",
+      "row_id_keys": [
+        "resource",
+        "project",
+        "sku"
+      ],
+      "order": "reference_order; no padding",
+      "columns": {
+        "resource": {
+          "source": "resource",
+          "type": "text",
+          "unit": "none"
+        },
+        "project": {
+          "source": "project",
+          "type": "text",
+          "unit": "none"
+        },
+        "sku": {
+          "source": "sku",
+          "type": "text",
+          "unit": "none"
+        },
+        "project_sku": {
+          "source": {
+            "kind": "compound",
+            "parts": [
+              {
+                "kind": "row",
+                "key": "project"
+              },
+              " / ",
+              {
+                "kind": "row",
+                "key": "sku"
+              }
+            ]
+          },
+          "type": "text",
+          "unit": "none"
+        },
+        "cost": {
+          "source": "cost",
+          "type": "decimal",
+          "unit": "cost_source_unit"
+        },
+        "resource_label": {
+          "source": {
+            "kind": "compound",
+            "parts": [
+              {
+                "kind": "row",
+                "key": "resource"
+              },
+              "\n",
+              {
+                "kind": "row",
+                "key": "project"
+              },
+              " · ",
+              {
+                "kind": "row",
+                "key": "sku"
+              }
+            ]
+          },
+          "type": "text",
+          "unit": "none"
+        }
+      }
+    },
+    "tag_quality": {
+      "kind": "table",
+      "table": "finops-tag-quality",
+      "row_id_key": "label",
+      "columns": {
+        "label": {
+          "source": "label",
+          "type": "text",
+          "unit": "none"
+        },
+        "count": {
+          "source": "count",
+          "type": "integer",
+          "unit": "count"
+        },
+        "cost": {
+          "source": "cost",
+          "type": "decimal",
+          "unit": "cost_source_unit"
+        },
+        "share": {
+          "source": "share",
+          "type": "decimal",
+          "unit": "percent"
+        }
+      }
+    },
+    "tag_review": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "finops_fields",
+        "p02_line050"
+      ]
+    },
+    "base_scenario_basis": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "finops_fields",
+        "p01_line037"
+      ]
+    }
+  },
+  "authored_initialization": {
+    "execution_judgment_and_limits": {
+      "default": "",
+      "optional_suggestion": {
+        "kind": "compound",
+        "parts": [
+          {
+            "kind": "path",
+            "keys": [
+              "draft_values",
+              "p01_line051"
+            ]
+          },
+          " ",
+          {
+            "kind": "path",
+            "keys": [
+              "layout_facts",
+              "finops_fields",
+              "p01_line052"
+            ]
+          }
+        ]
+      }
+    },
+    "action_plan": {
+      "default": {
+        "order": [
+          "storage",
+          "compute",
+          "finops"
+        ],
+        "rows": {
+          "storage": {
+            "assignee": "P0 · 스토리지 (제안)",
+            "task": "",
+            "done": ""
+          },
+          "compute": {
+            "assignee": "P1 · DevOps/DBA (제안)",
+            "task": "",
+            "done": ""
+          },
+          "finops": {
+            "assignee": "P0 · FinOps (제안)",
+            "task": "",
+            "done": ""
+          }
+        }
+      },
+      "optional_suggestions": {
+        "storage": {
+          "assignee": {
+            "kind": "path",
+            "keys": [
+              "layout_facts",
+              "finops_fields",
+              "p02_line056"
+            ]
+          },
+          "task": {
+            "kind": "path",
+            "keys": [
+              "draft_values",
+              "p02_line057"
+            ]
+          },
+          "done": {
+            "kind": "path",
+            "keys": [
+              "draft_values",
+              "p02_line058"
+            ]
+          }
+        },
+        "compute": {
+          "assignee": {
+            "kind": "path",
+            "keys": [
+              "layout_facts",
+              "finops_fields",
+              "p02_line059"
+            ]
+          },
+          "task": {
+            "kind": "path",
+            "keys": [
+              "draft_values",
+              "p02_line060"
+            ]
+          },
+          "done": {
+            "kind": "path",
+            "keys": [
+              "draft_values",
+              "p02_line061"
+            ]
+          }
+        },
+        "finops": {
+          "assignee": {
+            "kind": "path",
+            "keys": [
+              "layout_facts",
+              "finops_fields",
+              "p02_line062"
+            ]
+          },
+          "task": {
+            "kind": "path",
+            "keys": [
+              "draft_values",
+              "p02_line063"
+            ]
+          },
+          "done": {
+            "kind": "path",
+            "keys": [
+              "draft_values",
+              "p02_line064"
+            ]
+          }
+        }
+      }
+    }
+  },
+  "layout_substitutions": [
+    "The two ranked source tables use compound identity resource/project/sku. Their inline chart has a single shared row for resource label, optional project/SKU, bar and actual value.",
+    "Each waterfall point binds start, end and signed cost for one source row. Reference marks first and final totals.",
+    "The scenario parts use stacked within-row bars for the two loss components.",
+    "Execution action plan becomes a real table from the original fixed visual header and three authored rows."
+  ]
+}

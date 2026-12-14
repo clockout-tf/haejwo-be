@@ -52,9 +52,7 @@ class RetentionOwner:
             row is not None and row["expires_at"] <= u.timestamp,
             message="독립 만료가 확인된 부모만 최소 관계로 보존합니다.",
         )
-        values = {
-            name: None for name in SPEC[table]["columns"] if name not in MINIMUM_FIELDS
-        }
+        values = {name: None for name in row if name not in MINIMUM_FIELDS}
         u.change(table, pk, **values, access_state="purged")
 
     def remove(self, u: UnitOfWork, table: str, pk: dict) -> None:

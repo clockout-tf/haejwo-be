@@ -1,0 +1,510 @@
+{
+  "template_key": "D11-02",
+  "format": "layout-bindings-v1",
+  "source": {
+    "form_sha256": "c3e87918ce17e06a63d33d4225e9081d513aca873a21b3055a1edcde9170a972",
+    "pdf_sha256": "836bfc8ca37862256ab7da01ad9d89b6d3b4333de13b35ea6e654f0c2fe4b716",
+    "reference_pages": 2,
+    "reference_table_count": 2
+  },
+  "fields": {
+    "report_period": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "finops_variant",
+        "report_subtitle"
+      ]
+    },
+    "source_overview": {
+      "kind": "compound",
+      "parts": [
+        {
+          "kind": "literal",
+          "value": "출처: "
+        },
+        {
+          "kind": "source_names"
+        },
+        {
+          "kind": "literal",
+          "value": " | 원본 cost 단위 (통화 미상)"
+        }
+      ]
+    },
+    "candidates": {
+      "kind": "metric",
+      "section": "overview",
+      "metric": "candidates"
+    },
+    "show_monthly_summary": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "finops_variant",
+        "show_monthly_summary"
+      ]
+    },
+    "evaluated": {
+      "kind": "metric",
+      "section": "overview",
+      "metric": "evaluated"
+    },
+    "excess": {
+      "kind": "metric",
+      "section": "overview",
+      "metric": "excess"
+    },
+    "max_cost": {
+      "kind": "aggregate",
+      "table": "finops-anomaly-days",
+      "key": "actual",
+      "op": "max"
+    },
+    "max_date": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "finops_fields",
+        "p01_line014"
+      ]
+    },
+    "daily_points": {
+      "kind": "table",
+      "table": "finops-anomaly-days",
+      "row_id_key": "date",
+      "columns": {
+        "date": {
+          "source": "date",
+          "type": "date",
+          "unit": "date"
+        },
+        "actual": {
+          "source": "actual",
+          "type": "decimal",
+          "unit": "cost_source_unit"
+        },
+        "baseline": {
+          "source": "baseline",
+          "type": "decimal",
+          "unit": "cost_source_unit"
+        },
+        "threshold": {
+          "source": "threshold",
+          "type": "decimal",
+          "unit": "cost_source_unit"
+        },
+        "excess": {
+          "source": "excess",
+          "type": "decimal",
+          "unit": "cost_source_unit"
+        },
+        "increase": {
+          "source": "increase",
+          "type": "decimal",
+          "unit": "percent"
+        },
+        "status": {
+          "source": "status",
+          "type": "text",
+          "unit": "none"
+        }
+      }
+    },
+    "candidate_summary": {
+      "kind": "rows",
+      "source": {
+        "kind": "path",
+        "keys": [
+          "layout_facts",
+          "finops_variant",
+          "summary_rows"
+        ]
+      },
+      "row_id_key": "date",
+      "columns": {
+        "date": {
+          "source": "date",
+          "type": "date",
+          "unit": "date"
+        },
+        "actual": {
+          "source": "actual",
+          "type": "decimal",
+          "unit": "cost_source_unit"
+        },
+        "baseline": {
+          "source": "baseline",
+          "type": "decimal",
+          "unit": "cost_source_unit"
+        },
+        "excess": {
+          "source": "excess",
+          "type": "decimal",
+          "unit": "cost_source_unit"
+        },
+        "increase": {
+          "source": "increase",
+          "type": "decimal",
+          "unit": "percent"
+        },
+        "status": {
+          "source": "status",
+          "type": "text",
+          "unit": "none"
+        }
+      }
+    },
+    "detail_period": {
+      "kind": "root",
+      "key": "subtitle"
+    },
+    "source_details": {
+      "kind": "source_names"
+    },
+    "investigations": {
+      "kind": "rows",
+      "source": {
+        "kind": "path",
+        "keys": [
+          "layout_facts",
+          "finops_variant",
+          "reviews"
+        ]
+      },
+      "row_id_key": "date",
+      "filter": {
+        "column": "has_observation",
+        "equals": true
+      },
+      "columns": {
+        "heading": {
+          "source": "fields.p02_line006",
+          "type": "text",
+          "unit": "none"
+        },
+        "change": {
+          "source": "fields.p02_line007",
+          "type": "text",
+          "unit": "none"
+        },
+        "basis": {
+          "source": "fields.p02_line008",
+          "type": "text",
+          "unit": "none"
+        },
+        "owner_context": {
+          "source": "fields.p02_line050",
+          "type": "text",
+          "unit": "none"
+        },
+        "usage_context": {
+          "source": "fields.p02_line051",
+          "type": "text",
+          "unit": "none"
+        }
+      },
+      "extension_columns": {
+        "accent_color": {
+          "source": "accent_color",
+          "type": "text",
+          "unit": "none"
+        }
+      }
+    },
+    "investigation_services": {
+      "kind": "nested_rows",
+      "source": {
+        "kind": "path",
+        "keys": [
+          "layout_facts",
+          "finops_variant",
+          "reviews"
+        ]
+      },
+      "rows_field": "services",
+      "parent_keys": [
+        "date"
+      ],
+      "child_keys": [
+        "service"
+      ],
+      "derived_columns": {
+        "candidate_date": "parent.date",
+        "category": "child.service"
+      },
+      "columns": {
+        "candidate_date": {
+          "source": "candidate_date",
+          "type": "text",
+          "unit": "none"
+        },
+        "service": {
+          "source": "service",
+          "type": "text",
+          "unit": "none"
+        },
+        "category": {
+          "source": "category",
+          "type": "text",
+          "unit": "none"
+        },
+        "baseline": {
+          "source": "baseline",
+          "type": "decimal",
+          "unit": "cost_source_unit"
+        },
+        "actual": {
+          "source": "actual",
+          "type": "decimal",
+          "unit": "cost_source_unit"
+        },
+        "delta": {
+          "source": "delta",
+          "type": "decimal",
+          "unit": "cost_source_unit"
+        }
+      },
+      "parent_row_identity": {
+        "row_id_key": "date"
+      },
+      "extension_columns": {
+        "parent_row_id": {
+          "source": "parent_row_id",
+          "type": "text",
+          "unit": "none"
+        }
+      }
+    },
+    "investigation_display_skus": {
+      "kind": "nested_rows",
+      "source": {
+        "kind": "path",
+        "keys": [
+          "layout_facts",
+          "finops_variant",
+          "reviews"
+        ]
+      },
+      "rows_field": "display_skus",
+      "parent_keys": [
+        "date"
+      ],
+      "child_keys": [
+        "sku"
+      ],
+      "derived_columns": {
+        "candidate_date": "parent.date",
+        "category": "child.sku"
+      },
+      "columns": {
+        "candidate_date": {
+          "source": "candidate_date",
+          "type": "text",
+          "unit": "none"
+        },
+        "sku": {
+          "source": "sku",
+          "type": "text",
+          "unit": "none"
+        },
+        "category": {
+          "source": "category",
+          "type": "text",
+          "unit": "none"
+        },
+        "baseline": {
+          "source": "baseline",
+          "type": "decimal",
+          "unit": "cost_source_unit"
+        },
+        "actual": {
+          "source": "actual",
+          "type": "decimal",
+          "unit": "cost_source_unit"
+        },
+        "delta": {
+          "source": "delta",
+          "type": "decimal",
+          "unit": "cost_source_unit"
+        }
+      },
+      "parent_row_identity": {
+        "row_id_key": "date"
+      },
+      "extension_columns": {
+        "parent_row_id": {
+          "source": "parent_row_id",
+          "type": "text",
+          "unit": "none"
+        }
+      }
+    },
+    "investigation_display_resources": {
+      "kind": "nested_rows",
+      "source": {
+        "kind": "path",
+        "keys": [
+          "layout_facts",
+          "finops_variant",
+          "reviews"
+        ]
+      },
+      "rows_field": "display_resources",
+      "parent_keys": [
+        "date"
+      ],
+      "parent_row_identity": {
+        "row_id_key": "date"
+      },
+      "child_keys": [
+        "resource_id",
+        "project_id",
+        "sku"
+      ],
+      "derived_columns": {
+        "candidate_date": "parent.date",
+        "category": "parent.date + child.resource_id"
+      },
+      "columns": {
+        "candidate_date": {
+          "source": "candidate_date",
+          "type": "text",
+          "unit": "none"
+        },
+        "resource_id": {
+          "source": "resource_id",
+          "type": "text",
+          "unit": "none"
+        },
+        "project_id": {
+          "source": "project_id",
+          "type": "text",
+          "unit": "none"
+        },
+        "sku": {
+          "source": "sku",
+          "type": "text",
+          "unit": "none"
+        },
+        "category": {
+          "source": "category",
+          "type": "text",
+          "unit": "none"
+        },
+        "baseline": {
+          "source": "baseline",
+          "type": "decimal",
+          "unit": "cost_source_unit"
+        },
+        "actual": {
+          "source": "actual",
+          "type": "decimal",
+          "unit": "cost_source_unit"
+        },
+        "delta": {
+          "source": "delta",
+          "type": "decimal",
+          "unit": "cost_source_unit"
+        }
+      },
+      "extension_columns": {
+        "parent_row_id": {
+          "source": "parent_row_id",
+          "type": "text",
+          "unit": "none"
+        }
+      },
+      "category_parent_prefix": "when_multiple"
+    },
+    "monthly_excess_points": {
+      "kind": "rows",
+      "source": {
+        "kind": "path",
+        "keys": [
+          "layout_facts",
+          "finops_variant",
+          "monthly_excess_points"
+        ]
+      },
+      "row_id_key": "date",
+      "limit": 5,
+      "columns": {
+        "date": {
+          "source": "date",
+          "type": "text",
+          "unit": "none"
+        },
+        "excess": {
+          "source": "excess",
+          "type": "decimal",
+          "unit": "cost_source_unit"
+        },
+        "display_label": {
+          "source": "display_label",
+          "type": "text",
+          "unit": "none"
+        }
+      }
+    },
+    "max_cost_note": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "finops_fields",
+        "p02_line062"
+      ]
+    },
+    "detail_title": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "finops_variant",
+        "detail_title"
+      ]
+    },
+    "detail_subtitle": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "finops_variant",
+        "detail_subtitle"
+      ]
+    },
+    "evaluation_days_caption": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "finops_variant",
+        "evaluation_days_caption"
+      ]
+    }
+  },
+  "authored_initialization": {
+    "judgment": {
+      "default": "",
+      "optional_suggestion": {
+        "kind": "path",
+        "keys": [
+          "layout_facts",
+          "finops_fields",
+          "p01_line073"
+        ]
+      }
+    },
+    "closure": {
+      "default": ""
+    },
+    "judgment_title": {
+      "default": "판정 및 해석"
+    },
+    "closure_title": {
+      "default": "조사 및 종료 기준"
+    }
+  },
+  "layout_substitutions": [
+    "원본 two-page 좌표 배열은 후보 수에 따라 반복 상세를 추가합니다. 제품은 상한 없이 모든 요건 충족 날짜의 명세와 하위 표를 반복합니다.",
+    "서비스와 SKU signed 막대는 관찰일 / 항목 이름으로 구분합니다. 반복 본문에서 각 일자의 기준·실제·순증감 표를 제공합니다.",
+    "날짜가 없는 구형 미평가 의사행을 후보 상세에 넣지 않습니다. 실제 후보 0이면 관찰 가능일 최대 순초과 하나를 상세로 표시합니다."
+  ]
+}

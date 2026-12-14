@@ -1,0 +1,440 @@
+{
+  "source_sha256": "2ec69c74bc61450ac0a2e74daf0187c4d8b70be1622af692c223f66908073be7",
+  "print_layout": {
+    "version": 1,
+    "page": {
+      "width_pt": 595.304,
+      "height_pt": 841.89,
+      "margin_left_pt": 46.85,
+      "margin_right_pt": 46.85,
+      "margin_top_pt": 40,
+      "margin_bottom_pt": 35
+    },
+    "theme": {
+      "accent": "#163B5C",
+      "default_font_size_pt": 9,
+      "body_line_height": 1.2,
+      "title_size_pt": 23.0
+    },
+    "rows": [
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "period_label"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "source_p01_t0002"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "coverage"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 24.99,
+            "block_ids": [
+              "source_p01_t0003",
+              "pairs",
+              "source_p01_t0004"
+            ],
+            "background": "#F0F5FA",
+            "min_height_pt": 61.45,
+            "padding_pt": 7.2
+          },
+          {
+            "width_pct": 25.02,
+            "block_ids": [
+              "source_p01_t0005",
+              "support",
+              "support_share"
+            ],
+            "background": "#F0F5FA",
+            "min_height_pt": 61.45,
+            "padding_pt": 7.6
+          },
+          {
+            "width_pct": 25.0,
+            "block_ids": [
+              "source_p01_t0006",
+              "learners",
+              "source_p01_t0007"
+            ],
+            "background": "#F0F5FA",
+            "min_height_pt": 61.45,
+            "padding_pt": 7.3
+          },
+          {
+            "width_pct": 24.99,
+            "block_ids": [
+              "source_p01_t0008",
+              "pre_completion",
+              "source_p01_t0009"
+            ],
+            "background": "#F0F5FA",
+            "min_height_pt": 61.45,
+            "padding_pt": 7.6
+          }
+        ],
+        "gap_pt": 0.05
+      },
+      {
+        "space_before_pt": 21.875,
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "source_p01_t0018"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 51.48,
+            "block_ids": [
+              "risk_trend"
+            ]
+          },
+          {
+            "width_pct": 48.52,
+            "block_ids": [
+              "state_chart"
+            ]
+          }
+        ],
+        "gap_pt": 6,
+        "space_before_pt": 6.6
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "week_definition"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "risk_criteria"
+            ]
+          }
+        ],
+        "space_before_pt": 22.02
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "diagnosis"
+            ]
+          }
+        ],
+        "space_before_pt": 10.3
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "operations"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "source_p01_t0055"
+            ]
+          }
+        ]
+      }
+    ],
+    "block_styles": {
+      "period_label": {
+        "space_after_pt": 0,
+        "foreground": "#3979B8",
+        "font_size_pt": 10.0,
+        "bold": true
+      },
+      "coverage": {
+        "space_after_pt": 0,
+        "foreground": "#52657B",
+        "font_size_pt": 9.5
+      },
+      "pairs": {
+        "space_after_pt": 0,
+        "foreground": "#163B5C",
+        "font_size_pt": 19.0,
+        "line_height": 1.35,
+        "bold": true,
+        "background": "#F0F5FA"
+      },
+      "support": {
+        "space_after_pt": 0,
+        "foreground": "#163B5C",
+        "font_size_pt": 19.0,
+        "line_height": 1.35,
+        "bold": true,
+        "background": "#F0F5FA"
+      },
+      "learners": {
+        "space_after_pt": 0,
+        "foreground": "#163B5C",
+        "font_size_pt": 19.0,
+        "line_height": 1.35,
+        "bold": true,
+        "background": "#F0F5FA"
+      },
+      "pre_completion": {
+        "space_after_pt": 0,
+        "foreground": "#163B5C",
+        "font_size_pt": 19.0,
+        "line_height": 1.35,
+        "bold": true,
+        "background": "#F0F5FA"
+      },
+      "support_share": {
+        "space_after_pt": 0,
+        "foreground": "#52657B",
+        "font_size_pt": 8,
+        "background": "#F0F5FA"
+      },
+      "risk_trend": {
+        "space_after_pt": 0
+      },
+      "state_chart": {
+        "space_after_pt": 0
+      },
+      "week_definition": {
+        "space_after_pt": 0,
+        "foreground": "#52657B",
+        "font_size_pt": 8.5
+      },
+      "risk_criteria": {
+        "space_after_pt": 0
+      },
+      "diagnosis": {
+        "space_after_pt": 0,
+        "foreground": "#24374B",
+        "font_size_pt": 10.0
+      },
+      "operations": {
+        "space_after_pt": 0,
+        "foreground": "#163B5C",
+        "font_size_pt": 10.0,
+        "bold": true
+      },
+      "source_files": {
+        "space_after_pt": 0,
+        "foreground": "#52657B",
+        "font_size_pt": 8
+      },
+      "source_p01_t0003": {
+        "space_after_pt": 0,
+        "foreground": "#52657B",
+        "font_size_pt": 9.0,
+        "bold": true,
+        "background": "#F0F5FA"
+      },
+      "source_p01_t0004": {
+        "space_after_pt": 0,
+        "foreground": "#52657B",
+        "font_size_pt": 8,
+        "background": "#F0F5FA"
+      },
+      "source_p01_t0005": {
+        "space_after_pt": 0,
+        "foreground": "#52657B",
+        "font_size_pt": 9.0,
+        "bold": true,
+        "background": "#F0F5FA"
+      },
+      "source_p01_t0006": {
+        "space_after_pt": 0,
+        "foreground": "#52657B",
+        "font_size_pt": 9.0,
+        "bold": true,
+        "background": "#F0F5FA"
+      },
+      "source_p01_t0007": {
+        "space_after_pt": 0,
+        "foreground": "#52657B",
+        "font_size_pt": 8,
+        "background": "#F0F5FA"
+      },
+      "source_p01_t0008": {
+        "space_after_pt": 0,
+        "foreground": "#52657B",
+        "font_size_pt": 9.0,
+        "bold": true,
+        "background": "#F0F5FA"
+      },
+      "source_p01_t0009": {
+        "space_after_pt": 0,
+        "foreground": "#52657B",
+        "font_size_pt": 8,
+        "background": "#F0F5FA"
+      },
+      "source_p01_t0002": {
+        "space_after_pt": 0,
+        "foreground": "#163B5C",
+        "font_size_pt": 23.0,
+        "line_height": 1.35,
+        "bold": true
+      },
+      "source_p01_t0055": {
+        "space_after_pt": 0,
+        "foreground": "#304757",
+        "font_size_pt": 8.4
+      },
+      "source_p01_t0018": {
+        "space_after_pt": 0,
+        "foreground": "#163B5C",
+        "font_size_pt": 12.5,
+        "line_height": 1.15,
+        "bold": true
+      }
+    },
+    "tables": {
+      "risk_criteria": {
+        "column_widths_pct": {
+          "label": 21.74,
+          "count": 14.68,
+          "action": 63.58
+        },
+        "row_rule": "horizontal",
+        "border_width_pt": 0.5,
+        "header_background": "#E3EDF6",
+        "header_foreground": "#163B5C",
+        "title_style": {
+          "font_size_pt": 12.5,
+          "foreground": "#163b5c",
+          "bold": true
+        }
+      }
+    },
+    "charts": {
+      "risk_trend": {
+        "height_pt": 197.4,
+        "palette": [
+          "#357ABD"
+        ],
+        "show_value_labels": true,
+        "show_legend": false,
+        "axis_contract": {
+          "y": {
+            "bounds": [
+              0,
+              null
+            ],
+            "integral": true
+          }
+        }
+      },
+      "state_chart": {
+        "height_pt": 197.4,
+        "palette": [
+          "#007F83"
+        ],
+        "render_mode": "horizontal_bar",
+        "value_label_position": "bar_end",
+        "point_colors": {
+          "record": "#476E99",
+          "near_complete": "#AA4B45",
+          "middle": "#D6A15B",
+          "early": "#C47E65",
+          "complete": "#357E75",
+          "observe": "#93B2CE"
+        },
+        "axis_contract": {
+          "x": {
+            "bounds": [
+              0,
+              null
+            ],
+            "integral": true
+          }
+        }
+      }
+    },
+    "show_section_rule": false,
+    "header_style": {
+      "border_style": "none",
+      "font_size_pt": 8.5,
+      "foreground": "#52657b"
+    },
+    "footer_style": {
+      "border_style": "none"
+    },
+    "title_block_id": "source_p01_t0002",
+    "header_text": "SMARTWORK / MONTHLY REPORT",
+    "header_align": "right",
+    "block_layouts": {
+      "period_label": {
+        "min_height_pt": 15.85
+      },
+      "coverage": {
+        "min_height_pt": 29.67
+      },
+      "pairs": {
+        "min_height_pt": 23.65
+      },
+      "support": {
+        "min_height_pt": 23.65
+      },
+      "learners": {
+        "min_height_pt": 23.65
+      },
+      "pre_completion": {
+        "min_height_pt": 23.65
+      },
+      "support_share": {
+        "min_height_pt": 16.0
+      },
+      "diagnosis": {
+        "min_height_pt": 16.85
+      },
+      "operations": {
+        "min_height_pt": 14.95
+      },
+      "source_files": {
+        "min_height_pt": 9.2
+      }
+    },
+    "footer_block_ids": [
+      "source_files"
+    ],
+    "page_number_format": "padded_page",
+    "footer_align": "left"
+  },
+  "definition_sha256": "e7634fd18aed09a93eb8149d1680c5a72d4b53797f0bbbf2b4f0f9727d66439c"
+}

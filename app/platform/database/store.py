@@ -9,6 +9,7 @@ from sqlalchemy.engine import Connection, Engine
 
 from app.core.exceptions import require
 from app.platform.database.schema import metadata
+from app.platform.database.scope_metadata import schedule_fields, template_fields
 
 T = TypeVar("T")
 
@@ -166,6 +167,38 @@ class UnitOfWork:
         }
         data = {k: v for k, v in defaults.items() if k in table.c}
         data.update(values)
+        if "owner_kind" in table.c and name in {
+            "file_refs",
+            "upload_reservations",
+            "documents",
+            "document_versions",
+            "reports",
+            "report_revisions",
+            "jobs",
+            "backup_packages",
+            "schedules",
+            "recordings",
+            "backup_checks",
+            "backup_preservation_choices",
+            "deletion_tasks",
+        }:
+            if data.get("owner_id") is not None:
+                data.setdefault("owner_kind", "user")
+            elif data.get("owner_company_id") is not None:
+                data.setdefault("owner_kind", "company")
+        if name == "report_templates" and "definition_format" in table.c:
+            kind = (
+                "company"
+                if data.get("owner_company_id")
+                else "user"
+                if data.get("owner_id")
+                else "public"
+            )
+            data.update(owner_kind=kind, **template_fields(data["schema"]))
+        if name == "schedules" and "work_context" in table.c:
+            data.update(
+                schedule_fields(data["settings_ref"], data.get("owner_company_id"))
+            )
         self.connection.execute(table.insert().values(**data))
         return self.one(
             name,
@@ -178,6 +211,18 @@ class UnitOfWork:
         stmt = table.update().where(*(table.c[k] == v for k, v in filters.items()))
         if "updated_at" in table.c and "updated_at" not in values:
             values["updated_at"] = self.timestamp
+        if (
+            name == "report_templates"
+            and "definition_format" in table.c
+            and "schema" in values
+        ):
+            values.update(template_fields(values["schema"]))
+        if (
+            name == "schedules"
+            and "work_context" in table.c
+            and "settings_ref" in values
+        ):
+            values.update(schedule_fields(values["settings_ref"]))
         self.connection.execute(stmt.values(**values))
 
     def remove(self, name: str, **filters: Any) -> None:

@@ -4,17 +4,11 @@ from jsonschema import Draft202012Validator
 from jsonschema.exceptions import SchemaError
 
 from app.core.exceptions import AppError, require
-from app.platform.docx_output import DOCX_MAPPING
-
-REPORT_BODY_SCHEMA = "x-report-body-schema"
-REPORT_APPROVAL_SCHEMA = "x-report-approval-schema"
-USER_AUTHORED_SECTIONS = "x-user-authored-sections"
-PRIVATE_TEMPLATE_KEYS = {
-    DOCX_MAPPING,
-    REPORT_BODY_SCHEMA,
-    REPORT_APPROVAL_SCHEMA,
-    USER_AUTHORED_SECTIONS,
-}
+from app.core.template_payload import (
+    REPORT_APPROVAL_SCHEMA as REPORT_APPROVAL_SCHEMA,
+)
+from app.core.template_payload import REPORT_BODY_SCHEMA as REPORT_BODY_SCHEMA
+from app.core.template_payload import USER_AUTHORED_SECTIONS as USER_AUTHORED_SECTIONS
 
 
 def validate_template_definition(schema: dict, section_ids: set[str]) -> None:

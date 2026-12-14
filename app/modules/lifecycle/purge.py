@@ -304,7 +304,15 @@ def purge_rows(
             )
     # 참조가 제거된 뒤 blob을 잠그고 검사한다. 다른 유효 논리 참조가 있으면 보존한다.
     pending = mark_unreferenced_blobs(u, affected_blobs)
-    recalculate_usage(u)
+    recalculate_usage(
+        u,
+        {
+            row["owner_company_id"]
+            for (table, _), row in selected.items()
+            if table in {"file_refs", "upload_reservations"}
+            and row.get("owner_company_id")
+        },
+    )
     return pending
 
 

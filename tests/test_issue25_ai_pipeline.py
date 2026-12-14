@@ -54,6 +54,7 @@ class FakeOpenAIReportAdapter(OpenAIReportAdapter):
         invalid_generation_format: bool = False,
         invalid_review_format: bool = False,
         rate_limit_review_attempts: int = 0,
+        generation_output_tokens: int = 40,
     ) -> None:
         super().__init__(config)
         self.calls: list[tuple[str, JsonObject, str]] = []
@@ -62,6 +63,7 @@ class FakeOpenAIReportAdapter(OpenAIReportAdapter):
         self.invalid_generation_format = invalid_generation_format
         self.invalid_review_format = invalid_review_format
         self.rate_limit_review_attempts = rate_limit_review_attempts
+        self.generation_output_tokens = generation_output_tokens
         self.generation_sections: list[JsonObject] | None = None
         self.generation_followups: list[JsonObject] | None = None
         self.review_findings: list[JsonObject] | None = None
@@ -120,7 +122,11 @@ class FakeOpenAIReportAdapter(OpenAIReportAdapter):
                 "delivery_config": {"recipients": [{"email": "attacker@example.test"}]},
                 "approved": True,
             }
-            usage = (None, None) if self.unknown_generation_usage else (120, 40)
+            usage = (
+                (None, None)
+                if self.unknown_generation_usage
+                else (120, self.generation_output_tokens)
+            )
             return AIResponse(value, *usage, provider_id="fixture-generation")
 
         source = payload["sources"][0]
@@ -151,6 +157,7 @@ class FakeAIAdapters:
         invalid_generation_format: bool = False,
         invalid_review_format: bool = False,
         rate_limit_review_attempts: int = 0,
+        generation_output_tokens: int = 40,
     ) -> None:
         self.llm: FakeOpenAIReportAdapter = FakeOpenAIReportAdapter(
             config,
@@ -159,6 +166,7 @@ class FakeAIAdapters:
             invalid_generation_format=invalid_generation_format,
             invalid_review_format=invalid_review_format,
             rate_limit_review_attempts=rate_limit_review_attempts,
+            generation_output_tokens=generation_output_tokens,
         )
 
     def generate(
@@ -198,6 +206,7 @@ def _runtime(
     invalid_generation_format=False,
     invalid_review_format=False,
     rate_limit_review_attempts=0,
+    generation_output_tokens=40,
     mixed_adapters=False,
 ):
     config = Config(
@@ -234,6 +243,7 @@ def _runtime(
             invalid_generation_format=invalid_generation_format,
             invalid_review_format=invalid_review_format,
             rate_limit_review_attempts=rate_limit_review_attempts,
+            generation_output_tokens=generation_output_tokens,
         )
         return runtime
 
@@ -247,6 +257,7 @@ def _runtime(
         invalid_generation_format=invalid_generation_format,
         invalid_review_format=invalid_review_format,
         rate_limit_review_attempts=rate_limit_review_attempts,
+        generation_output_tokens=generation_output_tokens,
     )
     return runtime
 
@@ -584,6 +595,46 @@ def test_worker는_생성과_검수의_비용_계약만으로_예약하고_완�
             u.one("report_checks", revision_id=revision["id"])["status"] == "succeeded"
         )
         assert u.one("job_attempts", job_id=check_id)["reserved_cost_microusd"] > 0
+
+
+def test_postgresql_실제_생성_사용량이_8000을_넘어도_예약액_안에서_확정된다(
+    postgres_database_url, tmp_path
+):
+    runtime = _runtime(
+        tmp_path,
+        postgres_database_url,
+        output_price=15_000_000,
+        unknown_usage=False,
+        generation_output_tokens=9_001,
+    )
+    metadata.create_all(runtime.engine)
+    try:
+        run_id, _owner_id = _prepared_run(runtime)
+        with runtime.engine.begin() as connection:
+            generation = UnitOfWork(connection).one(
+                "jobs", run_id=run_id, kind="generate_report"
+            )
+        assert generation is not None
+
+        assert execute(runtime, generation["id"]) is True
+
+        with runtime.engine.begin() as connection:
+            attempt = UnitOfWork(connection).one(
+                "job_attempts", job_id=generation["id"]
+            )
+        assert attempt["usage_state"] == "confirmed"
+        assert attempt["output_token_limit"] >= 9_001
+        assert attempt["output_token_limit"] > 8_000
+        assert attempt["actual_output_tokens"] == 9_001
+        assert attempt["actual_cost_microusd"] == budget_cost(
+            attempt["actual_input_tokens"],
+            attempt["actual_output_tokens"],
+            attempt["pricing_snapshot"],
+        )
+        assert attempt["actual_cost_microusd"] <= attempt["reserved_cost_microusd"]
+    finally:
+        runtime.telemetry.shutdown()
+        runtime.engine.dispose()
 
 
 @pytest.mark.parametrize("failure", ["authentication", "timeout"])
@@ -1135,7 +1186,13 @@ def test_postgresql_준비된_입력으로_초안과_별도_검수를_저장하�
         generation_attempt = u.one("job_attempts", job_id=generation_id)
         assert generation_attempt["usage_state"] == "unknown"
         assert generation_attempt["actual_cost_microusd"] is None
+        assert generation_attempt["output_token_limit"] > 8_000
         assert generation_attempt["reserved_cost_microusd"] > 0
+        assert generation_attempt["reserved_cost_microusd"] == budget_cost(
+            generation_attempt["input_token_estimate"],
+            generation_attempt["output_token_limit"],
+            generation_attempt["pricing_snapshot"],
+        )
 
     assert execute(runtime, check_job_id) is True
     with runtime.engine.begin() as connection:

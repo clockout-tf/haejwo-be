@@ -6,14 +6,15 @@ from app.core.contracts import dto, page
 from app.core.exceptions import require
 from app.modules.auth import (
     active_memberships_for_user,
-    admin,
     advance_organization_revision,
-    lock_organization,
+    authorize_company,
     membership_for_user_org,
+    service_team,
+    team_resource_admin,
 )
 from app.modules.document import inputs_for_run
 from app.modules.settings import device_for_user, template_by_id
-from app.modules.workflow import register_job, run_access
+from app.modules.workflow import register_job, run_access, run_by_id
 from app.platform.database.store import uid
 from app.platform.storage.files import (
     blob_for_ref,
@@ -71,8 +72,55 @@ def recording_for_owner(u: UnitOfWork, recording_id: str, owner_id: str) -> dict
     return u.owner("recordings", recording_id, owner_id)
 
 
+def recording_access(
+    u: UnitOfWork,
+    recording_id: str,
+    actor: str,
+    *,
+    write: bool = False,
+    lock: bool = False,
+) -> dict:
+    recording = recording_by_id(u, recording_id)
+    if recording["owner_company_id"] is None:
+        return u.owner("recordings", recording_id, actor, lock=lock)
+    run = run_access(u, recording["run_id"], actor, write=write and lock)
+    require(
+        run["owner_company_id"] == recording["owner_company_id"],
+        "RESOURCE_NOT_FOUND",
+        404,
+    )
+    if write:
+        if not lock:
+            company, _ = authorize_company(u, recording["owner_company_id"], actor)
+            require(company["status"] == "active")
+        require(
+            run["assignee_user_id"] == actor
+            and device_for_user(u, actor, recording["device_id"]) is not None,
+            "RESOURCE_NOT_FOUND",
+            404,
+        )
+        require(
+            run["status"] == "collecting" and run["generation_input_snapshot"] is None
+        )
+    return recording_by_id(u, recording_id, lock=True) if lock else recording
+
+
+def _audio_owner(recording: dict) -> dict:
+    return {
+        "ownership_kind": "company" if recording["owner_company_id"] else "user",
+        "ownership_company_id": recording["owner_company_id"],
+        "ownership_user_id": recording["owner_id"],
+    }
+
+
 def start(u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime) -> dict:
     r = run_access(u, p["run_id"], a, True)
+    company_id = r["owner_company_id"]
+    if company_id:
+        require(
+            app.config.use_test_adapters
+            and "recording" in r["settings_snapshot"]["input_modes"]
+        )
     require(r["status"] == "collecting" and r["generation_input_snapshot"] is None)
     require(
         device_for_user(u, a, b["device_id"]) is not None, "RESOURCE_NOT_FOUND", 404
@@ -81,7 +129,9 @@ def start(u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime) -> dic
     rec = u.add(
         "recordings",
         run_id=r["id"],
-        owner_id=a,
+        owner_id=None if company_id else a,
+        owner_kind="company" if company_id else "user",
+        owner_company_id=company_id,
         status="recording",
         duration_ms=0,
         missing_ranges=[],
@@ -89,20 +139,20 @@ def start(u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime) -> dic
     )
     from app.modules.document import add_recording_input
 
-    add_recording_input(u, r["id"], rec["id"])
+    add_recording_input(u, r["id"], rec["id"], company_id=company_id)
     return recording_dto(u, rec)
 
 
 def get_recording(
     u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime
 ) -> dict:
-    return recording_dto(u, u.owner("recordings", p["recording_id"], a))
+    return recording_dto(u, recording_access(u, p["recording_id"], a))
 
 
 def chunk_context(
     u: UnitOfWork, a: str, b: dict, p: dict, *, lock: bool = False
 ) -> tuple[dict, dict | None]:
-    r = u.owner("recordings", p["recording_id"], a, lock=lock)
+    r = recording_access(u, p["recording_id"], a, write=True, lock=lock)
     require(r["status"] in {"recording", "uploading", "interrupted"})
     file = b["file"]
     seq = int(p["seq"])
@@ -155,8 +205,16 @@ def chunk(
         "application/octet-stream",
         file,
         prepared=prepared,
+        company_id=r["owner_company_id"],
     )
-    u.add("audio_chunks", id=cid, recording_id=r["id"], file_ref_id=ref["id"], **fields)
+    u.add(
+        "audio_chunks",
+        id=cid,
+        recording_id=r["id"],
+        file_ref_id=ref["id"],
+        **fields,
+        **_audio_owner(r),
+    )
     u.change(
         "recordings",
         {"id": r["id"]},
@@ -169,9 +227,19 @@ def dictionary_for_run(u: UnitOfWork, run: dict) -> str | None:
     """One version can be recorded by the existing contract; never guess an \
 ambiguous scope."""
     template = template_by_id(u, run["template_id"], run["owner_id"])
+    company_id = run["owner_company_id"]
+    if company_id:
+        org_id = (run["work_context"] or {}).get("org_id")
+        orgs = [org_id] if org_id else []
+    else:
+        orgs = [
+            member["org_id"]
+            for member in active_memberships_for_user(u, run["owner_id"])
+            if service_team(u, member["org_id"])["company_id"] is None
+        ]
     exact, general = [], []
-    for member in active_memberships_for_user(u, run["owner_id"]):
-        for dictionary in u.rows("dictionaries", org_id=member["org_id"]):
+    for org_id in orgs:
+        for dictionary in u.rows("dictionaries", org_id=org_id):
             version = (
                 u.one(
                     "dictionary_versions",
@@ -203,7 +271,11 @@ ambiguous scope."""
 
 
 def fixed_dictionary(
-    u: UnitOfWork, owner_id: str, version_id: str | None
+    u: UnitOfWork,
+    owner_id: str,
+    version_id: str | None,
+    *,
+    company_org_id: str | None = None,
 ) -> list[dict]:
     if version_id is None:
         return []
@@ -214,7 +286,22 @@ def fixed_dictionary(
         "ACCESS_DENIED",
         403,
     )
+    if company_org_id is not None:
+        require(dictionary["org_id"] == company_org_id, "ACCESS_DENIED", 403)
     return [entry for entry in version["entries"] if entry["enabled"]]
+
+
+def recording_dictionary(
+    u: UnitOfWork, recording: dict, actor: str, version_id: str | None
+) -> list[dict]:
+    if not recording["owner_company_id"] or version_id is None:
+        return fixed_dictionary(u, actor, version_id)
+    run = run_by_id(u, recording["run_id"])
+    org_id = (run["work_context"] or {}).get("org_id")
+    require(
+        org_id is not None and run["owner_company_id"] == recording["owner_company_id"]
+    )
+    return fixed_dictionary(u, actor, version_id, company_org_id=org_id)
 
 
 def correct_segments(segments: list[dict], entries: list[dict]) -> list[dict]:
@@ -266,6 +353,7 @@ def audio_snapshot(u: UnitOfWork, recording: dict[str, Any]) -> list[dict[str, A
         blob = blob_for_ref(u, ref)
         require(
             ref["owner_id"] == recording["owner_id"]
+            and ref["owner_company_id"] == recording["owner_company_id"]
             and blob["state"] == "available"
             and blob["sha256"] == chunk["sha256"],
             "INVALID_CONTENT",
@@ -321,7 +409,7 @@ def validate_recording_timeline(
 
 
 def finish(u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime) -> dict:
-    r = u.owner("recordings", p["recording_id"], a, lock=True)
+    r = recording_access(u, p["recording_id"], a, write=True, lock=True)
     require(r["status"] in {"recording", "uploading", "interrupted"})
     require(
         0 < b["expected_chunk_count"] <= 1440 and 0 < b["duration_ms"] <= 7_200_000,
@@ -372,7 +460,7 @@ def finish(u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime) -> di
 
 
 def interrupt(u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime) -> dict:
-    r = u.owner("recordings", p["recording_id"], a)
+    r = recording_access(u, p["recording_id"], a, write=True, lock=True)
     require(r["status"] in {"recording", "uploading"})
     u.change("recordings", {"id": r["id"]}, status="interrupted")
     return get_recording(u, a, b, p, q, app)
@@ -411,7 +499,12 @@ def transcribe_job(
 ) -> str:
     rec = u.get("recordings", job["target_id"])
     require(rec["status"] == "ready")
-    entries = fixed_dictionary(u, rec["owner_id"], dictionary_id)
+    actor = job.get("actor_user_id") or job["owner_id"]
+    require(
+        rec["owner_company_id"] == job["owner_company_id"]
+        and rec["owner_id"] == job["owner_id"]
+    )
+    entries = recording_dictionary(u, rec, actor, dictionary_id)
     seg = correct_segments(segments, entries)
     require(seg and any(s["raw_text"].strip() for s in seg), "EXTRACTION_FAILED", 422)
     transcript_catalog(seg, rec["duration_ms"])
@@ -419,13 +512,14 @@ def transcribe_job(
         ref = create_ref(
             u,
             app.storage,
-            rec["owner_id"],
+            actor,
             "audio",
             rec["id"],
             "recording.flac",
             "audio/flac",
             compressed,
             prepared=prepared_object,
+            company_id=rec["owner_company_id"],
         )
         u.change("recordings", {"id": rec["id"]}, file_ref_id=ref["id"])
     transcript = u.add(
@@ -438,6 +532,7 @@ def transcribe_job(
         corrected_text="\n".join(s["corrected_text"] for s in seg),
         segments=seg,
         codec_info=codec_info,
+        **_audio_owner(rec),
     )
     from app.modules.document import complete_recording_input
 
@@ -457,7 +552,10 @@ def transcript(
 ) -> dict:
     r = u.get("transcripts", p["transcript_id"])
     rec = u.get("recordings", r["recording_id"])
-    run_access(u, rec["run_id"], a, reviewer_assigned=reviewer_assigned)
+    if rec["owner_company_id"]:
+        recording_access(u, rec["id"], a)
+    else:
+        run_access(u, rec["run_id"], a, reviewer_assigned=reviewer_assigned)
     return dto("Transcript", r)
 
 
@@ -473,14 +571,12 @@ def dict_dto(u: UnitOfWork, r: dict) -> dict:
 
 
 def list_dict(u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime) -> dict:
-    admin(u, a, p["org_id"])
+    team_resource_admin(u, a, p["org_id"])
     return page([dict_dto(u, r) for r in u.rows("dictionaries", org_id=p["org_id"])], q)
 
 
 def create_dict(u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime) -> dict:
-    org = lock_organization(u, p["org_id"])
-    admin(u, a, p["org_id"])
-    require(org["retired_at"] is None, "RESOURCE_NOT_FOUND", 404)
+    org = team_resource_admin(u, a, p["org_id"], write=True)
     require(b["expected_version_id"] is None, "DICTIONARY_VERSION_CONFLICT")
     d = u.add("dictionaries", org_id=p["org_id"], scope=b["scope"])
     v = u.add(
@@ -497,9 +593,7 @@ def create_dict(u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime) 
 
 
 def update_dict(u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime) -> dict:
-    org = lock_organization(u, p["org_id"])
-    admin(u, a, p["org_id"])
-    require(org["retired_at"] is None, "RESOURCE_NOT_FOUND", 404)
+    org = team_resource_admin(u, a, p["org_id"], write=True)
     d = u.get("dictionaries", p["dictionary_id"], lock=True)
     require(d["org_id"] == p["org_id"], "RESOURCE_NOT_FOUND", 404)
     require(

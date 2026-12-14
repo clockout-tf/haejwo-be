@@ -1,0 +1,417 @@
+{
+  "source_sha256": "3dc38dbe8886e1e73d8ee1390e21cc943ecabeaaa0f9d66edbc5d7345cd5231b",
+  "print_layout": {
+    "version": 1,
+    "page": {
+      "width_pt": 595.304,
+      "height_pt": 841.89,
+      "margin_left_pt": 46.85,
+      "margin_right_pt": 46.85,
+      "margin_top_pt": 40,
+      "margin_bottom_pt": 35
+    },
+    "theme": {
+      "accent": "#163B5C",
+      "default_font_size_pt": 9,
+      "body_line_height": 1.2,
+      "title_size_pt": 23.0
+    },
+    "rows": [
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "period_label"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "source_p01_t0002"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "coverage"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 24.99,
+            "block_ids": [
+              "source_p01_t0003",
+              "active_groups",
+              "source_p01_t0004"
+            ],
+            "background": "#F0F5FA",
+            "min_height_pt": 61.45,
+            "padding_pt": 7.55
+          },
+          {
+            "width_pct": 25.02,
+            "block_ids": [
+              "source_p01_t0005",
+              "sessions",
+              "source_p01_t0006"
+            ],
+            "background": "#F0F5FA",
+            "min_height_pt": 61.45,
+            "padding_pt": 7.6
+          },
+          {
+            "width_pct": 25.0,
+            "block_ids": [
+              "source_p01_t0007",
+              "no_completion_groups",
+              "no_completion_share"
+            ],
+            "background": "#F0F5FA",
+            "min_height_pt": 61.45,
+            "padding_pt": 7.3
+          },
+          {
+            "width_pct": 24.99,
+            "block_ids": [
+              "source_p01_t0008",
+              "priority_groups",
+              "source_p01_t0009"
+            ],
+            "background": "#F0F5FA",
+            "min_height_pt": 61.45,
+            "padding_pt": 7.6
+          }
+        ],
+        "gap_pt": 0.05
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "session_chart"
+            ]
+          }
+        ],
+        "space_before_pt": 34.05
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "participation_note",
+              "source_p01_t0041"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "inspection_rows"
+            ]
+          }
+        ],
+        "space_before_pt": 22.07
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "inspection_rule",
+              "inspection_groups"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "diagnosis"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "operations"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "limits"
+            ]
+          }
+        ]
+      }
+    ],
+    "block_styles": {
+      "period_label": {
+        "space_after_pt": 0,
+        "foreground": "#3979B8",
+        "font_size_pt": 10.0,
+        "bold": true
+      },
+      "coverage": {
+        "space_after_pt": 0,
+        "foreground": "#52657B",
+        "font_size_pt": 9.5
+      },
+      "active_groups": {
+        "space_after_pt": 0,
+        "foreground": "#163B5C",
+        "font_size_pt": 19.0,
+        "line_height": 1.35,
+        "bold": true,
+        "background": "#F0F5FA"
+      },
+      "sessions": {
+        "space_after_pt": 0,
+        "foreground": "#163B5C",
+        "font_size_pt": 19.0,
+        "line_height": 1.35,
+        "bold": true,
+        "background": "#F0F5FA"
+      },
+      "no_completion_groups": {
+        "space_after_pt": 0,
+        "foreground": "#163B5C",
+        "font_size_pt": 19.0,
+        "line_height": 1.35,
+        "bold": true,
+        "background": "#F0F5FA"
+      },
+      "priority_groups": {
+        "space_after_pt": 0,
+        "foreground": "#163B5C",
+        "font_size_pt": 19.0,
+        "line_height": 1.35,
+        "bold": true,
+        "background": "#F0F5FA"
+      },
+      "no_completion_share": {
+        "space_after_pt": 0,
+        "foreground": "#52657B",
+        "font_size_pt": 8,
+        "background": "#F0F5FA"
+      },
+      "session_chart": {
+        "space_after_pt": 0,
+        "border_style": "solid",
+        "border_color": "#DEE5EB",
+        "border_width_pt": 0.45,
+        "padding_pt": 8
+      },
+      "participation_note": {
+        "space_after_pt": 0,
+        "foreground": "#52657B",
+        "font_size_pt": 8.5
+      },
+      "inspection_rows": {
+        "space_after_pt": 0
+      },
+      "inspection_groups": {
+        "space_after_pt": 0,
+        "foreground": "#52657B",
+        "font_size_pt": 8.5
+      },
+      "inspection_rule": {
+        "space_after_pt": 0,
+        "foreground": "#52657B",
+        "font_size_pt": 8.5
+      },
+      "diagnosis": {
+        "space_after_pt": 0,
+        "foreground": "#24374B",
+        "font_size_pt": 10.0
+      },
+      "operations": {
+        "space_after_pt": 0,
+        "foreground": "#163B5C",
+        "font_size_pt": 10.0,
+        "bold": true
+      },
+      "limits": {
+        "space_after_pt": 0,
+        "foreground": "#304757",
+        "font_size_pt": 8.3
+      },
+      "source_files": {
+        "space_after_pt": 0,
+        "foreground": "#52657B",
+        "font_size_pt": 8
+      },
+      "source_p01_t0003": {
+        "space_after_pt": 0,
+        "foreground": "#52657B",
+        "font_size_pt": 9.0,
+        "bold": true,
+        "background": "#F0F5FA"
+      },
+      "source_p01_t0004": {
+        "space_after_pt": 0,
+        "foreground": "#52657B",
+        "font_size_pt": 8,
+        "background": "#F0F5FA"
+      },
+      "source_p01_t0005": {
+        "space_after_pt": 0,
+        "foreground": "#52657B",
+        "font_size_pt": 9.0,
+        "bold": true,
+        "background": "#F0F5FA"
+      },
+      "source_p01_t0006": {
+        "space_after_pt": 0,
+        "foreground": "#52657B",
+        "font_size_pt": 8,
+        "background": "#F0F5FA"
+      },
+      "source_p01_t0007": {
+        "space_after_pt": 0,
+        "foreground": "#52657B",
+        "font_size_pt": 9.0,
+        "bold": true,
+        "background": "#F0F5FA"
+      },
+      "source_p01_t0008": {
+        "space_after_pt": 0,
+        "foreground": "#52657B",
+        "font_size_pt": 9.0,
+        "bold": true,
+        "background": "#F0F5FA"
+      },
+      "source_p01_t0009": {
+        "space_after_pt": 0,
+        "foreground": "#52657B",
+        "font_size_pt": 8,
+        "background": "#F0F5FA"
+      },
+      "source_p01_t0002": {
+        "space_after_pt": 0,
+        "foreground": "#163B5C",
+        "font_size_pt": 23.0,
+        "line_height": 1.35,
+        "bold": true
+      },
+      "source_p01_t0041": {
+        "space_after_pt": 0,
+        "foreground": "#52657B",
+        "font_size_pt": 8.5
+      }
+    },
+    "tables": {
+      "inspection_rows": {
+        "row_rule": "horizontal",
+        "border_width_pt": 0.5,
+        "column_widths_pct": {
+          "label": 22.04,
+          "users": 14.69,
+          "count": 14.11,
+          "complete": 14.97,
+          "rate": 17.24,
+          "quiz_rate": 16.94
+        },
+        "header_background": "#E3EDF6",
+        "header_foreground": "#163B5C",
+        "title_style": {
+          "font_size_pt": 12.5,
+          "foreground": "#163b5c",
+          "bold": true
+        }
+      }
+    },
+    "charts": {
+      "session_chart": {
+        "height_pt": 150.45,
+        "palette": [
+          "#386C9D"
+        ],
+        "render_mode": "horizontal_bar",
+        "inner_title": "과정별 학습 세션 상위 5개",
+        "inner_title_style": {
+          "font_size_pt": 8,
+          "bold": true,
+          "foreground": "#233E58",
+          "line_height": 1.2
+        }
+      }
+    },
+    "show_section_rule": false,
+    "header_style": {
+      "border_style": "none",
+      "font_size_pt": 8.5,
+      "foreground": "#52657b"
+    },
+    "footer_style": {
+      "border_style": "none"
+    },
+    "title_block_id": "source_p01_t0002",
+    "header_text": "SMARTWORK / MONTHLY REPORT",
+    "header_align": "right",
+    "block_layouts": {
+      "period_label": {
+        "min_height_pt": 15.85
+      },
+      "coverage": {
+        "min_height_pt": 29.67
+      },
+      "active_groups": {
+        "min_height_pt": 23.45
+      },
+      "sessions": {
+        "min_height_pt": 23.45
+      },
+      "no_completion_groups": {
+        "min_height_pt": 23.65
+      },
+      "priority_groups": {
+        "min_height_pt": 23.65
+      },
+      "no_completion_share": {
+        "min_height_pt": 16.0
+      },
+      "inspection_groups": {
+        "min_height_pt": 19.88
+      },
+      "diagnosis": {
+        "min_height_pt": 16.85
+      },
+      "operations": {
+        "min_height_pt": 14.4
+      },
+      "source_files": {
+        "min_height_pt": 9.2
+      }
+    },
+    "footer_block_ids": [
+      "source_files"
+    ]
+  }
+}

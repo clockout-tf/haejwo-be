@@ -76,15 +76,22 @@ def mark_published(runtime: Runtime, job_id: str) -> None:
 def claim(runtime: Runtime, job_id: str, worker: str) -> dict[str, Any] | None:
     config = getattr(runtime, "config", None)
     ai_adapter_selected = bool(getattr(config, "uses_real_ai", False))
-    return run_uow_transaction(
-        runtime.engine,
-        lambda u: claim_job(
+
+    def claim_with_company_ai_policy(u: UnitOfWork) -> dict[str, Any] | None:
+        job = claim_job(
             u,
             job_id,
             worker,
             ai_adapter_selected=ai_adapter_selected,
-        ),
-    )
+        )
+        if job and job["owner_company_id"] and job["ai_adapter_selected"]:
+            failure = fail_job(u, job, AppError("AI_PROVIDER_CONFIG_UNAVAILABLE", 503))
+            if failure:
+                update_failure_target(u, *failure)
+            return None
+        return job
+
+    return run_uow_transaction(runtime.engine, claim_with_company_ai_policy)
 
 
 def update_failure_target(
@@ -144,7 +151,7 @@ def update_failure_target(
                     job["run_id"],
                     "generation" if kind == "generate_report" else "check",
                 )
-    u.bump(job["owner_id"])
+    u.bump(job.get("actor_user_id") or job["owner_id"])
 
 
 def fail(runtime: Runtime, j: dict[str, Any], error: AppError) -> None:
@@ -264,6 +271,12 @@ def _execute_claimed(runtime, j, before_claim):
                 mark_accepted(u, snapshot.delivery_id, provider)
                 success(u, j, snapshot.delivery_id)
         elif j["kind"] == "send_message":
+            if j["owner_company_id"] or j["input_ref"].get("test_delivery_only"):
+                require(
+                    runtime.config.use_test_adapters,
+                    "OAUTH_SCOPE_REQUIRED",
+                    403,
+                )
             with runtime.engine.begin() as conn:
                 u = UnitOfWork(conn)
                 live_job(u, j)
@@ -296,30 +309,61 @@ def _execute_claimed(runtime, j, before_claim):
             "extract_document",
             "collect_document",
         }:
-            from app.workers.processing import finish_call, perform_call, prepare_call
+            from app.workers.processing import (
+                calculate_generation,
+                finish_call,
+                perform_call,
+                prepare_call,
+            )
 
             verified_assets = None
             generation_template = None
+            flow_generation = j["input_ref"].get("definition_format") == "flow_v2"
             if j["kind"] == "generate_report":
                 with runtime.engine.begin() as conn:
                     u = UnitOfWork(conn)
                     live_job(u, j)
                     verified_assets = template_asset_snapshot(
-                        u, j["input_ref"].get("template_id"), j["owner_id"]
+                        u,
+                        j["input_ref"].get("template_id"),
+                        j["owner_id"],
+                        company_id=j["owner_company_id"],
                     )
                 with renewal(runtime, j):
-                    originals = verify_template_assets(runtime.storage, verified_assets)
-                    writing_guide = template_writing_guide(originals["markdown"])
+                    originals = verify_template_assets(
+                        runtime.storage, verified_assets, flow=flow_generation
+                    )
+                    writing_guide = (
+                        ""
+                        if flow_generation
+                        else template_writing_guide(originals["markdown"])
+                    )
 
             with runtime.engine.begin() as conn:
                 u = UnitOfWork(conn)
                 live_job(u, j)
                 prepared = prepare_call(u, j, runtime)
-                if verified_assets is not None:
-                    require(
-                        prepared["template_assets"] == verified_assets, "INVALID_STATE"
+            calculated = None
+            generation_sources = None
+            if "calculation" in prepared:
+                with renewal(runtime, j):
+                    calculated = calculate_generation(runtime, prepared)
+            if verified_assets is not None:
+                require(prepared["template_assets"] == verified_assets, "INVALID_STATE")
+                definition = prepared["template_definition"]
+                if flow_generation:
+                    from app.modules.report.flow_generation import (
+                        writer_contract,
+                        writer_sources,
                     )
-                    definition = prepared["template_definition"]
+
+                    generation_sources = writer_sources(prepared["sources"], calculated)
+                    generation_template = writer_contract(
+                        definition,
+                        generation_sources,
+                        calculated.facts if calculated else None,
+                    )
+                else:
                     repeated_tables = definition.get(DOCX_MAPPING, {}).get(
                         "repeats", []
                     )
@@ -339,6 +383,9 @@ def _execute_claimed(runtime, j, before_claim):
                             if not table.get("from_followups")
                         ],
                     }
+            with runtime.engine.begin() as conn:
+                u = UnitOfWork(conn)
+                live_job(u, j)
                 if (
                     j["kind"] in {"generate_report", "check_report"}
                     and ai_adapter_selected
@@ -350,7 +397,9 @@ def _execute_claimed(runtime, j, before_claim):
                     estimate = (
                         llm.estimate_generation(
                             runtime.config,
-                            prepared["sources"],
+                            prepared["sources"]
+                            if generation_sources is None
+                            else generation_sources,
                             generation_template,
                             prompt_version=prepared["snapshot"]["prompt_version"],
                         )
@@ -375,6 +424,7 @@ def _execute_claimed(runtime, j, before_claim):
                     prepared,
                     runtime,
                     generation_template=generation_template,
+                    generation_sources=generation_sources,
                     on_request_started=(
                         on_ai_request_started if ai_adapter_selected else None
                     ),
@@ -399,12 +449,24 @@ def _execute_claimed(runtime, j, before_claim):
             with runtime.engine.begin() as conn:
                 u = UnitOfWork(conn)
                 live_job(u, j)
-                result = finish_call(u, j, runtime, prepared, result)
+                result = finish_call(
+                    u, j, runtime, prepared, result, calculated=calculated
+                )
                 success(u, j, result)
         elif j["kind"] == "purge_data":
             execute_purge(runtime, j)
         elif j["kind"] == "prepare_backup":
             backup_job(runtime, j)
+        elif j["kind"] in {
+            "analyze_template_registration",
+            "validate_template_registration",
+        }:
+            from app.use_cases.template_registrations import (
+                execute as execute_registration,
+            )
+
+            with renewal(runtime, j):
+                execute_registration(runtime, j)
         elif j["kind"] == "prepare_pdf":
             from app.modules.report import (
                 missing_outputs,
@@ -415,7 +477,12 @@ def _execute_claimed(runtime, j, before_claim):
             with runtime.engine.begin() as conn:
                 u = UnitOfWork(conn)
                 live_job(u, j)
-                snapshot = output_snapshot(u, j, runtime.config.max_report_recipients)
+                snapshot = output_snapshot(
+                    u,
+                    j,
+                    runtime.config.max_report_recipients,
+                    allow_local_delivery=runtime.config.use_test_adapters,
+                )
                 missing = missing_outputs(u, snapshot)
                 refs = output_review_inputs(u, j)
             with renewal(runtime, j):
@@ -473,9 +540,13 @@ def due(runtime: Runtime) -> list[str]:
 
 
 def recover(runtime: Runtime) -> None:
+    from app.modules.lifecycle.company_purge import (
+        process_due as process_due_company_purges,
+    )
     from app.modules.lifecycle.team_purge import process_due as process_due_team_purges
 
     process_due_team_purges(runtime)
+    process_due_company_purges(runtime)
 
     def maintain(u: UnitOfWork):
         # A single bounded internal sweep can touch many owners. Lock users

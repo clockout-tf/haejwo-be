@@ -62,6 +62,7 @@ def service_logical_usage(
     reservation_query = sa.select(
         sa.func.coalesce(sa.func.sum(reservations.c.declared_bytes), 0)
     ).where(
+        reservations.c.owner_company_id.is_(None),
         reservations.c.status.in_(["reserved", "staged"]),
         reservations.c.expires_at > as_of,
     )
@@ -123,7 +124,7 @@ class LocalStorage:
             and bool(path.parts[2])
             and path.parts[3].startswith("v")
             and path.parts[3][1:].isdigit()
-            and path.parts[4] in {"template.md", "template.docx"}
+            and path.parts[4] in {"template.md", "template.docx", "source.pdf"}
         )
         flat_key = "/" not in key and ".." not in key
         require(
@@ -335,37 +336,115 @@ def usage(u: UnitOfWork, actor: str) -> dict:
     )
 
 
-def reserve(u: UnitOfWork, actor: str, body: dict, key: str) -> dict:
+def initialize_company_usage(u: UnitOfWork, company_id: str) -> None:
+    u.add(
+        "company_storage_usage", company_id=company_id, used_bytes=0, reserved_bytes=0
+    )
+
+
+def _quota_scope(u: UnitOfWork, actor: str | None, company_id: str | None) -> tuple:
+    if company_id is None:
+        return "storage_usage", {"owner_id": actor}, MAX_QUOTA, usage(u, actor)
+    company = u.get("companies", company_id, lock=True)
+    key = {"company_id": company_id}
+    return (
+        "company_storage_usage",
+        key,
+        company["quota_bytes"],
+        u.one("company_storage_usage", lock=True, **key),
+    )
+
+
+def reserve(
+    u: UnitOfWork,
+    actor: str,
+    body: dict,
+    command_key: str,
+) -> dict:
+    owner = body.get("owner")
+    purpose = body["purpose"]
+    company_id = None
+    if purpose == "template_registration":
+        allowed = owner and (
+            owner.get("kind") == "company"
+            or owner == {"kind": "user", "user_id": actor}
+        )
+        require(allowed, "RESOURCE_NOT_FOUND", 404)
+        if owner["kind"] == "company":
+            from app.modules.auth import authorize_company
+
+            company_id = owner["company_id"]
+            authorize_company(u, company_id, actor, admin=True, write=True)
+        require(
+            body["media_type"]
+            in {
+                "application/pdf",
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            },
+            "INVALID_CONTENT",
+            422,
+        )
+    elif purpose == "company_library" or (
+        purpose == "backup" and owner and owner["kind"] == "company"
+    ):
+        from app.modules.auth import companies
+
+        require(owner and owner["kind"] == "company", "RESOURCE_NOT_FOUND", 404)
+        company_id = owner["company_id"]
+        companies.authorize(u, company_id, actor, admin=True, write=True)
+    elif purpose == "backup" and owner is not None:
+        require(
+            owner == {"kind": "user", "user_id": actor},
+            "RESOURCE_NOT_FOUND",
+            404,
+        )
+    elif purpose != "input":
+        require(
+            owner is None and purpose in {"backup", "pc_result"},
+            "INVALID_STATE",
+        )
     size = body["size_bytes"]
     require(0 < size <= MAX_FILE, "FILE_SIZE_LIMIT", 413)
     if body["purpose"] == "input":
         from app.modules.workflow import run_access
 
         run = run_access(u, body.get("run_id"), actor, True)
+        company_id = run["owner_company_id"]
         item = u.get("input_items", body.get("input_id"))
         require(
             item["run_id"] == run["id"] and item["status"] in {"selected", "failed"},
             "INVALID_STATE",
         )
+        if company_id:
+            require(
+                owner == {"kind": "company", "company_id": company_id}
+                and item["source_kind"] == "direct"
+                and item["ownership_company_id"] == company_id
+                and run["status"] in {"collecting", "blocked"}
+                and run["generation_input_snapshot"] is None,
+                "RESOURCE_NOT_FOUND",
+                404,
+            )
+        else:
+            require(owner is None, "INVALID_STATE")
     elif body["purpose"] == "pc_result":
         c = u.owner("pc_commands", body.get("target_id"), actor)
         require(c["status"] == "claimed" and c["action"] == "read", "INVALID_STATE")
-    used = usage(u, actor)
+    ledger, key, quota, used = _quota_scope(u, actor, company_id)
     require(
-        used["used_bytes"] + used["reserved_bytes"] + size <= MAX_QUOTA,
+        used["used_bytes"] + used["reserved_bytes"] + size <= quota,
         "STORAGE_QUOTA_EXCEEDED",
         413,
     )
-    u.change(
-        "storage_usage",
-        {"owner_id": actor},
-        reserved_bytes=used["reserved_bytes"] + size,
-    )
-    values = {k: v for k, v in body.items() if k not in {"size_bytes"}}
+    u.change(ledger, key, reserved_bytes=used["reserved_bytes"] + size)
+    values = {k: v for k, v in body.items() if k not in {"size_bytes", "owner"}}
     return u.add(
         "upload_reservations",
-        owner_id=actor,
-        upload_key=key,
+        owner_id=actor if company_id is None else None,
+        owner_company_id=company_id,
+        owner_kind="company" if company_id else "user",
+        actor_user_id=actor if company_id else None,
+        upload_key=command_key,
         declared_bytes=size,
         status="reserved",
         expires_at=u.timestamp + timedelta(hours=1),
@@ -380,6 +459,11 @@ def upload_dto(row: dict) -> dict:
         reserved_bytes=row["declared_bytes"]
         if row["status"] in {"reserved", "staged"}
         else 0,
+        **(
+            {"owner": {"kind": "company", "company_id": row["owner_company_id"]}}
+            if row["owner_company_id"]
+            else {}
+        ),
     )
 
 
@@ -413,7 +497,7 @@ def validate_prepared(u: UnitOfWork, prepared: PreparedObject, data: bytes) -> N
 def validate_stage(
     u: UnitOfWork, actor: str, upload_id: str, data: bytes, *, lock: bool = False
 ) -> dict:
-    row = u.owner("upload_reservations", upload_id, actor, lock=lock)
+    row = upload_reservation(u, upload_id, actor, lock=lock)
     require(row["status"] in {"reserved", "staged"})
     require(
         len(data) == row["declared_bytes"] and len(data) <= MAX_FILE,
@@ -459,9 +543,14 @@ def settle_reservation(
 ) -> bool:
     """용량 반환/확정을 한 번만 수행한다. 사용량과 상태는 같은 TX에 저장한다."""
     owner = reservation["owner_id"]
-    used = usage(u, owner)
+    company_id = reservation["owner_company_id"]
+    ledger, key, _, used = _quota_scope(u, owner, company_id)
     current = u.one("upload_reservations", id=reservation["id"], lock=True, live=False)
-    require(current is not None and current["owner_id"] == owner)
+    require(
+        current is not None
+        and current["owner_id"] == owner
+        and current["owner_company_id"] == company_id
+    )
     if current["status"] == status:
         require(status != "committed" or current["committed_file_ref_id"] == ref_id)
         return False
@@ -478,8 +567,8 @@ def settle_reservation(
     reserved = used["reserved_bytes"] - current["declared_bytes"]
     require(reserved >= 0)
     u.change(
-        "storage_usage",
-        {"owner_id": owner},
+        ledger,
+        key,
         used_bytes=used["used_bytes"] + added_bytes,
         reserved_bytes=reserved,
     )
@@ -488,6 +577,27 @@ def settle_reservation(
         changes["committed_file_ref_id"] = ref_id
     u.change("upload_reservations", {"id": current["id"]}, **changes)
     return True
+
+
+def release_company_actor_reservations(
+    u: UnitOfWork, company_id: str, actor: str
+) -> None:
+    reservations = u.rows(
+        "upload_reservations",
+        owner_company_id=company_id,
+        actor_user_id=actor,
+        live=False,
+        lock=True,
+    )
+    for reservation in reservations:
+        if reservation["status"] not in {"reserved", "staged"}:
+            continue
+        settle_reservation(u, reservation, "released")
+        if key := reservation["staged_object_key"]:
+            queue_object_deletion(u, key)
+            u.change(
+                "upload_reservations", {"id": reservation["id"]}, staged_object_key=None
+            )
 
 
 def release_related_reservations(u: UnitOfWork, column: str, target_id: str) -> None:
@@ -592,18 +702,19 @@ def create_ref(
     *,
     reservation: dict | None = None,
     prepared: PreparedObject | None = None,
+    company_id: str | None = None,
+    expires_at: datetime | None = None,
 ) -> dict:
-    used = usage(u, actor)
+    ledger, key, quota, used = _quota_scope(u, actor, company_id)
     if reservation:
-        reservation = u.one("upload_reservations", id=reservation["id"], lock=True)
+        reservation = upload_reservation(u, reservation["id"], actor, lock=True)
         require(
-            reservation
-            and reservation["owner_id"] == actor
+            reservation["owner_company_id"] == company_id
             and reservation["status"] == "staged"
         )
     reserved = reservation["declared_bytes"] if reservation else 0
     require(
-        used["used_bytes"] + used["reserved_bytes"] - reserved + len(data) <= MAX_QUOTA,
+        used["used_bytes"] + used["reserved_bytes"] - reserved + len(data) <= quota,
         "STORAGE_QUOTA_EXCEEDED",
         413,
     )
@@ -639,11 +750,15 @@ def create_ref(
     ref = u.add(
         "file_refs",
         blob_id=blob["id"],
-        owner_id=actor,
+        owner_id=actor if company_id is None else None,
+        owner_kind="company" if company_id else "user",
+        owner_company_id=company_id,
+        created_by=actor if company_id else None,
         kind=kind,
         resource_id=resource_id,
         filename=filename,
         media_type=media_type,
+        **({"expires_at": expires_at} if expires_at else {}),
     )
     if reservation:
         settle_reservation(
@@ -651,8 +766,8 @@ def create_ref(
         )
     else:
         u.change(
-            "storage_usage",
-            {"owner_id": actor},
+            ledger,
+            key,
             used_bytes=used["used_bytes"] + len(data),
         )
     return ref
@@ -660,24 +775,78 @@ def create_ref(
 
 def _require_template_owner(ref: dict, actor: str) -> None:
     require(
-        ref["kind"] != "report_template" or ref["owner_id"] == actor,
+        ref["kind"] != "report_template"
+        or ref["owner_id"] == actor
+        or ref["owner_company_id"] is not None,
         "RESOURCE_NOT_FOUND",
         404,
     )
 
 
 def file_access(
-    u: UnitOfWork, actor: str, ref_id: str, *, required_role: str | None = None
+    u: UnitOfWork,
+    actor: str,
+    ref_id: str,
+    *,
+    required_role: str | None = None,
+    allow_pc_output: bool = False,
 ) -> dict:
     ref = u.get("file_refs", ref_id)
     _require_template_owner(ref, actor)
     require(
-        u.one("users", id=ref["owner_id"], status="active"), "RESOURCE_NOT_FOUND", 404
-    )
-    require(
         u.get("file_blobs", ref["blob_id"])["state"] == "available",
         "RESOURCE_NOT_FOUND",
         404,
+    )
+    if ref["owner_company_id"]:
+        from app.modules.auth import authorize_company
+        from app.platform.storage.company_grants import readable
+
+        company_id = ref["owner_company_id"]
+        _, member = authorize_company(u, company_id, actor)
+        require(required_role is None, "RESOURCE_NOT_FOUND", 404)
+        if member["is_admin"]:
+            return ref
+        if allow_pc_output and ref["kind"] in {
+            "backup_json",
+            "backup_manifest",
+            "report_pdf",
+        }:
+            from app.modules.workflow.pc import claimed_company_storage_file
+
+            if claimed_company_storage_file(u, actor, ref):
+                return ref
+        require(
+            ref["kind"] not in {"backup_json", "backup_manifest"},
+            "RESOURCE_NOT_FOUND",
+            404,
+        )
+        if ref["kind"] in {"report_pdf", "recipient_pdf"}:
+            require(
+                _company_report_pdf_access(u, ref, actor), "RESOURCE_NOT_FOUND", 404
+            )
+            return ref
+        if ref["kind"] in {"chunk", "audio"}:
+            require(_company_audio_access(u, ref, actor), "RESOURCE_NOT_FOUND", 404)
+            return ref
+        version = u.one(
+            "document_versions",
+            id=ref["resource_id"],
+            owner_company_id=company_id,
+            file_ref_id=ref["id"],
+        )
+        require(
+            version
+            and (
+                readable(u, company_id, "document", version["document_id"], actor)
+                or _company_direct_source_access(u, company_id, version["id"], actor)
+            ),
+            "RESOURCE_NOT_FOUND",
+            404,
+        )
+        return ref
+    require(
+        u.one("users", id=ref["owner_id"], status="active"), "RESOURCE_NOT_FOUND", 404
     )
     if ref["owner_id"] != actor or required_role is not None:
         grants = u.rows(
@@ -711,6 +880,93 @@ def file_access(
     return ref
 
 
+def _company_audio_access(u: UnitOfWork, ref: dict, actor: str) -> bool:
+    company_id = ref["owner_company_id"]
+    if ref["kind"] == "chunk":
+        chunk = u.one(
+            "audio_chunks",
+            id=ref["resource_id"],
+            file_ref_id=ref["id"],
+            ownership_company_id=company_id,
+        )
+        recording = (
+            u.one("recordings", id=chunk["recording_id"], owner_company_id=company_id)
+            if chunk
+            else None
+        )
+    else:
+        recording = u.one(
+            "recordings",
+            id=ref["resource_id"],
+            file_ref_id=ref["id"],
+            owner_company_id=company_id,
+        )
+    return bool(
+        recording
+        and u.one(
+            "workflow_runs",
+            id=recording["run_id"],
+            owner_company_id=company_id,
+            assignee_user_id=actor,
+        )
+    )
+
+
+def _company_direct_source_access(
+    u: UnitOfWork, company_id: str, version_id: str, actor: str
+) -> bool:
+    return any(
+        u.one(
+            "workflow_runs",
+            id=item["run_id"],
+            owner_company_id=company_id,
+            assignee_user_id=actor,
+        )
+        for item in u.rows(
+            "input_items",
+            document_version_id=version_id,
+            ownership_company_id=company_id,
+            source_kind="direct",
+            status="valid",
+        )
+    )
+
+
+def _company_report_pdf_access(u: UnitOfWork, ref: dict, actor: str) -> bool:
+    output = u.one("report_outputs", id=ref["resource_id"], file_ref_id=ref["id"])
+    if not output:
+        return False
+    revision = u.one(
+        "report_revisions",
+        id=output["revision_id"],
+        owner_company_id=ref["owner_company_id"],
+    )
+    if not revision:
+        return False
+    workflow = u.one(
+        "workflows",
+        id=revision["workflow_id"],
+        owner_company_id=ref["owner_company_id"],
+    )
+    if workflow and workflow["assignee_user_id"] == actor:
+        return True
+    if not u.one(
+        "review_assignments", workflow_id=revision["workflow_id"], reviewer_id=actor
+    ):
+        return False
+    return any(
+        review["status"] in {"pending", "approved", "rejected"}
+        and u.one(
+            "review_request_outputs",
+            review_request_id=review["id"],
+            output_id=output["id"],
+        )
+        for review in u.rows(
+            "review_requests", revision_id=revision["id"], reviewer_id=actor
+        )
+    )
+
+
 def owned_file_ref(u: UnitOfWork, ref_id: str, owner_id: str) -> dict:
     """소유자만 허용하는 파일 참조 조회를 수행한다."""
     return u.owner("file_refs", ref_id, owner_id)
@@ -719,8 +975,22 @@ def owned_file_ref(u: UnitOfWork, ref_id: str, owner_id: str) -> dict:
 def upload_reservation(
     u: UnitOfWork, upload_id: str, owner_id: str, *, lock: bool = False
 ) -> dict:
-    """업로드 소유자가 예약을 조회한다."""
-    return u.owner("upload_reservations", upload_id, owner_id, lock=lock)
+    """현재 개인 소유자 또는 회사 예약 요청자의 최근 역할을 다시 확인한다."""
+    row = u.get("upload_reservations", upload_id)
+    if company_id := row["owner_company_id"]:
+        from app.modules.auth import companies
+
+        require(row["actor_user_id"] == owner_id, "RESOURCE_NOT_FOUND", 404)
+        if row["purpose"] == "input":
+            from app.modules.workflow import run_access
+
+            run = run_access(u, row["run_id"], owner_id, True)
+            require(run["owner_company_id"] == company_id, "RESOURCE_NOT_FOUND", 404)
+        else:
+            companies.authorize(u, company_id, owner_id, admin=True, write=lock)
+    else:
+        require(row["owner_id"] == owner_id, "RESOURCE_NOT_FOUND", 404)
+    return u.get("upload_reservations", upload_id, lock=True) if lock else row
 
 
 def upload_reservation_for_owner(
@@ -754,6 +1024,11 @@ def file_ref_by_id(u: UnitOfWork, ref_id: str) -> dict:
 def file_ref_record(u: UnitOfWork, ref_id: str, *, live: bool = False) -> dict | None:
     """삭제 영향 확장용 파일 참조 행을 반환한다."""
     return u.one("file_refs", id=ref_id, live=live)
+
+
+def source_ref_is_available(u: UnitOfWork, ref_id: str | None, actor: str) -> bool:
+    ref = u.one("file_refs", id=ref_id, owner_id=actor, kind="source")
+    return bool(ref and u.one("file_blobs", id=ref["blob_id"], state="available"))
 
 
 def grants_for_resource(
@@ -891,14 +1166,14 @@ def expire_uploads(u: UnitOfWork, runtime: "Runtime") -> None:
     for row in u.rows("upload_reservations", live=False):
         if row["status"] in {"reserved", "staged"} and row["expires_at"] <= u.timestamp:
             # 소유자 잠금 뒤 현재 상태를 확인하여 반복 정리에 안전하다.
-            usage(u, row["owner_id"])
+            _quota_scope(u, row["owner_id"], row["owner_company_id"])
             current = u.one("upload_reservations", id=row["id"], live=False, lock=True)
             if (
                 current
                 and current["status"] in {"reserved", "staged"}
                 and current["expires_at"] <= u.timestamp
             ):
-                if settle_reservation(u, current, "expired"):
+                if settle_reservation(u, current, "expired") and row["owner_id"]:
                     u.bump(row["owner_id"])
                 clear_staged_object(u, runtime.storage, current)
         elif (
@@ -929,7 +1204,7 @@ def mark_unreferenced_blobs(u: UnitOfWork, affected_blobs: set[str]) -> set[str]
     return pending
 
 
-def recalculate_usage(u: UnitOfWork) -> None:
+def recalculate_usage(u: UnitOfWork, company_ids: set[str] | None = None) -> None:
     """Reconcile quota after logical reference removal."""
     for used in u.rows("storage_usage", lock=True):
         owner = used["owner_id"]
@@ -950,6 +1225,21 @@ def recalculate_usage(u: UnitOfWork) -> None:
                 reserved_bytes=reserved,
             )
             u.bump(owner)
+    for company_id in sorted(company_ids or ()):
+        ledger, key, _, current = _quota_scope(u, None, company_id)
+        size = sum(
+            u.get("file_blobs", ref["blob_id"])["size_bytes"]
+            for ref in u.rows("file_refs", owner_company_id=company_id, live=False)
+        )
+        reserved = sum(
+            upload["declared_bytes"]
+            for upload in u.rows(
+                "upload_reservations", owner_company_id=company_id, live=False
+            )
+            if upload["status"] in {"reserved", "staged"}
+        )
+        if size != current["used_bytes"] or reserved != current["reserved_bytes"]:
+            u.change(ledger, key, used_bytes=size, reserved_bytes=reserved)
 
 
 def purge_pending_blobs(runtime: "Runtime", ids: set[str] | None = None) -> bool:

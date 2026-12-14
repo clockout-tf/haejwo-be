@@ -27,12 +27,12 @@ from app.platform.storage.files import LocalStorage
 from app.use_cases.delivery_flow import confirm as confirm_receipt
 from app.use_cases.delivery_flow import finalize_send
 from app.use_cases.review_flow import approve as approve_report
-from tests.fixtures.pdf_fonts import nanum_font_paths
+from tests.fixtures.pdf_fonts import pdf_font_paths
 from tests.fixtures.template_assets import seed_template_assets
 
 
 def test_한글_표_다페이지_pdf는_a4와_각_페이지_작성자를_포함한다():
-    regular, bold = nanum_font_paths()
+    regular, bold = pdf_font_paths()
     renderer = PdfRenderer(regular, bold)
     rows = [
         [
@@ -79,7 +79,7 @@ def test_한글_표_다페이지_pdf는_a4와_각_페이지_작성자를_포함�
         assert len(watermark) == 1
         _, watermark_x, watermark_y = watermark[0]
         watermark_right = watermark_x + pdfmetrics.stringWidth(
-            "작성자: 김 보고서 작성자", "HaejwoRegular", 9
+            "작성자: 김 보고서 작성자", "NotoSansKR", 9
         )
         assert abs(watermark_right - (float(page.mediabox.width) - 18 * mm)) < 2
         assert 10 < watermark_y < 55
@@ -127,7 +127,7 @@ def test_참조자_pdf_projection은_비공개_정보를_제외한다():
 
     projected = project_output(None, body, recipient)
     rendered_text = repr(projected)
-    regular, bold = nanum_font_paths()
+    regular, bold = pdf_font_paths()
     pdf = PdfReader(
         BytesIO(
             PdfRenderer(regular, bold).render("참조 보고서", projected, "김 작성자")
@@ -149,7 +149,7 @@ def test_참조자_pdf_projection은_비공개_정보를_제외한다():
 def test_postgresql_검토_승인_pdf는_전달_시_같은_바이트를_사용한다(
     postgres_database_url, tmp_path
 ):
-    regular, bold = nanum_font_paths()
+    regular, bold = pdf_font_paths()
     renderer = PdfRenderer(regular, bold)
     storage = LocalStorage(tmp_path)
     engine = sa.create_engine(postgres_database_url)

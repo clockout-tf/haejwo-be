@@ -20,6 +20,15 @@ AUDIT_ACTIONS = {
     "setOpsMembership": "membership_set",
     "getOpsUserAiUsage": "usage_read",
     "getOpsUsage": "usage_read",
+    "getOpsCompanyUsage": "usage_read",
+    "listOpsCompanies": "companies_read",
+    "createOpsCompany": "company_create",
+    "listOpsCompanyMembers": "company_members_read",
+    "setOpsCompanyMembership": "company_membership_set",
+    "recoverCompanyAdmin": "company_admin_recover",
+    "previewOpsCompanyRetirement": "company_retire_preview",
+    "retireOpsCompany": "company_retire",
+    "getCompanyPurge": "company_purge_read",
 }
 MUTATIONS = {"createOpsTeam", "retireOpsTeam", "setOpsMembership"}
 

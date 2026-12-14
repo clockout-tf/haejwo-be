@@ -27,7 +27,7 @@ from app.platform.docx_output import open_docx, parse_mapping
 from app.platform.storage.files import LocalStorage, sha
 from app.use_cases.report_flow import start_edit
 from app.use_cases.review_flow import approve
-from tests.fixtures.pdf_fonts import nanum_font_paths
+from tests.fixtures.pdf_fonts import pdf_font_paths
 
 
 def _definition():
@@ -168,7 +168,7 @@ def test_실제_docx_순서로_반복행과_수신자별_pdf를_출력한다(tmp
         ("recipient", project_output(None, body, {"visible_section_ids": ["items"]})),
     ]
     storage = LocalStorage(tmp_path)
-    renderer = PdfRenderer(*nanum_font_paths())
+    renderer = PdfRenderer(*pdf_font_paths())
 
     originals = {"markdown": "# 검증".encode(), "docx": _docx()}
     assets = []
@@ -246,7 +246,7 @@ def test_회의록_후속조치에는_수신자에게_허용된_확정값만_들
         },
         {},
     )
-    pdf = PdfRenderer(*nanum_font_paths()).render(
+    pdf = PdfRenderer(*pdf_font_paths()).render(
         "회의록", remaining, "김 작성자", template_document=mapped
     )
     assert [cell.text for cell in mapped.tables[1].rows[1].cells] == [
@@ -361,9 +361,7 @@ def test_두번째_행의_열_이름을_후속_페이지에도_반복한다(tmp_
     for role, original in (("markdown", b"# guide"), ("docx", data.getvalue())):
         storage.put(role, original)
         assets.append(TemplateAsset(role, role, sha(original), len(original)))
-    runtime = SimpleNamespace(
-        storage=storage, renderer=PdfRenderer(*nanum_font_paths())
-    )
+    runtime = SimpleNamespace(storage=storage, renderer=PdfRenderer(*pdf_font_paths()))
     snapshot = {
         "title": "검증",
         "author": "김 작성자",
@@ -535,7 +533,7 @@ def test_정식_본문_pdf_승인은_확정한_금액을_사용한다(
             )
             runtime = SimpleNamespace(
                 storage=storage,
-                renderer=PdfRenderer(*nanum_font_paths()),
+                renderer=PdfRenderer(*pdf_font_paths()),
                 config=SimpleNamespace(max_report_recipients=50),
             )
             pdf, _ = render_outputs(runtime, snapshot, snapshot["projections"])["full"]

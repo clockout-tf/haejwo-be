@@ -1,0 +1,1327 @@
+{
+  "template_key": "D10-01",
+  "format": "layout-bindings-v1",
+  "source": {
+    "form_sha256": "8949d04ae5648e4fbfdfe30bafbc72c0e607c15d4f3e5ebd41411e16b28dc743",
+    "pdf_sha256": "021fc7935efe0f1c8dc18afedfa85924879c69e4e4f92c09ce923f8f78beb769",
+    "reference_pages": 5,
+    "reference_table_count": 7
+  },
+  "fields": {
+    "audit_period": {
+      "kind": "root",
+      "key": "subtitle"
+    },
+    "p01_line006": {
+      "kind": "metric",
+      "section": "profile",
+      "metric": "count"
+    },
+    "p01_line009": {
+      "kind": "metric",
+      "section": "profile",
+      "metric": "anomalies"
+    },
+    "p01_line012": {
+      "kind": "cell",
+      "table": "audit-profile",
+      "row": null,
+      "key": "rows",
+      "match": {
+        "file": "audit_users"
+      }
+    },
+    "p01_line015": {
+      "kind": "cell",
+      "table": "audit-profile",
+      "row": null,
+      "key": "rows",
+      "match": {
+        "file": "audit_resources"
+      }
+    },
+    "p01_line007": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "audit_fields",
+        "p01_line007"
+      ]
+    },
+    "p01_line010": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "audit_fields",
+        "p01_line010"
+      ]
+    },
+    "p01_line013": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "audit_fields",
+        "p01_line013"
+      ]
+    },
+    "p01_line016": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "audit_fields",
+        "p01_line016"
+      ]
+    },
+    "p01_line022": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "audit_fields",
+        "p01_line022"
+      ]
+    },
+    "p01_line025": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "audit_fields",
+        "p01_line025"
+      ]
+    },
+    "p01_line028": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "audit_fields",
+        "p01_line028"
+      ]
+    },
+    "p01_line031": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "audit_fields",
+        "p01_line031"
+      ]
+    },
+    "p01-table0": {
+      "kind": "mapped_rows",
+      "rows": [
+        {
+          "id": "row-1",
+          "values": {
+            "col_0": {
+              "kind": "literal",
+              "value": "audit_access_logs.csv"
+            },
+            "col_1": {
+              "kind": "cell",
+              "table": "audit-profile",
+              "row": null,
+              "key": "rows",
+              "match": {
+                "file": "audit_access_logs"
+              }
+            },
+            "col_2": {
+              "kind": "cell",
+              "table": "audit-profile",
+              "row": null,
+              "key": "columns",
+              "match": {
+                "file": "audit_access_logs"
+              }
+            },
+            "col_3": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "audit_fields",
+                "p01_line041"
+              ]
+            },
+            "col_4": {
+              "kind": "cell",
+              "table": "audit-profile",
+              "row": null,
+              "key": "duplicate_keys",
+              "match": {
+                "file": "audit_access_logs"
+              }
+            }
+          }
+        },
+        {
+          "id": "row-2",
+          "values": {
+            "col_0": {
+              "kind": "literal",
+              "value": "audit_log_labels.csv"
+            },
+            "col_1": {
+              "kind": "cell",
+              "table": "audit-profile",
+              "row": null,
+              "key": "rows",
+              "match": {
+                "file": "audit_log_labels"
+              }
+            },
+            "col_2": {
+              "kind": "cell",
+              "table": "audit-profile",
+              "row": null,
+              "key": "columns",
+              "match": {
+                "file": "audit_log_labels"
+              }
+            },
+            "col_3": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "audit_fields",
+                "p01_line046"
+              ]
+            },
+            "col_4": {
+              "kind": "cell",
+              "table": "audit-profile",
+              "row": null,
+              "key": "duplicate_keys",
+              "match": {
+                "file": "audit_log_labels"
+              }
+            }
+          }
+        },
+        {
+          "id": "row-3",
+          "values": {
+            "col_0": {
+              "kind": "literal",
+              "value": "audit_users.csv"
+            },
+            "col_1": {
+              "kind": "cell",
+              "table": "audit-profile",
+              "row": null,
+              "key": "rows",
+              "match": {
+                "file": "audit_users"
+              }
+            },
+            "col_2": {
+              "kind": "cell",
+              "table": "audit-profile",
+              "row": null,
+              "key": "columns",
+              "match": {
+                "file": "audit_users"
+              }
+            },
+            "col_3": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "audit_fields",
+                "p01_line051"
+              ]
+            },
+            "col_4": {
+              "kind": "cell",
+              "table": "audit-profile",
+              "row": null,
+              "key": "duplicate_keys",
+              "match": {
+                "file": "audit_users"
+              }
+            }
+          }
+        },
+        {
+          "id": "row-4",
+          "values": {
+            "col_0": {
+              "kind": "literal",
+              "value": "audit_resources.csv"
+            },
+            "col_1": {
+              "kind": "cell",
+              "table": "audit-profile",
+              "row": null,
+              "key": "rows",
+              "match": {
+                "file": "audit_resources"
+              }
+            },
+            "col_2": {
+              "kind": "cell",
+              "table": "audit-profile",
+              "row": null,
+              "key": "columns",
+              "match": {
+                "file": "audit_resources"
+              }
+            },
+            "col_3": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "audit_fields",
+                "p01_line056"
+              ]
+            },
+            "col_4": {
+              "kind": "cell",
+              "table": "audit-profile",
+              "row": null,
+              "key": "duplicate_keys",
+              "match": {
+                "file": "audit_resources"
+              }
+            }
+          }
+        }
+      ],
+      "columns": {
+        "col_0": {
+          "source": "col_0",
+          "type": "text",
+          "unit": "none"
+        },
+        "col_1": {
+          "source": "col_1",
+          "type": "text",
+          "unit": "none"
+        },
+        "col_2": {
+          "source": "col_2",
+          "type": "text",
+          "unit": "none"
+        },
+        "col_3": {
+          "source": "col_3",
+          "type": "text",
+          "unit": "none"
+        },
+        "col_4": {
+          "source": "col_4",
+          "type": "text",
+          "unit": "none"
+        }
+      }
+    },
+    "p01_line058": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "audit_fields",
+        "p01_line058"
+      ]
+    },
+    "p01_line059": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "audit_fields",
+        "p01_line059"
+      ]
+    },
+    "p01-table1": {
+      "kind": "table",
+      "table": "audit-missing",
+      "row_id_key": "column",
+      "columns": {
+        "column": {
+          "source": "column",
+          "type": "text",
+          "unit": "none"
+        },
+        "missing": {
+          "source": "missing",
+          "type": "integer",
+          "unit": "count"
+        },
+        "meaning": {
+          "source": "meaning",
+          "type": "text",
+          "unit": "none"
+        }
+      }
+    },
+    "p01_line073": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "audit_fields",
+        "p01_line073"
+      ]
+    },
+    "p02_line004": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "audit_fields",
+        "p02_line004"
+      ]
+    },
+    "chart_2_0_points": {
+      "kind": "table",
+      "table": "audit-normal",
+      "row_id_key": "label",
+      "derived_columns": {},
+      "columns": {
+        "label": {
+          "source": "label",
+          "type": "text",
+          "unit": "none"
+        },
+        "count": {
+          "source": "count",
+          "type": "integer",
+          "unit": "source_unit"
+        }
+      }
+    },
+    "p02_line009": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "audit_fields",
+        "p02_line009"
+      ]
+    },
+    "chart_2_1_points": {
+      "kind": "table",
+      "table": "audit-distribution",
+      "row_id_key": "label",
+      "derived_columns": {},
+      "columns": {
+        "label": {
+          "source": "label",
+          "type": "text",
+          "unit": "none"
+        },
+        "count": {
+          "source": "count",
+          "type": "integer",
+          "unit": "source_unit"
+        }
+      }
+    },
+    "p02-table0": {
+      "kind": "mapped_rows",
+      "rows": [
+        {
+          "id": "row-1",
+          "values": {
+            "col_0": {
+              "kind": "literal",
+              "value": "반복 로그인 실패"
+            },
+            "col_1": {
+              "kind": "cell",
+              "table": "audit-types",
+              "row": null,
+              "key": "count",
+              "match": {
+                "label": "반복 로그인 실패"
+              }
+            },
+            "col_2": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "audit_fields",
+                "p02_line023"
+              ]
+            },
+            "col_3": {
+              "kind": "cell",
+              "table": "audit-types",
+              "row": null,
+              "key": "success",
+              "match": {
+                "label": "반복 로그인 실패"
+              }
+            },
+            "col_4": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "audit_fields",
+                "p02_line025"
+              ]
+            }
+          }
+        },
+        {
+          "id": "row-2",
+          "values": {
+            "col_0": {
+              "kind": "literal",
+              "value": "비업무시간 접근"
+            },
+            "col_1": {
+              "kind": "cell",
+              "table": "audit-types",
+              "row": null,
+              "key": "count",
+              "match": {
+                "label": "비업무시간 접근"
+              }
+            },
+            "col_2": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "audit_fields",
+                "p02_line028"
+              ]
+            },
+            "col_3": {
+              "kind": "cell",
+              "table": "audit-types",
+              "row": null,
+              "key": "success",
+              "match": {
+                "label": "비업무시간 접근"
+              }
+            },
+            "col_4": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "audit_fields",
+                "p02_line030"
+              ]
+            }
+          }
+        },
+        {
+          "id": "row-3",
+          "values": {
+            "col_0": {
+              "kind": "literal",
+              "value": "권한 상승"
+            },
+            "col_1": {
+              "kind": "cell",
+              "table": "audit-types",
+              "row": null,
+              "key": "count",
+              "match": {
+                "label": "권한 상승"
+              }
+            },
+            "col_2": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "audit_fields",
+                "p02_line033"
+              ]
+            },
+            "col_3": {
+              "kind": "cell",
+              "table": "audit-types",
+              "row": null,
+              "key": "success",
+              "match": {
+                "label": "권한 상승"
+              }
+            },
+            "col_4": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "audit_fields",
+                "p02_line035"
+              ]
+            }
+          }
+        }
+      ],
+      "columns": {
+        "col_0": {
+          "source": "col_0",
+          "type": "text",
+          "unit": "none"
+        },
+        "col_1": {
+          "source": "col_1",
+          "type": "text",
+          "unit": "none"
+        },
+        "col_2": {
+          "source": "col_2",
+          "type": "text",
+          "unit": "none"
+        },
+        "col_3": {
+          "source": "col_3",
+          "type": "text",
+          "unit": "none"
+        },
+        "col_4": {
+          "source": "col_4",
+          "type": "text",
+          "unit": "none"
+        }
+      }
+    },
+    "chart_2_2_points": {
+      "kind": "table",
+      "table": "audit-actions",
+      "row_id_key": "label",
+      "derived_columns": {},
+      "columns": {
+        "label": {
+          "source": "label",
+          "type": "text",
+          "unit": "none"
+        },
+        "count": {
+          "source": "count",
+          "type": "integer",
+          "unit": "source_unit"
+        }
+      }
+    },
+    "chart_2_3_points": {
+      "kind": "table",
+      "table": "audit-fail-reasons",
+      "row_id_key": "label",
+      "derived_columns": {},
+      "columns": {
+        "label": {
+          "source": "label",
+          "type": "text",
+          "unit": "none"
+        },
+        "count": {
+          "source": "count",
+          "type": "integer",
+          "unit": "source_unit"
+        }
+      }
+    },
+    "p02_line053": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "audit_fields",
+        "p02_line053"
+      ]
+    },
+    "p02_line054": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "audit_fields",
+        "p02_line054"
+      ]
+    },
+    "p02_line057": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "audit_fields",
+        "p02_line057"
+      ]
+    },
+    "p02_line060": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "audit_fields",
+        "p02_line060"
+      ]
+    },
+    "p02_line063": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "audit_fields",
+        "p02_line063"
+      ]
+    },
+    "p02_line064": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "audit_fields",
+        "p02_line064"
+      ]
+    },
+    "p02_line065": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "audit_fields",
+        "p02_line065"
+      ]
+    },
+    "p02_line066": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "audit_fields",
+        "p02_line066"
+      ]
+    },
+    "p03_line004": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "audit_fields",
+        "p03_line004"
+      ]
+    },
+    "p03_line006": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "audit_fields",
+        "p03_line006"
+      ]
+    },
+    "chart_3_0_points": {
+      "kind": "table",
+      "table": "audit-monthly-stacked",
+      "row_id_key": "month",
+      "derived_columns": {},
+      "columns": {
+        "month": {
+          "source": "month",
+          "type": "text",
+          "unit": "none"
+        },
+        "burst_failed_login": {
+          "source": "burst_failed_login",
+          "type": "integer",
+          "unit": "source_unit"
+        },
+        "after_hours_access": {
+          "source": "after_hours_access",
+          "type": "integer",
+          "unit": "source_unit"
+        },
+        "privilege_escalation": {
+          "source": "privilege_escalation",
+          "type": "integer",
+          "unit": "source_unit"
+        }
+      }
+    },
+    "p03-table0": {
+      "kind": "table",
+      "table": "audit-months",
+      "row_id_key": "month",
+      "columns": {
+        "month": {
+          "source": "month",
+          "type": "text",
+          "unit": "none"
+        },
+        "count": {
+          "source": "count",
+          "type": "integer",
+          "unit": "count"
+        },
+        "abnormal": {
+          "source": "abnormal",
+          "type": "integer",
+          "unit": "count"
+        },
+        "rate": {
+          "source": "rate",
+          "type": "decimal",
+          "unit": "percent"
+        },
+        "risk": {
+          "source": "risk",
+          "type": "decimal",
+          "unit": "score"
+        }
+      }
+    },
+    "p03_line057": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "audit_fields",
+        "p03_line057"
+      ]
+    },
+    "chart_3_1_points": {
+      "kind": "table",
+      "table": "audit-hourly-all",
+      "row_id_key": "hour",
+      "derived_columns": {},
+      "columns": {
+        "hour": {
+          "source": "hour",
+          "type": "text",
+          "unit": "none"
+        },
+        "normal": {
+          "source": "normal",
+          "type": "integer",
+          "unit": "source_unit"
+        }
+      }
+    },
+    "chart_3_2_points": {
+      "kind": "table",
+      "table": "audit-hourly-all",
+      "row_id_key": "hour",
+      "derived_columns": {},
+      "columns": {
+        "hour": {
+          "source": "hour",
+          "type": "text",
+          "unit": "none"
+        },
+        "burst_failed_login": {
+          "source": "burst_failed_login",
+          "type": "integer",
+          "unit": "source_unit"
+        },
+        "after_hours_access": {
+          "source": "after_hours_access",
+          "type": "integer",
+          "unit": "source_unit"
+        },
+        "privilege_escalation": {
+          "source": "privilege_escalation",
+          "type": "integer",
+          "unit": "source_unit"
+        }
+      }
+    },
+    "p03_line084": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "audit_fields",
+        "p03_line084"
+      ]
+    },
+    "p03_line085": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "audit_fields",
+        "p03_line085"
+      ]
+    },
+    "p03_line086": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "audit_fields",
+        "p03_line086"
+      ]
+    },
+    "p04_line006": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "audit_fields",
+        "p04_line006"
+      ]
+    },
+    "p04-table0": {
+      "kind": "table",
+      "table": "audit-systems",
+      "row_id_key": "system",
+      "columns": {
+        "system": {
+          "source": "system",
+          "type": "text",
+          "unit": "none"
+        },
+        "count": {
+          "source": "count",
+          "type": "integer",
+          "unit": "count"
+        },
+        "abnormal": {
+          "source": "abnormal",
+          "type": "integer",
+          "unit": "count"
+        },
+        "rate": {
+          "source": "rate",
+          "type": "decimal",
+          "unit": "percent"
+        },
+        "important": {
+          "source": "important",
+          "type": "integer",
+          "unit": "count"
+        },
+        "priv_success": {
+          "source": "priv_success",
+          "type": "integer",
+          "unit": "count"
+        }
+      }
+    },
+    "p04_line056": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "audit_fields",
+        "p04_line056"
+      ]
+    },
+    "chart_4_0_points": {
+      "kind": "table",
+      "table": "audit-environment-bars",
+      "row_id_key": "label",
+      "derived_columns": {},
+      "columns": {
+        "label": {
+          "source": "label",
+          "type": "text",
+          "unit": "none"
+        },
+        "value": {
+          "source": "value",
+          "type": "decimal",
+          "unit": "percent"
+        }
+      }
+    },
+    "p04_line074": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "audit_fields",
+        "p04_line074"
+      ]
+    },
+    "p04_line077": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "audit_fields",
+        "p04_line077"
+      ]
+    },
+    "p04_line080": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "audit_fields",
+        "p04_line080"
+      ]
+    },
+    "p04_line075": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "audit_fields",
+        "p04_line075"
+      ]
+    },
+    "p04_line078": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "audit_fields",
+        "p04_line078"
+      ]
+    },
+    "p04_line081": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "audit_fields",
+        "p04_line081"
+      ]
+    },
+    "p04_line082": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "audit_fields",
+        "p04_line082"
+      ]
+    },
+    "p04_line083": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "audit_fields",
+        "p04_line083"
+      ]
+    },
+    "p05_line004": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "audit_fields",
+        "p05_line004"
+      ]
+    },
+    "p05_line006": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "audit_fields",
+        "p05_line006"
+      ]
+    },
+    "p05-table0": {
+      "kind": "mapped_rows",
+      "rows": [
+        {
+          "id": "row-1",
+          "values": {
+            "col_0": {
+              "kind": "literal",
+              "value": "반복 로그인 실패"
+            },
+            "col_1": {
+              "kind": "literal",
+              "value": "2점"
+            },
+            "col_2": {
+              "kind": "literal",
+              "value": "동일 일자·사용자·IP 그룹당"
+            }
+          }
+        },
+        {
+          "id": "row-2",
+          "values": {
+            "col_0": {
+              "kind": "literal",
+              "value": "비업무시간 접근 실패/성공"
+            },
+            "col_1": {
+              "kind": "literal",
+              "value": "3 / 5점"
+            },
+            "col_2": {
+              "kind": "literal",
+              "value": "라벨 로그 1건당"
+            }
+          }
+        },
+        {
+          "id": "row-3",
+          "values": {
+            "col_0": {
+              "kind": "literal",
+              "value": "권한 상승 실패/성공"
+            },
+            "col_1": {
+              "kind": "literal",
+              "value": "5 / 10점"
+            },
+            "col_2": {
+              "kind": "literal",
+              "value": "라벨 로그 1건당"
+            }
+          }
+        },
+        {
+          "id": "row-4",
+          "values": {
+            "col_0": {
+              "kind": "literal",
+              "value": "중요(high) 자원 이상 성공"
+            },
+            "col_1": {
+              "kind": "literal",
+              "value": "+5점"
+            },
+            "col_2": {
+              "kind": "literal",
+              "value": "위 성공 로그에 추가 가중"
+            }
+          }
+        }
+      ],
+      "columns": {
+        "col_0": {
+          "source": "col_0",
+          "type": "text",
+          "unit": "none"
+        },
+        "col_1": {
+          "source": "col_1",
+          "type": "text",
+          "unit": "none"
+        },
+        "col_2": {
+          "source": "col_2",
+          "type": "text",
+          "unit": "none"
+        }
+      }
+    },
+    "p05_line026": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "audit_fields",
+        "p05_line026"
+      ]
+    },
+    "chart_5_0_points": {
+      "kind": "table",
+      "table": "audit-risk-levels",
+      "row_id_key": "label",
+      "derived_columns": {},
+      "columns": {
+        "label": {
+          "source": "label",
+          "type": "text",
+          "unit": "none"
+        },
+        "count": {
+          "source": "count",
+          "type": "integer",
+          "unit": "source_unit"
+        }
+      }
+    },
+    "p05_line037": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "audit_fields",
+        "p05_line037"
+      ]
+    },
+    "p05_line038": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "audit_fields",
+        "p05_line038"
+      ]
+    },
+    "p05-table1": {
+      "kind": "mapped_rows",
+      "rows": [
+        {
+          "id": "row-1",
+          "values": {
+            "col_0": {
+              "kind": "literal",
+              "value": "실시간 탐지"
+            }
+          }
+        },
+        {
+          "id": "row-2",
+          "values": {
+            "col_0": {
+              "kind": "literal",
+              "value": "권한 감사"
+            }
+          }
+        },
+        {
+          "id": "row-3",
+          "values": {
+            "col_0": {
+              "kind": "literal",
+              "value": "데이터 수집"
+            }
+          }
+        },
+        {
+          "id": "row-4",
+          "values": {
+            "col_0": {
+              "kind": "literal",
+              "value": "위험 기준"
+            }
+          }
+        },
+        {
+          "id": "row-5",
+          "values": {
+            "col_0": {
+              "kind": "literal",
+              "value": "개인정보"
+            }
+          }
+        }
+      ],
+      "columns": {
+        "col_0": {
+          "source": "col_0",
+          "type": "text",
+          "unit": "none"
+        }
+      }
+    },
+    "p05_line052": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "audit_fields",
+        "p05_line052"
+      ]
+    },
+    "p05_line053": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "audit_fields",
+        "p05_line053"
+      ]
+    },
+    "resources": {
+      "kind": "source_names"
+    },
+    "chart_4_0_ip_points": {
+      "kind": "table",
+      "table": "audit-environment-bars",
+      "filter": {
+        "column": "metric_key",
+        "equals": "ip_address"
+      },
+      "row_id_key": "state",
+      "columns": {
+        "label": {
+          "source": "state_label",
+          "type": "text",
+          "unit": "none"
+        },
+        "value": {
+          "source": "value",
+          "type": "decimal",
+          "unit": "percent"
+        }
+      }
+    },
+    "chart_4_0_user_agent_points": {
+      "kind": "table",
+      "table": "audit-environment-bars",
+      "filter": {
+        "column": "metric_key",
+        "equals": "user_agent"
+      },
+      "row_id_key": "state",
+      "columns": {
+        "label": {
+          "source": "state_label",
+          "type": "text",
+          "unit": "none"
+        },
+        "value": {
+          "source": "value",
+          "type": "decimal",
+          "unit": "percent"
+        }
+      }
+    },
+    "chart_4_0_auth_method_points": {
+      "kind": "table",
+      "table": "audit-environment-bars",
+      "filter": {
+        "column": "metric_key",
+        "equals": "auth_method"
+      },
+      "row_id_key": "state",
+      "columns": {
+        "label": {
+          "source": "state_label",
+          "type": "text",
+          "unit": "none"
+        },
+        "value": {
+          "source": "value",
+          "type": "decimal",
+          "unit": "percent"
+        }
+      }
+    }
+  },
+  "authored_initialization": {
+    "p01_line018": {
+      "default": "",
+      "optional_suggestion": {
+        "kind": "root",
+        "key": "summary"
+      }
+    },
+    "p04_line085": {
+      "default": ""
+    },
+    "p05-table1_col_1_authored": {
+      "default": {
+        "order": [
+          "row-1",
+          "row-2",
+          "row-3",
+          "row-4",
+          "row-5"
+        ],
+        "rows": {
+          "row-1": {
+            "col_1": ""
+          },
+          "row-2": {
+            "col_1": ""
+          },
+          "row-3": {
+            "col_1": ""
+          },
+          "row-4": {
+            "col_1": ""
+          },
+          "row-5": {
+            "col_1": ""
+          }
+        }
+      },
+      "per_row_suggestions": {
+        "row-1": {
+          "col_1": {
+            "kind": "draft",
+            "key": "p05_line043"
+          }
+        },
+        "row-2": {
+          "col_1": {
+            "kind": "draft",
+            "key": "p05_line045"
+          }
+        },
+        "row-3": {
+          "col_1": {
+            "kind": "draft",
+            "key": "p05_line047"
+          }
+        },
+        "row-4": {
+          "col_1": {
+            "kind": "draft",
+            "key": "p05_line049"
+          }
+        },
+        "row-5": {
+          "col_1": {
+            "kind": "draft",
+            "key": "p05_line051"
+          }
+        }
+      }
+    }
+  },
+  "layout_substitutions": [
+    "원본 5쪽의 7표·9개 그래프를 보존합니다. 예시의 날짜는 보고서 원자료 범위로 바꿉니다.",
+    "분류·행 중복·원점수 공식·관측 분포를 고정하며 실무 적용 표의 보완 문장만 편집합니다."
+  ]
+}

@@ -1,0 +1,2125 @@
+{
+  "template_key": "D07-02",
+  "format": "layout-bindings-v1",
+  "source": {
+    "form_sha256": "5c967508187c3193c00edc2d940330d8f35faa26617cd28341ad4a89fd6e6172",
+    "pdf_sha256": "88d36c42bb3b58aab34b2adc695779cf559e6a0c96017ba461982a84c93c142f",
+    "reference_pages": 2,
+    "reference_table_count": 2
+  },
+  "fields": {
+    "observation_range": {
+      "kind": "root",
+      "key": "subtitle"
+    },
+    "coverage_note": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "coverage_note"
+      ]
+    },
+    "gpu_p50": {
+      "kind": "metric",
+      "section": "load",
+      "metric": "gpu_p50"
+    },
+    "gpu_high_abnormal": {
+      "kind": "metric",
+      "section": "load",
+      "metric": "gpu_high_abnormal"
+    },
+    "high_abnormal": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "high_abnormal"
+      ]
+    },
+    "high_count": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "high_count"
+      ]
+    },
+    "normal_p95": {
+      "kind": "metric",
+      "section": "load",
+      "metric": "normal_p95"
+    },
+    "hour_note": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "hour_note"
+      ]
+    },
+    "hourly_observations": {
+      "kind": "table",
+      "table": "vllm-hours",
+      "row_id_key": "hour",
+      "columns": {
+        "hour": {
+          "source": "hour",
+          "type": "text",
+          "unit": "none"
+        },
+        "count": {
+          "source": "count",
+          "type": "integer",
+          "unit": "count"
+        },
+        "gpu_p50": {
+          "source": "gpu_p50",
+          "type": "decimal",
+          "unit": "percent"
+        },
+        "normal_input_p50": {
+          "source": "normal_input_p50",
+          "type": "decimal",
+          "unit": "count"
+        },
+        "adjusted_exceed_rate": {
+          "source": "adjusted_exceed_rate",
+          "type": "decimal",
+          "unit": "percent"
+        },
+        "display_hour": {
+          "source": "display_hour",
+          "type": "text",
+          "unit": "none"
+        }
+      },
+      "extension_columns": {
+        "observation_state": {
+          "source": "observation_state",
+          "type": "text",
+          "unit": "none"
+        }
+      }
+    },
+    "hour_comparison": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "hour_compare"
+      ]
+    },
+    "token_adjustment_note": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "adjusted_note"
+      ]
+    },
+    "capacity_gate": {
+      "kind": "mapped_rows",
+      "rows": [
+        {
+          "id": "retain",
+          "values": {
+            "stage": {
+              "kind": "literal",
+              "value": "1 유지"
+            },
+            "criterion": {
+              "kind": "literal",
+              "value": "SLO 충족 · 대기열 안정 · 메모리 여유"
+            }
+          }
+        },
+        {
+          "id": "capacity_test",
+          "values": {
+            "stage": {
+              "kind": "literal",
+              "value": "2 용량 검증"
+            },
+            "criterion": {
+              "kind": "literal",
+              "value": "GPU 평균 ≥85% 또는 VRAM ≥90%가 30분 지속 + 대기열 증가 또는 SLO 위반"
+            }
+          }
+        },
+        {
+          "id": "review_expansion",
+          "values": {
+            "stage": {
+              "kind": "literal",
+              "value": "3 증설 승인 검토"
+            },
+            "criterion": {
+              "kind": "literal",
+              "value": "최적화 후에도 포화·대기열 증가·SLO 위반 반복 + 목표 수요 미충족"
+            }
+          }
+        }
+      ],
+      "columns": {
+        "stage": {
+          "source": "stage",
+          "type": "text",
+          "unit": "none"
+        },
+        "criterion": {
+          "source": "criterion",
+          "type": "text",
+          "unit": "none"
+        }
+      }
+    },
+    "all_request_count": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "request_count"
+      ]
+    },
+    "normal_request_count": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "normal_count"
+      ]
+    },
+    "pearson_all": {
+      "kind": "mapped_rows",
+      "rows": [
+        {
+          "id": "input.input",
+          "values": {
+            "row": {
+              "kind": "literal",
+              "value": "입력"
+            },
+            "column": {
+              "kind": "literal",
+              "value": "입력"
+            },
+            "coefficient": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "pearson",
+                "all",
+                0,
+                0
+              ]
+            }
+          }
+        },
+        {
+          "id": "input.output",
+          "values": {
+            "row": {
+              "kind": "literal",
+              "value": "입력"
+            },
+            "column": {
+              "kind": "literal",
+              "value": "출력"
+            },
+            "coefficient": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "pearson",
+                "all",
+                0,
+                1
+              ]
+            }
+          }
+        },
+        {
+          "id": "input.latency",
+          "values": {
+            "row": {
+              "kind": "literal",
+              "value": "입력"
+            },
+            "column": {
+              "kind": "literal",
+              "value": "지연"
+            },
+            "coefficient": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "pearson",
+                "all",
+                0,
+                2
+              ]
+            }
+          }
+        },
+        {
+          "id": "input.throughput",
+          "values": {
+            "row": {
+              "kind": "literal",
+              "value": "입력"
+            },
+            "column": {
+              "kind": "literal",
+              "value": "처리량"
+            },
+            "coefficient": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "pearson",
+                "all",
+                0,
+                3
+              ]
+            }
+          }
+        },
+        {
+          "id": "input.gpu",
+          "values": {
+            "row": {
+              "kind": "literal",
+              "value": "입력"
+            },
+            "column": {
+              "kind": "literal",
+              "value": "GPU"
+            },
+            "coefficient": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "pearson",
+                "all",
+                0,
+                4
+              ]
+            }
+          }
+        },
+        {
+          "id": "input.vram",
+          "values": {
+            "row": {
+              "kind": "literal",
+              "value": "입력"
+            },
+            "column": {
+              "kind": "literal",
+              "value": "VRAM"
+            },
+            "coefficient": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "pearson",
+                "all",
+                0,
+                5
+              ]
+            }
+          }
+        },
+        {
+          "id": "output.input",
+          "values": {
+            "row": {
+              "kind": "literal",
+              "value": "출력"
+            },
+            "column": {
+              "kind": "literal",
+              "value": "입력"
+            },
+            "coefficient": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "pearson",
+                "all",
+                1,
+                0
+              ]
+            }
+          }
+        },
+        {
+          "id": "output.output",
+          "values": {
+            "row": {
+              "kind": "literal",
+              "value": "출력"
+            },
+            "column": {
+              "kind": "literal",
+              "value": "출력"
+            },
+            "coefficient": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "pearson",
+                "all",
+                1,
+                1
+              ]
+            }
+          }
+        },
+        {
+          "id": "output.latency",
+          "values": {
+            "row": {
+              "kind": "literal",
+              "value": "출력"
+            },
+            "column": {
+              "kind": "literal",
+              "value": "지연"
+            },
+            "coefficient": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "pearson",
+                "all",
+                1,
+                2
+              ]
+            }
+          }
+        },
+        {
+          "id": "output.throughput",
+          "values": {
+            "row": {
+              "kind": "literal",
+              "value": "출력"
+            },
+            "column": {
+              "kind": "literal",
+              "value": "처리량"
+            },
+            "coefficient": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "pearson",
+                "all",
+                1,
+                3
+              ]
+            }
+          }
+        },
+        {
+          "id": "output.gpu",
+          "values": {
+            "row": {
+              "kind": "literal",
+              "value": "출력"
+            },
+            "column": {
+              "kind": "literal",
+              "value": "GPU"
+            },
+            "coefficient": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "pearson",
+                "all",
+                1,
+                4
+              ]
+            }
+          }
+        },
+        {
+          "id": "output.vram",
+          "values": {
+            "row": {
+              "kind": "literal",
+              "value": "출력"
+            },
+            "column": {
+              "kind": "literal",
+              "value": "VRAM"
+            },
+            "coefficient": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "pearson",
+                "all",
+                1,
+                5
+              ]
+            }
+          }
+        },
+        {
+          "id": "latency.input",
+          "values": {
+            "row": {
+              "kind": "literal",
+              "value": "지연"
+            },
+            "column": {
+              "kind": "literal",
+              "value": "입력"
+            },
+            "coefficient": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "pearson",
+                "all",
+                2,
+                0
+              ]
+            }
+          }
+        },
+        {
+          "id": "latency.output",
+          "values": {
+            "row": {
+              "kind": "literal",
+              "value": "지연"
+            },
+            "column": {
+              "kind": "literal",
+              "value": "출력"
+            },
+            "coefficient": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "pearson",
+                "all",
+                2,
+                1
+              ]
+            }
+          }
+        },
+        {
+          "id": "latency.latency",
+          "values": {
+            "row": {
+              "kind": "literal",
+              "value": "지연"
+            },
+            "column": {
+              "kind": "literal",
+              "value": "지연"
+            },
+            "coefficient": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "pearson",
+                "all",
+                2,
+                2
+              ]
+            }
+          }
+        },
+        {
+          "id": "latency.throughput",
+          "values": {
+            "row": {
+              "kind": "literal",
+              "value": "지연"
+            },
+            "column": {
+              "kind": "literal",
+              "value": "처리량"
+            },
+            "coefficient": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "pearson",
+                "all",
+                2,
+                3
+              ]
+            }
+          }
+        },
+        {
+          "id": "latency.gpu",
+          "values": {
+            "row": {
+              "kind": "literal",
+              "value": "지연"
+            },
+            "column": {
+              "kind": "literal",
+              "value": "GPU"
+            },
+            "coefficient": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "pearson",
+                "all",
+                2,
+                4
+              ]
+            }
+          }
+        },
+        {
+          "id": "latency.vram",
+          "values": {
+            "row": {
+              "kind": "literal",
+              "value": "지연"
+            },
+            "column": {
+              "kind": "literal",
+              "value": "VRAM"
+            },
+            "coefficient": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "pearson",
+                "all",
+                2,
+                5
+              ]
+            }
+          }
+        },
+        {
+          "id": "throughput.input",
+          "values": {
+            "row": {
+              "kind": "literal",
+              "value": "처리량"
+            },
+            "column": {
+              "kind": "literal",
+              "value": "입력"
+            },
+            "coefficient": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "pearson",
+                "all",
+                3,
+                0
+              ]
+            }
+          }
+        },
+        {
+          "id": "throughput.output",
+          "values": {
+            "row": {
+              "kind": "literal",
+              "value": "처리량"
+            },
+            "column": {
+              "kind": "literal",
+              "value": "출력"
+            },
+            "coefficient": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "pearson",
+                "all",
+                3,
+                1
+              ]
+            }
+          }
+        },
+        {
+          "id": "throughput.latency",
+          "values": {
+            "row": {
+              "kind": "literal",
+              "value": "처리량"
+            },
+            "column": {
+              "kind": "literal",
+              "value": "지연"
+            },
+            "coefficient": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "pearson",
+                "all",
+                3,
+                2
+              ]
+            }
+          }
+        },
+        {
+          "id": "throughput.throughput",
+          "values": {
+            "row": {
+              "kind": "literal",
+              "value": "처리량"
+            },
+            "column": {
+              "kind": "literal",
+              "value": "처리량"
+            },
+            "coefficient": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "pearson",
+                "all",
+                3,
+                3
+              ]
+            }
+          }
+        },
+        {
+          "id": "throughput.gpu",
+          "values": {
+            "row": {
+              "kind": "literal",
+              "value": "처리량"
+            },
+            "column": {
+              "kind": "literal",
+              "value": "GPU"
+            },
+            "coefficient": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "pearson",
+                "all",
+                3,
+                4
+              ]
+            }
+          }
+        },
+        {
+          "id": "throughput.vram",
+          "values": {
+            "row": {
+              "kind": "literal",
+              "value": "처리량"
+            },
+            "column": {
+              "kind": "literal",
+              "value": "VRAM"
+            },
+            "coefficient": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "pearson",
+                "all",
+                3,
+                5
+              ]
+            }
+          }
+        },
+        {
+          "id": "gpu.input",
+          "values": {
+            "row": {
+              "kind": "literal",
+              "value": "GPU"
+            },
+            "column": {
+              "kind": "literal",
+              "value": "입력"
+            },
+            "coefficient": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "pearson",
+                "all",
+                4,
+                0
+              ]
+            }
+          }
+        },
+        {
+          "id": "gpu.output",
+          "values": {
+            "row": {
+              "kind": "literal",
+              "value": "GPU"
+            },
+            "column": {
+              "kind": "literal",
+              "value": "출력"
+            },
+            "coefficient": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "pearson",
+                "all",
+                4,
+                1
+              ]
+            }
+          }
+        },
+        {
+          "id": "gpu.latency",
+          "values": {
+            "row": {
+              "kind": "literal",
+              "value": "GPU"
+            },
+            "column": {
+              "kind": "literal",
+              "value": "지연"
+            },
+            "coefficient": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "pearson",
+                "all",
+                4,
+                2
+              ]
+            }
+          }
+        },
+        {
+          "id": "gpu.throughput",
+          "values": {
+            "row": {
+              "kind": "literal",
+              "value": "GPU"
+            },
+            "column": {
+              "kind": "literal",
+              "value": "처리량"
+            },
+            "coefficient": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "pearson",
+                "all",
+                4,
+                3
+              ]
+            }
+          }
+        },
+        {
+          "id": "gpu.gpu",
+          "values": {
+            "row": {
+              "kind": "literal",
+              "value": "GPU"
+            },
+            "column": {
+              "kind": "literal",
+              "value": "GPU"
+            },
+            "coefficient": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "pearson",
+                "all",
+                4,
+                4
+              ]
+            }
+          }
+        },
+        {
+          "id": "gpu.vram",
+          "values": {
+            "row": {
+              "kind": "literal",
+              "value": "GPU"
+            },
+            "column": {
+              "kind": "literal",
+              "value": "VRAM"
+            },
+            "coefficient": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "pearson",
+                "all",
+                4,
+                5
+              ]
+            }
+          }
+        },
+        {
+          "id": "vram.input",
+          "values": {
+            "row": {
+              "kind": "literal",
+              "value": "VRAM"
+            },
+            "column": {
+              "kind": "literal",
+              "value": "입력"
+            },
+            "coefficient": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "pearson",
+                "all",
+                5,
+                0
+              ]
+            }
+          }
+        },
+        {
+          "id": "vram.output",
+          "values": {
+            "row": {
+              "kind": "literal",
+              "value": "VRAM"
+            },
+            "column": {
+              "kind": "literal",
+              "value": "출력"
+            },
+            "coefficient": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "pearson",
+                "all",
+                5,
+                1
+              ]
+            }
+          }
+        },
+        {
+          "id": "vram.latency",
+          "values": {
+            "row": {
+              "kind": "literal",
+              "value": "VRAM"
+            },
+            "column": {
+              "kind": "literal",
+              "value": "지연"
+            },
+            "coefficient": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "pearson",
+                "all",
+                5,
+                2
+              ]
+            }
+          }
+        },
+        {
+          "id": "vram.throughput",
+          "values": {
+            "row": {
+              "kind": "literal",
+              "value": "VRAM"
+            },
+            "column": {
+              "kind": "literal",
+              "value": "처리량"
+            },
+            "coefficient": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "pearson",
+                "all",
+                5,
+                3
+              ]
+            }
+          }
+        },
+        {
+          "id": "vram.gpu",
+          "values": {
+            "row": {
+              "kind": "literal",
+              "value": "VRAM"
+            },
+            "column": {
+              "kind": "literal",
+              "value": "GPU"
+            },
+            "coefficient": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "pearson",
+                "all",
+                5,
+                4
+              ]
+            }
+          }
+        },
+        {
+          "id": "vram.vram",
+          "values": {
+            "row": {
+              "kind": "literal",
+              "value": "VRAM"
+            },
+            "column": {
+              "kind": "literal",
+              "value": "VRAM"
+            },
+            "coefficient": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "pearson",
+                "all",
+                5,
+                5
+              ]
+            }
+          }
+        }
+      ],
+      "columns": {
+        "row": {
+          "source": "row",
+          "type": "text",
+          "unit": "none"
+        },
+        "column": {
+          "source": "column",
+          "type": "text",
+          "unit": "none"
+        },
+        "coefficient": {
+          "source": "coefficient",
+          "type": "decimal",
+          "unit": "ratio"
+        }
+      }
+    },
+    "pearson_normal": {
+      "kind": "mapped_rows",
+      "rows": [
+        {
+          "id": "input.input",
+          "values": {
+            "row": {
+              "kind": "literal",
+              "value": "입력"
+            },
+            "column": {
+              "kind": "literal",
+              "value": "입력"
+            },
+            "coefficient": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "pearson",
+                "normal",
+                0,
+                0
+              ]
+            }
+          }
+        },
+        {
+          "id": "input.output",
+          "values": {
+            "row": {
+              "kind": "literal",
+              "value": "입력"
+            },
+            "column": {
+              "kind": "literal",
+              "value": "출력"
+            },
+            "coefficient": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "pearson",
+                "normal",
+                0,
+                1
+              ]
+            }
+          }
+        },
+        {
+          "id": "input.latency",
+          "values": {
+            "row": {
+              "kind": "literal",
+              "value": "입력"
+            },
+            "column": {
+              "kind": "literal",
+              "value": "지연"
+            },
+            "coefficient": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "pearson",
+                "normal",
+                0,
+                2
+              ]
+            }
+          }
+        },
+        {
+          "id": "input.throughput",
+          "values": {
+            "row": {
+              "kind": "literal",
+              "value": "입력"
+            },
+            "column": {
+              "kind": "literal",
+              "value": "처리량"
+            },
+            "coefficient": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "pearson",
+                "normal",
+                0,
+                3
+              ]
+            }
+          }
+        },
+        {
+          "id": "input.gpu",
+          "values": {
+            "row": {
+              "kind": "literal",
+              "value": "입력"
+            },
+            "column": {
+              "kind": "literal",
+              "value": "GPU"
+            },
+            "coefficient": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "pearson",
+                "normal",
+                0,
+                4
+              ]
+            }
+          }
+        },
+        {
+          "id": "input.vram",
+          "values": {
+            "row": {
+              "kind": "literal",
+              "value": "입력"
+            },
+            "column": {
+              "kind": "literal",
+              "value": "VRAM"
+            },
+            "coefficient": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "pearson",
+                "normal",
+                0,
+                5
+              ]
+            }
+          }
+        },
+        {
+          "id": "output.input",
+          "values": {
+            "row": {
+              "kind": "literal",
+              "value": "출력"
+            },
+            "column": {
+              "kind": "literal",
+              "value": "입력"
+            },
+            "coefficient": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "pearson",
+                "normal",
+                1,
+                0
+              ]
+            }
+          }
+        },
+        {
+          "id": "output.output",
+          "values": {
+            "row": {
+              "kind": "literal",
+              "value": "출력"
+            },
+            "column": {
+              "kind": "literal",
+              "value": "출력"
+            },
+            "coefficient": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "pearson",
+                "normal",
+                1,
+                1
+              ]
+            }
+          }
+        },
+        {
+          "id": "output.latency",
+          "values": {
+            "row": {
+              "kind": "literal",
+              "value": "출력"
+            },
+            "column": {
+              "kind": "literal",
+              "value": "지연"
+            },
+            "coefficient": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "pearson",
+                "normal",
+                1,
+                2
+              ]
+            }
+          }
+        },
+        {
+          "id": "output.throughput",
+          "values": {
+            "row": {
+              "kind": "literal",
+              "value": "출력"
+            },
+            "column": {
+              "kind": "literal",
+              "value": "처리량"
+            },
+            "coefficient": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "pearson",
+                "normal",
+                1,
+                3
+              ]
+            }
+          }
+        },
+        {
+          "id": "output.gpu",
+          "values": {
+            "row": {
+              "kind": "literal",
+              "value": "출력"
+            },
+            "column": {
+              "kind": "literal",
+              "value": "GPU"
+            },
+            "coefficient": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "pearson",
+                "normal",
+                1,
+                4
+              ]
+            }
+          }
+        },
+        {
+          "id": "output.vram",
+          "values": {
+            "row": {
+              "kind": "literal",
+              "value": "출력"
+            },
+            "column": {
+              "kind": "literal",
+              "value": "VRAM"
+            },
+            "coefficient": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "pearson",
+                "normal",
+                1,
+                5
+              ]
+            }
+          }
+        },
+        {
+          "id": "latency.input",
+          "values": {
+            "row": {
+              "kind": "literal",
+              "value": "지연"
+            },
+            "column": {
+              "kind": "literal",
+              "value": "입력"
+            },
+            "coefficient": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "pearson",
+                "normal",
+                2,
+                0
+              ]
+            }
+          }
+        },
+        {
+          "id": "latency.output",
+          "values": {
+            "row": {
+              "kind": "literal",
+              "value": "지연"
+            },
+            "column": {
+              "kind": "literal",
+              "value": "출력"
+            },
+            "coefficient": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "pearson",
+                "normal",
+                2,
+                1
+              ]
+            }
+          }
+        },
+        {
+          "id": "latency.latency",
+          "values": {
+            "row": {
+              "kind": "literal",
+              "value": "지연"
+            },
+            "column": {
+              "kind": "literal",
+              "value": "지연"
+            },
+            "coefficient": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "pearson",
+                "normal",
+                2,
+                2
+              ]
+            }
+          }
+        },
+        {
+          "id": "latency.throughput",
+          "values": {
+            "row": {
+              "kind": "literal",
+              "value": "지연"
+            },
+            "column": {
+              "kind": "literal",
+              "value": "처리량"
+            },
+            "coefficient": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "pearson",
+                "normal",
+                2,
+                3
+              ]
+            }
+          }
+        },
+        {
+          "id": "latency.gpu",
+          "values": {
+            "row": {
+              "kind": "literal",
+              "value": "지연"
+            },
+            "column": {
+              "kind": "literal",
+              "value": "GPU"
+            },
+            "coefficient": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "pearson",
+                "normal",
+                2,
+                4
+              ]
+            }
+          }
+        },
+        {
+          "id": "latency.vram",
+          "values": {
+            "row": {
+              "kind": "literal",
+              "value": "지연"
+            },
+            "column": {
+              "kind": "literal",
+              "value": "VRAM"
+            },
+            "coefficient": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "pearson",
+                "normal",
+                2,
+                5
+              ]
+            }
+          }
+        },
+        {
+          "id": "throughput.input",
+          "values": {
+            "row": {
+              "kind": "literal",
+              "value": "처리량"
+            },
+            "column": {
+              "kind": "literal",
+              "value": "입력"
+            },
+            "coefficient": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "pearson",
+                "normal",
+                3,
+                0
+              ]
+            }
+          }
+        },
+        {
+          "id": "throughput.output",
+          "values": {
+            "row": {
+              "kind": "literal",
+              "value": "처리량"
+            },
+            "column": {
+              "kind": "literal",
+              "value": "출력"
+            },
+            "coefficient": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "pearson",
+                "normal",
+                3,
+                1
+              ]
+            }
+          }
+        },
+        {
+          "id": "throughput.latency",
+          "values": {
+            "row": {
+              "kind": "literal",
+              "value": "처리량"
+            },
+            "column": {
+              "kind": "literal",
+              "value": "지연"
+            },
+            "coefficient": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "pearson",
+                "normal",
+                3,
+                2
+              ]
+            }
+          }
+        },
+        {
+          "id": "throughput.throughput",
+          "values": {
+            "row": {
+              "kind": "literal",
+              "value": "처리량"
+            },
+            "column": {
+              "kind": "literal",
+              "value": "처리량"
+            },
+            "coefficient": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "pearson",
+                "normal",
+                3,
+                3
+              ]
+            }
+          }
+        },
+        {
+          "id": "throughput.gpu",
+          "values": {
+            "row": {
+              "kind": "literal",
+              "value": "처리량"
+            },
+            "column": {
+              "kind": "literal",
+              "value": "GPU"
+            },
+            "coefficient": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "pearson",
+                "normal",
+                3,
+                4
+              ]
+            }
+          }
+        },
+        {
+          "id": "throughput.vram",
+          "values": {
+            "row": {
+              "kind": "literal",
+              "value": "처리량"
+            },
+            "column": {
+              "kind": "literal",
+              "value": "VRAM"
+            },
+            "coefficient": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "pearson",
+                "normal",
+                3,
+                5
+              ]
+            }
+          }
+        },
+        {
+          "id": "gpu.input",
+          "values": {
+            "row": {
+              "kind": "literal",
+              "value": "GPU"
+            },
+            "column": {
+              "kind": "literal",
+              "value": "입력"
+            },
+            "coefficient": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "pearson",
+                "normal",
+                4,
+                0
+              ]
+            }
+          }
+        },
+        {
+          "id": "gpu.output",
+          "values": {
+            "row": {
+              "kind": "literal",
+              "value": "GPU"
+            },
+            "column": {
+              "kind": "literal",
+              "value": "출력"
+            },
+            "coefficient": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "pearson",
+                "normal",
+                4,
+                1
+              ]
+            }
+          }
+        },
+        {
+          "id": "gpu.latency",
+          "values": {
+            "row": {
+              "kind": "literal",
+              "value": "GPU"
+            },
+            "column": {
+              "kind": "literal",
+              "value": "지연"
+            },
+            "coefficient": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "pearson",
+                "normal",
+                4,
+                2
+              ]
+            }
+          }
+        },
+        {
+          "id": "gpu.throughput",
+          "values": {
+            "row": {
+              "kind": "literal",
+              "value": "GPU"
+            },
+            "column": {
+              "kind": "literal",
+              "value": "처리량"
+            },
+            "coefficient": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "pearson",
+                "normal",
+                4,
+                3
+              ]
+            }
+          }
+        },
+        {
+          "id": "gpu.gpu",
+          "values": {
+            "row": {
+              "kind": "literal",
+              "value": "GPU"
+            },
+            "column": {
+              "kind": "literal",
+              "value": "GPU"
+            },
+            "coefficient": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "pearson",
+                "normal",
+                4,
+                4
+              ]
+            }
+          }
+        },
+        {
+          "id": "gpu.vram",
+          "values": {
+            "row": {
+              "kind": "literal",
+              "value": "GPU"
+            },
+            "column": {
+              "kind": "literal",
+              "value": "VRAM"
+            },
+            "coefficient": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "pearson",
+                "normal",
+                4,
+                5
+              ]
+            }
+          }
+        },
+        {
+          "id": "vram.input",
+          "values": {
+            "row": {
+              "kind": "literal",
+              "value": "VRAM"
+            },
+            "column": {
+              "kind": "literal",
+              "value": "입력"
+            },
+            "coefficient": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "pearson",
+                "normal",
+                5,
+                0
+              ]
+            }
+          }
+        },
+        {
+          "id": "vram.output",
+          "values": {
+            "row": {
+              "kind": "literal",
+              "value": "VRAM"
+            },
+            "column": {
+              "kind": "literal",
+              "value": "출력"
+            },
+            "coefficient": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "pearson",
+                "normal",
+                5,
+                1
+              ]
+            }
+          }
+        },
+        {
+          "id": "vram.latency",
+          "values": {
+            "row": {
+              "kind": "literal",
+              "value": "VRAM"
+            },
+            "column": {
+              "kind": "literal",
+              "value": "지연"
+            },
+            "coefficient": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "pearson",
+                "normal",
+                5,
+                2
+              ]
+            }
+          }
+        },
+        {
+          "id": "vram.throughput",
+          "values": {
+            "row": {
+              "kind": "literal",
+              "value": "VRAM"
+            },
+            "column": {
+              "kind": "literal",
+              "value": "처리량"
+            },
+            "coefficient": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "pearson",
+                "normal",
+                5,
+                3
+              ]
+            }
+          }
+        },
+        {
+          "id": "vram.gpu",
+          "values": {
+            "row": {
+              "kind": "literal",
+              "value": "VRAM"
+            },
+            "column": {
+              "kind": "literal",
+              "value": "GPU"
+            },
+            "coefficient": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "pearson",
+                "normal",
+                5,
+                4
+              ]
+            }
+          }
+        },
+        {
+          "id": "vram.vram",
+          "values": {
+            "row": {
+              "kind": "literal",
+              "value": "VRAM"
+            },
+            "column": {
+              "kind": "literal",
+              "value": "VRAM"
+            },
+            "coefficient": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "pearson",
+                "normal",
+                5,
+                5
+              ]
+            }
+          }
+        }
+      ],
+      "columns": {
+        "row": {
+          "source": "row",
+          "type": "text",
+          "unit": "none"
+        },
+        "column": {
+          "source": "column",
+          "type": "text",
+          "unit": "none"
+        },
+        "coefficient": {
+          "source": "coefficient",
+          "type": "decimal",
+          "unit": "ratio"
+        }
+      }
+    },
+    "correlation_note": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "correlation_note"
+      ]
+    },
+    "token_latency_reference": {
+      "kind": "rows",
+      "source": {
+        "kind": "path",
+        "keys": [
+          "layout_facts",
+          "token_reference"
+        ]
+      },
+      "row_id_key": "bin",
+      "columns": {
+        "label": {
+          "source": {
+            "kind": "compound",
+            "parts": [
+              {
+                "kind": "row",
+                "key": "bin"
+              },
+              {
+                "kind": "literal",
+                "value": " 토큰"
+              }
+            ]
+          },
+          "type": "text",
+          "unit": "none"
+        },
+        "latency_p95": {
+          "source": "latency_p95",
+          "type": "decimal",
+          "unit": "second"
+        }
+      },
+      "extension_columns": {
+        "sample_label": {
+          "source": {
+            "kind": "display",
+            "source": {
+              "kind": "compound",
+              "parts": [
+                {
+                  "kind": "literal",
+                  "value": "n="
+                },
+                {
+                  "kind": "row",
+                  "key": "count",
+                  "format": "integer"
+                }
+              ]
+            }
+          },
+          "type": "text",
+          "unit": "none"
+        }
+      }
+    },
+    "additional_checks": {
+      "kind": "mapped_rows",
+      "rows": [
+        {
+          "id": "gpu_operations",
+          "values": {
+            "team": {
+              "kind": "literal",
+              "value": "GPU 운영"
+            }
+          }
+        },
+        {
+          "id": "serving",
+          "values": {
+            "team": {
+              "kind": "literal",
+              "value": "서빙 담당"
+            }
+          }
+        },
+        {
+          "id": "infrastructure",
+          "values": {
+            "team": {
+              "kind": "literal",
+              "value": "인프라 리드"
+            }
+          }
+        }
+      ],
+      "columns": {
+        "team": {
+          "source": "team",
+          "type": "text",
+          "unit": "none"
+        }
+      }
+    },
+    "source_note": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "source_note"
+      ]
+    },
+    "report_range": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "report_range"
+      ]
+    },
+    "gpu_high_abnormal_basis_caption": {
+      "kind": "display",
+      "source": {
+        "kind": "compound",
+        "parts": [
+          {
+            "kind": "path",
+            "keys": [
+              "layout_facts",
+              "high_abnormal"
+            ],
+            "format": "integer"
+          },
+          {
+            "kind": "literal",
+            "value": " / "
+          },
+          {
+            "kind": "path",
+            "keys": [
+              "layout_facts",
+              "high_count"
+            ],
+            "format": "integer"
+          },
+          {
+            "kind": "literal",
+            "value": "건"
+          }
+        ]
+      }
+    },
+    "correlation_sample_caption": {
+      "kind": "display",
+      "source": {
+        "kind": "compound",
+        "parts": [
+          "피어슨 r · 전체 ",
+          {
+            "kind": "path",
+            "keys": [
+              "layout_facts",
+              "request_count"
+            ],
+            "format": "integer"
+          },
+          "건 / 정상 ",
+          {
+            "kind": "path",
+            "keys": [
+              "layout_facts",
+              "normal_count"
+            ],
+            "format": "integer"
+          },
+          "건 · 파랑: 양의 상관, 주황: 음의 상관"
+        ]
+      }
+    }
+  },
+  "authored_initialization": {
+    "decision_title": {
+      "default": "결정"
+    },
+    "decision_text": {
+      "default": "",
+      "optional_suggestion": {
+        "kind": "body",
+        "section": "gate"
+      }
+    },
+    "gate_decisions": {
+      "default": {
+        "order": [
+          "retain",
+          "capacity_test",
+          "review_expansion"
+        ],
+        "rows": {
+          "retain": {
+            "decision": "정기 관측"
+          },
+          "capacity_test": {
+            "decision": "장비별 수집·부하 테스트"
+          },
+          "review_expansion": {
+            "decision": "증설 수량 산정·예산 검토"
+          }
+        }
+      }
+    },
+    "additional_verification": {
+      "default": {
+        "order": [
+          "gpu_operations",
+          "serving",
+          "infrastructure"
+        ],
+        "rows": {
+          "gpu_operations": {
+            "verification": "GPU UUID, 총 VRAM, 클럭·온도·전력 → 장비별 포화 지속 및 열/전력 제한 확인"
+          },
+          "serving": {
+            "verification": "유입 RPS, 대기열, KV Cache, TTFT, 모델/토큰 규모 → 동일 조건 부하 테스트"
+          },
+          "infrastructure": {
+            "verification": "현재 정상 replica 수, 목표 피크 수요, SLO 충족 지속 RPS → 필요 GPU 수 산정"
+          }
+        }
+      }
+    },
+    "sizing_formula": {
+      "default": "필요 replica = 올림(목표 피크 유입 RPS ÷ [SLO 충족 replica당 지속 RPS × 목표 사용계수]); 추가 GPU = max(0, 필요 replica - 현재 정상 replica) × replica당 GPU 수."
+    }
+  },
+  "layout_substitutions": [
+    "Original pages map to two semantic groups. Four hourly line graphs and one token reference bar chart are retained.",
+    "The reference has two complete 6×6 heatmaps. Both are bound using one point per coefficient.",
+    "The gate Decision column width derives from x=411pt (27.999% of 515.276pt), and only its three body cells are authored.",
+    "The merged sizing proposal row reflows into a single authored paragraph; both original lines stay together."
+  ]
+}

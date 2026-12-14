@@ -36,9 +36,14 @@ def disconnect_integration(
     )
 
 
-def begin_withdrawal(u: UnitOfWork, actor: str) -> None:
+def begin_withdrawal(u: UnitOfWork, actor: str) -> list[str]:
+    from app.modules.auth import companies
+
+    u.get("users", actor, lock=True)
+    departed = companies.withdraw_user(u, actor)
     u.change("users", {"id": actor}, status="withdrawing")
     u.change("sessions", {"user_id": actor}, revoked_at=u.timestamp)
+    return departed
 
 
 def deletion_root(u: UnitOfWork, actor: str, *, lock: bool = False) -> dict | None:
@@ -166,7 +171,7 @@ def service_audit_target(
     """삭제와 감사가 경합해도 삭제된 대상의 식별자를 다시 남기지 않는다."""
     if target_kind is None or target_id is None:
         return None, None
-    table = "organizations" if target_kind == "team" else "users"
+    table = {"team": "organizations", "company": "companies"}.get(target_kind, "users")
     if u.one(table, id=target_id, lock=True, live=False) is None:
         return None, None
     return target_kind, target_id
@@ -191,7 +196,7 @@ def last_admin_teams(u: UnitOfWork, actor: str, *, lock: bool = False) -> list[d
     memberships = u.rows("org_memberships", user_id=actor, active=True, is_admin=True)
     for member in sorted(memberships, key=lambda item: item["org_id"]):
         org = u.get("organizations", member["org_id"], lock=lock)
-        if org["retired_at"] is not None:
+        if org["retired_at"] is not None or org["company_id"] is not None:
             continue
         admins = [
             other
@@ -212,7 +217,8 @@ def lock_account_teams_for_withdrawal(u: UnitOfWork, actor: str) -> list[dict]:
     u.get("users", actor, lock=True)
     memberships = u.rows("org_memberships", user_id=actor, active=True)
     for org_id in sorted({member["org_id"] for member in memberships}):
-        u.get("organizations", org_id, lock=True)
+        if u.get("organizations", org_id)["company_id"] is None:
+            u.get("organizations", org_id, lock=True)
     return memberships
 
 
@@ -446,15 +452,19 @@ def service_team_page(u: UnitOfWork, *, cursor: str | None, limit: int) -> dict:
     }
 
 
-def service_lookup_email(u: UnitOfWork, email: str) -> list[dict]:
+def service_lookup_email(
+    u: UnitOfWork, email: str, *, company_id: str | None = None
+) -> list[dict]:
     users = u.table("users")
-    rows = u.connection.execute(
-        sa.select(users)
-        .where(
-            users.c.status == "active", sa.func.lower(users.c.email) == email.lower()
+    query = sa.select(users).where(
+        users.c.status == "active", sa.func.lower(users.c.email) == email.lower()
+    )
+    if company_id is not None:
+        members = u.table("company_memberships")
+        query = query.join(members, members.c.user_id == users.c.id).where(
+            members.c.company_id == company_id, members.c.active.is_(True)
         )
-        .limit(2)
-    ).mappings()
+    rows = u.connection.execute(query.limit(2)).mappings()
     return [UnitOfWork._normalize(row) for row in rows]
 
 
@@ -487,7 +497,14 @@ def _managed_team(
 
 def authorize_admin_member_lookup(u: UnitOfWork, actor: str, org_id: str) -> dict:
     """가입자 검색 전에 활성 팀 관리자 권한을 확인한다."""
-    return _managed_team(u, actor, org_id)
+    from app.modules.auth import companies
+
+    team = service_team(u, org_id)
+    company_id = team["company_id"]
+    if company_id is None:
+        return _managed_team(u, actor, org_id)
+    companies.authorize(u, company_id, actor, admin=True)
+    return companies.team_for_company(u, company_id, org_id)
 
 
 def _membership_state(membership: dict | None) -> str:
@@ -515,7 +532,13 @@ def admin_lookup_member(
 ) -> dict:
     org_id = path["org_id"]
     team = authorize_admin_member_lookup(u, actor, org_id)
-    matches = service_lookup_email(u, body["email"].strip().casefold())
+    email = body["email"].strip().casefold()
+    company_id = team["company_id"]
+    matches = (
+        service_lookup_email(u, email, company_id=company_id)
+        if company_id is not None
+        else service_lookup_email(u, email)
+    )
     require(
         len(matches) <= 1,
         "VALIDATION_ERROR",
@@ -617,7 +640,11 @@ def service_retire_team(
     schedule_purge: Callable[[UnitOfWork, str, datetime], None],
 ) -> dict:
     team = service_team(u, org_id, lock=True)
-    require(team["retired_at"] is None, "INVALID_STATE", 409)
+    require(
+        team.get("company_id") is None and team["retired_at"] is None,
+        "INVALID_STATE",
+        409,
+    )
     require(team["revision"] == expected_revision, "INVALID_STATE", 409)
     due = u.timestamp + timedelta(days=90)
     memberships = u.rows("org_memberships", org_id=team["id"], live=False, lock=True)
@@ -653,7 +680,11 @@ def service_set_membership(
     require(user_id != actor, "INVALID_STATE", 409)
     u.lock_users(user_id)
     team = service_team(u, org_id, lock=True)
-    require(team["retired_at"] is None, "RESOURCE_NOT_FOUND", 404)
+    require(
+        team.get("company_id") is None and team["retired_at"] is None,
+        "RESOURCE_NOT_FOUND",
+        404,
+    )
     user = u.get("users", user_id, lock=True)
     require(user["status"] == "active", "RESOURCE_NOT_FOUND", 404)
     current = u.one(
@@ -745,6 +776,11 @@ def service_team_usage_groups(u: UnitOfWork, org_id: str) -> tuple[set[str], set
 
 def admin(u: UnitOfWork, actor: str, org: str, target: str | None = None) -> None:
     require(
+        u.one("organizations", id=org, company_id=None, retired_at=None),
+        "RESOURCE_NOT_FOUND",
+        404,
+    )
+    require(
         u.one("org_memberships", user_id=actor, org_id=org, active=True, is_admin=True)
         is not None,
         "RESOURCE_NOT_FOUND",
@@ -757,6 +793,28 @@ def admin(u: UnitOfWork, actor: str, org: str, target: str | None = None) -> Non
             "RESOURCE_NOT_FOUND",
             404,
         )
+
+
+def team_resource_admin(
+    u: UnitOfWork, actor: str, org_id: str, *, write: bool = False
+) -> dict:
+    """단어집과 알림을 관리할 수 있는 현재 팀을 반환한다."""
+    from app.modules.auth import companies
+
+    team = service_team(u, org_id)
+    company_id = team["company_id"]
+    if company_id is None:
+        return _managed_team(u, actor, org_id, lock=write)
+    companies.authorize(u, company_id, actor, write=write)
+    team = companies.team_for_company(u, company_id, org_id, lock=write)
+    require(
+        u.one(
+            "org_memberships", user_id=actor, org_id=org_id, active=True, is_admin=True
+        ),
+        "RESOURCE_NOT_FOUND",
+        404,
+    )
+    return team
 
 
 def integration(u: UnitOfWork, actor: str, scope: str) -> dict:

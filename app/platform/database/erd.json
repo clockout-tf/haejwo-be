@@ -131,7 +131,8 @@
         "pk": false,
         "unique": false,
         "nullable": false
-      }
+      },
+      "company_id": {"type": "uuid","pk": false,"unique": false,"nullable": true,"fk": ["companies","id","RESTRICT"]}
     },
     "unique": []
   },
@@ -551,6 +552,13 @@
           "RESTRICT"
         ]
       },
+      "owner_company_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": true,
+        "fk": ["companies", "id", "RESTRICT"]
+      },
       "template_key": {
         "type": "text",
         "pk": false,
@@ -580,7 +588,13 @@
         "pk": false,
         "unique": false,
         "nullable": false
-      }
+      },
+      "owner_kind": {"type": "text", "pk": false, "unique": false, "nullable": false},
+      "definition_format": {"type": "text", "pk": false, "unique": false, "nullable": false},
+      "catalog_visibility": {"type": "text", "pk": false, "unique": false, "nullable": false},
+      "definition_digest": {"type": "text", "pk": false, "unique": false, "nullable": true},
+      "source_template_id": {"type": "uuid", "pk": false, "unique": false, "nullable": true, "fk": ["report_templates", "id", "SET NULL"]},
+      "source_definition_digest": {"type": "text", "pk": false, "unique": false, "nullable": true}
     },
     "unique": []
   },
@@ -601,7 +615,8 @@
       "media_type": {"type": "text", "pk": false, "unique": false, "nullable": false},
       "sha256": {"type": "text", "pk": false, "unique": false, "nullable": false},
       "size_bytes": {"type": "bigint", "pk": false, "unique": false, "nullable": false},
-      "created_at": {"type": "timestamptz", "pk": false, "unique": false, "nullable": false}
+      "created_at": {"type": "timestamptz", "pk": false, "unique": false, "nullable": false},
+      "asset_key": {"type": "text", "pk": false, "unique": false, "nullable": false}
     },
     "unique": [["template_id", "asset_role"]]
   },
@@ -835,7 +850,12 @@
         "pk": false,
         "unique": false,
         "nullable": false
-      }
+      },
+      "owner_kind": {"type": "text","pk": false,"unique": false,"nullable": true},
+      "owner_company_id": {"type": "uuid","pk": false,"unique": false,"nullable": true,"fk": ["companies","id","RESTRICT"]},
+      "work_context": {"type": "jsonb","pk": false,"unique": false,"nullable": true},
+      "assignee_user_id": {"type": "uuid","pk": false,"unique": false,"nullable": true,"fk": ["users","id","SET NULL"]},
+      "created_by": {"type": "uuid","pk": false,"unique": false,"nullable": true,"fk": ["users","id","SET NULL"]}
     },
     "unique": [
       [
@@ -983,7 +1003,14 @@
         "pk": false,
         "unique": false,
         "nullable": false
-      }
+      },
+      "work_context": {"type": "jsonb","pk": false,"unique": false,"nullable": true},
+      "completion_policy": {"type": "text","pk": false,"unique": false,"nullable": true},
+      "scope_values": {"type": "jsonb","pk": false,"unique": false,"nullable": true},
+      "owner_kind": {"type": "text","pk": false,"unique": false,"nullable": true},
+      "owner_company_id": {"type": "uuid","pk": false,"unique": false,"nullable": true,"fk": ["companies","id","RESTRICT"]},
+      "assignee_user_id": {"type": "uuid","pk": false,"unique": false,"nullable": true,"fk": ["users","id","SET NULL"]},
+      "assignment_epoch": {"type": "bigint","pk": false,"unique": false,"nullable": true}
     },
     "unique": []
   },
@@ -1036,12 +1063,32 @@
         "type": "uuid",
         "pk": false,
         "unique": false,
-        "nullable": false,
+        "nullable": true,
         "fk": [
           "users",
           "id",
           "RESTRICT"
         ]
+      },
+      "owner_kind": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "owner_company_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": true,
+        "fk": ["companies", "id", "RESTRICT"]
+      },
+      "assignee_user_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": true,
+        "fk": ["users", "id", "SET NULL"]
       },
       "enabled": {
         "type": "boolean",
@@ -1096,7 +1143,10 @@
         "pk": false,
         "unique": false,
         "nullable": false
-      }
+      },
+      "work_context": {"type": "jsonb", "pk": false, "unique": false, "nullable": false},
+      "completion_policy": {"type": "text", "pk": false, "unique": false, "nullable": false},
+      "scope_values": {"type": "jsonb", "pk": false, "unique": false, "nullable": true}
     },
     "unique": []
   },
@@ -1161,6 +1211,12 @@
         "unique": false,
         "nullable": false
       },
+      "settings_snapshot": {
+        "type": "jsonb",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
       "template_override_id": {
         "type": "uuid",
         "pk": false,
@@ -1197,7 +1253,10 @@
         "pk": false,
         "unique": false,
         "nullable": false
-      }
+      },
+      "ownership_kind": {"type": "text", "pk": false, "unique": false, "nullable": true},
+      "ownership_user_id": {"type": "uuid", "pk": false, "unique": false, "nullable": true, "fk": ["users", "id", "RESTRICT"]},
+      "ownership_company_id": {"type": "uuid", "pk": false, "unique": false, "nullable": true, "fk": ["companies", "id", "RESTRICT"]}
     },
     "unique": [
       [
@@ -1399,6 +1458,46 @@
         "pk": false,
         "unique": false,
         "nullable": true
+      },
+      "owner_kind": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "owner_company_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": true,
+        "fk": [
+          "companies",
+          "id",
+          "RESTRICT"
+        ]
+      },
+      "actor_user_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": true,
+        "fk": [
+          "users",
+          "id",
+          "SET NULL"
+        ]
+      },
+      "authz_revision": {
+        "type": "bigint",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "assignment_epoch": {
+        "type": "bigint",
+        "pk": false,
+        "unique": false,
+        "nullable": true
       }
     },
     "unique": [
@@ -1567,6 +1666,28 @@
           "users",
           "id",
           "RESTRICT"
+        ]
+      },
+      "usage_company_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": true,
+        "fk": [
+          "companies",
+          "id",
+          "RESTRICT"
+        ]
+      },
+      "usage_actor_user_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": true,
+        "fk": [
+          "users",
+          "id",
+          "SET NULL"
         ]
       }
     },
@@ -1827,7 +1948,7 @@
         "type": "uuid",
         "pk": false,
         "unique": false,
-        "nullable": false,
+        "nullable": true,
         "fk": [
           "users",
           "id",
@@ -1875,6 +1996,34 @@
         "pk": false,
         "unique": false,
         "nullable": false
+      },
+      "owner_kind": {
+        "type": "text",
+        "nullable": false,
+        "pk": false,
+        "unique": false
+      },
+      "owner_company_id": {
+        "type": "uuid",
+        "nullable": true,
+        "pk": false,
+        "unique": false,
+        "fk": [
+          "companies",
+          "id",
+          "RESTRICT"
+        ]
+      },
+      "created_by": {
+        "type": "uuid",
+        "nullable": true,
+        "pk": false,
+        "unique": false,
+        "fk": [
+          "users",
+          "id",
+          "SET NULL"
+        ]
       }
     },
     "unique": []
@@ -1951,6 +2100,17 @@
         "pk": false,
         "unique": false,
         "nullable": false
+      },
+      "owner_company_id": {
+        "type": "uuid",
+        "nullable": true,
+        "pk": false,
+        "unique": false,
+        "fk": [
+          "companies",
+          "id",
+          "RESTRICT"
+        ]
       }
     },
     "unique": [
@@ -2002,7 +2162,7 @@
         "type": "uuid",
         "pk": false,
         "unique": false,
-        "nullable": false,
+        "nullable": true,
         "fk": [
           "users",
           "id",
@@ -2113,14 +2273,37 @@
         "pk": false,
         "unique": false,
         "nullable": false
+      },
+      "owner_kind": {
+        "type": "text",
+        "nullable": false,
+        "pk": false,
+        "unique": false
+      },
+      "owner_company_id": {
+        "type": "uuid",
+        "nullable": true,
+        "pk": false,
+        "unique": false,
+        "fk": [
+          "companies",
+          "id",
+          "RESTRICT"
+        ]
+      },
+      "actor_user_id": {
+        "type": "uuid",
+        "nullable": true,
+        "pk": false,
+        "unique": false,
+        "fk": [
+          "users",
+          "id",
+          "SET NULL"
+        ]
       }
     },
-    "unique": [
-      [
-        "owner_id",
-        "upload_key"
-      ]
-    ]
+    "unique": []
   },
   "documents": {
     "columns": {
@@ -2204,6 +2387,40 @@
         "pk": false,
         "unique": false,
         "nullable": false
+      },
+      "owner_kind": {
+        "type": "text",
+        "nullable": true,
+        "pk": false,
+        "unique": false
+      },
+      "owner_company_id": {
+        "type": "uuid",
+        "nullable": true,
+        "pk": false,
+        "unique": false,
+        "fk": [
+          "companies",
+          "id",
+          "RESTRICT"
+        ]
+      },
+      "work_context": {
+        "type": "jsonb",
+        "nullable": true,
+        "pk": false,
+        "unique": false
+      },
+      "created_by": {
+        "type": "uuid",
+        "nullable": true,
+        "pk": false,
+        "unique": false,
+        "fk": [
+          "users",
+          "id",
+          "SET NULL"
+        ]
       }
     },
     "unique": [
@@ -2226,7 +2443,7 @@
         "type": "uuid",
         "pk": false,
         "unique": false,
-        "nullable": false,
+        "nullable": true,
         "fk": [
           "users",
           "id",
@@ -2319,6 +2536,45 @@
         "pk": false,
         "unique": false,
         "nullable": false
+      },
+      "owner_kind": {
+        "type": "text",
+        "nullable": false,
+        "pk": false,
+        "unique": false
+      },
+      "owner_company_id": {
+        "type": "uuid",
+        "nullable": true,
+        "pk": false,
+        "unique": false,
+        "fk": [
+          "companies",
+          "id",
+          "RESTRICT"
+        ]
+      },
+      "source_copy_version_id": {
+        "type": "uuid",
+        "nullable": true,
+        "pk": false,
+        "unique": false,
+        "fk": [
+          "document_versions",
+          "id",
+          "SET NULL"
+        ]
+      },
+      "created_by": {
+        "type": "uuid",
+        "nullable": true,
+        "pk": false,
+        "unique": false,
+        "fk": [
+          "users",
+          "id",
+          "SET NULL"
+        ]
       }
     },
     "unique": []
@@ -2341,6 +2597,12 @@
           "id",
           "RESTRICT"
         ]
+      },
+      "role_id": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": true
       },
       "input_key": {
         "type": "text",
@@ -2473,6 +2735,34 @@
         "pk": false,
         "unique": false,
         "nullable": false
+      },
+      "ownership_user_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": true,
+        "fk": [
+          "users",
+          "id",
+          "RESTRICT"
+        ]
+      },
+      "ownership_company_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": true,
+        "fk": [
+          "companies",
+          "id",
+          "RESTRICT"
+        ]
+      },
+      "ownership_kind": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": true
       }
     },
     "unique": [
@@ -2511,6 +2801,19 @@
           "id",
           "RESTRICT"
         ]
+      },
+      "owner_kind": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "owner_company_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": true,
+        "fk": ["companies", "id", "RESTRICT"]
       },
       "device_id": {
         "type": "uuid",
@@ -2604,6 +2907,26 @@
         "pk": true,
         "unique": false,
         "nullable": false
+      },
+      "ownership_kind": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "ownership_user_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": true,
+        "fk": ["users", "id", "RESTRICT"]
+      },
+      "ownership_company_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": true,
+        "fk": ["companies", "id", "RESTRICT"]
       },
       "recording_id": {
         "type": "uuid",
@@ -2796,6 +3119,26 @@
         "unique": false,
         "nullable": false
       },
+      "ownership_kind": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "ownership_user_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": true,
+        "fk": ["users", "id", "RESTRICT"]
+      },
+      "ownership_company_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": true,
+        "fk": ["companies", "id", "RESTRICT"]
+      },
       "recording_id": {
         "type": "uuid",
         "pk": false,
@@ -2945,6 +3288,29 @@
         "pk": false,
         "unique": false,
         "nullable": false
+      },
+      "owner_kind": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "owner_company_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": true,
+        "fk": [
+          "companies",
+          "id",
+          "RESTRICT"
+        ]
+      },
+      "work_context": {
+        "type": "jsonb",
+        "pk": false,
+        "unique": false,
+        "nullable": true
       }
     },
     "unique": [
@@ -3102,6 +3468,41 @@
         "pk": false,
         "unique": false,
         "nullable": false
+      },
+      "owner_kind": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "owner_company_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": true,
+        "fk": [
+          "companies",
+          "id",
+          "RESTRICT"
+        ]
+      },
+      "work_context": {
+        "type": "jsonb",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "contributor_ids": {
+        "type": "jsonb",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "completion_policy": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": true
       }
     },
     "unique": []
@@ -3194,7 +3595,10 @@
         "pk": false,
         "unique": false,
         "nullable": false
-      }
+      },
+      "ownership_kind": {"type": "text", "pk": false, "unique": false, "nullable": true},
+      "ownership_user_id": {"type": "uuid", "pk": false, "unique": false, "nullable": true, "fk": ["users", "id", "RESTRICT"]},
+      "ownership_company_id": {"type": "uuid", "pk": false, "unique": false, "nullable": true, "fk": ["companies", "id", "RESTRICT"]}
     },
     "unique": []
   },
@@ -3325,7 +3729,9 @@
         "pk": false,
         "unique": false,
         "nullable": false
-      }
+      },
+      "assignment_epoch": {"type": "bigint", "pk": false, "unique": false, "nullable": true},
+      "authz_revision": {"type": "bigint", "pk": false, "unique": false, "nullable": true}
     },
     "unique": []
   },
@@ -3400,7 +3806,13 @@
         "pk": false,
         "unique": false,
         "nullable": false
-      }
+      },
+      "purpose": {"type": "text","pk": false,"unique": false,"nullable": true},
+      "render_spec_digest": {"type": "text","pk": false,"unique": false,"nullable": true},
+      "document_digest": {"type": "text","pk": false,"unique": false,"nullable": true},
+      "ownership_kind": {"type": "text", "pk": false, "unique": false, "nullable": true},
+      "ownership_user_id": {"type": "uuid", "pk": false, "unique": false, "nullable": true, "fk": ["users", "id", "RESTRICT"]},
+      "ownership_company_id": {"type": "uuid", "pk": false, "unique": false, "nullable": true, "fk": ["companies", "id", "RESTRICT"]}
     },
     "unique": [
       [
@@ -3469,7 +3881,10 @@
         "pk": false,
         "unique": false,
         "nullable": false
-      }
+      },
+      "ownership_kind": {"type": "text", "pk": false, "unique": false, "nullable": true},
+      "ownership_user_id": {"type": "uuid", "pk": false, "unique": false, "nullable": true, "fk": ["users", "id", "RESTRICT"]},
+      "ownership_company_id": {"type": "uuid", "pk": false, "unique": false, "nullable": true, "fk": ["companies", "id", "RESTRICT"]}
     },
     "unique": []
   },
@@ -3502,6 +3917,20 @@
           "id",
           "RESTRICT"
         ]
+      },
+      "sender_user_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": true,
+        "fk": ["users", "id", "SET NULL"]
+      },
+      "sender_integration_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": true,
+        "fk": ["integrations", "id", "SET NULL"]
       },
       "reviewer_id": {
         "type": "uuid",
@@ -3578,7 +4007,10 @@
         "pk": false,
         "unique": false,
         "nullable": false
-      }
+      },
+      "ownership_kind": {"type": "text", "pk": false, "unique": false, "nullable": true},
+      "ownership_user_id": {"type": "uuid", "pk": false, "unique": false, "nullable": true, "fk": ["users", "id", "RESTRICT"]},
+      "ownership_company_id": {"type": "uuid", "pk": false, "unique": false, "nullable": true, "fk": ["companies", "id", "RESTRICT"]}
     },
     "unique": []
   },
@@ -3629,7 +4061,10 @@
         "pk": false,
         "unique": false,
         "nullable": false
-      }
+      },
+      "ownership_kind": {"type": "text", "pk": false, "unique": false, "nullable": true},
+      "ownership_user_id": {"type": "uuid", "pk": false, "unique": false, "nullable": true, "fk": ["users", "id", "RESTRICT"]},
+      "ownership_company_id": {"type": "uuid", "pk": false, "unique": false, "nullable": true, "fk": ["companies", "id", "RESTRICT"]}
     },
     "unique": [
       [
@@ -3714,7 +4149,10 @@
         "pk": false,
         "unique": false,
         "nullable": false
-      }
+      },
+      "ownership_kind": {"type": "text", "pk": false, "unique": false, "nullable": true},
+      "ownership_user_id": {"type": "uuid", "pk": false, "unique": false, "nullable": true, "fk": ["users", "id", "RESTRICT"]},
+      "ownership_company_id": {"type": "uuid", "pk": false, "unique": false, "nullable": true, "fk": ["companies", "id", "RESTRICT"]}
     },
     "unique": [
       [
@@ -3818,7 +4256,10 @@
         "pk": false,
         "unique": false,
         "nullable": false
-      }
+      },
+      "ownership_kind": {"type": "text", "pk": false, "unique": false, "nullable": true},
+      "ownership_user_id": {"type": "uuid", "pk": false, "unique": false, "nullable": true, "fk": ["users", "id", "RESTRICT"]},
+      "ownership_company_id": {"type": "uuid", "pk": false, "unique": false, "nullable": true, "fk": ["companies", "id", "RESTRICT"]}
     },
     "unique": [
       [
@@ -3859,6 +4300,20 @@
         "pk": false,
         "unique": false,
         "nullable": true
+      },
+      "sender_user_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": true,
+        "fk": ["users", "id", "SET NULL"]
+      },
+      "ownership_company_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": true,
+        "fk": ["companies", "id", "RESTRICT"]
       },
       "sender_integration_id": {
         "type": "uuid",
@@ -3918,7 +4373,9 @@
         "pk": false,
         "unique": false,
         "nullable": false
-      }
+      },
+      "ownership_kind": {"type": "text", "pk": false, "unique": false, "nullable": true},
+      "ownership_user_id": {"type": "uuid", "pk": false, "unique": false, "nullable": true, "fk": ["users", "id", "RESTRICT"]}
     },
     "unique": [
       [
@@ -4004,7 +4461,10 @@
         "pk": false,
         "unique": false,
         "nullable": false
-      }
+      },
+      "ownership_kind": {"type": "text", "pk": false, "unique": false, "nullable": true},
+      "ownership_user_id": {"type": "uuid", "pk": false, "unique": false, "nullable": true, "fk": ["users", "id", "RESTRICT"]},
+      "ownership_company_id": {"type": "uuid", "pk": false, "unique": false, "nullable": true, "fk": ["companies", "id", "RESTRICT"]}
     },
     "unique": [
       [
@@ -4061,7 +4521,10 @@
         "pk": false,
         "unique": false,
         "nullable": false
-      }
+      },
+      "ownership_kind": {"type": "text", "pk": false, "unique": false, "nullable": true},
+      "ownership_user_id": {"type": "uuid", "pk": false, "unique": false, "nullable": true, "fk": ["users", "id", "RESTRICT"]},
+      "ownership_company_id": {"type": "uuid", "pk": false, "unique": false, "nullable": true, "fk": ["companies", "id", "RESTRICT"]}
     },
     "unique": [
       [
@@ -4134,7 +4597,10 @@
         "pk": false,
         "unique": false,
         "nullable": false
-      }
+      },
+      "ownership_kind": {"type": "text", "pk": false, "unique": false, "nullable": true},
+      "ownership_user_id": {"type": "uuid", "pk": false, "unique": false, "nullable": true, "fk": ["users", "id", "RESTRICT"]},
+      "ownership_company_id": {"type": "uuid", "pk": false, "unique": false, "nullable": true, "fk": ["companies", "id", "RESTRICT"]}
     },
     "unique": [
       [
@@ -4220,7 +4686,10 @@
         "pk": false,
         "unique": false,
         "nullable": false
-      }
+      },
+      "ownership_kind": {"type": "text", "pk": false, "unique": false, "nullable": true},
+      "ownership_user_id": {"type": "uuid", "pk": false, "unique": false, "nullable": true, "fk": ["users", "id", "RESTRICT"]},
+      "ownership_company_id": {"type": "uuid", "pk": false, "unique": false, "nullable": true, "fk": ["companies", "id", "RESTRICT"]}
     },
     "unique": [
       [
@@ -4340,7 +4809,10 @@
         "pk": false,
         "unique": false,
         "nullable": false
-      }
+      },
+      "ownership_kind": {"type": "text", "pk": false, "unique": false, "nullable": true},
+      "ownership_user_id": {"type": "uuid", "pk": false, "unique": false, "nullable": true, "fk": ["users", "id", "RESTRICT"]},
+      "ownership_company_id": {"type": "uuid", "pk": false, "unique": false, "nullable": true, "fk": ["companies", "id", "RESTRICT"]}
     },
     "unique": [
       [
@@ -4421,7 +4893,10 @@
         "pk": false,
         "unique": false,
         "nullable": false
-      }
+      },
+      "ownership_kind": {"type": "text", "pk": false, "unique": false, "nullable": true},
+      "ownership_user_id": {"type": "uuid", "pk": false, "unique": false, "nullable": true, "fk": ["users", "id", "RESTRICT"]},
+      "ownership_company_id": {"type": "uuid", "pk": false, "unique": false, "nullable": true, "fk": ["companies", "id", "RESTRICT"]}
     },
     "unique": []
   },
@@ -4547,7 +5022,10 @@
         "pk": false,
         "unique": false,
         "nullable": false
-      }
+      },
+      "ownership_kind": {"type": "text", "pk": false, "unique": false, "nullable": true},
+      "ownership_user_id": {"type": "uuid", "pk": false, "unique": false, "nullable": true, "fk": ["users", "id", "RESTRICT"]},
+      "ownership_company_id": {"type": "uuid", "pk": false, "unique": false, "nullable": true, "fk": ["companies", "id", "RESTRICT"]}
     },
     "unique": [
       [
@@ -4657,7 +5135,10 @@
         "pk": false,
         "unique": false,
         "nullable": false
-      }
+      },
+      "ownership_kind": {"type": "text", "pk": false, "unique": false, "nullable": true},
+      "ownership_user_id": {"type": "uuid", "pk": false, "unique": false, "nullable": true, "fk": ["users", "id", "RESTRICT"]},
+      "ownership_company_id": {"type": "uuid", "pk": false, "unique": false, "nullable": true, "fk": ["companies", "id", "RESTRICT"]}
     },
     "unique": [
       [
@@ -4755,7 +5236,10 @@
         "pk": false,
         "unique": false,
         "nullable": false
-      }
+      },
+      "ownership_kind": {"type": "text", "pk": false, "unique": false, "nullable": true},
+      "ownership_user_id": {"type": "uuid", "pk": false, "unique": false, "nullable": true, "fk": ["users", "id", "RESTRICT"]},
+      "ownership_company_id": {"type": "uuid", "pk": false, "unique": false, "nullable": true, "fk": ["companies", "id", "RESTRICT"]}
     },
     "unique": [
       [
@@ -4851,7 +5335,10 @@
         "pk": false,
         "unique": false,
         "nullable": false
-      }
+      },
+      "ownership_kind": {"type": "text", "pk": false, "unique": false, "nullable": true},
+      "ownership_user_id": {"type": "uuid", "pk": false, "unique": false, "nullable": true, "fk": ["users", "id", "RESTRICT"]},
+      "ownership_company_id": {"type": "uuid", "pk": false, "unique": false, "nullable": true, "fk": ["companies", "id", "RESTRICT"]}
     },
     "unique": []
   },
@@ -4955,7 +5442,10 @@
         "pk": false,
         "unique": false,
         "nullable": false
-      }
+      },
+      "ownership_kind": {"type": "text", "pk": false, "unique": false, "nullable": true},
+      "ownership_user_id": {"type": "uuid", "pk": false, "unique": false, "nullable": true, "fk": ["users", "id", "RESTRICT"]},
+      "ownership_company_id": {"type": "uuid", "pk": false, "unique": false, "nullable": true, "fk": ["companies", "id", "RESTRICT"]}
     },
     "unique": [
       [
@@ -5044,9 +5534,26 @@
         "type": "uuid",
         "pk": false,
         "unique": false,
-        "nullable": false,
+        "nullable": true,
         "fk": [
           "users",
+          "id",
+          "RESTRICT"
+        ]
+      },
+      "owner_kind": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "owner_company_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": true,
+        "fk": [
+          "companies",
           "id",
           "RESTRICT"
         ]
@@ -5146,7 +5653,7 @@
         "type": "uuid",
         "pk": false,
         "unique": false,
-        "nullable": false,
+        "nullable": true,
         "fk": [
           "users",
           "id",
@@ -5235,7 +5742,9 @@
         "pk": false,
         "unique": false,
         "nullable": false
-      }
+      },
+      "owner_kind": {"type": "text", "pk": false, "unique": false, "nullable": false},
+      "owner_company_id": {"type": "uuid", "pk": false, "unique": false, "nullable": true, "fk": ["companies", "id", "RESTRICT"]}
     },
     "unique": []
   },
@@ -5251,7 +5760,7 @@
         "type": "uuid",
         "pk": false,
         "unique": false,
-        "nullable": false,
+        "nullable": true,
         "fk": [
           "users",
           "id",
@@ -5298,7 +5807,9 @@
         "pk": false,
         "unique": false,
         "nullable": false
-      }
+      },
+      "owner_kind": {"type": "text", "pk": false, "unique": false, "nullable": false},
+      "owner_company_id": {"type": "uuid", "pk": false, "unique": false, "nullable": true, "fk": ["companies", "id", "RESTRICT"]}
     },
     "unique": [
       [
@@ -5384,7 +5895,9 @@
         "pk": false,
         "unique": false,
         "nullable": false
-      }
+      },
+      "owner_kind": {"type": "text", "pk": false, "unique": false, "nullable": true},
+      "owner_company_id": {"type": "uuid", "pk": false, "unique": false, "nullable": true, "fk": ["companies", "id", "RESTRICT"]}
     },
     "unique": []
   },
@@ -5793,5 +6306,565 @@
       }
     },
     "unique": []
+  },
+  "companies": {
+    "columns": {
+      "id": {
+        "type": "uuid",
+        "pk": true,
+        "unique": false,
+        "nullable": false
+      },
+      "name": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "status": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "revision": {
+        "type": "bigint",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "authz_revision": {
+        "type": "bigint",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "quota_bytes": {
+        "type": "bigint",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "created_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "retired_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "purge_due_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      }
+    },
+    "unique": []
+  },
+  "company_memberships": {
+    "columns": {
+      "id": {
+        "type": "uuid",
+        "pk": true,
+        "unique": false,
+        "nullable": false
+      },
+      "company_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": false,
+        "fk": [
+          "companies",
+          "id",
+          "RESTRICT"
+        ]
+      },
+      "user_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": false,
+        "fk": [
+          "users",
+          "id",
+          "RESTRICT"
+        ]
+      },
+      "active": {
+        "type": "boolean",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "is_admin": {
+        "type": "boolean",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "revision": {
+        "type": "bigint",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "created_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "updated_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      }
+    },
+    "unique": [
+      [
+        "company_id",
+        "user_id"
+      ]
+    ]
+  },
+  "company_storage_usage": {
+    "columns": {
+      "company_id": {
+        "type": "uuid",
+        "pk": true,
+        "unique": false,
+        "nullable": false,
+        "fk": [
+          "companies",
+          "id",
+          "RESTRICT"
+        ]
+      },
+      "used_bytes": {
+        "type": "bigint",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "reserved_bytes": {
+        "type": "bigint",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      }
+    },
+    "unique": []
+  },
+  "personal_finalizations": {
+    "columns": {
+      "id": {
+        "type": "uuid",
+        "pk": true,
+        "unique": false,
+        "nullable": false
+      },
+      "run_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": false,
+        "fk": [
+          "workflow_runs",
+          "id",
+          "RESTRICT"
+        ]
+      },
+      "revision_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": false,
+        "fk": [
+          "report_revisions",
+          "id",
+          "RESTRICT"
+        ]
+      },
+      "owner_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": false,
+        "fk": [
+          "users",
+          "id",
+          "RESTRICT"
+        ]
+      },
+      "finalized_by": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": true,
+        "fk": [
+          "users",
+          "id",
+          "SET NULL"
+        ]
+      },
+      "finalized_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "snapshot_sha256": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "created_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "expires_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "access_state": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      }
+    },
+    "unique": [
+      [
+        "run_id"
+      ],
+      [
+        "revision_id"
+      ]
+    ]
+  },
+  "template_registration_drafts": {
+    "columns": {
+      "owner_kind": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "owner_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": true,
+        "fk": [
+          "users",
+          "id",
+          "RESTRICT"
+        ]
+      },
+      "owner_company_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": true,
+        "fk": [
+          "companies",
+          "id",
+          "RESTRICT"
+        ]
+      },
+      "id": {
+        "type": "uuid",
+        "pk": true,
+        "unique": false,
+        "nullable": false
+      },
+      "title": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "source_kind": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "source_ref_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": true,
+        "fk": [
+          "file_refs",
+          "id",
+          "SET NULL"
+        ]
+      },
+      "clone_from_template_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": true,
+        "fk": [
+          "report_templates",
+          "id",
+          "SET NULL"
+        ]
+      },
+      "previous_template_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": true,
+        "fk": [
+          "report_templates",
+          "id",
+          "SET NULL"
+        ]
+      },
+      "example_ref_ids": {
+        "type": "jsonb",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "candidate_definition": {
+        "type": "jsonb",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "questions": {
+        "type": "jsonb",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "answers": {
+        "type": "jsonb",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "issues": {
+        "type": "jsonb",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "status": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "revision": {
+        "type": "bigint",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "candidate_digest": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "validated_digest": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "validation_result": {
+        "type": "jsonb",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "failed_stage": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "active_template_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": true,
+        "fk": [
+          "report_templates",
+          "id",
+          "SET NULL"
+        ]
+      },
+      "validated_authz_revision": {
+        "type": "bigint",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "created_by": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": true,
+        "fk": [
+          "users",
+          "id",
+          "SET NULL"
+        ]
+      },
+      "created_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "expires_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "access_state": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      }
+    },
+    "unique": []
+  },
+  "company_purge_tasks": {
+    "columns": {
+      "id": {
+        "type": "uuid",
+        "pk": true,
+        "unique": false,
+        "nullable": false
+      },
+      "company_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "asset_kind": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "asset_id": {
+        "type": "uuid",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "status": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "purge_due_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "impact_digest": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "lease_epoch": {
+        "type": "bigint",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "lease_owner": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "lease_until": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "next_attempt_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "attempt_count": {
+        "type": "bigint",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "stage": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "error_code": {
+        "type": "text",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "created_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": false
+      },
+      "completed_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "expires_at": {
+        "type": "timestamptz",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      },
+      "purge_manifest": {
+        "type": "jsonb",
+        "pk": false,
+        "unique": false,
+        "nullable": true
+      }
+    },
+    "unique": [
+      [
+        "company_id"
+      ]
+    ]
   }
 }

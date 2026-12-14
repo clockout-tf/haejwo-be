@@ -44,7 +44,7 @@ from app.use_cases import (
 from app.use_cases.review_flow import commit_edit
 from app.workers.engine import execute
 from tests.api_contract_checks import assert_error, assert_success
-from tests.fixtures.pdf_fonts import nanum_font_paths
+from tests.fixtures.pdf_fonts import pdf_font_paths
 from tests.fixtures.template_assets import seed_template_assets
 
 
@@ -516,7 +516,7 @@ def test_설정의_낮아진_수신자상한은_저장때_적용된다(postgres_
 
 
 def _runtime(tmp_path, database_url):
-    regular, bold = nanum_font_paths()
+    regular, bold = pdf_font_paths()
     config = Config(
         _env_file=None,
         app_env="test",
@@ -1759,7 +1759,7 @@ def test_postgresql_수정후_새_출력으로_새_버전_검토요청을_완료
     metadata.create_all(engine)
     app = SimpleNamespace(
         config=Config(_env_file=None),
-        renderer=PdfRenderer(*nanum_font_paths()),
+        renderer=PdfRenderer(*pdf_font_paths()),
         storage=LocalStorage(tmp_path),
     )
     seeded = _seed_report(engine, storage=app.storage)

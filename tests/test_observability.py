@@ -28,7 +28,7 @@ from app.platform.observability import (
 )
 from app.workers.engine import execute
 from scripts.seed import seed
-from tests.fixtures.pdf_fonts import nanum_font_paths
+from tests.fixtures.pdf_fonts import pdf_font_paths
 from tests.fixtures.template_assets import seed_template_assets
 
 
@@ -296,7 +296,7 @@ def test_api에서_등록한_작업의_추적이_실제_워커까지_이어진�
     telemetry, postgres_database_url, tmp_path, caplog
 ):
     instance, spans, metrics = telemetry
-    regular, bold = nanum_font_paths()
+    regular, bold = pdf_font_paths()
     config = Config(
         _env_file=None,
         app_env="test",

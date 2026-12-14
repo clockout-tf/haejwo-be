@@ -1,0 +1,1377 @@
+{
+  "source_sha256": "9c7e73eb2de332885ef991f5ee7f9052f189dccdad9b3f20b5500d6a71e521df",
+  "print_layout": {
+    "version": 1,
+    "page": {
+      "width_pt": 595.276,
+      "height_pt": 841.89,
+      "margin_left_pt": 42.0,
+      "margin_right_pt": 42.0,
+      "margin_top_pt": 54,
+      "margin_bottom_pt": 35
+    },
+    "theme": {
+      "accent": "#007E83",
+      "default_font_size_pt": 9,
+      "body_line_height": 1.2,
+      "title_size_pt": 23.0,
+      "accent_band_height_pt": 7.0
+    },
+    "rows": [
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "source_p01_t0003"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "source_p01_t0004"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "analysis_scope"
+            ]
+          }
+        ],
+        "space_before_pt": 10.91
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 33.33,
+            "block_ids": [
+              "source_p01_t0006",
+              "runs",
+              "source_columns"
+            ],
+            "background": "#F4F7F9",
+            "min_height_pt": 69.0,
+            "padding_pt": 7,
+            "corner_radius_pt": 7.0,
+            "padding_x_pt": 10
+          },
+          {
+            "width_pct": 33.33,
+            "block_ids": [
+              "source_p01_t0007",
+              "hosts",
+              "metadata_columns"
+            ],
+            "background": "#F4F7F9",
+            "min_height_pt": 69.0,
+            "padding_pt": 7,
+            "corner_radius_pt": 7.0,
+            "padding_x_pt": 10
+          },
+          {
+            "width_pct": 33.34,
+            "block_ids": [
+              "source_p01_t0008",
+              "error_rate",
+              "error_basis"
+            ],
+            "background": "#F4F7F9",
+            "min_height_pt": 69.0,
+            "padding_pt": 7,
+            "corner_radius_pt": 7.0,
+            "padding_x_pt": 10
+          }
+        ],
+        "gap_pt": 9.0,
+        "space_before_pt": 15.24
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "source_p01_t0009",
+              "analysis_conclusion"
+            ],
+            "background": "#EAF4F3",
+            "min_height_pt": 66.7,
+            "padding_pt": 6,
+            "corner_radius_pt": 7.0,
+            "left_rule_color": "#007E83",
+            "left_rule_width_pt": 3.0,
+            "padding_x_pt": 13
+          }
+        ],
+        "space_before_pt": 13.0
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "test_counts"
+            ]
+          }
+        ],
+        "space_before_pt": 16.0
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "chart_error_rate"
+            ]
+          }
+        ],
+        "space_before_pt": 7.1
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "error_definition"
+            ]
+          }
+        ],
+        "space_before_pt": 8.7
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "source_p02_t0003",
+              "quality_heading"
+            ]
+          }
+        ],
+        "page_break_before": true,
+        "header_right_text": "EDA / 탐색적 데이터 분석"
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "join_policy"
+            ]
+          }
+        ],
+        "space_before_pt": 10.91
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "source_shapes"
+            ]
+          }
+        ],
+        "space_before_pt": 15.38
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "quality_checks"
+            ]
+          }
+        ],
+        "space_before_pt": 7.0
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "source_p02_t0028",
+              "period_assessment"
+            ],
+            "background": "#FCF3E3",
+            "min_height_pt": 66.7,
+            "padding_pt": 6,
+            "corner_radius_pt": 7.0,
+            "left_rule_color": "#9A6418",
+            "left_rule_width_pt": 3.0,
+            "padding_x_pt": 13
+          }
+        ],
+        "space_before_pt": 2.0
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "preprocessing"
+            ]
+          }
+        ],
+        "space_before_pt": 11.0
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "source_p03_t0003",
+              "distribution_heading"
+            ]
+          }
+        ],
+        "page_break_before": true,
+        "header_right_text": "EDA / 탐색적 데이터 분석"
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "same_unit"
+            ]
+          }
+        ],
+        "space_before_pt": 10.91
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "distribution_stats"
+            ]
+          }
+        ],
+        "space_before_pt": 20.24
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "quartiles"
+            ]
+          }
+        ],
+        "space_before_pt": 2.0
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "latency_duration"
+            ]
+          }
+        ],
+        "space_before_pt": 14.98
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "hardware_hosts_prefix",
+              "hardware_hosts",
+              "hardware_hosts_suffix"
+            ],
+            "flow": "inline",
+            "inline_space_after_pt": 9.11
+          }
+        ],
+        "space_before_pt": 7.0
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "hardware_profile"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "source_p04_t0003",
+              "performance_heading"
+            ]
+          }
+        ],
+        "page_break_before": true,
+        "header_right_text": "EDA / 탐색적 데이터 분석"
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "unlogged_runs_prefix",
+              "unlogged_runs",
+              "unlogged_runs_suffix"
+            ],
+            "flow": "inline",
+            "inline_space_after_pt": 0
+          }
+        ],
+        "space_before_pt": 10.91
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "chart_cpu_throughput"
+            ]
+          }
+        ],
+        "space_before_pt": 18.71
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "cpu_correlation"
+            ]
+          }
+        ],
+        "space_before_pt": 9.18
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "disk_performance"
+            ]
+          }
+        ],
+        "space_before_pt": 0.32
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "disk_follow_up"
+            ]
+          }
+        ],
+        "space_before_pt": 1.99
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "network_performance"
+            ]
+          }
+        ],
+        "space_before_pt": 12.68
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "network_scope",
+              "memory_profile"
+            ]
+          }
+        ],
+        "space_before_pt": 5.0
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "source_p05_t0003",
+              "risk_heading"
+            ]
+          }
+        ],
+        "page_break_before": true,
+        "header_right_text": "EDA / 탐색적 데이터 분석"
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "risk_scope"
+            ]
+          }
+        ],
+        "space_before_pt": 10.91
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "errors_prefix",
+              "errors",
+              "errors_suffix"
+            ],
+            "flow": "inline",
+            "inline_space_after_pt": 9.11
+          }
+        ],
+        "space_before_pt": 20.24
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "error_types"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "disk_error_note"
+            ]
+          }
+        ],
+        "space_before_pt": 2.0
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "error_comparison"
+            ]
+          }
+        ],
+        "space_before_pt": 0.32
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "causality_limit"
+            ]
+          }
+        ],
+        "space_before_pt": 2.0
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "memory_concentration_title",
+              "memory_concentration_text"
+            ],
+            "background": "#FCF3E3",
+            "min_height_pt": 66.7,
+            "padding_pt": 6,
+            "corner_radius_pt": 7.0,
+            "left_rule_color": "#9A6418",
+            "left_rule_width_pt": 3.0,
+            "padding_x_pt": 13
+          }
+        ],
+        "space_before_pt": 9.98
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "memory_sample_warning"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "source_p05_t0030"
+            ]
+          }
+        ],
+        "space_before_pt": 16.0
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "follow_up"
+            ]
+          }
+        ]
+      }
+    ],
+    "block_styles": {
+      "analysis_scope": {
+        "space_after_pt": 0,
+        "foreground": "#516575",
+        "font_size_pt": 10.2
+      },
+      "source_files": {
+        "space_after_pt": 0,
+        "foreground": "#516575",
+        "font_size_pt": 8.2
+      },
+      "analysis_date": {
+        "space_after_pt": 0,
+        "foreground": "#516575",
+        "font_size_pt": 8.2
+      },
+      "runs": {
+        "space_after_pt": 0,
+        "foreground": "#007E83",
+        "font_size_pt": 22,
+        "line_height": 1.3454545454545455,
+        "bold": true,
+        "background": "#F4F7F9"
+      },
+      "hosts": {
+        "space_after_pt": 0,
+        "foreground": "#007E83",
+        "font_size_pt": 22,
+        "line_height": 1.3454545454545455,
+        "bold": true,
+        "background": "#F4F7F9"
+      },
+      "error_rate": {
+        "space_after_pt": 0,
+        "foreground": "#007E83",
+        "font_size_pt": 22,
+        "line_height": 1.3454545454545455,
+        "bold": true,
+        "background": "#F4F7F9"
+      },
+      "source_columns": {
+        "space_after_pt": 0,
+        "foreground": "#516575",
+        "font_size_pt": 8.4,
+        "background": "#F4F7F9",
+        "bold": false
+      },
+      "metadata_columns": {
+        "space_after_pt": 0,
+        "foreground": "#516575",
+        "font_size_pt": 8.4,
+        "background": "#F4F7F9",
+        "bold": false
+      },
+      "error_basis": {
+        "space_after_pt": 0,
+        "foreground": "#516575",
+        "font_size_pt": 8.4,
+        "background": "#F4F7F9",
+        "bold": false
+      },
+      "analysis_conclusion": {
+        "space_after_pt": 0,
+        "foreground": "#172F43",
+        "font_size_pt": 10.1,
+        "line_height": 1.52,
+        "background": "#EAF4F3"
+      },
+      "test_counts": {
+        "space_after_pt": 0,
+        "min_row_height_pt": 25.2,
+        "padding_pt": 5.858,
+        "font_size_pt": 9.5,
+        "line_height": 1.39,
+        "padding_x_pt": 8,
+        "foreground": "#172F43"
+      },
+      "chart_error_rate": {
+        "space_after_pt": 0
+      },
+      "error_definition": {
+        "space_after_pt": 0,
+        "foreground": "#516575",
+        "font_size_pt": 9.0
+      },
+      "quality_heading": {
+        "space_after_pt": 0,
+        "foreground": "#172F43",
+        "font_size_pt": 23,
+        "line_height": 1.35,
+        "bold": true
+      },
+      "join_policy": {
+        "space_after_pt": 0,
+        "foreground": "#516575",
+        "font_size_pt": 10.2
+      },
+      "source_shapes": {
+        "space_after_pt": 0,
+        "font_size_pt": 9.3,
+        "line_height": 1.39,
+        "padding_pt": 5.861,
+        "padding_x_pt": 8,
+        "min_row_height_pt": 24.93,
+        "foreground": "#172F43"
+      },
+      "quality_checks": {
+        "space_after_pt": 0,
+        "min_row_height_pt": 25.2,
+        "padding_pt": 5.858,
+        "font_size_pt": 9.5,
+        "line_height": 1.39,
+        "padding_x_pt": 8,
+        "foreground": "#172F43"
+      },
+      "period_assessment": {
+        "space_after_pt": 0,
+        "foreground": "#172F43",
+        "font_size_pt": 10.1,
+        "line_height": 1.52,
+        "background": "#FCF3E3"
+      },
+      "preprocessing": {
+        "space_after_pt": 0,
+        "foreground": "#516575",
+        "font_size_pt": 9.0,
+        "line_height": 1.52
+      },
+      "distribution_heading": {
+        "space_after_pt": 0,
+        "foreground": "#172F43",
+        "font_size_pt": 23,
+        "line_height": 1.35,
+        "bold": true
+      },
+      "same_unit": {
+        "space_after_pt": 0,
+        "foreground": "#516575",
+        "font_size_pt": 10.2
+      },
+      "distribution_stats": {
+        "space_after_pt": 0,
+        "min_row_height_pt": 24.09,
+        "padding_pt": 5.869,
+        "font_size_pt": 8.7,
+        "line_height": 1.39,
+        "padding_x_pt": 8,
+        "foreground": "#172F43"
+      },
+      "quartiles": {
+        "space_after_pt": 0,
+        "foreground": "#516575",
+        "font_size_pt": 9.0
+      },
+      "latency_duration": {
+        "space_after_pt": 0,
+        "min_row_height_pt": 24.93,
+        "padding_pt": 5.861,
+        "font_size_pt": 9.3,
+        "line_height": 1.39,
+        "padding_x_pt": 8,
+        "foreground": "#172F43"
+      },
+      "hardware_hosts": {
+        "font_size_pt": 13.5,
+        "foreground": "#172F43",
+        "bold": true,
+        "space_after_pt": 4
+      },
+      "hardware_profile": {
+        "space_after_pt": 0,
+        "min_row_height_pt": 25.07,
+        "padding_pt": 5.857,
+        "font_size_pt": 9.4,
+        "line_height": 1.39,
+        "padding_x_pt": 8,
+        "foreground": "#172F43"
+      },
+      "performance_heading": {
+        "space_after_pt": 0,
+        "foreground": "#172F43",
+        "font_size_pt": 23,
+        "line_height": 1.35,
+        "bold": true
+      },
+      "unlogged_runs": {
+        "space_after_pt": 0,
+        "foreground": "#516575",
+        "font_size_pt": 10.2,
+        "line_height": 1.45,
+        "bold": false
+      },
+      "unlogged_runs_prefix": {
+        "space_after_pt": 0,
+        "foreground": "#516575",
+        "font_size_pt": 10.2,
+        "line_height": 1.45,
+        "bold": false
+      },
+      "unlogged_runs_suffix": {
+        "space_after_pt": 0,
+        "foreground": "#516575",
+        "font_size_pt": 10.2,
+        "line_height": 1.45,
+        "bold": false
+      },
+      "chart_cpu_throughput": {
+        "space_after_pt": 0
+      },
+      "cpu_correlation": {
+        "space_after_pt": 0,
+        "foreground": "#516575",
+        "font_size_pt": 9.0
+      },
+      "disk_performance": {
+        "space_after_pt": 0,
+        "min_row_height_pt": 25.2,
+        "padding_pt": 5.858,
+        "font_size_pt": 9.5,
+        "line_height": 1.39,
+        "padding_x_pt": 8,
+        "foreground": "#172F43"
+      },
+      "disk_follow_up": {
+        "space_after_pt": 0,
+        "foreground": "#516575",
+        "font_size_pt": 9.0
+      },
+      "network_performance": {
+        "space_after_pt": 0,
+        "min_row_height_pt": 25.2,
+        "padding_pt": 5.858,
+        "font_size_pt": 9.5,
+        "line_height": 1.39,
+        "padding_x_pt": 8,
+        "foreground": "#172F43"
+      },
+      "network_scope": {
+        "space_after_pt": 0,
+        "foreground": "#516575",
+        "font_size_pt": 9.0,
+        "line_height": 1.52
+      },
+      "memory_profile": {
+        "space_after_pt": 0,
+        "foreground": "#516575",
+        "font_size_pt": 9.0,
+        "line_height": 1.52
+      },
+      "risk_heading": {
+        "space_after_pt": 0,
+        "foreground": "#172F43",
+        "font_size_pt": 23,
+        "line_height": 1.35,
+        "bold": true
+      },
+      "risk_scope": {
+        "space_after_pt": 0,
+        "foreground": "#516575",
+        "font_size_pt": 10.2
+      },
+      "errors": {
+        "font_size_pt": 13.5,
+        "foreground": "#172F43",
+        "bold": true,
+        "space_after_pt": 4
+      },
+      "error_types": {
+        "space_after_pt": 0,
+        "min_row_height_pt": 24.93,
+        "padding_pt": 5.861,
+        "font_size_pt": 9.3,
+        "line_height": 1.39,
+        "padding_x_pt": 8,
+        "foreground": "#172F43"
+      },
+      "disk_error_note": {
+        "space_after_pt": 0,
+        "foreground": "#516575",
+        "font_size_pt": 9.0
+      },
+      "error_comparison": {
+        "space_after_pt": 0,
+        "min_row_height_pt": 25.2,
+        "padding_pt": 5.858,
+        "font_size_pt": 9.5,
+        "line_height": 1.39,
+        "padding_x_pt": 8,
+        "foreground": "#172F43"
+      },
+      "causality_limit": {
+        "space_after_pt": 0,
+        "foreground": "#516575",
+        "font_size_pt": 9.0
+      },
+      "memory_concentration_title": {
+        "space_after_pt": 7.7,
+        "foreground": "#9A6418",
+        "font_size_pt": 11,
+        "bold": true,
+        "background": "#FCF3E3"
+      },
+      "memory_concentration_text": {
+        "space_after_pt": 0,
+        "foreground": "#172F43",
+        "font_size_pt": 10.1,
+        "line_height": 1.52,
+        "background": "#FCF3E3"
+      },
+      "follow_up": {
+        "space_after_pt": 0,
+        "foreground": "#172F43",
+        "font_size_pt": 10.3
+      },
+      "source_p01_t0006": {
+        "space_after_pt": 0,
+        "foreground": "#516575",
+        "font_size_pt": 9.0,
+        "background": "#F4F7F9",
+        "line_height": 1.2222222222222223
+      },
+      "source_p01_t0007": {
+        "space_after_pt": 0,
+        "foreground": "#516575",
+        "font_size_pt": 9.0,
+        "background": "#F4F7F9",
+        "line_height": 1.2222222222222223
+      },
+      "source_p01_t0008": {
+        "space_after_pt": 0,
+        "foreground": "#516575",
+        "font_size_pt": 9.0,
+        "background": "#F4F7F9",
+        "line_height": 1.2222222222222223
+      },
+      "source_p01_t0009": {
+        "space_after_pt": 7.7,
+        "foreground": "#007E83",
+        "font_size_pt": 11,
+        "bold": true,
+        "background": "#EAF4F3"
+      },
+      "source_p02_t0028": {
+        "space_after_pt": 7.7,
+        "foreground": "#9A6418",
+        "font_size_pt": 11,
+        "bold": true,
+        "background": "#FCF3E3"
+      },
+      "source_p05_t0030": {
+        "space_after_pt": 8.97,
+        "foreground": "#172F43",
+        "font_size_pt": 13.5,
+        "bold": true
+      },
+      "source_p01_t0003": {
+        "space_after_pt": 7.2,
+        "foreground": "#007E83",
+        "font_size_pt": 10.0,
+        "bold": true
+      },
+      "source_p01_t0004": {
+        "space_after_pt": 0,
+        "foreground": "#172F43",
+        "font_size_pt": 23,
+        "line_height": 1.35,
+        "bold": true
+      },
+      "source_p02_t0003": {
+        "space_after_pt": 7.2,
+        "foreground": "#007E83",
+        "font_size_pt": 10.0,
+        "bold": true
+      },
+      "source_p03_t0003": {
+        "space_after_pt": 7.2,
+        "foreground": "#007E83",
+        "font_size_pt": 10.0,
+        "bold": true
+      },
+      "source_p04_t0003": {
+        "space_after_pt": 7.2,
+        "foreground": "#007E83",
+        "font_size_pt": 10.0,
+        "bold": true
+      },
+      "source_p05_t0003": {
+        "space_after_pt": 7.2,
+        "foreground": "#007E83",
+        "font_size_pt": 10.0,
+        "bold": true
+      },
+      "hardware_hosts_prefix": {
+        "font_size_pt": 13.5,
+        "foreground": "#172F43",
+        "bold": true,
+        "space_after_pt": 4
+      },
+      "hardware_hosts_suffix": {
+        "font_size_pt": 13.5,
+        "foreground": "#172F43",
+        "bold": true,
+        "space_after_pt": 4
+      },
+      "errors_prefix": {
+        "font_size_pt": 13.5,
+        "foreground": "#172F43",
+        "bold": true,
+        "space_after_pt": 4
+      },
+      "errors_suffix": {
+        "font_size_pt": 13.5,
+        "foreground": "#172F43",
+        "bold": true,
+        "space_after_pt": 4
+      },
+      "analysis_separator": {
+        "space_after_pt": 0,
+        "foreground": "#516575",
+        "font_size_pt": 8.2
+      }
+    },
+    "tables": {
+      "test_counts": {
+        "row_rule": "body_horizontal",
+        "border_width_pt": 0.35,
+        "column_widths_pct": {
+          "test": 16.21,
+          "unit": 25.09,
+          "count": 23.8,
+          "errors": 18.16,
+          "error_rate": 16.73
+        },
+        "header_background": "#172F43",
+        "header_foreground": "#FFFFFF",
+        "title_style": {
+          "font_size_pt": 13.5,
+          "foreground": "#172F43",
+          "bold": true,
+          "space_after_pt": 7.9
+        },
+        "alternate_background": "#F4F7F9",
+        "max_rate_background": {
+          "numerator": "errors",
+          "denominator": "count",
+          "color": "#FCEDEB"
+        },
+        "header_style": {
+          "vertical_align": "middle",
+          "min_row_height_pt": 24.92
+        },
+        "border_color": "#D9E3E8"
+      },
+      "source_shapes": {
+        "row_rule": "body_horizontal",
+        "border_width_pt": 0.35,
+        "column_widths_pct": {
+          "file": 39.22,
+          "shape": 15.69,
+          "fields": 45.1
+        },
+        "header_background": "#172F43",
+        "header_foreground": "#FFFFFF",
+        "alternate_background": "#F4F7F9",
+        "header_style": {
+          "vertical_align": "middle",
+          "min_row_height_pt": 24.65
+        },
+        "suppress_title": true,
+        "border_color": "#D9E3E8"
+      },
+      "quality_checks": {
+        "row_rule": "body_horizontal",
+        "border_width_pt": 0.35,
+        "column_widths_pct": {
+          "check": 46.53,
+          "result": 32.67,
+          "judgment": 20.79
+        },
+        "header_background": "#172F43",
+        "header_foreground": "#FFFFFF",
+        "title_style": {
+          "font_size_pt": 13.5,
+          "foreground": "#172F43",
+          "bold": true,
+          "space_after_pt": 7.9
+        },
+        "alternate_background": "#F4F7F9",
+        "header_style": {
+          "vertical_align": "middle",
+          "min_row_height_pt": 24.92
+        },
+        "status_background": {
+          "field_id": "judgment",
+          "equals": "보완 필요",
+          "color": "#FCEDEB"
+        },
+        "border_color": "#D9E3E8"
+      },
+      "distribution_stats": {
+        "row_rule": "body_horizontal",
+        "border_width_pt": 0.35,
+        "column_widths_pct": {
+          "test": 13.68,
+          "count": 17.33,
+          "min": 15.37,
+          "q1": 13.08,
+          "median": 15.37,
+          "q3": 13.65,
+          "max": 11.52
+        },
+        "header_background": "#172F43",
+        "header_foreground": "#FFFFFF",
+        "title_style": {
+          "font_size_pt": 13.5,
+          "foreground": "#172F43",
+          "bold": true,
+          "space_after_pt": 7.89
+        },
+        "alternate_background": "#F4F7F9",
+        "header_style": {
+          "vertical_align": "middle",
+          "min_row_height_pt": 23.83
+        },
+        "border_color": "#D9E3E8"
+      },
+      "latency_duration": {
+        "row_rule": "body_horizontal",
+        "border_width_pt": 0.35,
+        "column_widths_pct": {
+          "test": 26.82,
+          "p95": 50.44,
+          "duration": 22.75
+        },
+        "header_background": "#172F43",
+        "header_foreground": "#FFFFFF",
+        "title_style": {
+          "font_size_pt": 13.5,
+          "foreground": "#172F43",
+          "bold": true,
+          "space_after_pt": 7.89
+        },
+        "alternate_background": "#F4F7F9",
+        "header_style": {
+          "vertical_align": "middle",
+          "min_row_height_pt": 24.65
+        },
+        "border_color": "#D9E3E8"
+      },
+      "hardware_profile": {
+        "row_rule": "body_horizontal",
+        "border_width_pt": 0.35,
+        "column_widths_pct": {
+          "category": 15.2,
+          "value": 84.8
+        },
+        "header_background": "#172F43",
+        "header_foreground": "#FFFFFF",
+        "alternate_background": "#F4F7F9",
+        "header_style": {
+          "vertical_align": "middle",
+          "min_row_height_pt": 24.78
+        },
+        "title_style": {
+          "font_size_pt": 13.5,
+          "bold": true,
+          "foreground": "#172F43"
+        },
+        "suppress_title": true,
+        "border_color": "#D9E3E8"
+      },
+      "disk_performance": {
+        "row_rule": "body_horizontal",
+        "border_width_pt": 0.35,
+        "column_widths_pct": {
+          "test": 21.98,
+          "nvme": 32.37,
+          "sata": 28.41,
+          "ratio": 17.24
+        },
+        "header_background": "#172F43",
+        "header_foreground": "#FFFFFF",
+        "title_style": {
+          "font_size_pt": 13.5,
+          "foreground": "#172F43",
+          "bold": true,
+          "space_after_pt": 7.9
+        },
+        "alternate_background": "#F4F7F9",
+        "header_style": {
+          "vertical_align": "middle",
+          "min_row_height_pt": 24.92
+        },
+        "border_color": "#D9E3E8"
+      },
+      "network_performance": {
+        "row_rule": "body_horizontal",
+        "border_width_pt": 0.35,
+        "header_background": "#172F43",
+        "header_foreground": "#FFFFFF",
+        "title_style": {
+          "font_size_pt": 13.5,
+          "foreground": "#172F43",
+          "bold": true,
+          "space_after_pt": 7.62
+        },
+        "alternate_background": "#F4F7F9",
+        "header_style": {
+          "vertical_align": "middle",
+          "min_row_height_pt": 24.92
+        },
+        "transpose_header_column": "rating",
+        "border_color": "#D9E3E8",
+        "transpose_row_label_style": {
+          "bold": false
+        }
+      },
+      "error_types": {
+        "row_rule": "body_horizontal",
+        "border_width_pt": 0.35,
+        "column_widths_pct": {
+          "message": 36.8,
+          "count": 28.86,
+          "investigation": 34.34
+        },
+        "header_background": "#172F43",
+        "header_foreground": "#FFFFFF",
+        "alternate_background": "#F4F7F9",
+        "header_style": {
+          "vertical_align": "middle",
+          "min_row_height_pt": 24.65
+        },
+        "title_style": {
+          "font_size_pt": 13.5,
+          "bold": true,
+          "foreground": "#172F43"
+        },
+        "suppress_title": true,
+        "border_color": "#D9E3E8"
+      },
+      "error_comparison": {
+        "row_rule": "body_horizontal",
+        "border_width_pt": 0.35,
+        "column_widths_pct": {
+          "test": 23.39,
+          "normal": 28.784,
+          "error": 26.087,
+          "change": 21.739
+        },
+        "header_background": "#172F43",
+        "header_foreground": "#FFFFFF",
+        "title_style": {
+          "font_size_pt": 13.5,
+          "foreground": "#172F43",
+          "bold": true,
+          "space_after_pt": 7.9
+        },
+        "alternate_background": "#F4F7F9",
+        "header_style": {
+          "vertical_align": "middle",
+          "min_row_height_pt": 24.92
+        },
+        "border_color": "#D9E3E8",
+        "header_alignments": {
+          "normal": "right",
+          "error": "right",
+          "change": "right"
+        }
+      }
+    },
+    "charts": {
+      "chart_error_rate": {
+        "height_pt": 128.0,
+        "palette": [
+          "#007E83"
+        ],
+        "render_mode": "magnitude_track",
+        "value_suffix": "%",
+        "title_style": {
+          "font_size_pt": 13.5,
+          "foreground": "#172F43",
+          "bold": true,
+          "space_after_pt": 5.62
+        },
+        "axis_contract": {
+          "x": {
+            "bounds": [
+              0,
+              100
+            ]
+          }
+        },
+        "value_fixed_decimals": 2,
+        "label_style": {
+          "font_size_pt": 9.8,
+          "foreground": "#516575"
+        },
+        "value_style": {
+          "font_size_pt": 10,
+          "bold": true,
+          "foreground": "#172F43",
+          "text_align": "right"
+        },
+        "plot_margins_pt": {
+          "left": 95,
+          "right": 66,
+          "top": 10.35,
+          "bottom": 4.65
+        },
+        "row_min_height_pt": 25,
+        "bar_height_pt": 13,
+        "track_color": "#F4F7F9",
+        "track_radius_pt": 3
+      },
+      "chart_cpu_throughput": {
+        "height_pt": 127,
+        "palette": [
+          "#007E83"
+        ],
+        "render_mode": "magnitude_track",
+        "axis_contract": {
+          "x": {
+            "bounds": [
+              0,
+              null
+            ],
+            "integral": true
+          }
+        },
+        "title_style": {
+          "font_size_pt": 13.5,
+          "bold": true,
+          "foreground": "#172F43",
+          "space_after_pt": 4.79
+        },
+        "value_fixed_decimals": 0,
+        "label_style": {
+          "font_size_pt": 9.8,
+          "foreground": "#516575"
+        },
+        "value_style": {
+          "font_size_pt": 10,
+          "bold": true,
+          "foreground": "#172F43",
+          "text_align": "right"
+        },
+        "plot_margins_pt": {
+          "left": 95,
+          "right": 66,
+          "top": 11.18,
+          "bottom": 2.82
+        },
+        "row_min_height_pt": 25,
+        "bar_height_pt": 13,
+        "track_color": "#F4F7F9",
+        "track_radius_pt": 3
+      }
+    },
+    "show_section_rule": false,
+    "header_style": {
+      "font_size_pt": 9.0,
+      "foreground": "#007e83",
+      "border_color": "#D9E3E8",
+      "border_width_pt": 1,
+      "space_after_pt": 21,
+      "line_height": 1.8889,
+      "bold": true
+    },
+    "footer_style": {
+      "border_style": "solid",
+      "border_color": "#D9E3E8",
+      "border_width_pt": 1.0,
+      "text_align": "left",
+      "font_size_pt": 8.2,
+      "foreground": "#516575"
+    },
+    "page_number_format": "padded_page_total",
+    "title_block_id": "source_p01_t0004",
+    "header_text": "SERVER PERFORMANCE ANALYTICS",
+    "header_align": "left",
+    "block_layouts": {
+      "source_files": {
+        "min_height_pt": 15.89
+      },
+      "analysis_date": {
+        "min_height_pt": 15.89
+      },
+      "runs": {
+        "min_height_pt": 26.56
+      },
+      "hosts": {
+        "min_height_pt": 26.56
+      },
+      "error_rate": {
+        "min_height_pt": 26.56
+      },
+      "period_assessment": {
+        "min_height_pt": 12
+      },
+      "cpu_correlation": {
+        "min_height_pt": 26.36
+      },
+      "disk_follow_up": {
+        "min_height_pt": 14
+      },
+      "disk_error_note": {
+        "min_height_pt": 26.36
+      },
+      "follow_up": {
+        "min_height_pt": 38
+      },
+      "memory_concentration_text": {
+        "min_height_pt": 18
+      }
+    },
+    "footer_block_ids": [
+      "source_files",
+      "analysis_separator",
+      "analysis_date"
+    ],
+    "header_right_text": "EDA / 탐색적 데이터 분석",
+    "header_right_style": {
+      "font_size_pt": 9.0,
+      "foreground": "#516575",
+      "line_height": 1.8889
+    },
+    "footer_align": "left",
+    "conditional_groups": [
+      {
+        "sample_field": "memory_runs",
+        "matches_field": "memory_matches",
+        "block_ids": [
+          "memory_concentration_title",
+          "memory_concentration_text"
+        ],
+        "unavailable_block_ids": [
+          "memory_sample_warning"
+        ]
+      }
+    ]
+  },
+  "definition_sha256": "2c36281b124aada668d786f14f8b1130b1d7f2b2e862404eeadb7d711b31e6de"
+}
