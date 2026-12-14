@@ -5,8 +5,6 @@ import json
 import sys
 from datetime import UTC, datetime
 from io import BytesIO
-from os import environ
-from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -331,7 +329,6 @@ def test_승인된_기존_양식을_새_버전으로_등록하고_보고서와_P
         )
     table_id, expected_header, expected_section = CASES[key]
     monkeypatch.setattr(runtime.adapters, "generate", _case_writer(table_id))
-    evidence = []
     for index, marker in enumerate(("가상 일차 원자료", "가상 변경 원자료")):
         raw, upload = _source(key, marker, index == 1)
         report, run, revision = _generate_report(
@@ -393,33 +390,6 @@ def test_승인된_기존_양식을_새_버전으로_등록하고_보고서와_P
         if amounts:
             assert all(str(value) in pdf_text for row in amounts for value in row)
             assert "가상 메모" in pdf_text
-        evidence.append(
-            {
-                "input_sha256": hashlib.sha256(raw).hexdigest(),
-                "pdf_sha256": digest,
-                "pages": len(parsed.pages),
-                "extracted_pdf_text": pdf_text,
-                "expense_amounts_krw": amounts,
-            }
-        )
-        if target := environ.get("HAEJWO_POC_NATIVE_EVIDENCE"):
-            path = Path(target)
-            path.mkdir(parents=True, exist_ok=True)
-            (path / f"{key}-{index + 1}.pdf").write_bytes(pdf)
-    if target := environ.get("HAEJWO_POC_NATIVE_EVIDENCE"):
-        (Path(target) / f"{key}.json").write_text(
-            json.dumps(
-                {
-                    "template_key": key,
-                    "original_version": old["version"],
-                    "flow_version": new["version"],
-                    "original_docx_sha256": docx_digest,
-                    "cases": evidence,
-                },
-                ensure_ascii=False,
-                indent=2,
-            )
-        )
 
 
 def test_작성구역_위조를_보낸_모델_응답은_저장하지_않는다():
@@ -587,24 +557,3 @@ def test_흐름_버전을_등록한_뒤에도_구형_승인_PDF와_승인_해시
     native_pdf, native_digest = _export(request, runtime, report, run, new["id"])
     assert authored in PdfReader(BytesIO(native_pdf)).pages[0].extract_text()
     assert hashlib.sha256(native_pdf).hexdigest() == native_digest
-    if target := environ.get("HAEJWO_POC_NATIVE_EVIDENCE"):
-        path = Path(target)
-        path.mkdir(parents=True, exist_ok=True)
-        (path / "weekly_report-legacy-approved.pdf").write_bytes(original.content)
-        (path / "weekly_report-default-adapter.pdf").write_bytes(native_pdf)
-        (path / "weekly_report-legacy-approved.json").write_text(
-            json.dumps(
-                {
-                    "template_key": key,
-                    "original_version": legacy["version"],
-                    "flow_version": registered["version"],
-                    "approval_snapshot_sha256": before["snapshot_sha256"],
-                    "approved_pdf_sha256": frozen["frozen_sha256"],
-                    "same_bytes_after_registration": True,
-                    "same_legacy_revision_after_registration": True,
-                    "unassigned_viewer_status": 404,
-                    "native_default_adapter_pdf_sha256": native_digest,
-                },
-                indent=2,
-            )
-        )

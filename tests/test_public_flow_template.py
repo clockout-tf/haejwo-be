@@ -5,9 +5,7 @@ import json
 import sys
 from copy import deepcopy
 from io import BytesIO
-from os import environ
 from pathlib import Path
-from zipfile import ZipFile
 
 import pdfplumber
 import pytest
@@ -51,22 +49,48 @@ def _records() -> list[dict]:
     ]
 
 
-@pytest.mark.parametrize(
-    "use_bundle",
-    [
-        False,
-        pytest.param(
-            True,
-            marks=pytest.mark.skipif(
-                "HAEJWO_POC_D04_HANDOFF" not in environ,
-                reason="handoff dataset is opt-in",
-            ),
-            id="handoff",
-        ),
-    ],
-)
+def _fixture_layout_registry(monkeypatch, tmp_path, key, source):
+    """Pair the shipped layout with a synthetic source in a test-only registry."""
+    from app.modules.report import public_print_layout, server_print_layout
+
+    registry = tmp_path / "layouts"
+    registry.mkdir()
+    source_hash = hashlib.sha256(source).hexdigest()
+    for folder in (Path("."), Path("restored")):
+        filename = folder / f"{key}.json"
+        profile = json.loads(
+            (public_print_layout._LAYOUT_DIRECTORY / filename).read_text()
+        )
+        assert (
+            profile["source_sha256"]
+            == public_print_layout.PUBLIC_LAYOUT_SOURCE_HASHES[key]
+        )
+        profile["source_sha256"] = source_hash
+        target = registry / filename
+        target.parent.mkdir(exist_ok=True)
+        target.write_text(json.dumps(profile))
+    entry = server_print_layout._PUBLIC_LAYOUT_REGISTRY.get(key)
+    if entry:
+        server = registry / "server"
+        server.mkdir()
+        filename = entry["file_name"]
+        policy = json.loads(
+            (server_print_layout._LAYOUT_DIRECTORY / filename).read_text()
+        )
+        assert policy["source_sha256"] == entry["source_sha256"]
+        policy["source_sha256"] = source_hash
+        (server / filename).write_text(json.dumps(policy))
+        monkeypatch.setattr(server_print_layout, "_LAYOUT_DIRECTORY", server)
+        monkeypatch.setitem(entry, "source_sha256", source_hash)
+    monkeypatch.setattr(public_print_layout, "_LAYOUT_DIRECTORY", registry)
+    monkeypatch.setitem(
+        public_print_layout.PUBLIC_LAYOUT_SOURCE_HASHES, key, source_hash
+    )
+
+
+@pytest.mark.parametrize("with_layout", [False, True])
 def test_검증된_공용_투자_양식을_CLI로_등록하고_Worker가_원자료를_계산한다(
-    company_case, tmp_path, monkeypatch, capsys, use_bundle
+    company_case, tmp_path, monkeypatch, capsys, with_layout
 ):
     request, users, runtime = company_case
     source = FIXTURES / "blank-weekly.pdf"
@@ -87,14 +111,6 @@ def test_검증된_공용_투자_양식을_CLI로_등록하고_Worker가_원자�
     definition = FIXTURES / "D04-02-definition.json"
     records = json.dumps(_records(), ensure_ascii=False).encode()
     expected_ids = ["DOC_0001", "DOC_0002"]
-    if use_bundle:
-        handoff = Path(environ["HAEJWO_POC_D04_HANDOFF"])
-        definition = handoff / "templates/definitions/D04-02.json"
-        source = handoff / "templates/reference/D04-02/original.pdf"
-        policy = handoff / "templates/catalog_policy.json"
-        with ZipFile(handoff / "reference/datasets.zip") as archive:
-            records = archive.read("D04/investment_documents_dataset.json")
-        expected_ids = ["DOC_0165", "DOC_0001", "DOC_0280"]
     (tmp_path / "selected.json").write_bytes(records)
     (tmp_path / "empty.json").write_text("[]")
     cases = tmp_path / "cases.json"
@@ -154,7 +170,7 @@ def test_검증된_공용_투자_양식을_CLI로_등록하고_Worker가_원자�
     )
     main()
     template_id = json.loads(capsys.readouterr().out)["id"]
-    if use_bundle:
+    if with_layout:
         prior_report, _, prior_revision = _generate_report(
             request,
             runtime,
@@ -168,14 +184,22 @@ def test_검증된_공용_투자_양식을_CLI로_등록하고_Worker가_원자�
         assert "print_layout" not in prior_revision["document"]
         # Preserve the original definition for the approved version. Only the
         # new version binds the current print layout to its matching definition.
-        current = FIXTURES / "D04-02-definition.json"
+        current_source = FIXTURES / "completed-weekly.pdf"
+        catalog = json.loads(policy.read_text())
+        catalog["templates"][0]["pdf_sha256"] = hashlib.sha256(
+            current_source.read_bytes()
+        ).hexdigest()
+        policy.write_text(json.dumps(catalog))
+        _fixture_layout_registry(
+            monkeypatch, tmp_path, "D04-02", current_source.read_bytes()
+        )
+        registration = list(sys.argv)
+        registration[registration.index("--flow-pdf") + 1] = str(current_source)
         monkeypatch.setattr(
             sys,
             "argv",
             [
-                sys.argv[0],
-                str(current),
-                *sys.argv[2:],
+                *registration,
                 "--flow-version",
                 "2",
                 "--reference-layout",
@@ -193,8 +217,9 @@ def test_검증된_공용_투자_양식을_CLI로_등록하고_Worker가_원자�
         original_pdf, _ = _export(
             request, runtime, original_report, original_run, original_revision["id"]
         )
-        assert "수록 기간의 신규 문서는 3건, 전주 비교 문서는 1건입니다." in _pdf_text(
-            original_pdf
+        assert (
+            f"수록 기간의 신규 문서는 {len(expected_ids)}건, 전주 비교 문서는 1건입니다."
+            in _pdf_text(original_pdf)
         )
         assert (
             len(original_revision["body"]["data"]["authored"]["weekly_summary"]) < 100
@@ -222,7 +247,7 @@ def test_검증된_공용_투자_양식을_CLI로_등록하고_Worker가_원자�
     assert facts["previous_document_count"]["value"] == 1
     assert facts["documents"]["order"] == expected_ids
     assert "sections" not in body
-    edited = _edit_summary(request, report_id, revision, long=use_bundle)
+    edited = _edit_summary(request, report_id, revision, long=with_layout)
     assert edited["body"]["data"]["facts"] == facts
     assert edited["body"]["data"]["provenance"] == body["data"]["provenance"]
     pdf, expected_sha = _export(request, runtime, report_id, run_id, edited["id"])
@@ -231,7 +256,7 @@ def test_검증된_공용_투자_양식을_CLI로_등록하고_Worker가_원자�
     assert "다음 회의에서 원문의 해석을 확인합니다." in text
     assert "작성자가 기록한 해석" in text
     documents = facts["documents"]["rows"]
-    if use_bundle:
+    if with_layout:
         assert all(identity not in text for identity in expected_ids)
         normalized_text = "".join(text.split())
         assert all(
@@ -247,24 +272,7 @@ def test_검증된_공용_투자_양식을_CLI로_등록하고_Worker가_원자�
         # The fixture's unprofiled version keeps the existing generic renderer.
         assert all(identity in text for identity in expected_ids)
     assert hashlib.sha256(pdf).hexdigest() == expected_sha
-    if use_bundle and "HAEJWO_POC_D04_EVIDENCE" in environ:
-        evidence = Path(environ["HAEJWO_POC_D04_EVIDENCE"])
-        evidence.mkdir(parents=True, exist_ok=True)
-        (evidence / "generated-and-edited.pdf").write_bytes(pdf)
-        (evidence / "generated-default.pdf").write_bytes(original_pdf)
-        (evidence / "prior-version.pdf").write_bytes(prior_pdf)
-        (evidence / "facts.json").write_text(
-            json.dumps(
-                {
-                    "facts": facts,
-                    "source_sha256": hashlib.sha256(records).hexdigest(),
-                    "pdf_sha256": expected_sha,
-                },
-                ensure_ascii=False,
-                indent=2,
-            )
-        )
-    if use_bundle:
+    if with_layout:
         _assert_original_layout(original_pdf)
         assert text.count("연속 검토 000") == 1
         assert text.count("연속 검토 104") == 1
@@ -272,9 +280,7 @@ def test_검증된_공용_투자_양식을_CLI로_등록하고_Worker가_원자�
         assert text.count("추가 검토행 039") == 1
         assert "작성자가기록한해석12건재검토" in "".join(text.split())
         assert len(PdfReader(BytesIO(pdf)).pages) > 1
-        recipient_pdf = _agenda_projection(runtime, edited["id"])
-        if "HAEJWO_POC_D04_EVIDENCE" in environ:
-            (evidence / "recipient-agenda-only.pdf").write_bytes(recipient_pdf)
+        _agenda_projection(runtime, edited["id"])
     changed = [row for row in json.loads(records) if row["doc_id"] != expected_ids[0]]
     _, _, changed_revision = _generate_report(
         request, runtime, template_id, json.dumps(changed, ensure_ascii=False).encode()
@@ -605,7 +611,7 @@ def _agenda_projection(runtime, revision_id):
     assert "다음 회의에서 원문의 해석을 확인합니다." in text
     assert (
         "WEEK IN REVIEW" not in text
-        and "DOC_0165" not in text
+        and "DOC_0001" not in text
         and "연속 검토" not in text
     )
     return data
@@ -673,18 +679,22 @@ def _export(request, runtime, report_id, run_id, revision_id):
     return result.content, ref["sha256"]
 
 
-@pytest.mark.skipif(
-    "HAEJWO_POC_D04_HANDOFF" not in environ,
-    reason="D04 source PDF and policy are opt-in",
-)
 def test_D04_03_company_context_binds_original_masthead_in_worker_pdf(
-    company_case, tmp_path
+    company_case, tmp_path, monkeypatch
 ):
     request, _, runtime = company_case
-    handoff = Path(environ["HAEJWO_POC_D04_HANDOFF"])
     definition = json.loads((FIXTURES / "D04-03-definition.json").read_text())
-    original = (handoff / "templates/reference/D04-03/original.pdf").read_bytes()
-    catalog = json.loads((handoff / "templates/catalog_policy.json").read_text())
+    original = (FIXTURES / "blank-weekly.pdf").read_bytes()
+    _fixture_layout_registry(monkeypatch, tmp_path, "D04-03", original)
+    catalog = {
+        "templates": [
+            {
+                "template_key": "D04-03",
+                "catalog_visibility": "template_only",
+                "pdf_sha256": hashlib.sha256(original).hexdigest(),
+            }
+        ]
+    }
 
     records = [
         {
