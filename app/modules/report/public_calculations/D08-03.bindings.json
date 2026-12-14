@@ -872,7 +872,7 @@
       "source": {
         "kind": "compound",
         "parts": [
-          "규칙 기반 탐지 PoC | 평가 태그: ",
+          "규칙 기반 탐지 탐색 평가 | 평가 Git 태그: ",
           {
             "kind": "path",
             "keys": [

@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from app.core.exceptions import AppError, require
-from app.core.template_payload import PUBLIC_FLOW_VERIFICATION
+from app.core.template_payload import FLOW_VERIFICATION_METADATA
 from app.modules.report.public_print_layout import PUBLIC_LAYOUT_SOURCE_HASHES
 
 _LAYOUT_DIRECTORY = Path(__file__).with_name("server_print_layouts")
@@ -44,7 +44,7 @@ def load_profile(definition: dict) -> PrintLayoutProfile | None:
     if registry_entry is None:
         return None
 
-    verification = definition.get(PUBLIC_FLOW_VERIFICATION)
+    verification = definition.get(FLOW_VERIFICATION_METADATA)
     if (
         not isinstance(verification, dict)
         or verification.get("source_sha256") != registry_entry["source_sha256"]

@@ -7,7 +7,7 @@ from app.core.contracts import digest
 from app.core.exceptions import AppError, require
 from app.core.template_payload import (
     FLOW_PRINT_LAYOUT,
-    PUBLIC_FLOW_VERIFICATION,
+    FLOW_VERIFICATION_METADATA,
     public_template_schema,
 )
 from app.modules.report.flow_print_layout import (
@@ -37,7 +37,7 @@ def load_profile(definition: dict) -> dict | None:
     if source_sha256 is None:
         return None
 
-    verification = definition.get(PUBLIC_FLOW_VERIFICATION)
+    verification = definition.get(FLOW_VERIFICATION_METADATA)
     if (
         not isinstance(verification, dict)
         or verification.get("source_sha256") != source_sha256

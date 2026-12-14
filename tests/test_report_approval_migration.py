@@ -14,6 +14,7 @@ from alembic.config import Config as AlembicConfig
 from reportlab.pdfgen import canvas
 
 from app.core.contracts import digest
+from app.core.template_payload import FLOW_VERIFICATION_METADATA, public_template_schema
 from app.platform.database import store
 from app.platform.database.store import UnitOfWork, create_engine
 from app.platform.storage.files import LocalStorage, read_ref
@@ -165,6 +166,48 @@ def test_0019_기존_보고서와_승인_PDF는_전체_DB_이관에서_원문과
                 u = UnitOfWork(connection)
                 original = _legacy_approval(u, ids, pdf)
                 assert read_ref(u, storage, original["file_refs"]) == pdf
+        command.upgrade(config, "0039_poc_owner_not_null")
+        with engine.begin() as connection:
+            templates = sa.Table(
+                "report_templates", sa.MetaData(), autoload_with=connection
+            )
+            template = (
+                connection.execute(
+                    sa.select(templates).where(templates.c.id == ids["template"])
+                )
+                .mappings()
+                .one()
+            )
+            legacy_metadata = {
+                "definition_sha256": "a" * 64,
+                "source_sha256": "b" * 64,
+                "cases": [{"id": "fixture", "source_sha256": "b" * 64}],
+            }
+            legacy_schema = dict(template["schema"])
+            legacy_schema["_flow_poc_verification"] = legacy_metadata
+            old_private_keys = {
+                "x-docx-mapping",
+                "x-report-body-schema",
+                "x-report-approval-schema",
+                "x-user-authored-sections",
+                "_flow_poc_verification",
+                "_flow_print_layout",
+            }
+            old_public_schema = {
+                key: value
+                for key, value in legacy_schema.items()
+                if key not in old_private_keys
+            }
+            before_template = {
+                key: str(value) if isinstance(value, UUID) else value
+                for key, value in template.items()
+            }
+            before_template["schema"] = legacy_schema
+            connection.execute(
+                sa.update(templates)
+                .where(templates.c.id == ids["template"])
+                .values({"schema": legacy_schema})
+            )
         command.upgrade(config, "head")
         with engine.begin() as connection:
             u = UnitOfWork(connection)
@@ -177,6 +220,20 @@ def test_0019_기존_보고서와_승인_PDF는_전체_DB_이관에서_원문과
             assert approval["ownership_user_id"] == ids["author"]
             ref = u.get("file_refs", original["file_refs"]["id"])
             assert read_ref(u, storage, ref) == pdf
+            migrated_template = u.get("report_templates", ids["template"])
+            migrated_schema = migrated_template["schema"]
+            assert migrated_schema[FLOW_VERIFICATION_METADATA] == legacy_metadata
+            assert "_flow_poc_verification" not in migrated_schema
+            assert digest(public_template_schema(migrated_schema)) == digest(
+                old_public_schema
+            )
+            assert {
+                key: value
+                for key, value in migrated_template.items()
+                if key != "schema"
+            } == {
+                key: value for key, value in before_template.items() if key != "schema"
+            }
         assert (
             sha256(storage.read("legacy-approved.pdf")).hexdigest()
             == original["file_blobs"]["sha256"]
