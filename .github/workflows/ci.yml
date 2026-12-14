@@ -80,7 +80,7 @@ jobs:
 
   regression:
     name: 격리 환경 전체 회귀 테스트
-    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.base_ref == 'main')
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'push' || (github.event_name == 'pull_request' && github.base_ref == 'main')
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -93,39 +93,33 @@ jobs:
         run: python3 scripts/run_isolated_tests.py
 
   publish:
-    name: CPU API 이미지 ECR 발행
-    needs: verify
+    name: CPU API 이미지 GHCR 발행
+    needs: [verify, regression]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
       contents: read
-      id-token: write
+      packages: write
     steps:
       - name: 소스 가져오기
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           persist-credentials: false
 
-      - name: AWS 임시 자격 증명 받기
-        uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
-        with:
-          role-to-assume: arn:aws:iam::792068516191:role/haejwo-dev-github-actions-be-ecr
-          aws-region: ap-northeast-2
-          allowed-account-ids: '792068516191'
-
-      - name: ECR 로그인
-        id: ecr
-        uses: aws-actions/amazon-ecr-login@aded0d722166a37980e030aa969dda0bfe6b6947 # v2.1.7
+      - name: GHCR 로그인
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
 
       - name: CPU API 이미지 빌드·발행
+        id: publish
         env:
-          REGISTRY: ${{ steps.ecr.outputs.registry }}
           COMMIT_SHA: ${{ github.sha }}
           RUN_ID: ${{ github.run_id }}
           RUN_ATTEMPT: ${{ github.run_attempt }}
         run: |
-          IMAGE="$REGISTRY/haejwo/be"
+          IMAGE="ghcr.io/${GITHUB_REPOSITORY,,}"
           TAG="api-${COMMIT_SHA:0:12}-${RUN_ID}-${RUN_ATTEMPT}"
 
           docker build --platform linux/amd64 \
@@ -133,6 +127,7 @@ jobs:
             --build-arg INSTALL_MODELS=0 \
             --build-arg INSTALL_OBSERVABILITY=0 \
             --label "org.opencontainers.image.revision=$COMMIT_SHA" \
+            --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
             --tag "$IMAGE:$TAG" .
 
           docker run --rm --platform linux/amd64 --network none \
@@ -140,3 +135,38 @@ jobs:
 
           docker push "$IMAGE:$TAG"
           echo "발행 이미지: $IMAGE:$TAG"
+          DIGEST="$(docker inspect --format '{{index .RepoDigests 0}}' "$IMAGE:$TAG" | cut -d@ -f2)"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "digest=$DIGEST" >> "$GITHUB_OUTPUT"
+
+      # haejwo-infra의 이미지 태그·digest만 갱신한다. 배포는 Argo CD 수동 Sync(#216).
+      - name: 인프라 매니페스트 이미지 갱신
+        env:
+          DEPLOY_KEY: ${{ secrets.HAEJWO_INFRA_DEPLOY_KEY }}
+          TAG: ${{ steps.publish.outputs.tag }}
+          DIGEST: ${{ steps.publish.outputs.digest }}
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^api-[0-9a-f]{12}-[0-9]+-[0-9]+$ ]] || { echo "태그 형식 오류"; exit 1; }
+          [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "digest 형식 오류"; exit 1; }
+
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$DEPLOY_KEY" > ~/.ssh/infra && chmod 600 ~/.ssh/infra
+          # GitHub 공개 SSH 호스트 키(https://api.github.com/meta 의 ssh_keys)
+          echo "github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl" >> ~/.ssh/known_hosts
+          export GIT_SSH_COMMAND="ssh -i $HOME/.ssh/infra -o IdentitiesOnly=yes"
+
+          git clone --depth 1 git@github.com:clockout-tf/haejwo-infra.git infra
+          cd infra
+          for f in apps/haejwo-api/kustomization.yaml apps/haejwo-workers/kustomization.yaml; do
+            sed -i -E "s|^(    newTag: ).*|\1${TAG}|; s|^(    digest: ).*|\1${DIGEST}|" "$f"
+          done
+          if git diff --quiet; then echo "변경 없음"; exit 0; fi
+          git -c user.name="haejwo-be-ci" -c user.email="haejwo-be-ci@users.noreply.github.com" \
+            commit -am "chore(deploy): BE 이미지 ${TAG}" \
+            -m "BE ${GITHUB_SHA} / run ${GITHUB_RUN_ID} / ${DIGEST}"
+          for i in 1 2 3; do
+            git push origin HEAD:main && exit 0
+            git pull --rebase --depth 1 origin main
+          done
+          echo "infra 푸시 실패"; exit 1
