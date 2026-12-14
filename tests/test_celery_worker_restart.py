@@ -599,6 +599,8 @@ def test_lease_갱신은_행_잠금_대기_후_만료된_기한을_거부한다(
     with runtime.engine.connect() as connection:
         job = UnitOfWork(connection).get("jobs", claimed["id"])
     assert job["lease_until"] == expected_lease_until
+    assert job["lease_owner"] == claimed["lease_owner"]
+    assert job["lease_epoch"] == claimed["lease_epoch"]
 
 
 def test_lease_갱신은_중복_실행권과_오래된_epoch를_거부하고_유효한_heartbeat를_허용한다(
