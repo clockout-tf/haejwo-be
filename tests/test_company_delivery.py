@@ -440,7 +440,7 @@ def test_회사_발송자_연결해제와_퇴사는_미실행만_차단하고_�
             assert retained["snapshot_sha256"] == approval["snapshot_sha256"]
 
 
-def test_접수후_행잠금으로_기한이_만료되면_접수증거를_대조해_같은_작업을_복구한다(
+def test_최초대조후_늦게저장된_회사발송접수증거가_같은_epoch에서_재대조를예약한다(
     company_case, monkeypatch
 ):
     request, users, runtime = company_case
@@ -466,11 +466,14 @@ def test_접수후_행잠금으로_기한이_만료되면_접수증거를_대조
 
     provider_refs = []
     provider_accepted = Event()
-    allow_send_return = Event()
     receipt_write_started = Event()
+    allow_receipt_write = Event()
     receipt_write_completed = Event()
     send = runtime.adapters.send
+    from app.modules.workflow.jobs import recover_expired_jobs
     from app.workers import engine as worker_engine
+    from app.workers.engine import update_failure_target
+    from app.workers.reconciliation import reconcile_due
 
     record_receipt = worker_engine.record_external_receipt
 
@@ -478,38 +481,70 @@ def test_접수후_행잠금으로_기한이_만료되면_접수증거를_대조
         provider_ref = send(*args)
         provider_refs.append(provider_ref)
         provider_accepted.set()
-        assert allow_send_return.wait(timeout=10)
         return provider_ref
 
-    def record_receipt_while_locked(*args):
+    def record_receipt_after_first_check(*args):
         receipt_write_started.set()
+        assert allow_receipt_write.wait(timeout=30)
         record_receipt(*args)
         receipt_write_completed.set()
 
     monkeypatch.setattr(runtime.adapters, "send", send_then_wait)
     monkeypatch.setattr(
-        worker_engine, "record_external_receipt", record_receipt_while_locked
+        worker_engine, "record_external_receipt", record_receipt_after_first_check
     )
     with ThreadPoolExecutor(max_workers=1) as workers:
         execution = workers.submit(execute, runtime, job["id"])
         assert provider_accepted.wait(timeout=10)
+        assert receipt_write_started.wait(timeout=10)
+        assert len(provider_refs) == 1
+        monkeypatch.setattr(
+            runtime,
+            "config",
+            runtime.config.model_copy(update={"use_test_adapters": False}),
+        )
+        receipt_path = runtime.adapters.root / f"{job['target_id']}.eml"
+        assert receipt_path.is_file()
+        receipt_path.unlink()
         with runtime.engine.begin() as connection:
             store = UnitOfWork(connection)
-            current_job = store.get("jobs", job["id"], lock=True)
+            current_job = store.get("jobs", job["id"])
             attempt = store.one(
                 "job_attempts",
                 job_id=job["id"],
                 lease_epoch=current_job["lease_epoch"],
-                lock=True,
             )
             store.change(
                 "job_attempts",
                 {"id": attempt["id"]},
                 started_at=store.timestamp - timedelta(seconds=91),
             )
-            allow_send_return.set()
-            assert receipt_write_started.wait(timeout=5)
-            assert not receipt_write_completed.wait(timeout=0.2)
+            expired = recover_expired_jobs(store)
+            assert any(row[0]["id"] == job["id"] for row in expired)
+            for failure in expired:
+                update_failure_target(store, *failure)
+            store.change("jobs", {"id": job["id"]}, next_reconcile_at=store.timestamp)
+
+        reconcile_due(runtime)
+        with runtime.engine.begin() as connection:
+            store = UnitOfWork(connection)
+            current_job = store.get("jobs", job["id"])
+            assert current_job["status"] == "unknown"
+            assert current_job["next_reconcile_at"] is None
+            epoch = current_job["lease_epoch"]
+
+        with runtime.engine.begin() as connection:
+            store = UnitOfWork(connection)
+            attempt = store.one("job_attempts", job_id=job["id"], lease_epoch=epoch)
+            store.change("jobs", {"id": job["id"]}, lease_epoch=epoch + 1)
+            record_receipt(store, attempt["id"], "stale-epoch-provider-id")
+            assert store.get("jobs", job["id"])["next_reconcile_at"] is None
+            store.change("jobs", {"id": job["id"]}, lease_epoch=epoch)
+            store.change(
+                "job_attempts", {"id": attempt["id"]}, provider_result_ref=None
+            )
+
+        allow_receipt_write.set()
 
         assert not execution.result(timeout=10)
         assert receipt_write_completed.is_set()
@@ -524,13 +559,11 @@ def test_접수후_행잠금으로_기한이_만료되면_접수증거를_대조
         assert attempt["outcome"] == "unknown"
         assert attempt["provider_result_ref"] == provider_refs[0]
         assert delivery["status"] == "unknown"
-        store.change("jobs", {"id": job["id"]}, next_reconcile_at=store.timestamp)
+        assert current_job["lease_epoch"] == epoch
+        assert current_job["next_reconcile_at"] <= store.timestamp
 
     assert not execute(runtime, job["id"])
     assert len(provider_refs) == 1
-
-    from app.workers.reconciliation import reconcile_due
-
     reconcile_due(runtime)
 
     with runtime.engine.begin() as connection:
