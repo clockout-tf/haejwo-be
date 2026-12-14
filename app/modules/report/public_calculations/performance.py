@@ -320,9 +320,7 @@ def gpu_benchmark_report(template_id, tables, scope):
                     f"{value if value is not None else '미측정'} RPS"
                 )
             if scenario == "GPU Throttle":
-                value = _formatted_group_quantile(
-                    group, "gpu_util", 0.5, decimals=1
-                )
+                value = _formatted_group_quantile(group, "gpu_util", 0.5, decimals=1)
                 return f"GPU P50 {value if value is not None else '미측정'}%"
             return f"{row['count']}건 / 지연 P95 {row['latency_p95']}초"
 
