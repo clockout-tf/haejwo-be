@@ -1151,11 +1151,34 @@ def new_revision(
     creator = run.get("assignee_user_id") or rep["owner_id"]
     owner = {"owner_id": rep["owner_id"]}
     if rep.get("owner_company_id"):
+        contributor_ids = []
+        source_revision_ids = dict.fromkeys(
+            revision_id
+            for revision_id in (rep.get("latest_revision_id"), restored)
+            if revision_id
+        )
+        for revision_id in source_revision_ids:
+            source = u.one(
+                "report_revisions",
+                id=revision_id,
+                report_id=rep["id"],
+                owner_company_id=rep["owner_company_id"],
+                live=False,
+            )
+            require(source is not None, "INVALID_STATE")
+            for contributor_id in source.get("contributor_ids") or []:
+                if contributor_id not in contributor_ids:
+                    contributor_ids.append(contributor_id)
+            source_author = source.get("created_by")
+            if source_author and source_author not in contributor_ids:
+                contributor_ids.append(source_author)
+        if creator and creator not in contributor_ids:
+            contributor_ids.append(creator)
         owner = {
             "owner_kind": "company",
             "owner_company_id": rep["owner_company_id"],
             "work_context": run["work_context"],
-            "contributor_ids": [creator],
+            "contributor_ids": contributor_ids,
         }
     v = u.add(
         "report_revisions",
