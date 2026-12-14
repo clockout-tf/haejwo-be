@@ -103,6 +103,8 @@ def _valid_company_assignment(u: UnitOfWork, job: dict, *, lock: bool) -> bool:
 
 def renew_lease(u: UnitOfWork, j: dict) -> bool:
     row = u.one("jobs", id=j["id"], lock=True)
+    # 행 잠금 대기 시간은 기존 lease·attempt 기한 확인에 포함해야 한다.
+    u.timestamp = u.clock()
     if (
         not row
         or row["status"] != "running"
