@@ -301,8 +301,6 @@ def claim_job(
         block_job_run(u, j["run_id"], "company_permission_changed")
         u.bump(owner_id)
         return None
-    if j["owner_company_id"] and ai_adapter_selected:
-        return None
     if j["kind"] in {"generate_report", "check_report"} and any(
         x["id"] != job_id
         and x["kind"] in {"generate_report", "check_report"}
