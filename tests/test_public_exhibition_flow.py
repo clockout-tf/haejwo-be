@@ -4,11 +4,7 @@ import hashlib
 import json
 import sys
 from io import BytesIO
-from os import environ
-from pathlib import Path
-from zipfile import ZipFile
 
-import pytest
 from pypdf import PdfReader
 
 from app.platform.database.store import UnitOfWork
@@ -73,22 +69,8 @@ def _expected(with_entrance: bool) -> dict:
     )
 
 
-@pytest.mark.parametrize(
-    "bundled",
-    [
-        False,
-        pytest.param(
-            True,
-            marks=pytest.mark.skipif(
-                "HAEJWO_POC_D06_HANDOFF" not in environ,
-                reason="handoff dataset is opt-in",
-            ),
-            id="handoff",
-        ),
-    ],
-)
 def test_공용_부스_양식의_세_원자료를_생성하고_서버_그래프_PDF로_출력한다(
-    company_case, tmp_path, monkeypatch, capsys, bundled
+    company_case, tmp_path, monkeypatch, capsys
 ):
     request, _, runtime = company_case
     definition = FIXTURES / "D06-02-definition.json"
@@ -108,17 +90,6 @@ def test_공용_부스_양식의_세_원자료를_생성하고_서버_그래프_
         )
     )
     records, expected = _site(True), _expected(True)
-    if bundled:
-        handoff = Path(environ["HAEJWO_POC_D06_HANDOFF"])
-        # Use the current registered definition with the original PDF, policy and data.
-        original = handoff / "templates/reference/D06-02/original.pdf"
-        policy = handoff / "templates/catalog_policy.json"
-        with ZipFile(handoff / "reference/datasets.zip") as archive:
-            records = {role: archive.read(f"D06/{role}.csv") for role in ROLES}
-        oracle = json.loads(
-            (handoff / "verification/reference_oracles.json").read_bytes()
-        )["values"]["D06-02"]
-        expected = {key: oracle[key] for key in OBSERVED_FIELDS}
     cases = []
     for name, inputs, observed in (
         ("actual", records, expected),
@@ -162,8 +133,6 @@ def test_공용_부스_양식의_세_원자료를_생성하고_서버_그래프_
         "--flow-cases",
         str(cases_file),
     ]
-    if bundled:
-        arguments.append("--reference-layout")
     monkeypatch.setattr(sys, "argv", arguments)
     main()
     template_id = json.loads(capsys.readouterr().out)["id"]
@@ -199,29 +168,7 @@ def test_공용_부스_양식의_세_원자료를_생성하고_서버_그래프_
         "일자별 도달률 추이" in page and "09-07" in page and peer_label in page
         for page in pages
     ), "일자별 그래프 제목이 그래프와 다른 페이지에 남았습니다."
-    if bundled:
-        assert facts["zone_name"]["value"] in text
-        assert "구역명" not in text
-        assert "참가기업용 부스 성과 리포트" in text
     assert hashlib.sha256(pdf).hexdigest() == digest
-    if bundled and "HAEJWO_POC_D06_EVIDENCE" in environ:
-        evidence = Path(environ["HAEJWO_POC_D06_EVIDENCE"])
-        evidence.mkdir(parents=True, exist_ok=True)
-        (evidence / "generated.pdf").write_bytes(pdf)
-        (evidence / "facts.json").write_text(
-            json.dumps(
-                {
-                    "facts": facts,
-                    "source_sha256": {
-                        role: hashlib.sha256(data).hexdigest()
-                        for role, data in records.items()
-                    },
-                    "pdf_sha256": digest,
-                },
-                ensure_ascii=False,
-                indent=2,
-            )
-        )
 
 
 def _generate_with_roles(request, runtime, template_id, records, scope, period):

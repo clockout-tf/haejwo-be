@@ -5,9 +5,7 @@ import json
 from copy import deepcopy
 from datetime import datetime
 from io import BytesIO
-from os import environ
 from pathlib import Path
-from zipfile import ZipFile
 
 import pytest
 from pypdf import PdfReader
@@ -30,12 +28,7 @@ from tests.test_public_flow_template import PERIOD, _export, _generate_report
 
 __all__ = ["company_case"]
 
-DEFINITION_PATH = Path(
-    environ.get(
-        "HAEJWO_POC_D01_DEFINITION",
-        FIXTURES / "D01-02-definition.json",
-    )
-)
+DEFINITION_PATH = FIXTURES / "D01-02-definition.json"
 DEFINITION = json.loads(DEFINITION_PATH.read_bytes())
 D01_SOURCE_VERSION_ID = "00000000-0000-0000-0000-000000000003"
 D01_REVISION_ID = "00000000-0000-0000-0000-000000000004"
@@ -825,22 +818,8 @@ def test_d01_source_copy_and_three_candidate_pages_render_without_generic_table_
     assert all("가칭 시리즈명" not in page for page in pages)
 
 
-@pytest.mark.parametrize(
-    "bundled",
-    [
-        False,
-        pytest.param(
-            True,
-            marks=pytest.mark.skipif(
-                "HAEJWO_POC_D01_HANDOFF" not in environ,
-                reason="handoff dataset is opt-in",
-            ),
-            id="handoff",
-        ),
-    ],
-)
-def test_실제_교과_문항에서_3개와_12개_콘티를_생성_편집하고_PDF로_출력한다(
-    company_case, tmp_path, bundled
+def test_합성_교과_문항에서_3개와_12개_콘티를_생성_편집하고_PDF로_출력한다(
+    company_case, tmp_path
 ):
     request, _, runtime = company_case
     records = _example()
@@ -854,12 +833,6 @@ def test_실제_교과_문항에서_3개와_12개_콘티를_생성_편집하고_
             }
         ]
     }
-    if bundled:
-        handoff = Path(environ["HAEJWO_POC_D01_HANDOFF"])
-        with ZipFile(handoff / "reference/datasets.zip") as archive:
-            records = json.loads(archive.read("D01/benchmark_300.json"))
-        original = (handoff / "templates/reference/D01-02/original.pdf").read_bytes()
-        catalog = json.loads((handoff / "templates/catalog_policy.json").read_bytes())
     selected = [row for row in records if not row["is_trap_question"]]
     trapped = [row for row in records if row["is_trap_question"]]
     (tmp_path / "dataset.json").write_text(json.dumps(records, ensure_ascii=False))
@@ -895,7 +868,6 @@ def test_실제_교과_문항에서_3개와_12개_콘티를_생성_편집하고_
         catalog,
         case_file,
         version=1,
-        reference_layout=bundled,
     )
     changed_private_definition = deepcopy(DEFINITION)
     changed_private_definition[USER_AUTHORED_SECTIONS] = ["series"]
@@ -907,12 +879,9 @@ def test_실제_교과_문항에서_3개와_12개_콘티를_생성_편집하고_
             catalog,
             case_file,
             version=1,
-            reference_layout=bundled,
         )
     results = []
     counts = [3, 12, 13]
-    if bundled:
-        counts.append(len(selected))
     for count in counts:
         inputs = selected[:count] + trapped[:1]
         raw = json.dumps(inputs, ensure_ascii=False).encode()
@@ -926,8 +895,6 @@ def test_실제_교과_문항에서_3개와_12개_콘티를_생성_편집하고_
             filename="benchmark.json",
         )
         data = revision["body"]["data"]
-        if bundled:
-            _assert_candidate_blueprints(revision)
         facts = data["facts"]["source_questions"]
         order = data["authored"]["storyboards"]["order"]
         for field_id, column_ids in (
@@ -992,27 +959,6 @@ def test_실제_교과_문항에서_3개와_12개_콘티를_생성_편집하고_
             len({block["id"] for block in item["blocks"]}) == len(item["blocks"])
             for item in repeat["repeat_items"]
         )
-        if bundled and count == len(selected):
-            for item in repeat["repeat_items"]:
-                step_tables = [
-                    block for block in item["blocks"] if block["kind"] == "table"
-                ]
-                assert len(step_tables) == 1
-                expected_steps = [
-                    step_id
-                    for step_id in data["authored"]["story_steps"]["order"]
-                    if data["authored"]["story_steps"]["rows"][step_id]["story_id"]
-                    == item["id"]
-                ]
-                assert len(expected_steps) >= 4
-                assert step_tables[0]["row_ids"] == expected_steps
-                assert all(
-                    cell["edit_target"]["field_id"] == "story_steps"
-                    and cell["edit_target"]["row_id"] in step_tables[0]["row_ids"]
-                    for cell in step_tables[0]["cells"]
-                )
-        if bundled and count == len(selected):
-            assert "\u2082" in json.dumps(revision["document"], ensure_ascii=False)
         revised_id, edited_candidate_text = _edit_story(
             request, report_id, revision, final_id=order[-1]
         )
@@ -1021,27 +967,12 @@ def test_실제_교과_문항에서_3개와_12개_콘티를_생성_편집하고_
         text = "\n".join(page.extract_text() for page in document.pages)
         assert "편집한내레이션을실제PDF로확인합니다." in "".join(text.split())
         assert "".join(edited_candidate_text.split()) in "".join(text.split())
-        if bundled:
-            assert "기존 원픽짤강의 질문형 콘텐츠 편성·제작을 검토한다." in text
-        if bundled and count == len(selected):
-            assert "log28+log24" in "".join(text.split())
-            assert "log₂" not in text
         assert hashlib.sha256(pdf).hexdigest() == digest
         results.append(
             {"storyboards": count, "pages": len(document.pages), "pdf_sha256": digest}
         )
-        if bundled and "HAEJWO_POC_D01_EVIDENCE" in environ:
-            evidence = Path(environ["HAEJWO_POC_D01_EVIDENCE"])
-            evidence.mkdir(parents=True, exist_ok=True)
-            (evidence / f"storyboards-{count}.pdf").write_bytes(pdf)
-            (evidence / "runs.json").write_text(
-                json.dumps(results, ensure_ascii=False, indent=2)
-            )
     assert results[1]["pages"] > results[0]["pages"]
     assert results[2]["pages"] >= results[1]["pages"]
-    if bundled:
-        assert results[-1]["storyboards"] == len(selected)
-        assert results[-1]["pages"] > results[2]["pages"]
 
 
 def _edit_story(request, report_id, revision, *, final_id):

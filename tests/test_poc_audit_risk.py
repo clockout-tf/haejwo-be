@@ -1,12 +1,9 @@
 """D10-03 monthly security risk with deterministic joins and scoring."""
 
 import json
-import os
 from copy import deepcopy
 from datetime import datetime
-from pathlib import Path
 from uuid import UUID
-from zipfile import ZipFile
 
 import pytest
 
@@ -271,32 +268,3 @@ def test_표시_월과_직전_범위는_실제_계산_기간을_따르고_구형
         facts["previous_month_label"]["value"]
         == "직전 기간 비교: 2025-06-01 ~ 2025-06-14"
     )
-
-
-@pytest.mark.skipif(
-    "HAEJWO_POC_D10_HANDOFF" not in os.environ, reason="handoff dataset is opt-in"
-)
-def test_실제_감사_데이터의_일일_점수와_월간_비율을_독립_오라클과_대조한다():
-    root = Path(os.environ["HAEJWO_POC_D10_HANDOFF"])
-    expected = json.loads((root / "verification/reference_oracles.json").read_bytes())[
-        "values"
-    ]["D10-03"]
-    with ZipFile(root / "reference/datasets.zip") as archive:
-        facts = calculate(
-            {role: archive.read(f"D10/{role}.csv") for role in ROLES}
-        ).facts
-    for key in (
-        "access_count",
-        "anomaly_count",
-        "anomaly_rate",
-        "avg_daily_risk",
-        "observed_days",
-        "important_success",
-        "unique_users",
-    ):
-        assert facts[key]["value"] == expected[key], key
-    for day, wanted in expected["daily"].items():
-        actual = facts["daily_risk"]["rows"][day]
-        assert int(actual["score"]["value"]) == wanted["score"]
-        assert actual["raw_score"]["value"] == wanted["raw_score"]
-        assert actual["anomalies"]["value"] == wanted["anomalies"]

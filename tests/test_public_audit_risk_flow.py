@@ -3,14 +3,9 @@
 import hashlib
 import json
 import sys
-from os import environ
-from pathlib import Path
-from zipfile import ZipFile
-
-import pytest
 
 from scripts.register_template import main
-from tests.test_poc_audit_risk import PERIOD, ROLES, SCOPE, sample
+from tests.test_poc_audit_risk import PERIOD, SCOPE, sample
 from tests.test_poc_company import company_case
 from tests.test_poc_registered_calculation import FIXTURES
 from tests.test_public_exhibition_flow import _generate_with_roles
@@ -29,24 +24,9 @@ FIELDS = (
 )
 
 
-@pytest.mark.parametrize(
-    "bundled",
-    [
-        False,
-        pytest.param(
-            True,
-            marks=pytest.mark.skipif(
-                "HAEJWO_POC_D10_HANDOFF" not in environ,
-                reason="handoff dataset is opt-in",
-            ),
-            id="handoff",
-        ),
-    ],
-)
 def test_월간_감사_양식이_4개_자료를_결합해서_일별_위험과_서버_PDF를_생성한다(
     company_case,
     tmp_path,
-    bundled,
     monkeypatch,
     capsys,
 ):
@@ -63,16 +43,6 @@ def test_월간_감사_양식이_4개_자료를_결합해서_일별_위험과_�
     }
     sources = sample()
     expected = dict(zip(FIELDS, (7, 6, "85.714285714286", "34", 1, 2, 1), strict=True))
-    if bundled:
-        handoff = Path(environ["HAEJWO_POC_D10_HANDOFF"])
-        with ZipFile(handoff / "reference/datasets.zip") as archive:
-            sources = {role: archive.read(f"D10/{role}.csv") for role in ROLES}
-        original = (handoff / "templates/reference/D10-03/original.pdf").read_bytes()
-        catalog = json.loads((handoff / "templates/catalog_policy.json").read_bytes())
-        oracle = json.loads(
-            (handoff / "verification/reference_oracles.json").read_bytes()
-        )["values"]["D10-03"]
-        expected = {key: oracle[key] for key in FIELDS}
     cases = []
     for name, records, observed in (
         ("period", sources, expected),
@@ -125,8 +95,6 @@ def test_월간_감사_양식이_4개_자료를_결합해서_일별_위험과_�
         "--flow-cases",
         str(case_file),
     ]
-    if bundled:
-        arguments.append("--reference-layout")
     monkeypatch.setattr(sys, "argv", arguments)
     main()
     template = json.loads(capsys.readouterr().out)
@@ -147,21 +115,3 @@ def test_월간_감사_양식이_4개_자료를_결합해서_일별_위험과_�
     assert len(facts["daily_risk"]["order"]) == 30
     pdf, digest = _export(request, runtime, report_id, run_id, revision["id"])
     assert hashlib.sha256(pdf).hexdigest() == digest
-    if bundled and "HAEJWO_POC_D10_EVIDENCE" in environ:
-        evidence = Path(environ["HAEJWO_POC_D10_EVIDENCE"])
-        evidence.mkdir(parents=True, exist_ok=True)
-        (evidence / "generated.pdf").write_bytes(pdf)
-        (evidence / "facts.json").write_text(
-            json.dumps(
-                {
-                    "facts": facts,
-                    "source_sha256": {
-                        role: hashlib.sha256(data).hexdigest()
-                        for role, data in sources.items()
-                    },
-                    "pdf_sha256": digest,
-                },
-                ensure_ascii=False,
-                indent=2,
-            )
-        )

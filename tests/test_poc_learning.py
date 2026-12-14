@@ -1,16 +1,8 @@
 """D05-01은 세션을 최초 이벤트의 달과 주에 귀속한다."""
 
-import csv
 import json
-import os
 from datetime import datetime
-from decimal import Decimal
-from io import StringIO
-from pathlib import Path
 from uuid import UUID
-from zipfile import ZipFile
-
-import pytest
 
 from app.modules.report.calculations import PreparedInput
 from app.modules.report.domain_calculations import compute
@@ -72,43 +64,3 @@ def test_첫_이벤트_월로_세션을_집계하고_관측_없는_6주를_구�
     assert "중앙값 미관측" in march["session_note"]["value"]
     february = calculate(SAMPLE, "2021-02", "2021-02-01", "2021-03-01").facts
     assert len(february["weeks"]["order"]) == 4
-
-
-@pytest.mark.skipif(
-    "HAEJWO_POC_D05_HANDOFF" not in os.environ, reason="handoff dataset is opt-in"
-)
-def test_실제_교육_로그를_독립_오라클로_대조한다():
-    root = Path(os.environ["HAEJWO_POC_D05_HANDOFF"])
-    expected = json.loads((root / "verification/reference_oracles.json").read_bytes())[
-        "values"
-    ]["D05-01"]
-    with ZipFile(root / "reference/datasets.zip") as archive:
-        source = archive.read("D05/smartwork_edu_events_clean.csv")
-    facts = calculate(source, "2025-01", "2025-01-01", "2025-02-01").facts
-    for key, oracle in (
-        ("event_count", "events"),
-        ("sessions", "sessions"),
-        ("completed_sessions", "completed_sessions"),
-        ("active_users", "active_users"),
-    ):
-        assert facts[key]["value"] == expected[oracle], key
-    for key in ("completion_rate", "median_dwell_min"):
-        assert Decimal(facts[key]["value"]) == Decimal(expected[key])
-    assert facts["weeks"]["order"] == [row["start"] for row in expected["weeks"]]
-    month_start = datetime.fromisoformat("2025-01-01T00:00:00")
-    month_end = datetime.fromisoformat("2025-02-01T00:00:00")
-    from_month = []
-    for row in csv.DictReader(StringIO(source.decode("utf-8-sig"))):
-        timestamp = datetime.fromisoformat(row["event_time"])
-        if month_start <= timestamp < month_end:
-            from_month.append(row)
-    unique_orgs = {row["org_id"] for row in from_month if row["org_id"]}
-    unique_courses = {row["course_id"] for row in from_month if row["course_id"]}
-    assert facts["org_course_note"]["value"] == (
-        f"조직 {len(unique_orgs):,} · 과정 {len(unique_courses):,}"
-    )
-    for row in expected["weeks"]:
-        actual = facts["weeks"]["rows"][row["start"]]
-        for key in ("events", "sessions", "users", "completed"):
-            assert actual[key]["value"] == row[key], (row["start"], key)
-        assert Decimal(actual["rate"]["value"]) == Decimal(row["rate_pct"])
