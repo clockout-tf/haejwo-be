@@ -6,6 +6,7 @@ RETENTION = RetentionOwner(
     "report",
     frozenset(
         {
+            "personal_finalizations",
             "edit_sessions",
             "report_checks",
             "report_outputs",

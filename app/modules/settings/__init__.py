@@ -39,6 +39,7 @@ from app.modules.settings.service import (
 )
 from app.modules.settings.template_assets import (
     disable_personal_templates_for_file_ref,
+    new_template_allowed,
     template_asset_snapshot,
     template_assets_for_file_ref,
     template_by_id,
@@ -53,6 +54,7 @@ from app.modules.settings.template_definition import (
 from app.modules.settings.templates import read_template_asset
 
 __all__ = [
+    "new_template_allowed",
     "RETENTION",
     "REPORT_APPROVAL_SCHEMA",
     "REPORT_BODY_SCHEMA",

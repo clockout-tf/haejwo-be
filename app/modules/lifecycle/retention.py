@@ -12,6 +12,7 @@ RETENTION = RetentionOwner(
             "deletion_items",
             "deletion_tasks",
             "team_purge_tasks",
+            "company_purge_tasks",
         }
     ),
 )

@@ -16,7 +16,13 @@ from app.modules.auth import (
 from app.modules.document import version_by_id
 from app.modules.report import revision_by_id
 from app.modules.review import approval_by_id, approval_files_for_audience
-from app.modules.workflow import access, job_attempts_for_jobs, target_jobs
+from app.modules.workflow import (
+    access,
+    invalidate_job,
+    job_attempts_for_jobs,
+    job_by_id,
+    target_jobs,
+)
 from app.platform.database.store import UnitOfWork, utc
 from app.platform.storage.files import (
     ObjectStorage,
@@ -44,6 +50,8 @@ def register_approved_delivery(
     recipient: Row,
     audience_key: str,
     integration_id: str | None,
+    *,
+    sender_id: str | None = None,
 ) -> None:
     from app.modules.workflow import register_job
 
@@ -53,6 +61,8 @@ def register_approved_delivery(
         audience_key=audience_key,
         message_key=audience_key,
         sender_integration_id=integration_id,
+        sender_user_id=sender_id,
+        ownership_company_id=revision.get("owner_company_id"),
         status="pending",
     )
     u.add(
@@ -70,19 +80,31 @@ def register_approved_delivery(
         u,
         "send_message",
         message["id"],
-        revision["owner_id"],
+        sender_id or revision["owner_id"],
         workflow_id=revision["workflow_id"],
+        run_id=revision["run_id"] if sender_id else None,
+        input_ref={"test_delivery_only": True}
+        if sender_id
+        or (revision.get("body") or {}).get("body_format") == "template_data_v2"
+        else None,
     )
 
 
 def register_approved_storage(
-    u: UnitOfWork, approval_id: str, revision: Row, source_id: str
+    u: UnitOfWork,
+    approval_id: str,
+    revision: Row,
+    source_id: str,
+    *,
+    sender_id: str | None = None,
 ) -> None:
     from app.modules.settings import owned_source
     from app.modules.workflow import register_job
 
-    source = owned_source(u, revision["owner_id"], source_id)
-    require(source["purpose"] == "output" and source["status"] == "active")
+    actor = sender_id or revision["owner_id"]
+    source = owned_source(u, actor, source_id)
+    require(source["purpose"] == "output")
+    require(source["kind"] == "pc" if sender_id else source["status"] == "active")
     task = u.add(
         "storage_tasks",
         approval_id=approval_id,
@@ -94,8 +116,10 @@ def register_approved_storage(
         u,
         "store_backup",
         task["id"],
-        revision["owner_id"],
+        actor,
         workflow_id=revision["workflow_id"],
+        run_id=revision["run_id"] if sender_id else None,
+        input_ref={"test_pc_delivery_only": True} if sender_id else None,
     )
 
 
@@ -280,13 +304,62 @@ def frozen_file_refs(
     return files
 
 
+def block_company_deliveries(
+    u: UnitOfWork,
+    actor: str,
+    *,
+    company_id: str | None = None,
+    integration_id: str | None = None,
+) -> None:
+    require(company_id or integration_id)
+    scope = {"sender_user_id": actor}
+    if company_id:
+        scope["ownership_company_id"] = company_id
+    if integration_id:
+        scope["sender_integration_id"] = integration_id
+    for message in u.rows("delivery_messages", lock=True, **scope):
+        if not message["ownership_company_id"] or message["status"] not in {
+            "pending",
+            "retry_wait",
+            "sending",
+            "unknown",
+        }:
+            continue
+        for job in target_jobs(u, message["id"], kind="send_message", lock=True):
+            invalidate_job(u, job)
+            status = job_by_id(u, job["id"])["status"]
+            if status == "cancelled":
+                record_send_failure(
+                    u,
+                    message["id"],
+                    "blocked",
+                    "OAUTH_SCOPE_REQUIRED" if integration_id else "ACCESS_DENIED",
+                )
+            elif status == "unknown":
+                record_send_failure(u, message["id"], "unknown", "RESULT_UNKNOWN")
+
+
 def send_snapshot(u: UnitOfWork, job: Row) -> Row:
     message = u.get("delivery_messages", job["target_id"])
     require(message["status"] in {"pending", "retry_wait", "sending"})
     approval = approval_by_id(u, message["approval_id"])
     revision = revision_by_id(u, approval["revision_id"])
     owner = revision["owner_id"]
-    require(owner == job["owner_id"], "ACCESS_DENIED", 403)
+    if company_id := message["ownership_company_id"]:
+        owner = message["sender_user_id"]
+        require(
+            owner is not None
+            and owner == job["actor_user_id"]
+            and company_id == revision["owner_company_id"] == job["owner_company_id"]
+            and approval["snapshot"].get("sender")
+            == {"user_id": owner, "integration_id": message["sender_integration_id"]},
+            "APPROVAL_OUTPUT_MISMATCH",
+        )
+        require(
+            message["sender_integration_id"] is not None, "OAUTH_SCOPE_REQUIRED", 403
+        )
+    else:
+        require(owner == job["owner_id"], "ACCESS_DENIED", 403)
     sender = user_by_id(u, owner)
     require(sender["status"] == "active", "ACCESS_DENIED", 403)
     it = integration(u, owner, "gmail_send")
@@ -299,6 +372,11 @@ def send_snapshot(u: UnitOfWork, job: Row) -> Row:
     recipients = u.rows("delivery_recipients", message_id=message["id"])
     require(recipients and all(r["email"] for r in recipients), "INVALID_STATE")
     files = frozen_file_refs(u, approval["id"], message["audience_key"])
+    if company_id:
+        require(
+            all(ref["owner_company_id"] == company_id for _, ref, _ in files),
+            "APPROVAL_OUTPUT_MISMATCH",
+        )
     # A deleted approval_file row is not permission to omit an attachment.
     from app.modules.report import audience
 

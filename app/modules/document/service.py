@@ -10,10 +10,12 @@ from app.core.contracts import dto, page
 from app.core.exceptions import AppError, require
 from app.modules.auth import SCOPES
 from app.modules.auth import active_google_integration as auth_active_google_integration
+from app.modules.document.input_formats import input_format
 from app.modules.settings import device_for_user, owned_source, source_for_user
 from app.modules.workflow import (
     block_collection,
     close_input_selection,
+    company_pc_enabled,
     finalize_selection,
     pc_commands_for_owner,
     register_job,
@@ -79,7 +81,9 @@ def release_upload(
     return {}
 
 
-def add_recording_input(u: UnitOfWork, run_id: str, recording_id: str) -> None:
+def add_recording_input(
+    u: UnitOfWork, run_id: str, recording_id: str, *, company_id: str | None = None
+) -> None:
     u.add(
         "input_items",
         run_id=run_id,
@@ -87,6 +91,8 @@ def add_recording_input(u: UnitOfWork, run_id: str, recording_id: str) -> None:
         source_kind="recording",
         recording_id=recording_id,
         status="acquiring",
+        ownership_kind="company" if company_id else None,
+        ownership_company_id=company_id,
     )
     reopen_selection(u, run_id)
 
@@ -258,8 +264,17 @@ def select_input(
         existing = u.one("input_items", run_id=r["id"], recording_id=rec["id"])
         if existing:
             return input_dto(existing)
+    ownership = {}
+    if company_id := r["owner_company_id"]:
+        require(kind == "direct", "INVALID_CONTENT", 422)
+        ownership = {"ownership_kind": "company", "ownership_company_id": company_id}
     item = u.add(
-        "input_items", run_id=r["id"], input_key=app.command_key, status="selected", **b
+        "input_items",
+        run_id=r["id"],
+        input_key=app.command_key,
+        status="selected",
+        **b,
+        **ownership,
     )
     reopen_selection(u, r["id"])
     if kind == "drive":
@@ -285,6 +300,7 @@ def attach_input(
         and upload["input_id"] == item["id"]
         and upload["run_id"] == run["id"]
         and upload["purpose"] == "input"
+        and upload["owner_company_id"] == run["owner_company_id"]
     )
     u.change(
         "input_items", {"id": item["id"]}, upload_id=upload["id"], status="acquiring"
@@ -314,7 +330,29 @@ def list_inputs(
 ) -> dict:
     run = authorized_run or run_access(u, p["run_id"], a)
     require(run["id"] == p["run_id"], "RESOURCE_NOT_FOUND", 404)
-    return page([input_dto(i) for i in u.rows("input_items", run_id=p["run_id"])], q)
+    items = u.rows("input_items", run_id=p["run_id"])
+    if run["owner_company_id"]:
+        visible = []
+        for item in items:
+            if item["document_version_id"] is None:
+                visible.append(item)
+                continue
+            version = u.one(
+                "document_versions",
+                id=item["document_version_id"],
+                owner_company_id=run["owner_company_id"],
+            )
+            if not version or not version["file_ref_id"]:
+                continue
+            try:
+                file_access(u, a, version["file_ref_id"])
+            except AppError as error:
+                if error.info["code"] == "RESOURCE_NOT_FOUND":
+                    continue
+                raise
+            visible.append(item)
+        items = visible
+    return page([input_dto(item) for item in items], q)
 
 
 def collection_pending(u: UnitOfWork, run: dict, ignore_job: str | None = None) -> bool:
@@ -489,6 +527,23 @@ def persist_document(
     )
     require(bool(extracted.text.strip()), "EXTRACTION_FAILED", 422)
     owner = run["owner_id"]
+    company_id = run.get("owner_company_id")
+    ownership = {"owner_id": owner}
+    if company_id:
+        require(
+            item["source_kind"] == "direct"
+            and upload is not None
+            and upload["owner_company_id"] == item["ownership_company_id"] == company_id
+            and upload["actor_user_id"] == run["assignee_user_id"],
+            "RESOURCE_NOT_FOUND",
+            404,
+        )
+        ownership = {
+            "owner_kind": "company",
+            "owner_company_id": company_id,
+            "created_by": run["assignee_user_id"],
+            "expires_at": run["expires_at"],
+        }
     doc = None
     if item["source_id"] and item["external_id"]:
         doc = u.one(
@@ -501,7 +556,8 @@ def persist_document(
     if not doc:
         doc = u.add(
             "documents",
-            owner_id=owner,
+            **ownership,
+            work_context=run["work_context"] if company_id else None,
             source_id=item["source_id"],
             external_id=item["external_id"],
             title=name,
@@ -523,7 +579,7 @@ def persist_document(
     ref = create_ref(
         u,
         app.storage,
-        owner,
+        owner or run["assignee_user_id"],
         "source",
         vid,
         name,
@@ -531,11 +587,13 @@ def persist_document(
         data,
         reservation=upload,
         prepared=prepared_object,
+        company_id=company_id,
+        expires_at=run["expires_at"] if company_id else None,
     )
     v = u.add(
         "document_versions",
         id=vid,
-        owner_id=owner,
+        **ownership,
         document_id=doc["id"],
         version_no=max(
             [
@@ -695,7 +753,10 @@ def list_documents(
     reviewer_assignments: list[dict] = (),
     grants_by_role: dict[str, list[dict]] | None = None,
     report_revisions: list[dict] = (),
+    include_company_copy: bool = False,
 ) -> dict:
+    from app.modules.document.company_documents import copy_to_company_allowed
+
     versions = visible_document_versions(
         u, a, reviewer_assignments=reviewer_assignments, grants_by_role=grants_by_role
     )
@@ -742,6 +803,9 @@ def list_documents(
                 d,
                 **document_tracking_fields(u, d, shared=shared),
                 change_impacts=change_impacts(u, d, a, versions, report_revisions),
+                copy_to_company_allowed=copy_to_company_allowed(u, d, a)
+                if include_company_copy
+                else None,
             )
         )
     # Stable ID cursor; ranking must not change as indexing catches up.
@@ -1105,7 +1169,7 @@ def download(
     verified: dict[str, tuple[tuple[str, str, str, str, str, int], bytes]]
     | None = None,
 ) -> Response:
-    ref = file_access(u, a, p["file_ref_id"])
+    ref = file_access(u, a, p["file_ref_id"], allow_pc_output=company_pc_enabled(app))
     from urllib.parse import quote
 
     require(verified is not None, "RESOURCE_NOT_FOUND", 404)
@@ -1189,7 +1253,7 @@ def freeze_input_version(u: UnitOfWork, item: dict) -> dict:
     from app.modules.document.extraction import catalog
 
     version = u.get("document_versions", item["document_version_id"])
-    return {
+    snapshot = {
         "input_id": item["id"],
         "kind": "document",
         "version_id": version["id"],
@@ -1197,3 +1261,11 @@ def freeze_input_version(u: UnitOfWork, item: dict) -> dict:
         "locator": "본문",
         "catalog_digest": digest(catalog(version)),
     }
+    if item["role_id"]:
+        ref = owned_file_ref(u, version["file_ref_id"], version["owner_id"])
+        snapshot.update(
+            role_id=item["role_id"],
+            source_format=input_format(ref["filename"], ref["media_type"]),
+            source_snapshot=ref_snapshot(u, ref),
+        )
+    return snapshot

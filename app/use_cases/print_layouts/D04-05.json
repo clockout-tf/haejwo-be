@@ -1,0 +1,268 @@
+{
+  "source_sha256": "89eca962ac10bbb584bc6408fb32a74375af6df322deb10a16b03b56d2fb9feb",
+  "print_layout": {
+    "version": 1,
+    "page": {
+      "width_pt": 595.304,
+      "height_pt": 841.89,
+      "margin_left_pt": 51.1,
+      "margin_right_pt": 51.1,
+      "margin_top_pt": 53.71,
+      "margin_bottom_pt": 35
+    },
+    "theme": {
+      "accent": "#164C49",
+      "default_font_size_pt": 9,
+      "body_line_height": 1.2,
+      "title_size_pt": 27.0
+    },
+    "rows": [
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "source_p01_t0004"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "source_p01_t0005"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "risk_summary"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "analysis_span"
+            ]
+          }
+        ]
+      },
+      {
+        "gap_pt": 20.0,
+        "regions": [
+          {
+            "width_pct": 25.76,
+            "padding_pt": 8.85,
+            "min_height_pt": 547.55,
+            "background": "#EEF5F2",
+            "block_ids": [
+              "source_p01_t0006",
+              "watchlist",
+              "source_p01_t0007",
+              "source_p01_t0008",
+              "source_p01_t0009",
+              "source_p01_t0010",
+              "source_p01_t0011",
+              "rule_definition",
+              "rule_explanation",
+              "source_p01_t0012",
+              "source_documents",
+              "scope_narrative"
+            ]
+          },
+          {
+            "width_pct": 74.24,
+            "block_ids": [
+              "risk_notes"
+            ]
+          }
+        ],
+        "rule_before": {
+          "color": "#007E78",
+          "width_pt": 1.25
+        }
+      }
+    ],
+    "block_styles": {
+      "analysis_span": {
+        "space_after_pt": 0,
+        "foreground": "#647675",
+        "font_size_pt": 9.0
+      },
+      "risk_summary": {
+        "space_after_pt": 0,
+        "foreground": "#202C2E",
+        "font_size_pt": 15.0,
+        "bold": true
+      },
+      "scope_narrative": {
+        "space_after_pt": 0,
+        "foreground": "#647675",
+        "font_size_pt": 8,
+        "line_height": 1.71,
+        "background": "#EEF5F2"
+      },
+      "rule_explanation": {
+        "space_after_pt": 0,
+        "foreground": "#202C2E",
+        "font_size_pt": 9.0,
+        "line_height": 1.96,
+        "background": "#EEF5F2"
+      },
+      "rule_definition": {
+        "space_after_pt": 0,
+        "foreground": "#202C2E",
+        "font_size_pt": 9.0,
+        "line_height": 1.96,
+        "background": "#EEF5F2"
+      },
+      "watchlist": {
+        "space_after_pt": 0,
+        "foreground": "#007E78",
+        "font_size_pt": 26.0,
+        "line_height": 1.35,
+        "bold": true,
+        "background": "#EEF5F2"
+      },
+      "risk_notes": {
+        "space_after_pt": 0,
+        "foreground": "#B75C2F",
+        "font_size_pt": 9.0,
+        "bold": true
+      },
+      "source_documents": {
+        "space_after_pt": 0,
+        "foreground": "#647675",
+        "font_size_pt": 8,
+        "background": "#EEF5F2"
+      },
+      "source_p01_t0011": {
+        "space_after_pt": 0,
+        "foreground": "#164C49",
+        "font_size_pt": 9.0,
+        "bold": true,
+        "background": "#EEF5F2"
+      },
+      "source_p01_t0004": {
+        "space_after_pt": 0,
+        "foreground": "#007E78",
+        "font_size_pt": 9.0,
+        "bold": true
+      },
+      "source_p01_t0005": {
+        "space_after_pt": 0,
+        "foreground": "#007E78",
+        "font_size_pt": 27.0,
+        "line_height": 1.35,
+        "bold": true
+      },
+      "source_p01_t0006": {
+        "space_after_pt": 0,
+        "foreground": "#164C49",
+        "font_size_pt": 9.0,
+        "bold": true,
+        "background": "#EEF5F2"
+      },
+      "source_p01_t0007": {
+        "space_after_pt": 0,
+        "foreground": "#647675",
+        "font_size_pt": 8,
+        "background": "#EEF5F2"
+      },
+      "source_p01_t0008": {
+        "space_after_pt": 0,
+        "foreground": "#164C49",
+        "font_size_pt": 9.0,
+        "bold": true,
+        "background": "#EEF5F2"
+      },
+      "source_p01_t0009": {
+        "space_after_pt": 0,
+        "foreground": "#164C49",
+        "font_size_pt": 9.0,
+        "bold": true,
+        "background": "#EEF5F2"
+      },
+      "source_p01_t0010": {
+        "space_after_pt": 0,
+        "foreground": "#164C49",
+        "font_size_pt": 9.0,
+        "bold": true,
+        "background": "#EEF5F2"
+      },
+      "source_p01_t0012": {
+        "space_after_pt": 0,
+        "foreground": "#164C49",
+        "font_size_pt": 9.0,
+        "bold": true,
+        "background": "#EEF5F2"
+      }
+    },
+    "tables": {},
+    "charts": {},
+    "show_section_rule": false,
+    "header_style": {
+      "border_style": "solid",
+      "border_color": "#C9D8D5",
+      "border_width_pt": 0.6000000238418579,
+      "font_size_pt": 11.0,
+      "foreground": "#164c49"
+    },
+    "footer_style": {
+      "border_style": "solid",
+      "border_color": "#C9D8D5",
+      "border_width_pt": 0.5
+    },
+    "title_block_id": "source_p01_t0005",
+    "header_text": "INVESTLENS",
+    "header_align": "left",
+    "block_layouts": {
+      "analysis_span": {
+        "min_height_pt": 38.0
+      },
+      "risk_summary": {
+        "min_height_pt": 35.66
+      },
+      "scope_narrative": {
+        "min_height_pt": 175.55
+      },
+      "rule_explanation": {
+        "min_height_pt": 60.8
+      }
+    },
+    "repeat_styles": {
+      "source_documents": {
+        "gap_pt": 8,
+        "padding_pt": 0,
+        "min_height_pt": 0
+      },
+      "risk_notes": {
+        "min_height_pt": 105,
+        "padding_pt": 0,
+        "gap_pt": 14,
+        "separator_color": "#C9D7D6",
+        "separator_width_pt": 0.5
+      },
+      "watchlist": {
+        "gap_pt": 4,
+        "padding_pt": 0,
+        "min_height_pt": 0
+      }
+    },
+    "header_right_text": "   RESEARCH  /  DOCUMENT INTELLIGENCE",
+    "header_right_style": {
+      "font_size_pt": 8.0,
+      "foreground": "#647675"
+    }
+  }
+}

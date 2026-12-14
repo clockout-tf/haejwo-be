@@ -1,0 +1,986 @@
+{
+  "template_key": "D06-01",
+  "format": "layout-bindings-v1",
+  "source": {
+    "form_sha256": "e447945b527758583a09a36fe513792b9b854aaa320899fbc5874331828112d5",
+    "pdf_sha256": "39a6472cb8dcc4937f07dc8eb3aec5440e17ac16cd830c9389da975132166459",
+    "reference_pages": 9,
+    "reference_table_count": 4
+  },
+  "fields": {
+    "p01_line007": {
+      "kind": "metric",
+      "section": "overview",
+      "metric": "logs"
+    },
+    "p01_line010": {
+      "kind": "metric",
+      "section": "overview",
+      "metric": "devices"
+    },
+    "p01_line013": {
+      "kind": "metric",
+      "section": "overview",
+      "metric": "zones"
+    },
+    "p01_line008": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "source_count"
+      ]
+    },
+    "p01_line014": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "group_note"
+      ]
+    },
+    "p01_line016": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "all_visits"
+      ]
+    },
+    "p01_line019": {
+      "kind": "metric",
+      "section": "overview",
+      "metric": "visits"
+    },
+    "p01_line022": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "all_valid_sessions"
+      ]
+    },
+    "p01_line023": {
+      "kind": "compound",
+      "parts": [
+        "짝 없음 ",
+        {
+          "kind": "path",
+          "keys": [
+            "layout_facts",
+            "unpaired_visits"
+          ]
+        },
+        "회"
+      ]
+    },
+    "p01_line004": {
+      "kind": "root",
+      "key": "subtitle"
+    },
+    "p01_sources": {
+      "kind": "source_names"
+    },
+    "events_note": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "events_note"
+      ]
+    },
+    "quality_note": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "quality_note"
+      ]
+    },
+    "p02_observed_period": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "observed_period"
+      ]
+    },
+    "p02_sources": {
+      "kind": "source_names"
+    },
+    "p03_line003": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "observed_note"
+      ]
+    },
+    "chart_3_0_points": {
+      "kind": "table",
+      "table": "entrance-daily",
+      "row_id_key": "label",
+      "derived_columns": {},
+      "columns": {
+        "label": {
+          "source": "label",
+          "type": "text",
+          "unit": "none"
+        },
+        "count": {
+          "source": "count",
+          "type": "integer",
+          "unit": "source_unit"
+        }
+      }
+    },
+    "p03_line025": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "daily_note"
+      ]
+    },
+    "p03_line027": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "hourly_note"
+      ]
+    },
+    "chart_3_1_points": {
+      "kind": "table",
+      "table": "hourly",
+      "row_id_key": "label",
+      "derived_columns": {},
+      "columns": {
+        "label": {
+          "source": "label",
+          "type": "text",
+          "unit": "none"
+        },
+        "count": {
+          "source": "count",
+          "type": "integer",
+          "unit": "source_unit"
+        }
+      }
+    },
+    "p03_line050": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "entry_mid_rate"
+      ]
+    },
+    "p03_line053": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "booth_mid_rate"
+      ]
+    },
+    "p03_line056": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "journey_average"
+      ]
+    },
+    "p03_line051": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "entry_mid_note"
+      ]
+    },
+    "p03_line054": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "booth_mid_note"
+      ]
+    },
+    "p03_line057": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "journey_note"
+      ]
+    },
+    "p03_line004": {
+      "kind": "root",
+      "key": "subtitle"
+    },
+    "p03_sources": {
+      "kind": "source_names"
+    },
+    "p04_line002": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "booth_position_title"
+      ]
+    },
+    "p04_line003": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "booth_position_note"
+      ]
+    },
+    "chart_4_0_points": {
+      "kind": "table",
+      "table": "booth-scatter",
+      "row_id_key": "label",
+      "derived_columns": {
+        "dot_size": {
+          "kind": "literal",
+          "value": 1
+        },
+        "category": {
+          "kind": "literal",
+          "value": "BOOTH"
+        }
+      },
+      "columns": {
+        "x": {
+          "source": "x",
+          "type": "decimal",
+          "unit": "source_unit"
+        },
+        "y": {
+          "source": "y",
+          "type": "decimal",
+          "unit": "source_unit"
+        },
+        "dot_size": {
+          "source": "dot_size",
+          "type": "integer",
+          "unit": "count"
+        },
+        "category": {
+          "source": "group",
+          "type": "text",
+          "unit": "none"
+        }
+      }
+    },
+    "position_definition": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "positioning_correlation"
+      ]
+    },
+    "p04-table0": {
+      "kind": "mapped_rows",
+      "rows": [
+        {
+          "id": "row-1",
+          "values": {
+            "col_0": {
+              "kind": "literal",
+              "value": "유입·체류형"
+            },
+            "col_1": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "positions",
+                0,
+                "zones"
+              ]
+            }
+          }
+        },
+        {
+          "id": "row-2",
+          "values": {
+            "col_0": {
+              "kind": "literal",
+              "value": "유입형"
+            },
+            "col_1": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "positions",
+                1,
+                "zones"
+              ]
+            }
+          }
+        },
+        {
+          "id": "row-3",
+          "values": {
+            "col_0": {
+              "kind": "literal",
+              "value": "몰입형"
+            },
+            "col_1": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "positions",
+                2,
+                "zones"
+              ]
+            }
+          }
+        },
+        {
+          "id": "row-4",
+          "values": {
+            "col_0": {
+              "kind": "literal",
+              "value": "개선 검토형"
+            },
+            "col_1": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "positions",
+                3,
+                "zones"
+              ]
+            }
+          }
+        }
+      ],
+      "columns": {
+        "col_0": {
+          "source": "col_0",
+          "type": "text",
+          "unit": "none"
+        },
+        "col_1": {
+          "source": "col_1",
+          "type": "text",
+          "unit": "none"
+        }
+      }
+    },
+    "special_benchmark": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "special_note"
+      ]
+    },
+    "p04_line004": {
+      "kind": "root",
+      "key": "subtitle"
+    },
+    "p04_sources": {
+      "kind": "source_names"
+    },
+    "chart_5_0_points": {
+      "kind": "table",
+      "table": "booth-distribution",
+      "row_id_key": "label",
+      "derived_columns": {},
+      "columns": {
+        "label": {
+          "source": "label",
+          "type": "text",
+          "unit": "none"
+        },
+        "q25": {
+          "source": "q25",
+          "type": "decimal",
+          "unit": "source_unit"
+        },
+        "q75": {
+          "source": "q75",
+          "type": "decimal",
+          "unit": "source_unit"
+        },
+        "median": {
+          "source": "median",
+          "type": "decimal",
+          "unit": "source_unit"
+        }
+      },
+      "extension_columns": {
+        "value_label": {
+          "type": "text",
+          "unit": "none",
+          "source": {
+            "kind": "display",
+            "source": {
+              "kind": "row",
+              "key": "five_plus",
+              "format": "pct_one"
+            }
+          }
+        },
+        "display_label": {
+          "type": "text",
+          "unit": "none",
+          "source": "display_label"
+        }
+      }
+    },
+    "p05_line039": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "distribution_note"
+      ]
+    },
+    "p05-table0": {
+      "kind": "rows",
+      "source": {
+        "kind": "path",
+        "keys": [
+          "layout_facts",
+          "dwell_comparison"
+        ]
+      },
+      "row_id_key": "label",
+      "columns": {
+        "label": {
+          "source": "label",
+          "type": "text",
+          "unit": "none"
+        },
+        "mean_median": {
+          "source": "mean_median",
+          "type": "text",
+          "unit": "none"
+        },
+        "five_plus": {
+          "source": "five_plus",
+          "type": "decimal",
+          "unit": "percent"
+        },
+        "comment": {
+          "source": "comment",
+          "type": "text",
+          "unit": "none"
+        }
+      }
+    },
+    "p05_line004": {
+      "kind": "root",
+      "key": "subtitle"
+    },
+    "p05_sources": {
+      "kind": "source_names"
+    },
+    "p06_line006": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "representative_title"
+      ]
+    },
+    "representative_days": {
+      "kind": "derived",
+      "source": [
+        {
+          "kind": "path",
+          "keys": [
+            "layout_facts",
+            "days"
+          ]
+        },
+        {
+          "kind": "path",
+          "keys": [
+            "layout_facts",
+            "representatives"
+          ]
+        }
+      ],
+      "op": "transpose_reach",
+      "row_id_keys": [
+        "booth",
+        "date"
+      ],
+      "exclude_null_observations": true,
+      "columns": {
+        "booth": {
+          "source": "booth",
+          "type": "text",
+          "unit": "none"
+        },
+        "date": {
+          "source": "date",
+          "type": "text",
+          "unit": "none"
+        },
+        "reach": {
+          "source": "reach",
+          "type": "decimal",
+          "unit": "percent"
+        }
+      },
+      "label_key": "display_label"
+    },
+    "lift_rows": {
+      "kind": "rows",
+      "source": {
+        "kind": "path",
+        "keys": [
+          "layout_facts",
+          "lifts"
+        ]
+      },
+      "row_id_key": "label",
+      "columns": {
+        "label": {
+          "source": "label",
+          "type": "text",
+          "unit": "none"
+        },
+        "joint": {
+          "source": "joint",
+          "type": "integer",
+          "unit": "count"
+        },
+        "lift": {
+          "source": "lift",
+          "type": "decimal",
+          "unit": "ratio"
+        }
+      },
+      "extension_columns": {
+        "display_label": {
+          "source": "display_label",
+          "type": "text",
+          "unit": "none"
+        }
+      }
+    },
+    "p06_line004": {
+      "kind": "root",
+      "key": "subtitle"
+    },
+    "p06_sources": {
+      "kind": "source_names"
+    },
+    "p07_line007": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "popularity_caption"
+      ]
+    },
+    "chart_7_0_points": {
+      "kind": "table",
+      "table": "popularity-scatter",
+      "row_id_key": "label",
+      "derived_columns": {
+        "dot_size": {
+          "kind": "literal",
+          "value": 1
+        }
+      },
+      "columns": {
+        "x": {
+          "source": "x",
+          "type": "decimal",
+          "unit": "source_unit"
+        },
+        "y": {
+          "source": "y",
+          "type": "decimal",
+          "unit": "source_unit"
+        },
+        "dot_size": {
+          "source": "dot_size",
+          "type": "integer",
+          "unit": "count"
+        },
+        "category": {
+          "source": "group",
+          "type": "text",
+          "unit": "none"
+        }
+      }
+    },
+    "p07_line021": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "dwell_caption"
+      ]
+    },
+    "chart_7_1_points": {
+      "kind": "table",
+      "table": "dwell-scatter",
+      "row_id_key": "label",
+      "derived_columns": {
+        "dot_size": {
+          "kind": "literal",
+          "value": 1
+        }
+      },
+      "columns": {
+        "x": {
+          "source": "x",
+          "type": "decimal",
+          "unit": "source_unit"
+        },
+        "y": {
+          "source": "y",
+          "type": "decimal",
+          "unit": "source_unit"
+        },
+        "dot_size": {
+          "source": "dot_size",
+          "type": "integer",
+          "unit": "count"
+        },
+        "category": {
+          "source": "group",
+          "type": "text",
+          "unit": "none"
+        }
+      }
+    },
+    "p07_line004": {
+      "kind": "root",
+      "key": "subtitle"
+    },
+    "p07_sources": {
+      "kind": "source_names"
+    },
+    "p08_line008": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "action_evidence",
+        0
+      ]
+    },
+    "p08_line012": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "action_evidence",
+        1
+      ]
+    },
+    "p08_line016": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "action_evidence",
+        2
+      ]
+    },
+    "p08_line020": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "action_evidence",
+        3
+      ]
+    },
+    "p08_line004": {
+      "kind": "root",
+      "key": "subtitle"
+    },
+    "p08_sources": {
+      "kind": "source_names"
+    },
+    "p09_line003": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "appendix_note"
+      ]
+    },
+    "p09-table0": {
+      "kind": "table",
+      "table": "zone-stats",
+      "row_id_key": "zone_id",
+      "columns": {
+        "short": {
+          "source": "short",
+          "type": "text",
+          "unit": "none"
+        },
+        "label": {
+          "source": "label",
+          "type": "text",
+          "unit": "none"
+        },
+        "devices": {
+          "source": "devices",
+          "type": "integer",
+          "unit": "count"
+        },
+        "count": {
+          "source": "count",
+          "type": "integer",
+          "unit": "count"
+        },
+        "reach": {
+          "source": "reach",
+          "type": "decimal",
+          "unit": "percent"
+        },
+        "dwell": {
+          "source": "dwell",
+          "type": "decimal",
+          "unit": "minute"
+        },
+        "five_plus": {
+          "source": "five_plus",
+          "type": "decimal",
+          "unit": "percent"
+        },
+        "repeat": {
+          "source": "repeat",
+          "type": "decimal",
+          "unit": "percent"
+        }
+      }
+    },
+    "metric_definitions": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "definitions"
+      ]
+    },
+    "p09_line004": {
+      "kind": "root",
+      "key": "subtitle"
+    },
+    "p09_sources": {
+      "kind": "source_names"
+    },
+    "source_position_points": {
+      "kind": "table",
+      "table": "booth-scatter",
+      "row_id_key": "label",
+      "derived_columns": {
+        "dot_size": {
+          "kind": "literal",
+          "value": 1
+        }
+      },
+      "columns": {
+        "x": {
+          "source": "x",
+          "type": "decimal",
+          "unit": "source_unit"
+        },
+        "y": {
+          "source": "y",
+          "type": "decimal",
+          "unit": "source_unit"
+        },
+        "dot_size": {
+          "source": "dot_size",
+          "type": "integer",
+          "unit": "count"
+        },
+        "category": {
+          "source": "label",
+          "type": "text",
+          "unit": "none"
+        }
+      }
+    }
+  },
+  "authored_initialization": {
+    "p01_line025": {
+      "default": "01 유입과 체류를 함께 확인합니다"
+    },
+    "discovery_1": {
+      "default": "",
+      "optional_suggestion": {
+        "kind": "path",
+        "keys": [
+          "layout_facts",
+          "discovery1"
+        ]
+      }
+    },
+    "p01_line028": {
+      "default": "02 시간대별 운영 부하를 확인합니다"
+    },
+    "discovery_2": {
+      "default": "",
+      "optional_suggestion": {
+        "kind": "path",
+        "keys": [
+          "layout_facts",
+          "discovery2"
+        ]
+      }
+    },
+    "p01_line031": {
+      "default": "03 관측값과 실제 성과를 구분합니다"
+    },
+    "discovery_3": {
+      "default": "",
+      "optional_suggestion": {
+        "kind": "path",
+        "keys": [
+          "layout_facts",
+          "discovery3"
+        ]
+      }
+    },
+    "p01_line035": {
+      "default": ""
+    },
+    "peak_interpretation": {
+      "default": "",
+      "optional_suggestion": {
+        "kind": "path",
+        "keys": [
+          "layout_facts",
+          "peak_interpretation"
+        ]
+      }
+    },
+    "p04-table0_col_2_authored": {
+      "default": {
+        "order": [
+          "row-1",
+          "row-2",
+          "row-3",
+          "row-4"
+        ],
+        "rows": {
+          "row-1": {
+            "col_2": ""
+          },
+          "row-2": {
+            "col_2": ""
+          },
+          "row-3": {
+            "col_2": ""
+          },
+          "row-4": {
+            "col_2": ""
+          }
+        }
+      },
+      "per_row_suggestions": {
+        "row-1": {
+          "col_2": {
+            "kind": "path",
+            "keys": [
+              "layout_facts",
+              "positions",
+              0,
+              "action"
+            ]
+          }
+        },
+        "row-2": {
+          "col_2": {
+            "kind": "path",
+            "keys": [
+              "layout_facts",
+              "positions",
+              1,
+              "action"
+            ]
+          }
+        },
+        "row-3": {
+          "col_2": {
+            "kind": "path",
+            "keys": [
+              "layout_facts",
+              "positions",
+              2,
+              "action"
+            ]
+          }
+        },
+        "row-4": {
+          "col_2": {
+            "kind": "path",
+            "keys": [
+              "layout_facts",
+              "positions",
+              3,
+              "action"
+            ]
+          }
+        }
+      }
+    },
+    "dwell_caution": {
+      "default": "긴 체류에는 관심·상담·대기가 섞여 있습니다. 부스 목표에 따라 상담 전환·만족도·대기시간을 함께 확인합니다."
+    },
+    "daily_stability": {
+      "default": "",
+      "optional_suggestion": {
+        "kind": "path",
+        "keys": [
+          "layout_facts",
+          "stability_note"
+        ]
+      }
+    },
+    "lift_note": {
+      "default": "",
+      "optional_suggestion": {
+        "kind": "path",
+        "keys": [
+          "layout_facts",
+          "lift_note"
+        ]
+      }
+    },
+    "p06_line071": {
+      "default": "운영 제안: 공동 안내를 실험하되, 공동 방문만으로 개인 선호나 추천 성능을 보장하지 않습니다."
+    },
+    "metadata_interpretation": {
+      "default": "",
+      "optional_suggestion": {
+        "kind": "path",
+        "keys": [
+          "layout_facts",
+          "metadata_note"
+        ]
+      }
+    },
+    "p08_t0006": {
+      "default": "A. 피크 대응"
+    },
+    "p08_line009": {
+      "default": ""
+    },
+    "p08_line010": {
+      "default": "검증: 시간대별 대기시간·상담 처리율·불만"
+    },
+    "p08_t0007": {
+      "default": "B. 유입형 부스 개선"
+    },
+    "p08_line013": {
+      "default": ""
+    },
+    "p08_line014": {
+      "default": "검증: 체험 시작·5분 체류·상담 전환"
+    },
+    "p08_t0008": {
+      "default": "C. 몰입형 부스 홍보"
+    },
+    "p08_line017": {
+      "default": ""
+    },
+    "p08_line018": {
+      "default": "검증: 일별 도달률·유효 상담 건수"
+    },
+    "p08_t0009": {
+      "default": "D. 체류 부하 점검"
+    },
+    "p08_line021": {
+      "default": ""
+    },
+    "p08_line022": {
+      "default": "검증: 대기시간·만족도·회전율"
+    }
+  },
+  "layout_substitutions": [
+    "데이터 구조와 분석 신뢰도 전체 본문은 삭제하되 원자료 품질·실측 기간·출처 경고를 별도로 보존합니다.",
+    "산점도 점 크기는 모두 같습니다. X/Y의 정밀도와 비교축, 분포 25%·50%·75%는 원자료를 유지합니다.",
+    "부스×관측일 히트맵은 실제 행을 사용하고, Lift 행은 일자·방문 조합의 관측치를 사용합니다."
+  ]
+}

@@ -1,0 +1,331 @@
+{
+  "template_key": "D04-05",
+  "format": "layout-bindings-v1",
+  "source": {
+    "form_sha256": "56d3a804e623644ae0c2c6f77a2824e215c71b10d32fe0e9e437565e772a01c1",
+    "pdf_sha256": "89eca962ac10bbb584bc6408fb32a74375af6df322deb10a16b03b56d2fb9feb",
+    "reference_pages": 1,
+    "reference_table_count": 0
+  },
+  "fields": {
+    "analysis_span": {
+      "kind": "root",
+      "key": "subtitle"
+    },
+    "watchlist": {
+      "kind": "watchlist_scope",
+      "parameter": "watchlist",
+      "row_id_keys": [
+        "company",
+        "theme"
+      ],
+      "columns": {
+        "company": {
+          "source": "company",
+          "type": "text",
+          "unit": "none"
+        },
+        "theme": {
+          "source": "theme",
+          "type": "text",
+          "unit": "none"
+        },
+        "status": {
+          "source": "status",
+          "type": "text",
+          "unit": "none"
+        }
+      }
+    },
+    "risk_items": {
+      "kind": "table",
+      "table": "risk",
+      "row_id_keys": [
+        "company",
+        "theme"
+      ],
+      "filter_by_scope": "watchlist",
+      "columns": {
+        "company": {
+          "source": "company",
+          "type": "text",
+          "unit": "none"
+        },
+        "theme": {
+          "source": "theme",
+          "type": "text",
+          "unit": "none"
+        },
+        "status": {
+          "source": "status",
+          "type": "text",
+          "unit": "none"
+        },
+        "days": {
+          "source": "days",
+          "type": "integer",
+          "unit": "day"
+        },
+        "judgment": {
+          "source": "judgment",
+          "type": "text",
+          "unit": "none"
+        },
+        "source_id": {
+          "source": "source_id",
+          "type": "text",
+          "unit": "none"
+        }
+      }
+    },
+    "source_documents": {
+      "kind": "table",
+      "table": "documents",
+      "filter_by_scope": "watchlist",
+      "row_id_key": "source_id",
+      "columns": {
+        "source_id": {
+          "source": "source_id",
+          "type": "text",
+          "unit": "none"
+        },
+        "published": {
+          "source": "published",
+          "type": "text",
+          "unit": "none"
+        },
+        "company": {
+          "source": "company",
+          "type": "text",
+          "unit": "none"
+        },
+        "theme": {
+          "source": "theme",
+          "type": "text",
+          "unit": "none"
+        },
+        "judgment": {
+          "source": "judgment",
+          "type": "text",
+          "unit": "none"
+        },
+        "summary": {
+          "source": "summary",
+          "type": "text",
+          "unit": "none"
+        }
+      }
+    },
+    "source_reference_cards": {
+      "kind": "table",
+      "table": "documents",
+      "filter_by_scope": "watchlist",
+      "row_id_key": "source_id",
+      "columns": {
+        "source_id": {
+          "source": "source_id",
+          "type": "text",
+          "unit": "none"
+        },
+        "published": {
+          "source": "published",
+          "type": "text",
+          "unit": "none"
+        },
+        "company": {
+          "source": "company",
+          "type": "text",
+          "unit": "none"
+        },
+        "theme": {
+          "source": "theme",
+          "type": "text",
+          "unit": "none"
+        },
+        "judgment": {
+          "source": "judgment",
+          "type": "text",
+          "unit": "none"
+        },
+        "summary": {
+          "source": "summary",
+          "type": "text",
+          "unit": "none"
+        },
+        "company_theme": {
+          "source": {
+            "kind": "compound",
+            "parts": [
+              {
+                "kind": "row",
+                "key": "company"
+              },
+              {
+                "kind": "literal",
+                "value": " | "
+              },
+              {
+                "kind": "row",
+                "key": "theme"
+              }
+            ]
+          },
+          "type": "text",
+          "unit": "none"
+        }
+      }
+    },
+    "source_risk_cards": {
+      "kind": "table",
+      "table": "risk",
+      "row_id_keys": [
+        "company",
+        "theme"
+      ],
+      "filter_by_scope": "watchlist",
+      "columns": {
+        "company": {
+          "source": "company",
+          "type": "text",
+          "unit": "none"
+        },
+        "theme": {
+          "source": "theme",
+          "type": "text",
+          "unit": "none"
+        },
+        "status": {
+          "source": "status",
+          "type": "text",
+          "unit": "none"
+        },
+        "days": {
+          "source": "days",
+          "type": "integer",
+          "unit": "day"
+        },
+        "judgment": {
+          "source": "judgment",
+          "type": "text",
+          "unit": "none"
+        },
+        "source_id": {
+          "source": "source_id",
+          "type": "text",
+          "unit": "none"
+        },
+        "company_theme": {
+          "source": {
+            "kind": "compound",
+            "parts": [
+              {
+                "kind": "row",
+                "key": "company"
+              },
+              {
+                "kind": "literal",
+                "value": " | "
+              },
+              {
+                "kind": "row",
+                "key": "theme"
+              }
+            ]
+          },
+          "type": "text",
+          "unit": "none"
+        }
+      }
+    },
+    "watchlist_count": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "content_fields",
+        "watchlist_count"
+      ]
+    },
+    "watchlist_source_references": {
+      "kind": "rows",
+      "source": {
+        "kind": "path",
+        "keys": [
+          "layout_facts",
+          "watchlist_source_references"
+        ]
+      },
+      "row_id_key": "source_id",
+      "columns": {
+        "reference": {
+          "source": "reference",
+          "type": "text",
+          "unit": "none"
+        }
+      }
+    },
+    "watchlist_groups": {
+      "kind": "rows",
+      "source": {
+        "kind": "path",
+        "keys": [
+          "layout_facts",
+          "watchlist_groups"
+        ]
+      },
+      "row_id_key": "id",
+      "columns": {
+        "label": {
+          "source": "label",
+          "type": "text",
+          "unit": "none"
+        },
+        "companies": {
+          "source": "companies",
+          "type": "text",
+          "unit": "none"
+        }
+      }
+    }
+  },
+  "authored_initialization": {
+    "risk_summary": {
+      "default": "",
+      "optional_suggestion": {
+        "kind": "path",
+        "keys": [
+          "layout_facts",
+          "content_fields",
+          "p01_line004"
+        ]
+      }
+    },
+    "scope_narrative": {
+      "default": ""
+    },
+    "rule_explanation": {
+      "default": ""
+    },
+    "risk_notes_heading": {
+      "default": {
+        "order": [],
+        "rows": {}
+      }
+    },
+    "risk_notes_interpretation": {
+      "default": {
+        "order": [],
+        "rows": {}
+      }
+    },
+    "risk_notes_check": {
+      "default": {
+        "order": [],
+        "rows": {}
+      }
+    }
+  },
+  "layout_substitutions": [
+    "No four-card cap and no fabricated candidate for an unmatched source. Display input watchlist and only existing evidence as separate rows.",
+    "Scope watchlist is JSON encoded in a typed text field as a list of company/theme pairs. The original is a hypothetical monitoring list."
+  ]
+}

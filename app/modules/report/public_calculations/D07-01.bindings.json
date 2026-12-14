@@ -1,0 +1,662 @@
+{
+  "template_key": "D07-01",
+  "format": "layout-bindings-v1",
+  "source": {
+    "form_sha256": "77ae02f39e52d22ccb57970de7cddb137439067832a05e09e4fdbcc14c592238",
+    "pdf_sha256": "d6a0c6ce7649004f133499bfc0d09271d43ca96d9c77bda389f9ca9c9c24f6df",
+    "reference_pages": 1,
+    "reference_table_count": 1
+  },
+  "fields": {
+    "observation_range": {
+      "kind": "root",
+      "key": "subtitle"
+    },
+    "coverage": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "coverage_note"
+      ]
+    },
+    "incident_summary": {
+      "kind": "root",
+      "key": "summary"
+    },
+    "requests": {
+      "kind": "metric",
+      "section": "overview",
+      "metric": "requests"
+    },
+    "abnormal_rate": {
+      "kind": "metric",
+      "section": "overview",
+      "metric": "abnormal_rate"
+    },
+    "error_rate": {
+      "kind": "metric",
+      "section": "overview",
+      "metric": "explicit_error_rate"
+    },
+    "p95": {
+      "kind": "metric",
+      "section": "overview",
+      "metric": "latency_p95"
+    },
+    "abnormal_count": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "abnormal_count"
+      ]
+    },
+    "explicit_errors": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "explicit_errors"
+      ]
+    },
+    "normal_p95": {
+      "kind": "cell",
+      "table": "vllm-scenarios",
+      "row": null,
+      "key": "latency_p95",
+      "match": {
+        "scenario": "정상"
+      }
+    },
+    "incident_priority": {
+      "kind": "table",
+      "table": "incident-priority",
+      "row_id_key": "scenario",
+      "columns": {
+        "scenario": {
+          "source": "scenario",
+          "type": "text",
+          "unit": "none"
+        },
+        "count": {
+          "source": "count",
+          "type": "integer",
+          "unit": "count"
+        },
+        "abnormal_share": {
+          "source": "abnormal_share",
+          "type": "decimal",
+          "unit": "percent"
+        },
+        "all_share": {
+          "source": "all_share",
+          "type": "decimal",
+          "unit": "percent"
+        },
+        "count_share_label": {
+          "source": "count_share_label",
+          "type": "text",
+          "unit": "none"
+        },
+        "overall_share_label": {
+          "source": "overall_share_label",
+          "type": "text",
+          "unit": "none"
+        }
+      },
+      "derived_columns": {
+        "count_share_label": {
+          "kind": "display",
+          "source": {
+            "kind": "compound",
+            "parts": [
+              {
+                "kind": "row",
+                "key": "count",
+                "format": "integer"
+              },
+              "건 (",
+              {
+                "kind": "row",
+                "key": "abnormal_share",
+                "format": "pct_one"
+              },
+              ")"
+            ]
+          }
+        },
+        "overall_share_label": {
+          "kind": "display",
+          "source": {
+            "kind": "compound",
+            "parts": [
+              {
+                "kind": "row",
+                "key": "all_share",
+                "format": "integer"
+              },
+              "%"
+            ]
+          }
+        }
+      }
+    },
+    "http200_throttle": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "http200_throttle_note"
+      ]
+    },
+    "shift_actions": {
+      "kind": "mapped_rows",
+      "rows": [
+        {
+          "id": "oom",
+          "values": {
+            "owner": {
+              "kind": "literal",
+              "value": "P0 OOM / GPU 운영"
+            },
+            "basis": {
+              "kind": "cell",
+              "table": "incident-actions",
+              "row": null,
+              "key": "basis",
+              "match": {
+                "scenario": "OOM"
+              }
+            },
+            "display_basis": {
+              "kind": "cell",
+              "table": "incident-actions",
+              "row": null,
+              "key": "source_basis",
+              "match": {
+                "scenario": "OOM"
+              }
+            },
+            "action": {
+              "kind": "cell",
+              "table": "incident-actions",
+              "row": null,
+              "key": "action",
+              "match": {
+                "scenario": "OOM"
+              }
+            },
+            "display_action": {
+              "kind": "cell",
+              "table": "incident-actions",
+              "row": null,
+              "key": "source_action",
+              "match": {
+                "scenario": "OOM"
+              }
+            },
+            "verify": {
+              "kind": "literal",
+              "value": "메모리 여유율, 정상 처리량"
+            },
+            "overall_share": {
+              "kind": "cell",
+              "table": "incident-priority",
+              "row": null,
+              "key": "all_share",
+              "match": {
+                "scenario": "OOM"
+              }
+            },
+            "owner_display": {
+              "kind": "literal",
+              "value": "P0 OOM\nGPU 운영"
+            },
+            "category_label": {
+              "kind": "literal",
+              "value": "OOM"
+            }
+          },
+          "when_exists": {
+            "kind": "cell",
+            "table": "incident-priority",
+            "row": null,
+            "key": "count",
+            "match": {
+              "scenario": "OOM"
+            }
+          }
+        },
+        {
+          "id": "timeout",
+          "values": {
+            "owner": {
+              "kind": "literal",
+              "value": "P0 Timeout / 서빙 담당"
+            },
+            "basis": {
+              "kind": "cell",
+              "table": "incident-actions",
+              "row": null,
+              "key": "basis",
+              "match": {
+                "scenario": "Timeout"
+              }
+            },
+            "display_basis": {
+              "kind": "cell",
+              "table": "incident-actions",
+              "row": null,
+              "key": "source_basis",
+              "match": {
+                "scenario": "Timeout"
+              }
+            },
+            "action": {
+              "kind": "cell",
+              "table": "incident-actions",
+              "row": null,
+              "key": "action",
+              "match": {
+                "scenario": "Timeout"
+              }
+            },
+            "display_action": {
+              "kind": "cell",
+              "table": "incident-actions",
+              "row": null,
+              "key": "source_action",
+              "match": {
+                "scenario": "Timeout"
+              }
+            },
+            "verify": {
+              "kind": "literal",
+              "value": "대기시간 P95, TTFT"
+            },
+            "overall_share": {
+              "kind": "cell",
+              "table": "incident-priority",
+              "row": null,
+              "key": "all_share",
+              "match": {
+                "scenario": "Timeout"
+              }
+            },
+            "owner_display": {
+              "kind": "literal",
+              "value": "P0 Timeout\n서빙 담당"
+            },
+            "category_label": {
+              "kind": "literal",
+              "value": "Timeout"
+            }
+          },
+          "when_exists": {
+            "kind": "cell",
+            "table": "incident-priority",
+            "row": null,
+            "key": "count",
+            "match": {
+              "scenario": "Timeout"
+            }
+          }
+        },
+        {
+          "id": "service_unavailable",
+          "values": {
+            "owner": {
+              "kind": "literal",
+              "value": "P0 503 / 당직 SRE"
+            },
+            "basis": {
+              "kind": "cell",
+              "table": "incident-actions",
+              "row": null,
+              "key": "basis",
+              "match": {
+                "scenario": "Service Unavailable"
+              }
+            },
+            "display_basis": {
+              "kind": "cell",
+              "table": "incident-actions",
+              "row": null,
+              "key": "source_basis",
+              "match": {
+                "scenario": "Service Unavailable"
+              }
+            },
+            "action": {
+              "kind": "cell",
+              "table": "incident-actions",
+              "row": null,
+              "key": "action",
+              "match": {
+                "scenario": "Service Unavailable"
+              }
+            },
+            "display_action": {
+              "kind": "cell",
+              "table": "incident-actions",
+              "row": null,
+              "key": "source_action",
+              "match": {
+                "scenario": "Service Unavailable"
+              }
+            },
+            "verify": {
+              "kind": "literal",
+              "value": "Ready replica 수"
+            },
+            "overall_share": {
+              "kind": "cell",
+              "table": "incident-priority",
+              "row": null,
+              "key": "all_share",
+              "match": {
+                "scenario": "Service Unavailable"
+              }
+            },
+            "owner_display": {
+              "kind": "literal",
+              "value": "P0 503\n당직 SRE"
+            },
+            "category_label": {
+              "kind": "literal",
+              "value": "503"
+            }
+          },
+          "when_exists": {
+            "kind": "cell",
+            "table": "incident-priority",
+            "row": null,
+            "key": "count",
+            "match": {
+              "scenario": "Service Unavailable"
+            }
+          }
+        },
+        {
+          "id": "throttle",
+          "values": {
+            "owner": {
+              "kind": "literal",
+              "value": "P1 Throttle / GPU 운영"
+            },
+            "basis": {
+              "kind": "cell",
+              "table": "incident-actions",
+              "row": null,
+              "key": "basis",
+              "match": {
+                "scenario": "GPU Throttle"
+              }
+            },
+            "display_basis": {
+              "kind": "cell",
+              "table": "incident-actions",
+              "row": null,
+              "key": "source_basis",
+              "match": {
+                "scenario": "GPU Throttle"
+              }
+            },
+            "action": {
+              "kind": "cell",
+              "table": "incident-actions",
+              "row": null,
+              "key": "action",
+              "match": {
+                "scenario": "GPU Throttle"
+              }
+            },
+            "display_action": {
+              "kind": "cell",
+              "table": "incident-actions",
+              "row": null,
+              "key": "source_action",
+              "match": {
+                "scenario": "GPU Throttle"
+              }
+            },
+            "verify": {
+              "kind": "literal",
+              "value": "클럭, 정상 지연 P95"
+            },
+            "overall_share": {
+              "kind": "cell",
+              "table": "incident-priority",
+              "row": null,
+              "key": "all_share",
+              "match": {
+                "scenario": "GPU Throttle"
+              }
+            },
+            "owner_display": {
+              "kind": "literal",
+              "value": "P1 Throttle\nGPU 운영"
+            },
+            "category_label": {
+              "kind": "literal",
+              "value": "Throttle"
+            }
+          },
+          "when_exists": {
+            "kind": "cell",
+            "table": "incident-priority",
+            "row": null,
+            "key": "count",
+            "match": {
+              "scenario": "GPU Throttle"
+            }
+          }
+        }
+      ],
+      "columns": {
+        "owner": {
+          "source": "owner",
+          "type": "text",
+          "unit": "none"
+        },
+        "basis": {
+          "source": "basis",
+          "type": "text",
+          "unit": "none"
+        },
+        "action": {
+          "source": "action",
+          "type": "text",
+          "unit": "none"
+        },
+        "verify": {
+          "source": "verify",
+          "type": "text",
+          "unit": "none"
+        },
+        "overall_share": {
+          "source": "overall_share",
+          "type": "decimal",
+          "unit": "percent"
+        }
+      },
+      "extension_columns": {
+        "basis_action": {
+          "source": "basis_action",
+          "type": "text",
+          "unit": "none"
+        },
+        "verify_current": {
+          "source": "verify_current",
+          "type": "text",
+          "unit": "none"
+        },
+        "owner_display": {
+          "source": "owner_display",
+          "type": "text",
+          "unit": "none"
+        }
+      },
+      "derived_columns": {
+        "basis_action": {
+          "kind": "display",
+          "source": {
+            "kind": "compound",
+            "parts": [
+              {
+                "kind": "row",
+                "key": "display_basis"
+              },
+              {
+                "kind": "literal",
+                "value": "\n"
+              },
+              {
+                "kind": "row",
+                "key": "display_action"
+              }
+            ]
+          }
+        },
+        "verify_current": {
+          "kind": "display",
+          "source": {
+            "kind": "compound",
+            "parts": [
+              {
+                "kind": "row",
+                "key": "category_label"
+              },
+              {
+                "kind": "literal",
+                "value": " 비율 "
+              },
+              {
+                "kind": "row",
+                "key": "overall_share",
+                "format": "pct_one"
+              },
+              {
+                "kind": "literal",
+                "value": "\n"
+              },
+              {
+                "kind": "row",
+                "key": "verify"
+              }
+            ]
+          }
+        }
+      }
+    },
+    "source_constraints": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "source_note"
+      ]
+    },
+    "abnormal_basis_caption": {
+      "kind": "display",
+      "source": {
+        "kind": "compound",
+        "parts": [
+          {
+            "kind": "path",
+            "keys": [
+              "layout_facts",
+              "abnormal_count"
+            ],
+            "format": "integer"
+          },
+          " / ",
+          {
+            "kind": "metric",
+            "section": "overview",
+            "metric": "requests",
+            "format": "integer"
+          },
+          "건"
+        ]
+      }
+    },
+    "error_basis_caption": {
+      "kind": "display",
+      "source": {
+        "kind": "compound",
+        "parts": [
+          {
+            "kind": "path",
+            "keys": [
+              "layout_facts",
+              "explicit_errors"
+            ],
+            "format": "integer"
+          },
+          " / ",
+          {
+            "kind": "metric",
+            "section": "overview",
+            "metric": "requests",
+            "format": "integer"
+          },
+          "건"
+        ]
+      }
+    },
+    "normal_p95_caption": {
+      "kind": "display",
+      "source": {
+        "kind": "compound",
+        "parts": [
+          "정상 요청 ",
+          {
+            "kind": "cell",
+            "table": "vllm-scenarios",
+            "row": null,
+            "key": "latency_p95",
+            "match": {
+              "scenario": "정상"
+            },
+            "format": "two"
+          },
+          "초"
+        ]
+      }
+    },
+    "incident_chart_caption": {
+      "kind": "display",
+      "source": {
+        "kind": "compound",
+        "parts": [
+          "이상 라벨 ",
+          {
+            "kind": "path",
+            "keys": [
+              "layout_facts",
+              "abnormal_count"
+            ],
+            "format": "integer"
+          },
+          "건 기준 · 막대는 건수 비교, 괄호는 이상 요청 내 비중, 우측은 전체 대비 비율"
+        ]
+      }
+    },
+    "http200_throttle_source": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "http200_throttle_source_note"
+      ]
+    }
+  },
+  "authored_initialization": {
+    "suggestion": {
+      "default": ""
+    },
+    "priority_explanation": {
+      "default": ""
+    }
+  },
+  "layout_substitutions": [
+    "The four action categories render only where a matching incident did occur; keep the original owner, consequence and verification fields.",
+    "The original incident count bars use inline_bars and retain a separate locked count/percentage table."
+  ]
+}

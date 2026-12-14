@@ -1,0 +1,470 @@
+{
+  "template_key": "D11-01",
+  "format": "layout-bindings-v1",
+  "source": {
+    "form_sha256": "1b1031f5ca5aba6d9216f37452c1336f17c451e12c463461fabf2a0b98ed40c2",
+    "pdf_sha256": "a424760ac4253678a4243c3a697964b406b4917d3ef9c8a81d627e5f0c4787dc",
+    "reference_pages": 2,
+    "reference_table_count": 0
+  },
+  "fields": {
+    "report_period": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "report_period"
+      ]
+    },
+    "report_month": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "report_month"
+      ]
+    },
+    "source_overview": {
+      "kind": "source_names"
+    },
+    "total": {
+      "kind": "metric",
+      "section": "overview",
+      "metric": "total"
+    },
+    "daily_average": {
+      "kind": "metric",
+      "section": "overview",
+      "metric": "daily_average"
+    },
+    "tag_completeness": {
+      "kind": "metric",
+      "section": "overview",
+      "metric": "tag_completeness"
+    },
+    "month_change": {
+      "kind": "metric",
+      "section": "overview",
+      "metric": "month_change"
+    },
+    "observed_days": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "observed_days"
+      ]
+    },
+    "calendar_days": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "calendar_days"
+      ]
+    },
+    "tag_incomplete_cost": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "tag_incomplete_cost"
+      ]
+    },
+    "max_day": {
+      "kind": "aggregate",
+      "table": "finops-daily",
+      "key": "cost",
+      "op": "max"
+    },
+    "min_day": {
+      "kind": "aggregate",
+      "table": "finops-daily",
+      "key": "cost",
+      "op": "min"
+    },
+    "daily_cost_points": {
+      "kind": "table",
+      "table": "finops-daily",
+      "row_id_key": "date",
+      "columns": {
+        "date": {
+          "source": "date",
+          "type": "text",
+          "unit": "none"
+        },
+        "cost": {
+          "source": "cost",
+          "type": "decimal",
+          "unit": "cost_source_unit"
+        },
+        "daily_average": {
+          "source": "daily_average",
+          "type": "decimal",
+          "unit": "cost_source_unit"
+        }
+      }
+    },
+    "month_points": {
+      "kind": "table",
+      "table": "finops-months",
+      "row_id_key": "month",
+      "columns": {
+        "month": {
+          "source": "month",
+          "type": "text",
+          "unit": "none"
+        },
+        "total": {
+          "source": "total",
+          "type": "decimal",
+          "unit": "cost_source_unit"
+        },
+        "daily_average": {
+          "source": "daily_average",
+          "type": "decimal",
+          "unit": "cost_source_unit"
+        }
+      },
+      "extension_columns": {
+        "month_state": {
+          "type": "text",
+          "unit": "none",
+          "source": "month_state"
+        },
+        "month_axis_label": {
+          "source": "month_axis_label",
+          "type": "text",
+          "unit": "none"
+        },
+        "total_label": {
+          "source": "total_label",
+          "type": "text",
+          "unit": "none"
+        },
+        "daily_average_label": {
+          "source": "daily_average_label",
+          "type": "text",
+          "unit": "none"
+        }
+      }
+    },
+    "services": {
+      "kind": "table",
+      "table": "finops-services",
+      "row_id_key": "label",
+      "columns": {
+        "label": {
+          "source": "label",
+          "type": "text",
+          "unit": "none"
+        },
+        "cost": {
+          "source": "cost",
+          "type": "decimal",
+          "unit": "cost_source_unit"
+        },
+        "share": {
+          "source": "share",
+          "type": "decimal",
+          "unit": "percent"
+        }
+      }
+    },
+    "detail_period": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "detail_period"
+      ]
+    },
+    "source_details": {
+      "kind": "source_names"
+    },
+    "teams_points": {
+      "kind": "table",
+      "table": "finops-teams",
+      "row_id_key": "label",
+      "columns": {
+        "label": {
+          "source": "label",
+          "type": "text",
+          "unit": "none"
+        },
+        "cost": {
+          "source": "cost",
+          "type": "decimal",
+          "unit": "cost_source_unit"
+        },
+        "share": {
+          "source": "share",
+          "type": "decimal",
+          "unit": "percent"
+        }
+      },
+      "extension_columns": {
+        "display_label": {
+          "type": "text",
+          "unit": "none",
+          "source": {
+            "kind": "compound",
+            "parts": [
+              {
+                "kind": "row",
+                "key": "label"
+              },
+              {
+                "kind": "literal",
+                "value": " ("
+              },
+              {
+                "kind": "display",
+                "source": {
+                  "kind": "row",
+                  "key": "share",
+                  "format": "one"
+                }
+              },
+              {
+                "kind": "literal",
+                "value": "%)"
+              }
+            ]
+          }
+        }
+      }
+    },
+    "environments_points": {
+      "kind": "table",
+      "table": "finops-environments",
+      "row_id_key": "label",
+      "columns": {
+        "label": {
+          "source": "label",
+          "type": "text",
+          "unit": "none"
+        },
+        "cost": {
+          "source": "cost",
+          "type": "decimal",
+          "unit": "cost_source_unit"
+        },
+        "share": {
+          "source": "share",
+          "type": "decimal",
+          "unit": "percent"
+        }
+      },
+      "extension_columns": {
+        "display_label": {
+          "type": "text",
+          "unit": "none",
+          "source": {
+            "kind": "compound",
+            "parts": [
+              {
+                "kind": "row",
+                "key": "label"
+              },
+              {
+                "kind": "literal",
+                "value": " ("
+              },
+              {
+                "kind": "display",
+                "source": {
+                  "kind": "row",
+                  "key": "share",
+                  "format": "one"
+                }
+              },
+              {
+                "kind": "literal",
+                "value": "%)"
+              }
+            ]
+          }
+        }
+      }
+    },
+    "skus_points": {
+      "kind": "table",
+      "table": "finops-skus",
+      "row_id_key": "label",
+      "columns": {
+        "label": {
+          "source": "label",
+          "type": "text",
+          "unit": "none"
+        },
+        "cost": {
+          "source": "cost",
+          "type": "decimal",
+          "unit": "cost_source_unit"
+        }
+      }
+    },
+    "projects_points": {
+      "kind": "table",
+      "table": "finops-projects",
+      "row_id_key": "label",
+      "columns": {
+        "label": {
+          "source": "label",
+          "type": "text",
+          "unit": "none"
+        },
+        "cost": {
+          "source": "cost",
+          "type": "decimal",
+          "unit": "cost_source_unit"
+        }
+      }
+    },
+    "service_comparison_caption": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "finops_service_labels",
+        "title"
+      ]
+    },
+    "service_comparison_basis": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "finops_service_labels",
+        "caption"
+      ]
+    },
+    "service_comparison_points": {
+      "kind": "choose_table",
+      "condition": {
+        "kind": "path",
+        "keys": [
+          "layout_facts",
+          "finops_service_comparison_available"
+        ]
+      },
+      "when_true": {
+        "table": "finops-service-changes",
+        "aliases": {
+          "cost": "delta"
+        }
+      },
+      "otherwise": {
+        "table": "finops-service-daily"
+      },
+      "row_id_key": "label",
+      "columns": {
+        "label": {
+          "source": "label",
+          "type": "text",
+          "unit": "none"
+        },
+        "cost": {
+          "source": "cost",
+          "type": "decimal",
+          "unit": "cost_source_unit"
+        }
+      },
+      "extension_columns": {
+        "color_state": {
+          "type": "text",
+          "unit": "none",
+          "source": "color_state"
+        }
+      }
+    },
+    "tag_quality": {
+      "kind": "table",
+      "table": "finops-tag-quality",
+      "row_id_key": "label",
+      "columns": {
+        "label": {
+          "source": "label",
+          "type": "text",
+          "unit": "none"
+        },
+        "count": {
+          "source": "count",
+          "type": "integer",
+          "unit": "count"
+        },
+        "cost": {
+          "source": "cost",
+          "type": "decimal",
+          "unit": "cost_source_unit"
+        },
+        "share": {
+          "source": "share",
+          "type": "decimal",
+          "unit": "percent"
+        }
+      }
+    },
+    "reconciliation": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "finops_fields",
+        "p02_line081"
+      ]
+    },
+    "reconciliation_limits": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "finops_fields",
+        "p02_line082"
+      ]
+    },
+    "month_change_caption": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "month_change_caption"
+      ]
+    },
+    "calendar_basis_caption": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "calendar_basis_caption"
+      ]
+    },
+    "report_title": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "report_title"
+      ]
+    },
+    "daily_extrema_caption": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "daily_extrema_caption"
+      ]
+    },
+    "close_rule_caption": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "close_rule_caption"
+      ]
+    },
+    "service_comparison_available": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "finops_service_comparison_available"
+      ]
+    }
+  },
+  "authored_initialization": {
+    "next_close": {
+      "default": ""
+    }
+  },
+  "layout_substitutions": [
+    "두 원본 페이지의 10개 차트와 7개의 비용/관측 KPI를 유지합니다.",
+    "비교가 가능하면 직전 달력월 대비 차이, 그 외 현재 월의 달력일 일평균을 표시합니다. 비교 가능 시 캡션도 실제 달력월 범위로 갱신합니다.",
+    "결산 판단의 임의 생성 문장은 제품 대사 규칙으로 잠그며 다음 결산 검토 문단만 수정합니다."
+  ]
+}

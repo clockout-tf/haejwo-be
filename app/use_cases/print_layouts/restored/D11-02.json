@@ -1,0 +1,882 @@
+{
+  "source_sha256": "836bfc8ca37862256ab7da01ad9d89b6d3b4333de13b35ea6e654f0c2fe4b716",
+  "print_layout": {
+    "version": 1,
+    "page": {
+      "width_pt": 595.276,
+      "height_pt": 841.89,
+      "margin_left_pt": 38.0,
+      "margin_right_pt": 38.0,
+      "margin_top_pt": 40,
+      "margin_bottom_pt": 35
+    },
+    "theme": {
+      "accent": "#C34C48",
+      "default_font_size_pt": 9,
+      "body_line_height": 1.2,
+      "title_size_pt": 23.0,
+      "accent_band_height_pt": 6.0
+    },
+    "rows": [
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "report_period"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 33.33,
+            "block_ids": [
+              "source_p01_t0002",
+              "candidates",
+              "evaluated"
+            ],
+            "background": "#F2F6FA",
+            "min_height_pt": 66.0,
+            "padding_pt": 11.0,
+            "corner_radius_pt": 6.0
+          },
+          {
+            "width_pct": 33.33,
+            "block_ids": [
+              "source_p01_t0003",
+              "excess",
+              "source_p01_t0004"
+            ],
+            "background": "#F2F6FA",
+            "min_height_pt": 66.0,
+            "padding_pt": 11.0,
+            "corner_radius_pt": 6.0
+          },
+          {
+            "width_pct": 33.34,
+            "block_ids": [
+              "source_p01_t0005",
+              "max_cost",
+              "max_date"
+            ],
+            "background": "#F2F6FA",
+            "min_height_pt": 66.0,
+            "padding_pt": 11.0,
+            "corner_radius_pt": 6.0
+          }
+        ],
+        "gap_pt": 13.0
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "actual_threshold"
+            ],
+            "background": "#FFFFFF",
+            "border_color": "#DCE5ED",
+            "border_width_pt": 0.6,
+            "corner_radius_pt": 7.0
+          }
+        ],
+        "space_before_pt": 20.0
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "excess_daily"
+            ],
+            "background": "#FFFFFF",
+            "border_color": "#DCE5ED",
+            "border_width_pt": 0.6,
+            "corner_radius_pt": 7.0
+          }
+        ],
+        "space_before_pt": 17.2
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "candidate_summary"
+            ]
+          }
+        ],
+        "space_before_pt": 22.84
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "judgment_title",
+              "judgment"
+            ],
+            "background": "#F2F6FA",
+            "left_rule_color": "#C34C48",
+            "left_rule_width_pt": 3.0,
+            "min_height_pt": 62.0,
+            "padding_pt": 8.3,
+            "padding_x_pt": 12.0
+          }
+        ],
+        "space_before_pt": 6.0
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "detail_title",
+              "detail_subtitle"
+            ]
+          }
+        ],
+        "page_break_before": true
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "investigation_details"
+            ]
+          }
+        ],
+        "space_before_pt": 10.0
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "monthly_comparison_heading"
+            ],
+            "left_rule_color": "#2365A7",
+            "left_rule_width_pt": 3.0,
+            "padding_x_pt": 9.0,
+            "min_height_pt": 16.0
+          }
+        ],
+        "space_before_pt": 27.84
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "monthly_excess_heading",
+              "monthly_excess_caption",
+              "monthly_excess_points_display"
+            ],
+            "background": "#FFFFFF",
+            "border_color": "#DCE5ED",
+            "border_width_pt": 0.6,
+            "corner_radius_pt": 7.0,
+            "min_height_pt": 136.0,
+            "padding_pt": 10.0,
+            "padding_x_pt": 12.0
+          }
+        ],
+        "space_before_pt": 9.0
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "max_cost_note"
+            ],
+            "background": "#F2F6FA",
+            "left_rule_color": "#C27B22",
+            "left_rule_width_pt": 3.0,
+            "min_height_pt": 58.0,
+            "padding_pt": 9.3,
+            "padding_x_pt": 12.0
+          }
+        ],
+        "space_before_pt": 11.2
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "source_p02_t0018",
+              "closure"
+            ],
+            "background": "#F2F6FA",
+            "min_height_pt": 64.0,
+            "padding_pt": 7.1,
+            "corner_radius_pt": 5.0,
+            "left_rule_color": "#C34C48",
+            "left_rule_width_pt": 3.0
+          }
+        ],
+        "space_before_pt": 24.8
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "closure_basis"
+            ]
+          }
+        ],
+        "space_before_pt": 8.0
+      }
+    ],
+    "block_styles": {
+      "report_period": {
+        "space_after_pt": 0,
+        "foreground": "#536B7E",
+        "font_size_pt": 9.0
+      },
+      "source_overview": {
+        "space_after_pt": 0,
+        "foreground": "#536B7E",
+        "font_size_pt": 8
+      },
+      "candidates": {
+        "space_after_pt": 0,
+        "foreground": "#142B42",
+        "font_size_pt": 20.0,
+        "line_height": 1.35,
+        "bold": true,
+        "background": "#F2F6FA"
+      },
+      "evaluated": {
+        "space_after_pt": 0,
+        "foreground": "#536B7E",
+        "font_size_pt": 8.1,
+        "background": "#F2F6FA"
+      },
+      "excess": {
+        "space_after_pt": 0,
+        "foreground": "#142B42",
+        "font_size_pt": 20.0,
+        "line_height": 1.35,
+        "bold": true,
+        "background": "#F2F6FA"
+      },
+      "max_cost": {
+        "space_after_pt": 0,
+        "foreground": "#142B42",
+        "font_size_pt": 20.0,
+        "line_height": 1.35,
+        "bold": true,
+        "background": "#F2F6FA"
+      },
+      "max_date": {
+        "space_after_pt": 0,
+        "foreground": "#536B7E",
+        "font_size_pt": 8.1,
+        "background": "#F2F6FA"
+      },
+      "actual_threshold": {
+        "space_after_pt": 0
+      },
+      "excess_daily": {
+        "space_after_pt": 0
+      },
+      "candidate_summary": {
+        "space_after_pt": 0
+      },
+      "judgment": {
+        "space_after_pt": 0,
+        "foreground": "#536B7E",
+        "font_size_pt": 9.1,
+        "background": "#F2F6FA"
+      },
+      "investigation_services_chart": {
+        "space_after_pt": 0
+      },
+      "investigation_display_skus_chart": {
+        "space_after_pt": 0
+      },
+      "closure": {
+        "space_after_pt": 0,
+        "foreground": "#536B7E",
+        "font_size_pt": 9.1,
+        "background": "#F2F6FA"
+      },
+    "closure_basis": {
+      "space_after_pt": 0,
+      "foreground": "#536B7E",
+      "font_size_pt": 8.2
+    },
+      "source_p01_t0002": {
+        "space_after_pt": 0,
+        "foreground": "#536B7E",
+        "font_size_pt": 9.0,
+        "background": "#F2F6FA"
+      },
+      "source_p01_t0003": {
+        "space_after_pt": 0,
+        "foreground": "#536B7E",
+        "font_size_pt": 9.0,
+        "background": "#F2F6FA"
+      },
+      "source_p01_t0004": {
+        "space_after_pt": 0,
+        "foreground": "#536B7E",
+        "font_size_pt": 8.1,
+        "background": "#F2F6FA"
+      },
+      "source_p01_t0005": {
+        "space_after_pt": 0,
+        "foreground": "#536B7E",
+        "font_size_pt": 9.0,
+        "background": "#F2F6FA"
+      },
+      "source_p02_t0018": {
+        "space_after_pt": 0,
+        "foreground": "#142B42",
+        "font_size_pt": 10.0,
+        "bold": true,
+        "background": "#F2F6FA"
+      },
+      "detail_title": {
+        "font_size_pt": 23.0,
+        "foreground": "#142B42",
+        "bold": true,
+        "space_after_pt": 6.5
+      },
+      "detail_subtitle": {
+        "font_size_pt": 9.5,
+        "foreground": "#536B7E",
+        "space_after_pt": 0
+      },
+      "report_title": {
+        "font_size_pt": 23.0,
+        "foreground": "#142B42",
+        "bold": true,
+        "space_after_pt": 6.495
+      },
+      "monthly_comparison_heading": {
+        "space_after_pt": 0,
+        "foreground": "#142B42",
+        "font_size_pt": 12.0,
+        "bold": true
+      },
+      "monthly_excess_heading": {
+        "space_after_pt": 0,
+        "foreground": "#142B42",
+        "font_size_pt": 11.0,
+        "bold": true
+      },
+      "monthly_excess_caption": {
+        "space_after_pt": 0,
+        "foreground": "#536B7E",
+        "font_size_pt": 8.1
+      },
+      "monthly_excess_points_display": {
+        "space_after_pt": 0
+      },
+      "max_cost_note": {
+        "space_after_pt": 0,
+        "foreground": "#536B7E",
+        "font_size_pt": 9.1
+      },
+      "judgment_title": {
+        "font_size_pt": 10.0,
+        "foreground": "#142B42",
+        "bold": true,
+        "space_after_pt": 4.56
+      }
+    },
+    "tables": {
+      "candidate_summary": {
+        "row_rule": "horizontal",
+        "border_width_pt": 0.5,
+        "column_widths_pct": {
+          "date": 8.81,
+          "actual": 17.14,
+          "baseline": 19.0,
+          "excess": 18.09,
+          "increase": 17.5,
+          "status": 19.46
+        },
+        "header_background": "#1F3D56",
+        "header_foreground": "#FFFFFF",
+        "title_style": {
+          "font_size_pt": 12.0,
+          "foreground": "#142b42",
+          "bold": true
+        },
+        "alternate_start": "odd",
+        "alternate_background": "#F2F6FA"
+      },
+      "investigation_display_resources": {
+        "row_rule": "horizontal",
+        "border_color": "#DCE5ED",
+        "border_width_pt": 0.4,
+        "alternate_start": "odd",
+        "alternate_background": "#F2F6FA",
+        "header_background": "#203E57",
+        "header_foreground": "#FFFFFF",
+        "header_style": {
+          "min_row_height_pt": 24.0,
+          "vertical_align": "middle"
+        },
+        "column_widths_pct": {
+          "resource_id": 34.0,
+          "project_id": 16.0,
+          "sku": 16.0,
+          "baseline": 11.0,
+          "actual": 11.0,
+          "delta": 12.0
+        },
+        "space_after_pt": 0
+      }
+    },
+    "charts": {
+      "actual_threshold": {
+        "height_pt": 174.0,
+        "suppress_title": true,
+        "inner_title": "01  실제 일비용 · 기준 비용 · 탐지 임계선",
+        "inner_title_style": {
+          "font_size_pt": 11.0,
+          "foreground": "#142B42",
+          "bold": true
+        },
+        "subtitle": "임계선 = max(기준 × 1.20, 기준 + 500)  |  월 경계를 넘어 직전 동일 요일 비교",
+        "subtitle_style": {
+          "font_size_pt": 8.1,
+          "foreground": "#536B7E"
+        },
+        "caption_inset_pt": 12.0,
+        "palette": [
+          "#2365A7",
+          "#138778",
+          "#C27B22"
+        ],
+        "axis_contract": {
+          "y": {
+            "bounds": [
+              0,
+              null
+            ]
+          }
+        },
+        "show_x_label": false,
+        "line_styles": [
+          "solid",
+          "dashed",
+          "dashed"
+        ],
+        "point_radius_pt": 0,
+        "missing_series_band": {
+          "series_field": "baseline",
+          "series_index": 1,
+          "fill_color": "#E9EDF2",
+          "label": "미평가",
+          "label_style": {
+            "font_size_pt": 8.0,
+            "foreground": "#536B7E"
+          }
+        },
+        "selected_rows_binding": {
+          "field_id": "daily_points",
+          "direction_field": "status",
+          "colors": {
+            "탐지 후보": "#C34C48"
+          },
+          "marker": {
+            "series_index": 0,
+            "radius_pt": 3.8,
+            "legend_radius_pt": 3,
+            "legend_label": "탐지 후보"
+          }
+        },
+        "x_date_presentation": "day_of_month_padded",
+        "x_tick_stride": 5
+      },
+      "excess_daily": {
+        "height_pt": 133.0,
+        "suppress_title": true,
+        "inner_title": "02  일별 순초과 비용 (실제 - 기준)",
+        "inner_title_style": {
+          "font_size_pt": 11.0,
+          "foreground": "#142B42",
+          "bold": true
+        },
+        "subtitle": "빨강: 탐지 후보  |  회색: 과거 비교 불가  |  주황 점선: 절대 기준 +500",
+        "subtitle_style": {
+          "font_size_pt": 8.1,
+          "foreground": "#536B7E"
+        },
+        "caption_inset_pt": 12.0,
+        "palette": [
+          "#007F83"
+        ],
+        "axis_contract": {
+          "y": {
+            "bounds": [
+              null,
+              null
+            ]
+          }
+        },
+        "show_x_label": false,
+        "y_reference_lines": [
+          {
+            "value": 500,
+            "label": "+500",
+            "style": {
+              "foreground": "#C27B22",
+              "border_width_pt": 0.9,
+              "border_style": "dashed"
+            }
+          }
+        ],
+        "value_sign_colors": {
+          "positive": "#2365A7",
+          "negative": "#138778"
+        },
+        "selected_rows_binding": {
+          "field_id": "daily_points",
+          "direction_field": "status",
+          "colors": {
+            "탐지 후보": "#C34C48",
+            "미평가(과거 4주 부족)": "#DCE5ED"
+          },
+          "unmatched_policy": "preserve"
+        },
+        "x_date_presentation": "day_of_month_padded",
+        "x_tick_stride": 5
+      },
+      "investigation_services_chart": {
+        "height_pt": 65.0,
+        "palette": [
+          "#C34C48"
+        ],
+        "suppress_title": true,
+        "render_mode": "magnitude_track",
+        "axis_contract": {
+          "x": {
+            "bounds": [
+              null,
+              null
+            ]
+          }
+        },
+        "value_fixed_decimals": 2,
+        "show_x_label": false,
+        "track_color": "#FFFFFF",
+        "bar_height_pt": 9.0,
+        "zero_line": {
+          "color": "#A4AFBA",
+          "width_pt": 0.6
+        },
+        "value_show_positive_sign": true,
+        "value_sign_colors": {
+          "positive": "#C34C48",
+          "negative": "#138778",
+          "zero": "#536B7E"
+        },
+        "label_style": {
+          "font_size_pt": 8.0,
+          "foreground": "#536B7E"
+        },
+        "value_style": {
+          "font_size_pt": 8.2,
+          "foreground": "#142B42",
+          "bold": true,
+          "text_align": "right"
+        },
+        "row_min_height_pt": 19.666667,
+        "plot_margins_pt": {
+          "left": 122.77,
+          "right": 54.99,
+          "top": 8.0,
+          "bottom": 8.0
+        }
+      },
+      "investigation_display_skus_chart": {
+        "height_pt": 65.0,
+        "palette": [
+          "#C34C48"
+        ],
+        "suppress_title": true,
+        "render_mode": "magnitude_track",
+        "axis_contract": {
+          "x": {
+            "bounds": [
+              null,
+              null
+            ]
+          }
+        },
+        "value_fixed_decimals": 2,
+        "show_x_label": false,
+        "track_color": "#FFFFFF",
+        "bar_height_pt": 9.0,
+        "zero_line": {
+          "color": "#A4AFBA",
+          "width_pt": 0.6
+        },
+        "value_show_positive_sign": true,
+        "value_sign_colors": {
+          "positive": "#C34C48",
+          "negative": "#138778",
+          "zero": "#536B7E"
+        },
+        "label_style": {
+          "font_size_pt": 8.0,
+          "foreground": "#536B7E",
+          "padding_pt": 2.0
+        },
+        "value_style": {
+          "font_size_pt": 8.2,
+          "foreground": "#142B42",
+          "bold": true,
+          "text_align": "right",
+          "padding_pt": 2.0
+        },
+        "row_min_height_pt": 14.75,
+        "plot_margins_pt": {
+          "left": 131.56,
+          "right": 54.99,
+          "top": 3.0,
+          "bottom": 3.0
+        }
+      },
+      "monthly_excess_points_display": {
+        "height_pt": 82.0,
+        "suppress_title": true,
+        "render_mode": "magnitude_track",
+        "palette": [
+          "#C34C48"
+        ],
+        "axis_contract": {
+          "x": {
+            "bounds": [
+              null,
+              null
+            ]
+          }
+        },
+        "show_x_label": false,
+        "show_value_labels": true,
+        "value_label_position": "column",
+        "value_fixed_decimals": 2,
+        "value_show_positive_sign": true,
+        "track_color": "#FFFFFF",
+        "bar_height_pt": 8.5,
+        "row_min_height_pt": 27.333,
+        "zero_line": {
+          "color": "#A4AFBA",
+          "width_pt": 0.6
+        },
+        "value_sign_colors": {
+          "positive": "#C34C48",
+          "negative": "#138778",
+          "zero": "#536B7E"
+        },
+        "label_style": {
+          "font_size_pt": 8.0,
+          "foreground": "#536B7E"
+        },
+        "value_style": {
+          "font_size_pt": 8.2,
+          "foreground": "#142B42",
+          "bold": true,
+          "text_align": "right"
+        },
+        "plot_margins_pt": {
+          "left": 260.0,
+          "right": 45.0,
+          "top": 4.0,
+          "bottom": 4.0
+        }
+      }
+    },
+    "show_section_rule": false,
+    "header_style": {
+      "border_style": "none",
+      "font_size_pt": 9.0,
+      "foreground": "#c34c48"
+    },
+    "footer_style": {
+      "border_style": "solid",
+      "border_color": "#DCE5ED",
+      "border_width_pt": 0.800000011920929
+    },
+    "header_text": "FINOPS / MONTHLY REVIEW",
+    "header_align": "left",
+    "block_layouts": {
+      "report_period": {
+        "min_height_pt": 17.02
+      },
+      "source_overview": {
+        "min_height_pt": 9.2
+      },
+      "candidates": {
+        "min_height_pt": 24.83
+      },
+      "evaluated": {
+        "min_height_pt": 13.57
+      },
+      "excess": {
+        "min_height_pt": 24.83
+      },
+      "max_cost": {
+        "min_height_pt": 24.83
+      },
+      "max_date": {
+        "min_height_pt": 13.57
+      },
+      "closure": {
+        "min_height_pt": 14.16
+      }
+    },
+    "footer_block_ids": [
+      "source_overview"
+    ],
+    "page_number_format": "padded_page_total",
+    "footer_align": "left",
+    "title_block_id": "report_title",
+    "repeat_styles": {
+      "investigation_details": {
+        "gap_pt": 22.8,
+        "rows": [
+          {
+            "regions": [
+              {
+                "width_pct": 74.0,
+                "block_ids": [
+                  "heading"
+                ]
+              },
+              {
+                "width_pct": 26.0,
+                "block_ids": [
+                  "change"
+                ]
+              }
+            ]
+          },
+          {
+            "regions": [
+              {
+                "width_pct": 100,
+                "block_ids": [
+                  "basis"
+                ]
+              }
+            ],
+            "space_before_pt": 4.2
+          },
+          {
+            "regions": [
+              {
+                "width_pct": 50.0,
+                "block_ids": [
+                  "source_p02_t0010",
+                  "investigation_services_chart"
+                ],
+                "background": "#FFFFFF",
+                "border_color": "#DCE5ED",
+                "border_width_pt": 0.6,
+                "corner_radius_pt": 0.0,
+                "min_height_pt": 100.0,
+                "padding_pt": 10.0,
+                "padding_x_pt": 10.0
+              },
+              {
+                "width_pct": 50.0,
+                "block_ids": [
+                  "source_p02_t0017",
+                  "investigation_display_skus_chart"
+                ],
+                "background": "#FFFFFF",
+                "border_color": "#DCE5ED",
+                "border_width_pt": 0.6,
+                "corner_radius_pt": 0.0,
+                "min_height_pt": 100.0,
+                "padding_pt": 10.0,
+                "padding_x_pt": 10.0
+              }
+            ],
+            "space_before_pt": 8.6,
+            "gap_pt": 13.12
+          },
+          {
+            "regions": [
+              {
+                "width_pct": 100,
+                "block_ids": [
+                  "source_p02_t0026"
+                ]
+              }
+            ],
+            "space_before_pt": 11.16
+          },
+          {
+            "regions": [
+              {
+                "width_pct": 100,
+                "block_ids": [
+                  "investigation_display_resources"
+                ]
+              }
+            ],
+            "space_before_pt": 4.3
+          },
+          {
+            "regions": [
+              {
+                "width_pct": 100,
+                "block_ids": [
+                  "owner_context"
+                ]
+              }
+            ],
+            "space_before_pt": 2.0
+          },
+          {
+            "regions": [
+              {
+                "width_pct": 100,
+                "block_ids": [
+                  "usage_context"
+                ]
+              }
+            ],
+            "space_before_pt": 3.3
+          }
+        ]
+      }
+    },
+    "conditional_visibility": [
+      {
+        "field_id": "show_monthly_summary",
+        "equals": true,
+        "block_ids": [
+          "monthly_comparison_heading",
+          "monthly_excess_heading",
+          "monthly_excess_caption",
+          "monthly_excess_points_display",
+          "max_cost_note"
+        ]
+      }
+    ],
+    "label_styles": {
+      "max_cost_note": {
+        "space_after_pt": 3.5,
+        "foreground": "#142B42",
+        "font_size_pt": 10.0,
+        "bold": true
+      }
+    }
+  },
+  "definition_sha256": "73618cf354a925ef9212e7d3caa96090b8f35a542fd51fe48aefe23559612b90"
+}

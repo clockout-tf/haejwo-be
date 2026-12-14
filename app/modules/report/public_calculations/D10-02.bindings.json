@@ -1,0 +1,273 @@
+{
+  "template_key": "D10-02",
+  "format": "layout-bindings-v1",
+  "source": {
+    "form_sha256": "e5af8925fc2995e63a8244a02ea447719bfa8156857b5a78227c9062970e6e65",
+    "pdf_sha256": "12c887a28895f510ab3c81932dad1fa9f9f5154b756cf085839f70f1fbdffe77",
+    "reference_pages": 1,
+    "reference_table_count": 2
+  },
+  "fields": {
+    "range": {
+      "kind": "root",
+      "key": "subtitle"
+    },
+    "risk": {
+      "kind": "metric",
+      "section": "overview",
+      "metric": "risk"
+    },
+    "count": {
+      "kind": "metric",
+      "section": "overview",
+      "metric": "count"
+    },
+    "anomalies": {
+      "kind": "metric",
+      "section": "overview",
+      "metric": "anomalies"
+    },
+    "important": {
+      "kind": "metric",
+      "section": "overview",
+      "metric": "important"
+    },
+    "day_coverage": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "audit_fields",
+        "p01_line007"
+      ]
+    },
+    "learners": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "audit_fields",
+        "p01_line010"
+      ]
+    },
+    "abnormal_share": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "audit_fields",
+        "p01_line013"
+      ]
+    },
+    "privilege_count": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "audit_fields",
+        "p01_line016"
+      ]
+    },
+    "hourly": {
+      "kind": "table",
+      "table": "audit-hours",
+      "row_id_key": "hour",
+      "columns": {
+        "hour": {
+          "source": "hour",
+          "type": "text",
+          "unit": "none"
+        },
+        "burst": {
+          "source": "burst",
+          "type": "integer",
+          "unit": "count"
+        },
+        "after_hours": {
+          "source": "after_hours",
+          "type": "integer",
+          "unit": "count"
+        },
+        "privilege": {
+          "source": "privilege",
+          "type": "integer",
+          "unit": "count"
+        }
+      }
+    },
+    "hour_basis": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "audit_fields",
+        "p01_line021"
+      ]
+    },
+    "type_risk": {
+      "kind": "table",
+      "table": "audit-types",
+      "row_id_key": "label",
+      "columns": {
+        "label": {
+          "source": "label",
+          "type": "text",
+          "unit": "none"
+        },
+        "count": {
+          "source": "count",
+          "type": "integer",
+          "unit": "count"
+        },
+        "success": {
+          "source": "success",
+          "type": "integer",
+          "unit": "count"
+        },
+        "important": {
+          "source": "important",
+          "type": "integer",
+          "unit": "count"
+        },
+        "events": {
+          "source": "events",
+          "type": "integer",
+          "unit": "count"
+        },
+        "risk": {
+          "source": "risk",
+          "type": "decimal",
+          "unit": "score"
+        }
+      }
+    },
+    "scores": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "audit_fields",
+        "p01_line043"
+      ]
+    },
+    "weighting": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "audit_fields",
+        "p01_line068"
+      ]
+    },
+    "audit_evidence": {
+      "kind": "table",
+      "table": "audit-evidence",
+      "row_id_key": "request",
+      "columns": {
+        "time": {
+          "source": "time",
+          "type": "text",
+          "unit": "none"
+        },
+        "type": {
+          "source": "type",
+          "type": "text",
+          "unit": "none"
+        },
+        "user": {
+          "source": "user",
+          "type": "text",
+          "unit": "none"
+        },
+        "resource": {
+          "source": "resource",
+          "type": "text",
+          "unit": "none"
+        },
+        "result": {
+          "source": "result",
+          "type": "text",
+          "unit": "none"
+        },
+        "owner": {
+          "source": "owner",
+          "type": "text",
+          "unit": "none"
+        },
+        "request": {
+          "source": {
+            "kind": "row",
+            "key": "request"
+          },
+          "type": "text",
+          "unit": "none"
+        },
+        "request_id_short": {
+          "source": {
+            "kind": "join",
+            "source": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "request_id_short_lookup"
+              ]
+            },
+            "match_keys": [
+              "request"
+            ],
+            "field": "request_id_short"
+          },
+          "type": "text",
+          "unit": "none"
+        }
+      }
+    },
+    "evidence_order": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "audit_fields",
+        "p01_line070"
+      ]
+    },
+    "action_limit": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "audit_fields",
+        "p01_line110"
+      ]
+    },
+    "inputs": {
+      "kind": "source_names"
+    },
+    "daily_prior_risk": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "kpi_supplement",
+        "daily_prior_risk"
+      ]
+    },
+    "risk_delta_previous": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "kpi_supplement",
+        "risk_delta_previous"
+      ]
+    }
+  },
+  "authored_initialization": {
+    "judgment": {
+      "default": "",
+      "optional_suggestion": {
+        "kind": "root",
+        "key": "summary"
+      }
+    },
+    "resource_actions": {
+      "default": ""
+    },
+    "user_actions": {
+      "default": ""
+    }
+  },
+  "layout_substitutions": [
+    "증적의 행 ID는 원본 요청 ID를 사용하고 표시 문자열은 원본대로 8자 축약합니다.",
+    "검토 증적은 기존 코드에서 결정한 우선 검토 전체와 정렬 규칙을 따릅니다. 결측 패딩은 만들지 않습니다."
+  ]
+}

@@ -36,10 +36,13 @@ def validate_tables(tables: list[dict]) -> None:
         )
 
 
+_SUBSCRIPT_TWO = "₂"
+
+
 class PdfRenderer:
     def __init__(self, regular: str, bold: str) -> None:
-        regular_font = self._load_font("PDF_FONT_REGULAR", "HaejwoRegular", regular)
-        bold_font = self._load_font("PDF_FONT_BOLD", "HaejwoBold", bold)
+        regular_font = self._load_font("PDF_FONT_REGULAR", "NotoSansKR", regular)
+        bold_font = self._load_font("PDF_FONT_BOLD", "NotoSansKRBold", bold)
         pdfmetrics.registerFont(regular_font)
         pdfmetrics.registerFont(bold_font)
 
@@ -66,13 +69,22 @@ class PdfRenderer:
     @staticmethod
     def paragraph(text: str, style: ParagraphStyle) -> Paragraph:
         glyphs = pdfmetrics.getFont(style.fontName).face.charWidths
+        markup = []
+        unsupported = []
+        for character in text:
+            if character in "\t\r\n" or ord(character) in glyphs:
+                markup.append(escape(character))
+            elif character == _SUBSCRIPT_TWO:
+                markup.append("<sub>2</sub>")
+            else:
+                unsupported.append(character)
         require(
-            all(c in "\t\r\n" or ord(c) in glyphs for c in text),
+            not unsupported,
             "INVALID_CONTENT",
             422,
             "출력 글꼴에서 지원하지 않는 문자가 있습니다.",
         )
-        return Paragraph(escape(text).replace("\n", "<br/>"), style)
+        return Paragraph("".join(markup).replace("\n", "<br/>"), style)
 
     def render(
         self,
@@ -86,12 +98,12 @@ class PdfRenderer:
         require(bool(author.strip()), "REQUIRED_FIELDS_UNCONFIRMED", 422)
         out = BytesIO()
         normal = ParagraphStyle(
-            "body", fontName="HaejwoRegular", fontSize=11, leading=15, wordWrap="CJK"
+            "body", fontName="NotoSansKR", fontSize=11, leading=15, wordWrap="CJK"
         )
         heading = ParagraphStyle(
             "heading",
             parent=normal,
-            fontName="HaejwoBold",
+            fontName="NotoSansKRBold",
             fontSize=13,
             leading=18,
             spaceAfter=6,

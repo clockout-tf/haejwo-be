@@ -1,0 +1,752 @@
+{
+  "source_sha256": "a424760ac4253678a4243c3a697964b406b4917d3ef9c8a81d627e5f0c4787dc",
+  "print_layout": {
+    "version": 1,
+    "page": {
+      "width_pt": 595.276,
+      "height_pt": 841.89,
+      "margin_left_pt": 38.0,
+      "margin_right_pt": 38.0,
+      "margin_top_pt": 40,
+      "margin_bottom_pt": 35
+    },
+    "theme": {
+      "accent": "#2365A7",
+      "default_font_size_pt": 9,
+      "body_line_height": 1.2,
+      "title_size_pt": 23.0,
+      "accent_band_height_pt": 6.0
+    },
+    "rows": [
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "report_period"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 33.33,
+            "block_ids": [
+              "source_p01_t0002",
+              "total",
+              "month_change"
+            ],
+            "background": "#F2F6FA",
+            "min_height_pt": 66.0,
+            "padding_pt": 11.0,
+            "corner_radius_pt": 6.0
+          },
+          {
+            "width_pct": 33.33,
+            "block_ids": [
+              "source_p01_t0003",
+              "daily_average",
+              "observed_days",
+              "calendar_days"
+            ],
+            "background": "#F2F6FA",
+            "min_height_pt": 66.0,
+            "padding_pt": 11.0,
+            "corner_radius_pt": 6.0
+          },
+          {
+            "width_pct": 33.34,
+            "block_ids": [
+              "source_p01_t0004",
+              "tag_completeness",
+              "tag_incomplete_cost"
+            ],
+            "background": "#F2F6FA",
+            "min_height_pt": 66.0,
+            "padding_pt": 11.0,
+            "corner_radius_pt": 6.0
+          }
+        ],
+        "gap_pt": 13.0
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "max_day",
+              "min_day"
+            ]
+          }
+        ],
+        "space_before_pt": 40
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "daily_cost"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 53.02,
+            "block_ids": [
+              "source_p01_t0009"
+            ]
+          },
+          {
+            "width_pct": 46.98,
+            "block_ids": [
+              "source_p01_t0011"
+            ]
+          }
+        ],
+        "gap_pt": 6,
+        "space_before_pt": 17.2
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 49.88,
+            "block_ids": [
+              "monthly_totals"
+            ]
+          },
+          {
+            "width_pct": 50.12,
+            "block_ids": [
+              "monthly_means"
+            ]
+          }
+        ],
+        "gap_pt": 6
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "source_p01_t0013"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "service_composition"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "service_amounts"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "source_p01_t0017"
+            ]
+          }
+        ],
+        "space_before_pt": 40
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "close_rule"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "detail_period"
+            ]
+          }
+        ],
+        "page_break_before": true
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 53.02,
+            "block_ids": [
+              "source_p02_t0003"
+            ]
+          },
+          {
+            "width_pct": 46.98,
+            "block_ids": [
+              "source_p02_t0005"
+            ]
+          }
+        ],
+        "gap_pt": 6,
+        "space_before_pt": 40
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 50.66,
+            "block_ids": [
+              "teams"
+            ]
+          },
+          {
+            "width_pct": 49.34,
+            "block_ids": [
+              "environments"
+            ]
+          }
+        ],
+        "gap_pt": 6
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "service_comparison_caption"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "service_comparison_basis"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "service_comparison"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 53.02,
+            "block_ids": [
+              "source_p02_t0008"
+            ]
+          },
+          {
+            "width_pct": 46.98,
+            "block_ids": [
+              "source_p02_t0010"
+            ]
+          }
+        ],
+        "gap_pt": 6,
+        "space_before_pt": 17.2
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 50.66,
+            "block_ids": [
+              "skus"
+            ]
+          },
+          {
+            "width_pct": 49.34,
+            "block_ids": [
+              "projects"
+            ]
+          }
+        ],
+        "gap_pt": 6
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "source_p02_t0012"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "tag_cost_composition"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "tag_amounts"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "source_p02_t0017",
+              "next_close"
+            ],
+            "background": "#F2F6FA",
+            "min_height_pt": 66.0,
+            "padding_pt": 12.0,
+            "corner_radius_pt": 5.0,
+            "left_rule_color": "#2365A7",
+            "left_rule_width_pt": 3.0
+          }
+        ],
+        "space_before_pt": 31.1
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "reconciliation"
+            ]
+          }
+        ],
+        "space_before_pt": 8.41
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "reconciliation_limits"
+            ]
+          }
+        ]
+      }
+    ],
+    "block_styles": {
+      "report_period": {
+        "space_after_pt": 0,
+        "foreground": "#536B7E",
+        "font_size_pt": 9.0
+      },
+      "source_overview": {
+        "space_after_pt": 0,
+        "foreground": "#536B7E",
+        "font_size_pt": 8
+      },
+      "total": {
+        "space_after_pt": 0,
+        "foreground": "#142B42",
+        "font_size_pt": 20.0,
+        "line_height": 1.35,
+        "bold": true,
+        "background": "#F2F6FA"
+      },
+      "daily_average": {
+        "space_after_pt": 0,
+        "foreground": "#142B42",
+        "font_size_pt": 20.0,
+        "line_height": 1.35,
+        "bold": true,
+        "background": "#F2F6FA"
+      },
+      "tag_completeness": {
+        "space_after_pt": 0,
+        "foreground": "#142B42",
+        "font_size_pt": 20.0,
+        "line_height": 1.35,
+        "bold": true,
+        "background": "#F2F6FA"
+      },
+      "month_change": {
+        "space_after_pt": 0,
+        "foreground": "#536B7E",
+        "font_size_pt": 8.1,
+        "background": "#F2F6FA"
+      },
+      "observed_days": {
+        "space_after_pt": 0,
+        "foreground": "#536B7E",
+        "font_size_pt": 8.1,
+        "background": "#F2F6FA"
+      },
+      "calendar_days": {
+        "space_after_pt": 0,
+        "foreground": "#536B7E",
+        "font_size_pt": 8.1,
+        "background": "#F2F6FA"
+      },
+      "tag_incomplete_cost": {
+        "space_after_pt": 0,
+        "foreground": "#536B7E",
+        "font_size_pt": 8.1,
+        "background": "#F2F6FA"
+      },
+      "max_day": {
+        "space_after_pt": 0,
+        "foreground": "#536B7E",
+        "font_size_pt": 8.1
+      },
+      "min_day": {
+        "space_after_pt": 0,
+        "foreground": "#536B7E",
+        "font_size_pt": 8.1
+      },
+      "daily_cost": {
+        "space_after_pt": 0
+      },
+      "monthly_totals": {
+        "space_after_pt": 0
+      },
+      "monthly_means": {
+        "space_after_pt": 0
+      },
+      "service_composition": {
+        "space_after_pt": 0
+      },
+      "service_amounts": {
+        "space_after_pt": 0,
+        "foreground": "#142B42",
+        "font_size_pt": 9,
+        "bold": false
+      },
+      "close_rule": {
+        "space_after_pt": 0,
+        "foreground": "#536B7E",
+        "font_size_pt": 9.1,
+        "background": "#F2F6FA"
+      },
+      "detail_period": {
+        "space_after_pt": 0,
+        "foreground": "#536B7E",
+        "font_size_pt": 9.0
+      },
+      "teams": {
+        "space_after_pt": 0
+      },
+      "environments": {
+        "space_after_pt": 0
+      },
+      "skus": {
+        "space_after_pt": 0
+      },
+      "projects": {
+        "space_after_pt": 0
+      },
+      "service_comparison_caption": {
+        "space_after_pt": 0,
+        "foreground": "#142B42",
+        "font_size_pt": 11.0,
+        "bold": true
+      },
+      "service_comparison_basis": {
+        "space_after_pt": 0,
+        "foreground": "#536B7E",
+        "font_size_pt": 8.1
+      },
+      "service_comparison": {
+        "space_after_pt": 0
+      },
+      "tag_cost_composition": {
+        "space_after_pt": 0
+      },
+      "tag_amounts": {
+        "space_after_pt": 0,
+        "foreground": "#142B42",
+        "font_size_pt": 9,
+        "bold": false
+      },
+      "next_close": {
+        "space_after_pt": 0,
+        "foreground": "#536B7E",
+        "font_size_pt": 9.1,
+        "background": "#F2F6FA"
+      },
+      "reconciliation": {
+        "space_after_pt": 0,
+        "foreground": "#536B7E",
+        "font_size_pt": 8.4
+      },
+      "reconciliation_limits": {
+        "space_after_pt": 0,
+        "foreground": "#536B7E",
+        "font_size_pt": 8.4
+      },
+      "source_p01_t0002": {
+        "space_after_pt": 0,
+        "foreground": "#536B7E",
+        "font_size_pt": 9.0,
+        "background": "#F2F6FA"
+      },
+      "source_p01_t0003": {
+        "space_after_pt": 0,
+        "foreground": "#536B7E",
+        "font_size_pt": 9.0,
+        "background": "#F2F6FA"
+      },
+      "source_p01_t0004": {
+        "space_after_pt": 0,
+        "foreground": "#536B7E",
+        "font_size_pt": 9.0,
+        "background": "#F2F6FA"
+      },
+      "source_p02_t0017": {
+        "space_after_pt": 0,
+        "foreground": "#142B42",
+        "font_size_pt": 10.0,
+        "bold": true,
+        "background": "#F2F6FA"
+      },
+      "source_p01_t0009": {
+        "space_after_pt": 0,
+        "foreground": "#536B7E",
+        "font_size_pt": 8.1
+      },
+      "source_p01_t0011": {
+        "space_after_pt": 0,
+        "foreground": "#536B7E",
+        "font_size_pt": 8.1
+      },
+      "source_p01_t0013": {
+        "space_after_pt": 0,
+        "foreground": "#536B7E",
+        "font_size_pt": 8.1
+      },
+      "source_p01_t0017": {
+        "space_after_pt": 0,
+        "foreground": "#142B42",
+        "font_size_pt": 10.0,
+        "bold": true,
+        "background": "#F2F6FA"
+      },
+      "source_p02_t0003": {
+        "space_after_pt": 0,
+        "foreground": "#536B7E",
+        "font_size_pt": 8.1
+      },
+      "source_p02_t0005": {
+        "space_after_pt": 0,
+        "foreground": "#536B7E",
+        "font_size_pt": 8.1
+      },
+      "source_p02_t0008": {
+        "space_after_pt": 0,
+        "foreground": "#536B7E",
+        "font_size_pt": 8.1
+      },
+      "source_p02_t0010": {
+        "space_after_pt": 0,
+        "foreground": "#536B7E",
+        "font_size_pt": 8.1
+      },
+      "source_p02_t0012": {
+        "space_after_pt": 0,
+        "foreground": "#536B7E",
+        "font_size_pt": 8.1
+      }
+    },
+    "tables": {
+      "service_amounts": {
+        "row_rule": "horizontal",
+        "border_width_pt": 0.5,
+        "title_style": {
+          "font_size_pt": 8.6,
+          "foreground": "#536b7e",
+          "bold": false
+        }
+      },
+      "tag_amounts": {
+        "row_rule": "horizontal",
+        "border_width_pt": 0.5,
+        "title_style": {
+          "font_size_pt": 8.6,
+          "foreground": "#536b7e",
+          "bold": false
+        }
+      }
+    },
+    "charts": {
+      "daily_cost": {
+        "height_pt": 157.0,
+        "palette": [
+          "#007F83",
+          "#A0A6A6"
+        ]
+      },
+      "monthly_totals": {
+        "height_pt": 119.0,
+        "palette": [
+          "#007F83"
+        ]
+      },
+      "monthly_means": {
+        "height_pt": 119.0,
+        "palette": [
+          "#007F83"
+        ]
+      },
+      "service_composition": {
+        "height_pt": 20,
+        "palette": [
+          "#007F83"
+        ],
+        "render_mode": "composition_bar",
+        "show_legend": true,
+        "category_colors": {
+          "CloudStorage": "#2365a7",
+          "AmazonEC2": "#138778",
+          "ManagedDB": "#7961a4"
+        }
+      },
+      "teams": {
+        "height_pt": 199.0,
+        "palette": [
+          "#007F83"
+        ],
+        "render_mode": "magnitude_track"
+      },
+      "environments": {
+        "height_pt": 87.0,
+        "palette": [
+          "#007F83"
+        ],
+        "render_mode": "magnitude_track"
+      },
+      "skus": {
+        "height_pt": 125.0,
+        "palette": [
+          "#007F83"
+        ],
+        "render_mode": "magnitude_track"
+      },
+      "projects": {
+        "height_pt": 125.0,
+        "palette": [
+          "#007F83"
+        ],
+        "render_mode": "magnitude_track"
+      },
+      "service_comparison": {
+        "height_pt": 53.0,
+        "palette": [
+          "#007F83"
+        ],
+        "render_mode": "magnitude_track"
+      },
+      "tag_cost_composition": {
+        "height_pt": 20,
+        "palette": [
+          "#007F83"
+        ],
+        "render_mode": "composition_bar",
+        "show_legend": true,
+        "category_colors": {
+          "완전 분류": "#138778",
+          "환경만 누락": "#d7a84b",
+          "팀만 누락": "#c27b22",
+          "둘 다 누락": "#c34c48"
+        },
+        "legend_columns": 2
+      }
+    },
+    "show_section_rule": false,
+    "header_style": {
+      "border_style": "none",
+      "font_size_pt": 9.0,
+      "foreground": "#2365a7"
+    },
+    "footer_style": {
+      "border_style": "solid",
+      "border_color": "#DCE5ED",
+      "border_width_pt": 0.800000011920929
+    },
+    "header_text": "FINOPS / MONTHLY REVIEW",
+    "header_align": "left",
+    "block_layouts": {
+      "report_period": {
+        "min_height_pt": 17.02
+      },
+      "source_overview": {
+        "min_height_pt": 9.2
+      },
+      "total": {
+        "min_height_pt": 24.83
+      },
+      "daily_average": {
+        "min_height_pt": 24.83
+      },
+      "tag_completeness": {
+        "min_height_pt": 24.83
+      },
+      "month_change": {
+        "min_height_pt": 13.57
+      },
+      "observed_days": {
+        "min_height_pt": 13.57
+      },
+      "calendar_days": {
+        "min_height_pt": 13.57
+      },
+      "tag_incomplete_cost": {
+        "min_height_pt": 13.57
+      },
+      "detail_period": {
+        "min_height_pt": 17.02
+      },
+      "service_comparison_caption": {
+        "min_height_pt": 15.2
+      },
+      "service_comparison_basis": {
+        "min_height_pt": 99.8
+      },
+      "next_close": {
+        "min_height_pt": 11.8
+      },
+      "reconciliation": {
+        "min_height_pt": 11.0
+      },
+      "reconciliation_limits": {
+        "min_height_pt": 48.92
+      }
+    },
+    "footer_block_ids": [
+      "source_overview"
+    ]
+  }
+}

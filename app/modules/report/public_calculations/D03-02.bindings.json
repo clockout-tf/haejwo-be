@@ -1,0 +1,269 @@
+{
+  "template_key": "D03-02",
+  "format": "layout-bindings-v1",
+  "source": {
+    "form_sha256": "4bfd35cfebc81c52ae30ccce647408db0a454ed25f57c032cd7b772ae04c8c12",
+    "pdf_sha256": "1750ba380cbf87e48d13b5004f6a862e501182b8e95a23e22b17cf35a84c884d",
+    "reference_pages": 1,
+    "reference_table_count": 3
+  },
+  "fields": {
+    "month_title": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "month_title"
+      ]
+    },
+    "observation": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "subtitle"
+      ]
+    },
+    "monthly_kpis": {
+      "kind": "table",
+      "table": "monthly-kpis",
+      "row_id_key": "label",
+      "columns": {
+        "label": {
+          "source": "label",
+          "type": "text",
+          "unit": "none"
+        },
+        "current": {
+          "source": "current",
+          "type": "decimal",
+          "unit": "none"
+        },
+        "previous": {
+          "source": "previous",
+          "type": "decimal",
+          "unit": "none"
+        },
+        "month_change": {
+          "source": "month_change",
+          "type": "decimal",
+          "unit": "none"
+        },
+        "year_change": {
+          "source": "year_change",
+          "type": "decimal",
+          "unit": "none"
+        },
+        "unit": {
+          "source": "unit",
+          "type": "text",
+          "unit": "none"
+        }
+      }
+    },
+    "outgoing_categories": {
+      "kind": "table",
+      "table": "category-outgoing",
+      "row_id_key": "label",
+      "columns": {
+        "label": {
+          "source": "label",
+          "type": "text",
+          "unit": "none"
+        },
+        "amount": {
+          "source": "amount",
+          "type": "decimal",
+          "unit": "ten_thousand_won_assumed"
+        },
+        "share": {
+          "source": "share",
+          "type": "decimal",
+          "unit": "percent"
+        },
+        "change": {
+          "source": "change",
+          "type": "decimal",
+          "unit": "ten_thousand_won_assumed"
+        }
+      }
+    },
+    "goals": {
+      "kind": "table",
+      "table": "goals-table",
+      "row_id_key": "label",
+      "columns": {
+        "label": {
+          "source": "label",
+          "type": "text",
+          "unit": "none"
+        },
+        "transactions": {
+          "source": "transactions",
+          "type": "integer",
+          "unit": "count"
+        },
+        "customers": {
+          "source": "customers",
+          "type": "integer",
+          "unit": "count"
+        }
+      }
+    },
+    "tagged": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "tagged"
+      ]
+    },
+    "linked": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "linked"
+      ]
+    },
+    "linked_amount": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "linked_amount"
+      ]
+    },
+    "merchant_payroll": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "merchant_payroll"
+      ]
+    },
+    "analytics_facts": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "analytics_facts"
+      ]
+    },
+    "crm_facts": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "crm_facts"
+      ]
+    },
+    "product_facts": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "product_facts"
+      ]
+    },
+    "balance_continuity": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "quality_continuity"
+      ]
+    },
+    "quality_missing": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "quality_missing"
+      ]
+    },
+    "input_files": {
+      "kind": "source_names"
+    },
+    "source_monthly_kpis": {
+      "kind": "rows",
+      "source": {
+        "kind": "path",
+        "keys": [
+          "layout_facts",
+          "source_monthly_kpi_rows"
+        ]
+      },
+      "row_id_key": "label",
+      "columns": {
+        "label": {
+          "source": "label",
+          "type": "text",
+          "unit": "none"
+        },
+        "current": {
+          "source": "current",
+          "type": "text",
+          "unit": "none"
+        },
+        "previous": {
+          "source": "previous",
+          "type": "text",
+          "unit": "none"
+        },
+        "month_change": {
+          "source": "month_change",
+          "type": "text",
+          "unit": "none"
+        },
+        "year_change": {
+          "source": "year_change",
+          "type": "text",
+          "unit": "none"
+        }
+      }
+    },
+    "source_goal_summary": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "source_goal_summary"
+      ]
+    }
+  },
+  "authored_initialization": {
+    "executive_brief": {
+      "default": "",
+      "optional_suggestion": {
+        "kind": "root",
+        "key": "summary"
+      }
+    },
+    "analytics_interpretation": {
+      "default": "",
+      "optional_suggestion": {
+        "kind": "path",
+        "keys": [
+          "layout_facts",
+          "analytics_facts"
+        ]
+      }
+    },
+    "crm_interpretation": {
+      "default": "",
+      "optional_suggestion": {
+        "kind": "path",
+        "keys": [
+          "layout_facts",
+          "crm_facts"
+        ]
+      }
+    },
+    "product_interpretation": {
+      "default": "",
+      "optional_suggestion": {
+        "kind": "path",
+        "keys": [
+          "layout_facts",
+          "product_facts"
+        ]
+      }
+    },
+    "quality_and_operations": {
+      "default": ""
+    }
+  },
+  "layout_substitutions": [
+    "All three original tables are kept. Financial data and quality observations are locked separately from author paragraphs.",
+    "Existing monthly PDF footer bundle pagination is not a page number in a standalone reflowed PDF."
+  ]
+}

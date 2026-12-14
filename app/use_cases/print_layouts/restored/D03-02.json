@@ -1,0 +1,548 @@
+{
+  "source_sha256": "1750ba380cbf87e48d13b5004f6a862e501182b8e95a23e22b17cf35a84c884d",
+  "print_layout": {
+    "version": 1,
+    "page": {
+      "width_pt": 595.276,
+      "height_pt": 841.89,
+      "margin_left_pt": 38.0,
+      "margin_right_pt": 38.0,
+      "margin_top_pt": 40,
+      "margin_bottom_pt": 35
+    },
+    "theme": {
+      "accent": "#007F83",
+      "default_font_size_pt": 9,
+      "body_line_height": 1.2,
+      "title_size_pt": 24.0,
+      "accent_band_height_pt": 6.0
+    },
+    "rows": [
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "month_title"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "observation"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "source_p01_t0003",
+              "executive_brief"
+            ],
+            "background": "#E4F2F1",
+            "min_height_pt": 64.0,
+            "padding_pt": 11.0,
+            "corner_radius_pt": 5.0
+          }
+        ],
+        "rule_before": {
+          "color": "#DCE4E8",
+          "width_pt": 0.6000000238418579
+        }
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "flow": "inline",
+            "block_ids": [
+              "source_p01_t0004",
+              "source_heading_monthly",
+              "source_p01_t0006"
+            ]
+          }
+        ],
+        "space_before_pt": 11.82
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "monthly_kpis"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 57.08,
+            "block_ids": [
+              "source_p01_t0020",
+              "source_heading_categories"
+            ],
+            "flow": "inline"
+          },
+          {
+            "width_pct": 42.92,
+            "block_ids": [
+              "source_p01_t0022",
+              "source_heading_goals"
+            ],
+            "flow": "inline"
+          }
+        ],
+        "gap_pt": 6,
+        "space_before_pt": 3
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 57.08,
+            "block_ids": [
+              "outgoing_categories"
+            ]
+          },
+          {
+            "width_pct": 42.92,
+            "block_ids": [
+              "goals",
+              "source_goal_summary"
+            ]
+          }
+        ],
+        "gap_pt": 6
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "merchant_payroll"
+            ]
+          }
+        ],
+        "space_before_pt": 4.32
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "source_p01_t0052",
+              "source_p01_t0053"
+            ],
+            "flow": "inline"
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 14.03,
+            "block_ids": [
+              "source_p01_t0054"
+            ]
+          },
+          {
+            "width_pct": 85.97,
+            "block_ids": [
+              "analytics_interpretation"
+            ]
+          }
+        ],
+        "gap_pt": 6
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 14.03,
+            "block_ids": [
+              "source_p01_t0055"
+            ]
+          },
+          {
+            "width_pct": 85.97,
+            "block_ids": [
+              "crm_interpretation"
+            ]
+          }
+        ],
+        "gap_pt": 6
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 14.03,
+            "block_ids": [
+              "source_p01_t0056"
+            ]
+          },
+          {
+            "width_pct": 85.97,
+            "block_ids": [
+              "product_interpretation"
+            ]
+          }
+        ],
+        "gap_pt": 6
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "source_p01_t0057",
+              "source_p01_t0058"
+            ],
+            "flow": "inline"
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "quality_and_operations",
+              "kpi_formula"
+            ],
+            "background": "#F1F6F7",
+            "min_height_pt": 58.0,
+            "padding_pt": 8.0,
+            "corner_radius_pt": 4.0
+          }
+        ]
+      }
+    ],
+    "block_styles": {
+      "month_title": {
+        "space_after_pt": 0,
+        "foreground": "#14324A",
+        "font_size_pt": 24.0,
+        "line_height": 1.35,
+        "bold": true
+      },
+      "observation": {
+        "space_after_pt": 0,
+        "foreground": "#596C7B",
+        "font_size_pt": 9.2
+      },
+      "executive_brief": {
+        "space_after_pt": 0,
+        "foreground": "#233847",
+        "font_size_pt": 10.0,
+        "line_height": 1.35,
+        "background": "#E4F2F1"
+      },
+      "monthly_kpis": {
+        "space_after_pt": 0
+      },
+      "kpi_formula": {
+        "space_after_pt": 0,
+        "foreground": "#596C7B",
+        "font_size_pt": 8.4
+      },
+      "outgoing_categories": {
+        "space_after_pt": 0
+      },
+      "goals": {
+        "space_after_pt": 0
+      },
+      "merchant_payroll": {
+        "space_after_pt": 0,
+        "foreground": "#596C7B",
+        "font_size_pt": 8.8
+      },
+      "analytics_interpretation": {
+        "space_after_pt": 0,
+        "foreground": "#233847",
+        "font_size_pt": 9.1
+      },
+      "crm_interpretation": {
+        "space_after_pt": 0,
+        "foreground": "#233847",
+        "font_size_pt": 9.1
+      },
+      "product_interpretation": {
+        "space_after_pt": 0,
+        "foreground": "#233847",
+        "font_size_pt": 9.1
+      },
+      "quality_and_operations": {
+        "space_after_pt": 0,
+        "foreground": "#233847",
+        "font_size_pt": 9.3,
+        "background": "#F1F6F7",
+        "paragraph_gap_pt": 2.5,
+        "first_paragraph_style": {
+          "foreground": "#A34532",
+          "bold": true,
+          "font_size_pt": 9.3,
+          "line_height": 1.45
+        }
+      },
+      "input_files": {
+        "space_after_pt": 0,
+        "foreground": "#596C7B",
+        "font_size_pt": 8
+      },
+      "source_p01_t0003": {
+        "space_after_pt": 0,
+        "foreground": "#007F83",
+        "font_size_pt": 9.5,
+        "bold": true,
+        "background": "#E4F2F1"
+      },
+      "source_p01_t0054": {
+        "space_after_pt": 0,
+        "foreground": "#007F83",
+        "font_size_pt": 9.0,
+        "bold": true
+      },
+      "source_p01_t0055": {
+        "space_after_pt": 0,
+        "foreground": "#007F83",
+        "font_size_pt": 9.0,
+        "bold": true
+      },
+      "source_p01_t0056": {
+        "space_after_pt": 0,
+        "foreground": "#007F83",
+        "font_size_pt": 9.0,
+        "bold": true
+      },
+      "source_p01_t0058": {
+        "space_after_pt": 0,
+        "foreground": "#14324A",
+        "font_size_pt": 12.0,
+        "bold": true
+      },
+      "source_p01_t0004": {
+        "space_after_pt": 0,
+        "foreground": "#007F83",
+        "font_size_pt": 9.0,
+        "bold": true
+      },
+      "source_p01_t0006": {
+        "space_after_pt": 0,
+        "foreground": "#596C7B",
+        "font_size_pt": 8.4
+      },
+      "source_p01_t0020": {
+        "space_after_pt": 0,
+        "foreground": "#007F83",
+        "font_size_pt": 9.0,
+        "bold": true
+      },
+      "source_p01_t0022": {
+        "space_after_pt": 0,
+        "foreground": "#007F83",
+        "font_size_pt": 9.0,
+        "bold": true
+      },
+      "source_p01_t0052": {
+        "space_after_pt": 0,
+        "foreground": "#007F83",
+        "font_size_pt": 9.0,
+        "bold": true
+      },
+      "source_p01_t0053": {
+        "space_after_pt": 0,
+        "foreground": "#14324A",
+        "font_size_pt": 12.0,
+        "bold": true
+      },
+      "source_p01_t0057": {
+        "space_after_pt": 0,
+        "foreground": "#007F83",
+        "font_size_pt": 9.0,
+        "bold": true
+      },
+      "source_goal_summary": {
+        "space_after_pt": 0,
+        "foreground": "#14324A",
+        "font_size_pt": 8.6,
+        "line_height": 1.2,
+        "background": "#F1F6F7"
+      },
+      "source_heading_monthly": {
+        "space_after_pt": 0,
+        "foreground": "#14324A",
+        "font_size_pt": 12,
+        "bold": true
+      },
+      "source_heading_categories": {
+        "space_after_pt": 0,
+        "foreground": "#14324A",
+        "font_size_pt": 12,
+        "bold": true
+      },
+      "source_heading_goals": {
+        "space_after_pt": 0,
+        "foreground": "#14324A",
+        "font_size_pt": 12,
+        "bold": true
+      }
+    },
+    "tables": {
+      "monthly_kpis": {
+        "row_rule": "horizontal",
+        "border_width_pt": 0.5,
+        "header_background": "#133149",
+        "header_foreground": "#FFFFFF",
+        "title_style": {
+          "font_size_pt": 12.0,
+          "foreground": "#14324a",
+          "bold": true
+        },
+        "column_widths_pct": {
+          "label": 24.65,
+          "current": 21.96,
+          "previous": 17.33,
+          "month_change": 16.37,
+          "year_change": 19.69
+        },
+        "header_style": {
+          "min_row_height_pt": 20,
+          "text_align": "center",
+          "vertical_align": "middle"
+        },
+        "suppress_title": true,
+        "alternate_start": "odd",
+        "alternate_background": "#F1F6F7",
+        "cell_styles": {
+          "r_d65ec21d1446e3434ffaf5baf1b5611b": {
+            "label": {
+              "background": "#E4F2F1"
+            },
+            "current": {
+              "background": "#E4F2F1"
+            },
+            "previous": {
+              "background": "#E4F2F1"
+            },
+            "month_change": {
+              "background": "#E4F2F1"
+            },
+            "year_change": {
+              "background": "#E4F2F1"
+            }
+          }
+        }
+      },
+      "outgoing_categories": {
+        "row_rule": "horizontal",
+        "border_width_pt": 0.5,
+        "column_widths_pct": {
+          "label": 23.08,
+          "amount": 30.71,
+          "share": 23.55,
+          "change": 22.66
+        },
+        "header_background": "#133149",
+        "header_foreground": "#FFFFFF",
+        "title_style": {
+          "font_size_pt": 12.0,
+          "foreground": "#14324a",
+          "bold": true
+        },
+        "header_style": {
+          "min_row_height_pt": 20,
+          "text_align": "center",
+          "vertical_align": "middle"
+        },
+        "suppress_title": true,
+        "alternate_start": "odd",
+        "alternate_background": "#F1F6F7"
+      },
+      "goals": {
+        "row_rule": "horizontal",
+        "border_width_pt": 0.5,
+        "column_widths_pct": {
+          "label": 37.97,
+          "transactions": 39.65,
+          "customers": 22.39
+        },
+        "header_background": "#133149",
+        "header_foreground": "#FFFFFF",
+        "title_style": {
+          "font_size_pt": 12.0,
+          "foreground": "#14324a",
+          "bold": true
+        },
+        "header_style": {
+          "min_row_height_pt": 20,
+          "text_align": "center",
+          "vertical_align": "middle"
+        },
+        "suppress_title": true,
+        "alternate_start": "odd",
+        "alternate_background": "#F1F6F7"
+      }
+    },
+    "charts": {},
+    "show_section_rule": false,
+    "header_style": {
+      "border_style": "none",
+      "font_size_pt": 9.0,
+      "foreground": "#007f83"
+    },
+    "footer_style": {
+      "border_style": "solid",
+      "border_color": "#DCE4E8",
+      "border_width_pt": 0.6000000238418579
+    },
+    "title_block_id": "month_title",
+    "header_text": "FINANCIAL ANALYTICS / MONTHLY BUSINESS REVIEW",
+    "header_align": "left",
+    "block_layouts": {
+      "observation": {
+        "min_height_pt": 20
+      },
+      "executive_brief": {
+        "min_height_pt": 37.0
+      },
+      "merchant_payroll": {
+        "min_height_pt": 16.94
+      },
+      "analytics_interpretation": {
+        "min_height_pt": 13
+      },
+      "crm_interpretation": {
+        "min_height_pt": 13.0
+      },
+      "product_interpretation": {
+        "min_height_pt": 17.19
+      },
+      "quality_and_operations": {
+        "min_height_pt": 13.01
+      },
+      "input_files": {
+        "min_height_pt": 11.16
+      }
+    },
+    "footer_block_ids": [
+      "footer_source_prefix",
+      "input_files",
+      "footer_currency_assumption"
+    ],
+    "header_right_text": "내부 업무용 · 원본 CSV 기반",
+    "header_right_style": {
+      "font_size_pt": 8.7,
+      "foreground": "#596c7b"
+    },
+    "page_number_format": "padded_page_total",
+    "footer_align": "left",
+    "footer_text": "출처: financial_transactions.csv  |  관측 거래 기준 · 금액 단위 원화 가정"
+  },
+  "definition_sha256": "88b06fa9926b454a113e9739dd5166d86df16d5833db7ed0aba08cef6c9804b7"
+}

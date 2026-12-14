@@ -1,0 +1,903 @@
+{
+  "template_key": "D08-01",
+  "format": "layout-bindings-v1",
+  "source": {
+    "form_sha256": "cdfa6046fe6bc4809f93b70dddf512b7aa3ca116017a159e6fec0adae9d80dcb",
+    "pdf_sha256": "9c7e73eb2de332885ef991f5ee7f9052f189dccdad9b3f20b5500d6a71e521df",
+    "reference_pages": 5,
+    "reference_table_count": 10
+  },
+  "fields": {
+    "cpu_spearman": {
+      "kind": "path",
+      "keys": ["layout_facts", "cpu_correlation"]
+    },
+    "source_files": {
+      "kind": "source_names"
+    },
+    "analysis_date": {
+      "kind": "system",
+      "field": "analysis_date"
+    },
+    "runs": {
+      "kind": "metric",
+      "section": "overview",
+      "metric": "runs"
+    },
+    "hosts": {
+      "kind": "metric",
+      "section": "overview",
+      "metric": "hosts"
+    },
+    "error_rate": {
+      "kind": "metric",
+      "section": "overview",
+      "metric": "error_rate"
+    },
+    "source_columns": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "source_columns"
+      ]
+    },
+    "metadata_columns": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "metadata_columns"
+      ]
+    },
+    "error_basis": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "error_basis"
+      ]
+    },
+    "test_counts": {
+      "kind": "table",
+      "table": "server-tests",
+      "row_id_key": "test",
+      "columns": {
+        "test": {
+          "source": "test",
+          "type": "text",
+          "unit": "none"
+        },
+        "unit": {
+          "source": "unit",
+          "type": "text",
+          "unit": "none"
+        },
+        "count": {
+          "source": "count",
+          "type": "integer",
+          "unit": "count"
+        },
+        "errors": {
+          "source": "errors",
+          "type": "integer",
+          "unit": "count"
+        },
+        "error_rate": {
+          "source": "error_rate",
+          "type": "decimal",
+          "unit": "percent"
+        }
+      }
+    },
+    "error_rank": {
+      "kind": "table",
+      "table": "server-error-bars",
+      "row_id_key": "test",
+      "columns": {
+        "test": {
+          "source": "test",
+          "type": "text",
+          "unit": "none"
+        },
+        "rate": {
+          "source": "rate",
+          "type": "decimal",
+          "unit": "percent"
+        }
+      },
+      "extension_columns": {
+        "errors": {
+          "source": "errors",
+          "type": "integer",
+          "unit": "count"
+        },
+        "total": {
+          "source": "total",
+          "type": "integer",
+          "unit": "count"
+        }
+      }
+    },
+    "source_shapes": {
+      "kind": "mapped_rows",
+      "rows": [
+        {
+          "id": "execution_log",
+          "values": {
+            "file": {
+              "kind": "path",
+              "keys": ["source_file_labels", "korean_server_benchmark_logs"]
+            },
+            "shape": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "source_shape"
+              ]
+            },
+            "fields": {
+              "kind": "literal",
+              "value": "run_id, host_id, git_tag, test_name, metric_value, unit, p95_latency, duration_s, error_log, cpu_model"
+            }
+          }
+        },
+        {
+          "id": "host_metadata",
+          "values": {
+            "file": {
+              "kind": "path",
+              "keys": ["source_file_labels", "korean_server_host_metadata"]
+            },
+            "shape": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "metadata_shape"
+              ]
+            },
+            "fields": {
+              "kind": "literal",
+              "value": "host_id, cpu_model, cpu_cores, memory_gb, disk_type, network_gbps, rack_zone"
+            }
+          }
+        }
+      ],
+      "columns": {
+        "file": {
+          "source": "file",
+          "type": "text",
+          "unit": "none"
+        },
+        "shape": {
+          "source": "shape",
+          "type": "text",
+          "unit": "none"
+        },
+        "fields": {
+          "source": "fields",
+          "type": "text",
+          "unit": "none"
+        }
+      }
+    },
+    "quality_checks": {
+      "kind": "mapped_rows",
+      "rows": [
+        {
+          "id": "duplicate_runs",
+          "values": {
+            "check": {
+              "kind": "literal",
+              "value": "실행 ID / 전체 행 중복"
+            },
+            "result": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "quality",
+                0,
+                "result"
+              ]
+            },
+            "judgment": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "quality",
+                0,
+                "judgment"
+              ]
+            }
+          }
+        },
+        {
+          "id": "duplicate_hosts",
+          "values": {
+            "check": {
+              "kind": "literal",
+              "value": "메타데이터 host_id 중복"
+            },
+            "result": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "quality",
+                1,
+                "result"
+              ]
+            },
+            "judgment": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "quality",
+                1,
+                "judgment"
+              ]
+            }
+          }
+        },
+        {
+          "id": "matched_hosts",
+          "values": {
+            "check": {
+              "kind": "literal",
+              "value": "서버 정보 결합 / CPU 모델 불일치"
+            },
+            "result": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "quality",
+                2,
+                "result"
+              ]
+            },
+            "judgment": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "quality",
+                2,
+                "judgment"
+              ]
+            }
+          }
+        },
+        {
+          "id": "numeric_quality",
+          "values": {
+            "check": {
+              "kind": "literal",
+              "value": "주요 수치형 결측 / 0 이하 값"
+            },
+            "result": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "quality",
+                3,
+                "result"
+              ]
+            },
+            "judgment": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "quality",
+                3,
+                "judgment"
+              ]
+            }
+          }
+        },
+        {
+          "id": "unlogged",
+          "values": {
+            "check": {
+              "kind": "literal",
+              "value": "오류 메시지 빈 값"
+            },
+            "result": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "quality",
+                4,
+                "result"
+              ]
+            },
+            "judgment": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "quality",
+                4,
+                "judgment"
+              ]
+            }
+          }
+        },
+        {
+          "id": "missing_host_attributes",
+          "values": {
+            "check": {
+              "kind": "literal",
+              "value": "메타데이터 결측"
+            },
+            "result": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "quality",
+                5,
+                "result"
+              ]
+            },
+            "judgment": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "quality",
+                5,
+                "judgment"
+              ]
+            }
+          }
+        },
+        {
+          "id": "observation_combinations",
+          "values": {
+            "check": {
+              "kind": "literal",
+              "value": "host × test × tag 조합"
+            },
+            "result": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "quality",
+                6,
+                "result"
+              ]
+            },
+            "judgment": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "quality",
+                6,
+                "judgment"
+              ]
+            }
+          }
+        },
+        {
+          "id": "execution_times_and_latency_unit",
+          "values": {
+            "check": {
+              "kind": "literal",
+              "value": "실행 일시 / P95 지연 단위"
+            },
+            "result": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "quality",
+                7,
+                "result"
+              ]
+            },
+            "judgment": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "quality",
+                7,
+                "judgment"
+              ]
+            }
+          }
+        }
+      ],
+      "columns": {
+        "check": {
+          "source": "check",
+          "type": "text",
+          "unit": "none"
+        },
+        "result": {
+          "source": "result",
+          "type": "text",
+          "unit": "none"
+        },
+        "judgment": {
+          "source": "judgment",
+          "type": "text",
+          "unit": "none"
+        }
+      }
+    },
+    "distribution_stats": {
+      "kind": "rows",
+      "source": {
+        "kind": "path",
+        "keys": [
+          "layout_facts",
+          "distribution"
+        ]
+      },
+      "row_id_key": "test",
+      "columns": {
+        "test": {
+          "source": "test",
+          "type": "text",
+          "unit": "none"
+        },
+        "count": {
+          "source": "count",
+          "type": "integer",
+          "unit": "count"
+        },
+        "min": {
+          "source": "min",
+          "type": "decimal",
+          "unit": "none"
+        },
+        "q1": {
+          "source": "q1",
+          "type": "decimal",
+          "unit": "none"
+        },
+        "median": {
+          "source": "median",
+          "type": "decimal",
+          "unit": "none"
+        },
+        "q3": {
+          "source": "q3",
+          "type": "decimal",
+          "unit": "none"
+        },
+        "max": {
+          "source": "max",
+          "type": "decimal",
+          "unit": "none"
+        }
+      }
+    },
+    "latency_duration": {
+      "kind": "rows",
+      "source": {
+        "kind": "path",
+        "keys": [
+          "layout_facts",
+          "distribution"
+        ]
+      },
+      "row_id_key": "test",
+      "columns": {
+        "test": {
+          "source": "test",
+          "type": "text",
+          "unit": "none"
+        },
+        "p95": {
+          "source": "p95",
+          "type": "decimal",
+          "unit": "none"
+        },
+        "duration": {
+          "source": "duration",
+          "type": "decimal",
+          "unit": "second"
+        }
+      }
+    },
+    "hardware_hosts": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "hosts"
+      ]
+    },
+    "hardware_profile": {
+      "kind": "mapped_rows",
+      "rows": [
+        {
+          "id": "cpu_family",
+          "values": {
+            "category": {
+              "kind": "literal",
+              "value": "CPU 계열"
+            },
+            "value": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "profile",
+                0
+              ]
+            }
+          }
+        },
+        {
+          "id": "cpu_cores",
+          "values": {
+            "category": {
+              "kind": "literal",
+              "value": "CPU 코어 수"
+            },
+            "value": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "profile",
+                1
+              ]
+            }
+          }
+        },
+        {
+          "id": "ram",
+          "values": {
+            "category": {
+              "kind": "literal",
+              "value": "메모리 GB"
+            },
+            "value": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "profile",
+                2
+              ]
+            }
+          }
+        },
+        {
+          "id": "disk",
+          "values": {
+            "category": {
+              "kind": "literal",
+              "value": "스토리지"
+            },
+            "value": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "profile",
+                3
+              ]
+            }
+          }
+        },
+        {
+          "id": "network",
+          "values": {
+            "category": {
+              "kind": "literal",
+              "value": "네트워크 Gbps"
+            },
+            "value": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "profile",
+                4
+              ]
+            }
+          }
+        },
+        {
+          "id": "rack",
+          "values": {
+            "category": {
+              "kind": "literal",
+              "value": "랙 구역"
+            },
+            "value": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "profile",
+                5
+              ]
+            }
+          }
+        }
+      ],
+      "columns": {
+        "category": {
+          "source": "category",
+          "type": "text",
+          "unit": "none"
+        },
+        "value": {
+          "source": "value",
+          "type": "text",
+          "unit": "none"
+        }
+      }
+    },
+    "unlogged_runs": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "normal_runs"
+      ]
+    },
+    "cpu_core_stats": {
+      "kind": "table",
+      "table": "server-cpu-bars",
+      "row_id_key": "label",
+      "columns": {
+        "label": {
+          "source": "label",
+          "type": "text",
+          "unit": "none"
+        },
+        "value": {
+          "source": "value",
+          "type": "decimal",
+          "unit": "ops_per_second"
+        }
+      }
+    },
+    "cpu_correlation": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "cpu_correlation_note"
+      ]
+    },
+    "nvme_hosts": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "nvme_hosts"
+      ]
+    },
+    "sata_hosts": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "sata_hosts"
+      ]
+    },
+    "nvme_header": {
+      "kind": "path",
+      "keys": ["layout_facts", "nvme_header"]
+    },
+    "sata_header": {
+      "kind": "path",
+      "keys": ["layout_facts", "sata_header"]
+    },
+    "disk_performance": {
+      "kind": "rows",
+      "source": {
+        "kind": "path",
+        "keys": [
+          "layout_facts",
+          "disk"
+        ]
+      },
+      "row_id_key": "test",
+      "columns": {
+        "test": {
+          "source": "test",
+          "type": "text",
+          "unit": "none"
+        },
+        "nvme": {
+          "source": "nvme",
+          "type": "decimal",
+          "unit": "megabyte_per_second"
+        },
+        "sata": {
+          "source": "sata",
+          "type": "decimal",
+          "unit": "megabyte_per_second"
+        },
+        "ratio": {
+          "source": "ratio",
+          "type": "decimal",
+          "unit": "ratio"
+        }
+      }
+    },
+    "network_performance": {
+      "kind": "rows",
+      "source": {
+        "kind": "path",
+        "keys": [
+          "layout_facts",
+          "network"
+        ]
+      },
+      "row_id_key": "rating",
+      "columns": {
+        "rating": {
+          "source": "rating",
+          "type": "decimal",
+          "unit": "gigabit_per_second"
+        },
+        "value": {
+          "source": "value",
+          "type": "decimal",
+          "unit": "gigabit_per_second"
+        },
+        "rate": {
+          "source": "rate",
+          "type": "decimal",
+          "unit": "percent"
+        }
+      }
+    },
+    "memory_profile": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "memory_profile"
+      ]
+    },
+    "errors": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "errors"
+      ]
+    },
+    "error_types": {
+      "kind": "rows",
+      "source": {
+        "kind": "path",
+        "keys": [
+          "layout_facts",
+          "error_types"
+        ]
+      },
+      "row_id_key": "message",
+      "columns": {
+        "message": {
+          "source": "message",
+          "type": "text",
+          "unit": "none"
+        },
+        "count": {
+          "source": "count",
+          "type": "integer",
+          "unit": "count"
+        },
+        "investigation": {
+          "source": "investigation",
+          "type": "text",
+          "unit": "none"
+        }
+      }
+    },
+    "disk_error_note": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "disk_error_note"
+      ]
+    },
+    "error_comparison": {
+      "kind": "rows",
+      "source": {
+        "kind": "path",
+        "keys": [
+          "layout_facts",
+          "error_compare"
+        ]
+      },
+      "row_id_key": "test",
+      "columns": {
+        "test": {
+          "source": "test",
+          "type": "text",
+          "unit": "none"
+        },
+        "normal": {
+          "source": "normal",
+          "type": "decimal",
+          "unit": "none"
+        },
+        "error": {
+          "source": "error",
+          "type": "decimal",
+          "unit": "none"
+        },
+        "change": {
+          "source": "change",
+          "type": "decimal",
+          "unit": "percent"
+        }
+      },
+      "extension_columns": {
+        "unit": {
+          "source": "unit",
+          "type": "text",
+          "unit": "none"
+        },
+        "normal_count": {
+          "source": "normal_count",
+          "type": "integer",
+          "unit": "count"
+        },
+        "error_count": {
+          "source": "error_count",
+          "type": "integer",
+          "unit": "count"
+        }
+      }
+    },
+    "memory_formula": {
+      "kind": "path",
+      "keys": [
+        "memory_formula"
+      ]
+    },
+    "memory_matches": {
+      "kind": "path",
+      "keys": [
+        "memory_matches"
+      ]
+    },
+    "memory_runs": {
+      "kind": "path",
+      "keys": [
+        "memory_runs"
+      ]
+    },
+    "memory_share": {
+      "kind": "path",
+      "keys": [
+        "memory_share"
+      ]
+    }
+  },
+  "authored_initialization": {
+    "analysis_conclusion": {
+      "default": "",
+      "optional_suggestion": {
+        "kind": "root",
+        "key": "summary"
+      }
+    },
+    "period_assessment": {
+      "default": ""
+    },
+    "disk_follow_up": {
+      "default": ""
+    },
+    "memory_concentration_title": {
+      "default": "특이값 집중: 데이터 출처 확인 필요"
+    },
+    "memory_concentration_text": {
+      "default": "",
+      "optional_suggestion": {
+        "kind": "compound",
+        "parts": [
+          {
+            "kind": "path",
+            "keys": [
+              "layout_facts",
+              "memory_concentration"
+            ]
+          },
+          " 측정 상한·생성 규칙을 확인해야 합니다."
+        ]
+      }
+    },
+    "follow_up": {
+      "default": ""
+    }
+  },
+  "layout_substitutions": [
+    "Original pages supply five semantic groups. The document and PDF may paginate naturally.",
+    "Source labels and actual analysis date appear as bound fields rather than duplicated fixed footers.",
+    "Original horizontal bars use the supported bar renderer.",
+    "Network ratings are real row values in the transposed 3-column table; no hard-coded 10/25/40/100 columns.",
+    "The memory narrative is editable separately from all four locked calculation values."
+  ]
+}

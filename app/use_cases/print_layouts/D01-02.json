@@ -1,0 +1,759 @@
+{
+  "source_sha256": "5b22b742bcd3b5c3af36d9fa4f5c56ffe1e74da4ee92206feff65ae5ca9806ca",
+  "print_layout": {
+    "version": 1,
+    "page": {
+      "width_pt": 595.304,
+      "height_pt": 841.89,
+      "margin_left_pt": 51.1,
+      "margin_right_pt": 51.1,
+      "margin_top_pt": 45,
+      "margin_bottom_pt": 20
+    },
+    "theme": {
+      "accent": "#4F81BD",
+      "default_font_size_pt": 9,
+      "body_line_height": 1.35,
+      "title_size_pt": 20
+    },
+    "rows": [
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "flow": "inline",
+            "block_ids": [
+              "b_series_name_prefix",
+              "b_series_name",
+              "b_series_name_suffix"
+            ]
+          }
+        ],
+        "space_before_pt": 1
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "b_approval_request"
+            ]
+          }
+        ],
+        "space_before_pt": 10
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "b_approval_input_prompt"
+            ]
+          }
+        ],
+        "space_before_pt": 2
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "b_approval_guidance"
+            ]
+          }
+        ],
+        "space_before_pt": 2
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "b_existing_course_prompt"
+            ]
+          }
+        ],
+        "space_before_pt": 2
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "b_review_scope"
+            ]
+          }
+        ],
+        "space_before_pt": 22
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "b_scope_note"
+            ]
+          }
+        ],
+        "space_before_pt": 3
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "b_series"
+            ]
+          }
+        ],
+        "space_before_pt": 7
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "b_duration_note"
+            ]
+          }
+        ],
+        "space_before_pt": 9
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "b_length_plan"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "b_production_title"
+            ]
+          }
+        ],
+        "space_before_pt": 10
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "b_production"
+            ]
+          }
+        ],
+        "space_before_pt": 4
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "b_next_candidates"
+            ]
+          }
+        ],
+        "space_before_pt": 6
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "b_next_candidates_note"
+            ]
+          }
+        ],
+        "space_before_pt": 1
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "b_operations"
+            ]
+          }
+        ],
+        "page_break_before": true
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "b_operations_note"
+            ]
+          }
+        ],
+        "space_before_pt": 2
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "b_production_steps"
+            ]
+          }
+        ],
+        "space_before_pt": 8
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "b_guide"
+            ]
+          }
+        ],
+        "space_before_pt": 18
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "b_guide_source"
+            ]
+          }
+        ],
+        "space_before_pt": 3
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "b_pilot_metrics"
+            ]
+          }
+        ],
+        "space_before_pt": 24
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "b_pilot"
+            ]
+          }
+        ],
+        "space_before_pt": 3
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "b_pilot_note"
+            ]
+          }
+        ],
+        "space_before_pt": 1
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "b_sources_note"
+            ]
+          }
+        ],
+        "space_before_pt": 22
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "b_sources_prompt"
+            ]
+          }
+        ],
+        "space_before_pt": 3
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "b_candidate_page_3_title"
+            ]
+          }
+        ],
+        "page_break_before": true
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "b_candidate_legend"
+            ]
+          }
+        ],
+        "space_before_pt": 2
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "b_candidates_math_science"
+            ]
+          }
+        ],
+        "space_before_pt": 4
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "b_candidate_math_rules"
+            ]
+          }
+        ],
+        "space_before_pt": 6
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "b_candidate_page_4_title"
+            ]
+          }
+        ],
+        "page_break_before": true
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "b_candidate_english_legend"
+            ]
+          }
+        ],
+        "space_before_pt": 2
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "b_candidates_english_korean"
+            ]
+          }
+        ],
+        "space_before_pt": 4
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "b_candidate_english_rules"
+            ]
+          }
+        ],
+        "space_before_pt": 6
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "b_candidate_page_5_title"
+            ]
+          }
+        ],
+        "page_break_before": true
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "b_candidate_social_legend"
+            ]
+          }
+        ],
+        "space_before_pt": 2
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "b_candidates_social_history"
+            ]
+          }
+        ],
+        "space_before_pt": 4
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "b_candidate_social_rules"
+            ]
+          }
+        ],
+        "space_before_pt": 6
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "b_storyboard_intro"
+            ]
+          }
+        ],
+        "page_break_before": true
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "storyboards"
+            ]
+          }
+        ],
+        "space_before_pt": 4
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "b_storyboard_service_note"
+            ]
+          }
+        ],
+        "space_before_pt": 8
+      }
+    ],
+    "block_styles": {
+      "b_series_name": {
+        "font_size_pt": 8,
+        "foreground": "#546776"
+      },
+      "b_series_name_prefix": {
+        "font_size_pt": 8,
+        "foreground": "#546776"
+      },
+      "b_series_name_suffix": {
+        "font_size_pt": 8,
+        "foreground": "#546776"
+      },
+      "b_approval_request": {
+        "font_size_pt": 12,
+        "foreground": "#1F3B52",
+        "bold": true,
+        "space_after_pt": 3
+      },
+      "b_approval_input_prompt": {
+        "font_size_pt": 8,
+        "foreground": "#546776",
+        "space_after_pt": 1
+      },
+      "b_approval_guidance": {
+        "font_size_pt": 10,
+        "foreground": "#263644",
+        "space_after_pt": 1
+      },
+      "b_existing_course_prompt": {
+        "font_size_pt": 8,
+        "foreground": "#546776"
+      },
+      "b_review_scope": {
+        "font_size_pt": 12,
+        "foreground": "#1F3B52",
+        "bold": true,
+        "space_after_pt": 2
+      },
+      "b_scope_note": {
+        "font_size_pt": 8,
+        "foreground": "#546776"
+      },
+      "b_duration_note": {
+        "font_size_pt": 8,
+        "foreground": "#546776"
+      },
+      "b_length_plan": {
+        "font_size_pt": 8,
+        "foreground": "#546776"
+      },
+      "b_production_title": {
+        "font_size_pt": 12,
+        "foreground": "#087E83",
+        "bold": true
+      },
+      "b_next_candidates": {
+        "font_size_pt": 8,
+        "foreground": "#546776"
+      },
+      "b_next_candidates_note": {
+        "font_size_pt": 8,
+        "foreground": "#546776"
+      },
+      "b_operations": {
+        "font_size_pt": 16,
+        "foreground": "#1F3B52",
+        "bold": true,
+        "space_after_pt": 2
+      },
+      "b_operations_note": {
+        "font_size_pt": 8,
+        "foreground": "#546776"
+      },
+      "b_guide": {
+        "font_size_pt": 12,
+        "foreground": "#1F3B52",
+        "bold": true
+      },
+      "b_guide_source": {
+        "font_size_pt": 9,
+        "foreground": "#263644",
+        "line_height": 1.35
+      },
+      "b_pilot": {
+        "font_size_pt": 8,
+        "foreground": "#546776"
+      },
+      "b_pilot_note": {
+        "font_size_pt": 8,
+        "foreground": "#546776"
+      },
+      "b_sources_note": {
+        "font_size_pt": 12,
+        "foreground": "#1F3B52",
+        "bold": true
+      },
+      "b_sources_prompt": {
+        "font_size_pt": 8,
+        "foreground": "#546776"
+      },
+      "b_candidate_legend": {
+        "font_size_pt": 8,
+        "foreground": "#546776"
+      },
+      "b_candidate_math_rules": {
+        "font_size_pt": 8,
+        "foreground": "#546776"
+      },
+      "b_candidate_english_legend": {
+        "font_size_pt": 8,
+        "foreground": "#546776"
+      },
+      "b_candidate_english_rules": {
+        "font_size_pt": 8,
+        "foreground": "#546776"
+      },
+      "b_candidate_social_legend": {
+        "font_size_pt": 8,
+        "foreground": "#546776"
+      },
+      "b_candidate_social_rules": {
+        "font_size_pt": 8,
+        "foreground": "#546776"
+      },
+      "b_storyboard_intro": {
+        "font_size_pt": 8,
+        "foreground": "#546776"
+      },
+      "b_storyboard_service_note": {
+        "font_size_pt": 8,
+        "foreground": "#546776"
+      }
+    },
+    "tables": {
+      "b_series": {
+        "row_rule": "horizontal",
+        "border_width_pt": 0.35,
+        "border_color": "#CBD2D9",
+        "alternate_background": "#F0F4F6",
+        "column_widths_pct": {
+          "name": 25.85,
+          "source_count": 8.62,
+          "promise": 40.25,
+          "example": 25.28
+        },
+        "header_background": "#17354B",
+        "header_foreground": "#FFFFFF"
+      },
+      "b_production": {
+        "row_rule": "horizontal",
+        "border_width_pt": 0.35,
+        "border_color": "#CBD2D9",
+        "alternate_background": "#F0F4F6",
+        "column_widths_pct": {
+          "group": 17.8,
+          "source": 14.94,
+          "method": 28.75,
+          "reason": 38.5
+        },
+        "header_background": "#17354B",
+        "header_foreground": "#FFFFFF"
+      },
+      "b_production_steps": {
+        "row_rule": "horizontal",
+        "border_width_pt": 0.35,
+        "border_color": "#CBD2D9",
+        "alternate_background": "#F0F4F6",
+        "column_widths_pct": {
+          "step": 14.35,
+          "owner": 20.7,
+          "criteria": 64.94
+        },
+        "header_background": "#17354B",
+        "header_foreground": "#FFFFFF"
+      },
+      "b_pilot_metrics": {
+        "row_rule": "horizontal",
+        "border_width_pt": 0.35,
+        "border_color": "#CBD2D9",
+        "alternate_background": "#F0F4F6",
+        "column_widths_pct": {
+          "metric": 25.85,
+          "method": 74.15
+        },
+        "header_background": "#17354B",
+        "header_foreground": "#FFFFFF"
+      },
+      "b_candidates_math_science": {
+        "row_rule": "none",
+        "border_width_pt": 0,
+        "alternate_background": "#F0F4F6",
+        "column_widths_pct": {
+          "source_grade": 17.23,
+          "type": 13.1,
+          "title": 36.9,
+          "length": 7.55,
+          "screen": 25.22
+        },
+        "header_background": "#17354B",
+        "header_foreground": "#FFFFFF"
+      },
+      "b_candidates_english_korean": {
+        "row_rule": "none",
+        "border_width_pt": 0,
+        "alternate_background": "#F0F4F6",
+        "column_widths_pct": {
+          "source_grade": 17.23,
+          "type": 13.1,
+          "title": 36.9,
+          "length": 7.55,
+          "screen": 25.22
+        },
+        "header_background": "#17354B",
+        "header_foreground": "#FFFFFF"
+      },
+      "b_candidates_social_history": {
+        "row_rule": "none",
+        "border_width_pt": 0,
+        "alternate_background": "#F0F4F6",
+        "column_widths_pct": {
+          "source_grade": 17.23,
+          "type": 13.1,
+          "title": 36.9,
+          "length": 7.55,
+          "screen": 25.22
+        },
+        "header_background": "#17354B",
+        "header_foreground": "#FFFFFF"
+      },
+      "story_steps": {
+        "row_rule": "horizontal",
+        "border_width_pt": 0.35,
+        "border_color": "#CBD2D9",
+        "alternate_background": "#F0F4F6",
+        "column_widths_pct": {
+          "timecode": 12.93,
+          "screen": 30.17,
+          "narration": 56.9
+        },
+        "header_background": "#17354B",
+        "header_foreground": "#FFFFFF"
+      }
+    },
+    "charts": {},
+    "header_text": "콘텐츠 기획·품질 개선 / REPORT 02",
+    "header_align": "right",
+    "header_style": {
+      "font_size_pt": 8,
+      "foreground": "#546776",
+      "border_style": "none"
+    },
+    "kicker": "REPORT 02 / 콘텐츠팀 검토·의사결정 자료",
+    "footer_text": "내부 검토용 · 제작/평가 초안",
+    "footer_align": "right",
+    "footer_style": {
+      "font_size_pt": 8,
+      "foreground": "#546776",
+      "border_style": "none"
+    },
+    "show_section_rule": true,
+    "page_number_format": "page",
+    "block_layouts": {
+      "b_approval_input_prompt": {
+        "min_height_pt": 14
+      },
+      "b_approval_guidance": {
+        "min_height_pt": 36
+      },
+      "b_existing_course_prompt": {
+        "min_height_pt": 14
+      },
+      "b_scope_note": {
+        "min_height_pt": 28
+      },
+      "b_operations_note": {
+        "min_height_pt": 15
+      },
+      "b_guide_source": {
+        "min_height_pt": 64
+      },
+      "b_pilot_note": {
+        "min_height_pt": 14
+      },
+      "b_sources_prompt": {
+        "min_height_pt": 42
+      },
+      "b_candidate_math_rules": {
+        "min_height_pt": 22
+      },
+      "b_candidate_english_rules": {
+        "min_height_pt": 22
+      },
+      "b_candidate_social_rules": {
+        "min_height_pt": 22
+      }
+    },
+    "repeat_styles": {
+      "storyboards": {
+        "padding_pt": 0,
+        "gap_pt": 8,
+        "separator_color": "#CBD2D9",
+        "separator_width_pt": 0.35
+      }
+    },
+    "title_block_id": "b_report_title"
+  }
+}

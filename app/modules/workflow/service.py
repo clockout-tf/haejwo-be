@@ -5,20 +5,33 @@ from typing import TYPE_CHECKING, Callable
 
 from app.core.contracts import digest, dto, page
 from app.core.exceptions import AppError, require
-from app.modules.auth import user_by_id
+from app.modules.auth import (
+    authorize_company,
+    company_authorization_revision,
+    company_workflow_scopes,
+    require_team_member,
+    user_by_id,
+)
 from app.modules.settings import (
+    new_template_allowed,
     owned_source,
     public_template_schema,
     record_schedule_version,
     schedule_defaults_for_version,
     settings,
     source_for_user,
+    template_by_id,
     template_if_enabled,
     time_value,
     tz,
 )
-from app.modules.workflow.repository import load_ai_usage_totals
+from app.modules.workflow.repository import (
+    AiUsageTotals,
+    load_ai_usage_totals,
+    load_company_ai_usage_totals,
+)
 from app.platform.database.store import UnitOfWork
+from app.platform.storage.files import release_related_reservations
 
 
 def service_ai_usage(
@@ -32,13 +45,31 @@ def service_ai_usage(
     totals = load_ai_usage_totals(u, user_id, period_start, period_end, as_of)
     return {
         "coverage": "partial" if totals.unattributed_attempt_count else "complete",
-        "ai": {
-            "confirmed_input_tokens": totals.input_tokens,
-            "confirmed_output_tokens": totals.output_tokens,
-            "confirmed_cost_microusd": totals.confirmed_cost_microusd,
-            "reserved_cost_microusd": totals.reserved_cost_microusd,
-            "unknown_attempt_count": totals.unknown_attempt_count,
-        },
+        "ai": _usage_amounts(totals),
+    }
+
+
+def company_ai_usage(
+    u: UnitOfWork, company_id: str, period_start: datetime, period_end: datetime
+) -> dict:
+    totals = load_company_ai_usage_totals(
+        u, company_id, period_start, period_end, u.timestamp
+    )
+    return {
+        "start_at": period_start,
+        "end_at": period_end,
+        "coverage": "complete",
+        **_usage_amounts(totals),
+    }
+
+
+def _usage_amounts(totals: AiUsageTotals) -> dict[str, int]:
+    return {
+        "confirmed_input_tokens": totals.input_tokens,
+        "confirmed_output_tokens": totals.output_tokens,
+        "confirmed_cost_microusd": totals.confirmed_cost_microusd,
+        "reserved_cost_microusd": totals.reserved_cost_microusd,
+        "unknown_attempt_count": totals.unknown_attempt_count,
     }
 
 
@@ -66,6 +97,18 @@ def access(
     reviewer_assigned: bool = False,
 ) -> dict:
     row = u.get("workflows", workflow_id)
+    if company_id := row.get("owner_company_id"):
+        _, member = authorize_company(u, company_id, actor, write=write)
+        if write:
+            row = u.get("workflows", workflow_id)
+            require(row["assignee_user_id"] == actor, "RESOURCE_NOT_FOUND", 404)
+        else:
+            require(
+                member["is_admin"] or row["assignee_user_id"] == actor,
+                "RESOURCE_NOT_FOUND",
+                404,
+            )
+        return row
     require(
         user_by_id(u, row["owner_id"])["status"] == "active",
         "RESOURCE_NOT_FOUND",
@@ -88,7 +131,21 @@ def run_access(
     *,
     reviewer_assigned: bool = False,
 ) -> dict:
-    row = u.get("workflow_runs", run_id, lock=write)
+    row = u.get("workflow_runs", run_id)
+    if company_id := row.get("owner_company_id"):
+        _, member = authorize_company(u, company_id, actor, write=write)
+        if write:
+            row = u.get("workflow_runs", run_id, lock=True)
+            require(row["assignee_user_id"] == actor, "RESOURCE_NOT_FOUND", 404)
+        else:
+            require(
+                member["is_admin"] or row["assignee_user_id"] == actor,
+                "RESOURCE_NOT_FOUND",
+                404,
+            )
+        return row
+    if write:
+        row = u.get("workflow_runs", run_id, lock=True)
     if row["owner_id"] != actor:
         access(
             u,
@@ -295,6 +352,44 @@ def release_run_slot(u: UnitOfWork, run_id: str) -> None:
     u.remove("active_slots", run_id=run_id)
 
 
+def pause_company_assignee_runs(
+    u: UnitOfWork, company_id: str, actor: str, *, org_id: str | None = None
+) -> list[str]:
+    paused = []
+    for run in u.rows(
+        "workflow_runs", owner_company_id=company_id, assignee_user_id=actor, lock=True
+    ):
+        if org_id is not None and (run["work_context"] or {}).get("org_id") != org_id:
+            continue
+        if run["status"] in {"approved", "ended", "finalized"}:
+            continue
+        u.change(
+            "workflow_runs",
+            {"id": run["id"]},
+            status="blocked",
+            blocked_stage="assignee_unavailable",
+            state_version=run["state_version"] + 1,
+            assignment_epoch=run["assignment_epoch"] + 1,
+        )
+        release_run_slot(u, run["id"])
+        for job in u.rows("jobs", run_id=run["id"], lock=True):
+            invalidate_job(u, job)
+        paused.append(run["id"])
+    return paused
+
+
+def workflows_for_company_member(u: UnitOfWork, actor: str) -> list[dict]:
+    return [
+        row
+        for company_id, is_admin in company_workflow_scopes(u, actor).items()
+        for row in u.rows(
+            "workflows",
+            owner_company_id=company_id,
+            **({} if is_admin else {"assignee_user_id": actor}),
+        )
+    ]
+
+
 def record_purge_targets(
     u: UnitOfWork, job: dict, blob_ids: set[str], staged_keys: set[str]
 ) -> None:
@@ -315,20 +410,53 @@ def cancel_unstarted_notification(u: UnitOfWork, delivery_id: str) -> None:
             u.change("jobs", {"id": job["id"]}, status="cancelled")
 
 
-def run_dto(u: UnitOfWork, row: dict, *, input_ready: bool) -> dict:
+def actor_scope(u: UnitOfWork, row: dict) -> dict | None:
+    context = row.get("work_context")
+    if context is None:
+        return None
+    company_id = row.get("owner_company_id")
+    if company_id:
+        owner = {"kind": "company", "company_id": company_id}
+        parent = u.get("workflows", row["workflow_id"]) if "workflow_id" in row else row
+        return {
+            "owner": owner,
+            "context": context,
+            "assignee_user_id": row["assignee_user_id"],
+            "created_by": parent["created_by"],
+            "authz_revision": company_authorization_revision(u, company_id),
+        }
+    return {
+        "owner": {"kind": "user", "user_id": row["owner_id"]},
+        "context": context,
+        "assignee_user_id": row["owner_id"],
+        "created_by": row["owner_id"],
+        "authz_revision": 0,
+    }
+
+
+def run_dto(
+    u: UnitOfWork,
+    row: dict,
+    *,
+    input_ready: bool,
+    calculation_input_roles: list[dict] | None = None,
+) -> dict:
     return dto(
         "Run",
         row,
         slot_held=bool(u.one("active_slots", run_id=row["id"])),
-        input_modes=row["settings_snapshot"]["input_modes"],
+        input_modes=row["settings_snapshot"].get("input_modes") or ["direct"],
+        actor_scope=actor_scope(u, row),
         input_ready=input_ready,
+        calculation_input_roles=calculation_input_roles,
     )
 
 
 def workflow_dto(
     u: UnitOfWork, row: dict, *, latest_report_id: str | None = None
 ) -> dict:
-    slot = u.one("active_slots", owner_id=row["owner_id"])
+    actor = row.get("assignee_user_id") or row["owner_id"]
+    slot = u.one("active_slots", owner_id=actor) if actor else None
     active = u.one("workflow_runs", id=slot["run_id"]) if slot else None
     run_id = active["id"] if active and active["workflow_id"] == row["id"] else None
     return dto(
@@ -336,6 +464,7 @@ def workflow_dto(
         row,
         active_run_id=run_id,
         latest_report_id=latest_report_id,
+        actor_scope=actor_scope(u, row),
     )
 
 
@@ -349,7 +478,59 @@ def register_job(
     run_id: str | None = None,
     input_ref: dict | None = None,
     effect_key: str | None = None,
+    registration_company_id: str | None = None,
 ) -> dict:
+    owner = {"owner_id": actor}
+    run = u.one("workflow_runs", id=run_id) if run_id else None
+    if registration_company_id:
+        from app.modules.workflow.jobs import COMPANY_REGISTRATION_JOBS
+
+        require(run_id is None and kind in COMPANY_REGISTRATION_JOBS)
+        company, _ = authorize_company(
+            u, registration_company_id, actor, admin=True, write=True
+        )
+        owner = {
+            "owner_kind": "company",
+            "owner_company_id": registration_company_id,
+            "actor_user_id": actor,
+            "authz_revision": company["authz_revision"],
+        }
+    elif run and run["owner_company_id"]:
+        company_id = run["owner_company_id"]
+        company_backup = kind == "prepare_backup"
+        require(
+            company_backup
+            or (
+                kind
+                in {
+                    "generate_report",
+                    "check_report",
+                    "prepare_pdf",
+                    "check_backup",
+                    "extract_document",
+                    "transcribe",
+                    "send_message",
+                    "store_backup",
+                }
+                and run["assignee_user_id"] == actor
+            )
+        )
+        company, _ = authorize_company(
+            u, company_id, actor, admin=company_backup, write=True
+        )
+        owner = {
+            "owner_kind": "company",
+            "owner_company_id": company_id,
+            "actor_user_id": actor,
+            "authz_revision": company["authz_revision"],
+            "assignment_epoch": run["assignment_epoch"],
+        }
+        scope = (
+            f"company-{company['authz_revision']}"
+            if company_backup
+            else f"assignee-{run['assignment_epoch']}"
+        )
+        effect_key = effect_key or f"{kind}:{target_id}:{scope}"
     key = effect_key or f"{kind}:{target_id}"
     row = u.one("jobs", effect_key=key, live=False)
     if row:
@@ -359,7 +540,7 @@ def register_job(
     return u.add(
         "jobs",
         **job_context(),
-        owner_id=actor,
+        **owner,
         workflow_id=workflow_id,
         run_id=run_id,
         kind=kind,
@@ -429,6 +610,19 @@ def job_by_id(u: UnitOfWork, job_id: str, *, lock: bool = False) -> dict | None:
 
 def owned_job(u: UnitOfWork, job_id: str, owner_id: str, *, lock: bool = False) -> dict:
     """소유 작업을 확인하고 필요하면 기존 실행권 잠금을 획득한다."""
+    row = u.get("jobs", job_id)
+    if row["owner_company_id"]:
+        if row["run_id"] is None:
+            authorize_company(u, row["owner_company_id"], owner_id, admin=True)
+        else:
+            run = run_access(u, row["run_id"], owner_id)
+            require(
+                run["owner_company_id"] == row["owner_company_id"],
+                "RESOURCE_NOT_FOUND",
+                404,
+            )
+        require(not lock, "JOB_NOT_RETRYABLE")
+        return row
     return u.owner("jobs", job_id, owner_id, lock=lock)
 
 
@@ -464,6 +658,15 @@ def pc_commands_for_job(
     if command_key is not None:
         filters["command_key"] = command_key
     return u.rows("pc_commands", live=live, **filters)
+
+
+def company_pc_jobs(u: UnitOfWork, actor: str, company_id: str | None) -> list[dict]:
+    scope = {"owner_company_id": company_id} if company_id else {}
+    return [
+        row
+        for row in u.rows("jobs", actor_user_id=actor, kind="store_backup", **scope)
+        if row["owner_company_id"] and row["input_ref"].get("test_pc_delivery_only")
+    ]
 
 
 def update_job_input_ref(u: UnitOfWork, job: dict, values: dict) -> None:
@@ -543,6 +746,14 @@ def workflow_by_id(u: UnitOfWork, workflow_id: str) -> dict:
     return u.get("workflows", workflow_id)
 
 
+def template_has_run(u: UnitOfWork, template_id: str) -> bool:
+    return u.one("workflow_runs", template_id=template_id, live=False) is not None
+
+
+def existing_workflow(u: UnitOfWork, workflow_id: str) -> dict | None:
+    return u.one("workflows", id=workflow_id, live=False)
+
+
 def active_slot_for_owner(u: UnitOfWork, owner_id: str) -> dict | None:
     """사용자의 활성 업무 슬롯을 조회한다."""
     return u.one("active_slots", owner_id=owner_id)
@@ -558,7 +769,11 @@ def workflows_for_owner(u: UnitOfWork, owner_id: str) -> list[dict]:
 
 
 def runs_for_workflow(u: UnitOfWork, workflow_id: str) -> list[dict]:
-    return u.rows("workflow_runs", workflow_id=workflow_id)
+    return sorted(
+        u.rows("workflow_runs", workflow_id=workflow_id),
+        key=lambda row: (row["created_at"], row["id"]),
+        reverse=True,
+    )
 
 
 def register_frozen_generation(
@@ -581,7 +796,13 @@ def register_frozen_generation(
         "review_model": app.config.review_model,
         "prompt_version": CURRENT_GENERATION_PROMPT_VERSION,
     }
+    if template["schema"].get("definition_format") == "flow_v2":
+        snapshot["definition_format"] = "flow_v2"
+        snapshot["scope_values"] = r["scope_values"] or {}
     run_id = r["id"]
+    actor = r["assignee_user_id"] or r["owner_id"]
+    if r["owner_company_id"]:
+        require(app.config.use_test_adapters, "AI_PROVIDER_CONFIG_UNAVAILABLE", 503)
     u.change(
         "workflow_runs",
         {"id": run_id},
@@ -593,12 +814,12 @@ def register_frozen_generation(
         u,
         "generate_report",
         run_id,
-        r["owner_id"],
+        actor,
         workflow_id=r["workflow_id"],
         run_id=run_id,
         input_ref=snapshot,
     )
-    u.bump(r["owner_id"])
+    u.bump(actor)
 
 
 def waiting_runs(u: UnitOfWork, owner: str) -> list[dict]:
@@ -613,7 +834,9 @@ def _occurrence_defaults(
 ) -> dict | None:
     if occurrence["template_override_missing"]:
         return None
-    if schedule["schedule_version"] == occurrence["schedule_version"]:
+    if schedule["owner_company_id"] is not None:
+        defaults = occurrence["settings_snapshot"]
+    elif schedule["schedule_version"] == occurrence["schedule_version"]:
         defaults = schedule["settings_ref"]
     else:
         defaults = schedule_defaults_for_version(
@@ -624,15 +847,28 @@ def _occurrence_defaults(
     return defaults
 
 
-def eligible_queued_occurrences(u: UnitOfWork, owner: str) -> list[dict]:
+def eligible_queued_occurrences(
+    u: UnitOfWork,
+    owner: str,
+    *,
+    include_company: bool = False,
+    enforce_catalog: bool = True,
+) -> list[dict]:
     """실행할 수 없는 회차는 보존하되 다른 슬롯 사용을 막지 않는다."""
-    schedules = {s["id"]: s for s in u.rows("schedules", owner_id=owner)}
+    rows = u.rows("schedules", owner_id=owner)
+    if include_company:
+        rows += u.rows("schedules", assignee_user_id=owner, enabled=True)
+    schedules = {row["id"]: row for row in rows}
     version_defaults = {}
     available_templates = {}
     eligible = []
     for occurrence in u.rows("schedule_occurrences", status="queued"):
         schedule = schedules.get(occurrence["schedule_id"])
         if not schedule:
+            continue
+        if schedule["owner_company_id"] and not _active_company_schedule(
+            u, schedule, owner
+        ):
             continue
         version = (
             schedule["id"],
@@ -648,7 +884,10 @@ def eligible_queued_occurrences(u: UnitOfWork, owner: str) -> list[dict]:
         template_id = defaults.get("template_id")
         if template_id not in available_templates:
             available_templates[template_id] = (
-                template_if_enabled(u, template_id, owner) is not None
+                template_if_enabled(
+                    u, template_id, owner, enforce_catalog=enforce_catalog
+                )
+                is not None
             )
         if available_templates[template_id]:
             eligible.append(occurrence)
@@ -732,6 +971,46 @@ def register_restored_run(
     return run
 
 
+def run_for_backup_restore(
+    u: UnitOfWork, source: dict, actor: str, expires_at: datetime
+) -> dict:
+    if source["status"] == "editing":
+        require(active_slot_for_run(u, actor, source["id"]), "ACTIVE_SLOT_BUSY")
+        return source
+    require(source["status"] in {"approved", "finalized", "ended", "blocked"})
+    company_id = source["owner_company_id"]
+    owner = (
+        {
+            "owner_kind": "company",
+            "owner_company_id": company_id,
+            "assignee_user_id": actor,
+        }
+        if company_id
+        else {"owner_id": actor}
+    )
+    return u.add(
+        "workflow_runs",
+        **owner,
+        workflow_id=source["workflow_id"],
+        kind="restore",
+        status="ended",
+        template_id=source["template_id"],
+        settings_snapshot={
+            "input_modes": ["direct"],
+            "source_ids": [],
+            "template_id": source["template_id"],
+        },
+        period_start=source["period_start"],
+        period_end=source["period_end"],
+        work_context=source["work_context"],
+        completion_policy=source["completion_policy"],
+        scope_values=source["scope_values"],
+        assignment_epoch=1 if company_id else None,
+        expires_at=expires_at,
+        state_version=1,
+    )
+
+
 def next_report_run(
     u: UnitOfWork, rep: dict, v: dict, kind: str, allow_wait: bool = False
 ) -> dict:
@@ -752,6 +1031,9 @@ def next_report_run(
         status="waiting_slot" if waiting else "editing",
         template_id=v["template_id"],
         settings_snapshot=old["settings_snapshot"],
+        work_context=old["work_context"],
+        completion_policy=old["completion_policy"],
+        scope_values=old["scope_values"],
         period_start=old["period_start"],
         period_end=old["period_end"],
         deadline_at=old["deadline_at"],
@@ -789,15 +1071,67 @@ def start(
     p: dict,
     q: dict,
     app: Runtime,
+    *,
+    validate_scope: Callable[[dict, dict, datetime, datetime], None] | None = None,
 ) -> dict:
+    context = b.get("work_context")
+    policy = b.get("completion_policy")
     user_by_id(u, a, lock=True)
+    owner: dict = {"owner_id": a}
+    if context is not None and context["kind"] == "team":
+        require_team_member(u, context["org_id"], a)
+        require(policy != "private_finalize")
+    if context is not None and context["kind"] == "company":
+        company_id = context["company_id"]
+        authorize_company(u, company_id, a, write=True)
+        require(
+            policy != "private_finalize"
+            and bool(b["input_modes"])
+            and set(b["input_modes"]) <= {"direct", "recording"}
+            and not b["source_ids"]
+        )
+        if org_id := context["org_id"]:
+            require_team_member(u, org_id, a, company_id=company_id)
+        owner = {
+            "owner_id": None,
+            "owner_kind": "company",
+            "owner_company_id": company_id,
+            "assignee_user_id": a,
+        }
+    elif context is not None or policy is not None:
+        owner["owner_kind"] = "user"
     require(not u.one("active_slots", owner_id=a), "ACTIVE_SLOT_BUSY")
     require(
-        not waiting_runs(u, a) and not eligible_queued_occurrences(u, a),
+        not waiting_runs(u, a)
+        and not eligible_queued_occurrences(
+            u,
+            a,
+            include_company=True,
+            enforce_catalog=True,
+        ),
         "ACTIVE_SLOT_BUSY",
     )
-    template = template_if_enabled(u, b["template_id"], a)
+    company_id = owner.get("owner_company_id")
+    template = template_if_enabled(
+        u, b["template_id"], a, company_id=company_id, enforce_catalog=True
+    )
     require(template is not None, "RESOURCE_NOT_FOUND", 404)
+    if owner.get("owner_kind") == "company":
+        require(template["owner_id"] is None, "RESOURCE_NOT_FOUND", 404)
+    is_flow = template["schema"].get("definition_format") == "flow_v2"
+    if is_flow:
+        require(b["input_modes"] == ["direct"] and not b["source_ids"])
+        if company_id:
+            require(
+                template["owner_company_id"] == company_id
+                and template["schema"]["calculation_plan"]["mode"] == "none"
+                and policy in {None, "independent_review"}
+            )
+        else:
+            require(
+                context in (None, {"kind": "personal"})
+                and policy in {"private_finalize", "independent_review"}
+            )
     for sid in b["source_ids"]:
         source = owned_source(u, a, sid)
         require(
@@ -811,23 +1145,46 @@ def start(
     )
     end_at = time_value(b["period_end"]) if b.get("period_end") else u.timestamp
     require(start_at < end_at, "VALIDATION_ERROR", 422)
-    w = u.add("workflows", owner_id=a, start_key=app.command_key)
+    if is_flow:
+        require(validate_scope is not None)
+        validate_scope(
+            template["schema"], b.get("scope_values") or {}, start_at, end_at
+        )
+    else:
+        require(not b.get("scope_values"), "INVALID_CONTENT", 422)
+    current_context = (context or {"kind": "personal"}) if context or policy else None
+    w = u.add(
+        "workflows",
+        start_key=app.command_key,
+        work_context=current_context,
+        created_by=a if current_context else None,
+        **owner,
+    )
     snapshot = {
         **settings(u, a)["defaults"],
         "input_modes": b["input_modes"],
         "source_ids": b["source_ids"],
         "template_id": b["template_id"],
     }
+    if is_flow or policy == "private_finalize" or owner.get("owner_kind") == "company":
+        snapshot["output_source_ids"] = []
+        snapshot["recipients"] = []
     if "title_query" in b:
         snapshot["title_query"] = b["title_query"].strip()
     r = u.add(
         "workflow_runs",
         workflow_id=w["id"],
-        owner_id=a,
         kind="initial",
         status="collecting",
+        **owner,
         template_id=b["template_id"],
         settings_snapshot=snapshot,
+        work_context=current_context,
+        assignment_epoch=1 if current_context else None,
+        completion_policy=(policy or "independent_review")
+        if context or policy
+        else None,
+        scope_values=b.get("scope_values"),
         period_start=start_at,
         period_end=end_at,
         deadline_at=time_value(b["deadline_at"]) if b.get("deadline_at") else None,
@@ -844,7 +1201,20 @@ def start(
 def end_run(u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime) -> dict:
     user_by_id(u, a, lock=True)
     r = run_access(u, p["run_id"], a, True)
-    require(r["status"] not in {"approved", "ended"})
+    require(r["status"] not in {"approved", "ended", "finalized"})
+    if r["owner_company_id"]:
+        u.change(
+            "workflow_runs",
+            {"id": r["id"]},
+            status="ended",
+            state_version=r["state_version"] + 1,
+            assignment_epoch=r["assignment_epoch"] + 1,
+        )
+        release(u, a, r["id"])
+        for job in run_jobs(u, r["id"], lock=True):
+            invalidate_job(u, job)
+        release_related_reservations(u, "run_id", r["id"])
+        return run_by_id(u, r["id"])
     u.change("workflow_runs", {"id": r["id"]}, status="ended")
     release(u, a, r["id"])
     for j in u.rows("jobs", run_id=r["id"]):
@@ -897,7 +1267,7 @@ def get_job(
     *,
     legacy_storage_preflight: bool = False,
 ) -> dict:
-    row = u.owner("jobs", p["job_id"], a)
+    row = owned_job(u, p["job_id"], a)
     return job_dto(
         row,
         legacy_backup_retryable=_legacy_backup_retryable(
@@ -991,6 +1361,12 @@ def retry_job(
     if j["run_id"]:
         run = u.owner("workflow_runs", j["run_id"], a, lock=True)
         require(run["status"] not in {"ended", "approved"}, "JOB_NOT_RETRYABLE")
+        if j["kind"] == "generate_report" and run["template_id"]:
+            template = template_by_id(u, run["template_id"], a)
+            require(
+                new_template_allowed(template, enforce_catalog=True),
+                "JOB_NOT_RETRYABLE",
+            )
         if (
             j["kind"] in {"generate_report", "check_report"}
             and run["status"] == "blocked"
@@ -1040,6 +1416,11 @@ def schedule_dto(r: dict) -> dict:
     return {
         "id": r["id"],
         "schedule_version": r["schedule_version"],
+        **(
+            {"assignee_user_id": r["assignee_user_id"]}
+            if r.get("owner_company_id")
+            else {}
+        ),
         "config": {
             "frequency": r["frequency"],
             "timezone": r["timezone"],
@@ -1051,7 +1432,13 @@ def schedule_dto(r: dict) -> dict:
     }
 
 
-def schedule_values(u: UnitOfWork, owner_id: str, b: dict) -> dict:
+def schedule_values(
+    u: UnitOfWork,
+    owner_id: str,
+    b: dict,
+    *,
+    enforce_catalog: bool = True,
+) -> dict:
     tz(b["timezone"])
     from datetime import time
 
@@ -1059,7 +1446,11 @@ def schedule_values(u: UnitOfWork, owner_id: str, b: dict) -> dict:
     require(b["frequency"] != "monthly" or "month_day" in b, "VALIDATION_ERROR", 422)
     template_id = b["defaults"].get("template_id")
     require(
-        not template_id or template_if_enabled(u, template_id, owner_id) is not None,
+        not template_id
+        or template_if_enabled(
+            u, template_id, owner_id, enforce_catalog=enforce_catalog
+        )
+        is not None,
         "RESOURCE_NOT_FOUND",
         404,
     )
@@ -1080,6 +1471,8 @@ def schedule_values(u: UnitOfWork, owner_id: str, b: dict) -> dict:
 
 
 def save_schedule_version(u: UnitOfWork, row: dict) -> None:
+    if row["owner_company_id"] is not None:
+        return
     record_schedule_version(
         u,
         row["owner_id"],
@@ -1092,27 +1485,179 @@ def save_schedule_version(u: UnitOfWork, row: dict) -> None:
 def create_schedule(
     u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime
 ) -> dict:
-    row = u.add("schedules", owner_id=a, schedule_version=1, **schedule_values(u, a, b))
+    owner = {"owner_id": a}
+    defaults = b["defaults"]
+    context = defaults.get("work_context") or {}
+    if context.get("kind") == "company":
+        company_id = context["company_id"]
+        _validate_company_schedule(u, a, defaults, app)
+        owner = {
+            "owner_kind": "company",
+            "owner_company_id": company_id,
+            "assignee_user_id": a,
+        }
+    else:
+        require(
+            not (
+                defaults.keys() & {"work_context", "completion_policy", "scope_values"}
+            )
+        )
+    values = schedule_values(
+        u,
+        a,
+        b,
+        enforce_catalog=True,
+    )
+    row = u.add("schedules", schedule_version=1, **owner, **values)
     save_schedule_version(u, row)
     return schedule_dto(row)
+
+
+def _validate_company_schedule(
+    u: UnitOfWork, actor: str, defaults: dict, app: Runtime
+) -> None:
+    context = defaults["work_context"]
+    company_id = context["company_id"]
+    authorize_company(u, company_id, actor, write=True)
+    if org_id := context.get("org_id"):
+        require_team_member(u, org_id, actor, company_id=company_id)
+    require(
+        defaults["input_modes"] == ["direct"]
+        and not any(
+            defaults.get(key)
+            for key in (
+                "input_source_ids",
+                "output_source_ids",
+                "recipients",
+                "scope_values",
+            )
+        )
+        and defaults.get("completion_policy") in {None, "independent_review"}
+    )
+    template = template_if_enabled(
+        u, defaults.get("template_id"), actor, enforce_catalog=True
+    )
+    require(template and template["owner_id"] is None, "RESOURCE_NOT_FOUND", 404)
+    require(template["schema"].get("definition_format") != "flow_v2")
+
+
+def schedule_access(
+    u: UnitOfWork,
+    schedule_id: str,
+    actor: str,
+    *,
+    allow_company: bool,
+    write: bool = False,
+) -> dict:
+    row = u.get("schedules", schedule_id)
+    if not (company_id := row["owner_company_id"]):
+        return u.owner("schedules", schedule_id, actor, lock=write)
+    require(allow_company, "RESOURCE_NOT_FOUND", 404)
+    _, member = authorize_company(u, company_id, actor, write=write)
+    row = u.get("schedules", schedule_id, lock=write)
+    require(
+        row["assignee_user_id"] == actor or (not write and member["is_admin"]),
+        "RESOURCE_NOT_FOUND",
+        404,
+    )
+    return row
+
+
+def pause_company_schedule(u: UnitOfWork, schedule: dict) -> None:
+    u.change(
+        "schedules",
+        {"id": schedule["id"]},
+        enabled=False,
+        schedule_version=schedule["schedule_version"] + 1,
+    )
+    for occurrence in u.rows(
+        "schedule_occurrences", schedule_id=schedule["id"], lock=True
+    ):
+        if occurrence["status"] in {"scheduled", "queued"}:
+            u.change(
+                "schedule_occurrences", {"id": occurrence["id"]}, status="cancelled"
+            )
+
+
+def pause_company_assignee_schedules(
+    u: UnitOfWork, company_id: str, actor: str, *, org_id: str | None = None
+) -> None:
+    for schedule in u.rows(
+        "schedules", owner_company_id=company_id, assignee_user_id=actor, lock=True
+    ):
+        context = schedule["settings_ref"]["work_context"]
+        if org_id is None or context.get("org_id") == org_id:
+            pause_company_schedule(u, schedule)
+
+
+def company_schedule(
+    u: UnitOfWork, company_id: str, schedule_id: str, *, lock: bool = False
+) -> dict:
+    row = u.one("schedules", id=schedule_id, owner_company_id=company_id, lock=lock)
+    require(row is not None, "RESOURCE_NOT_FOUND", 404)
+    return row
+
+
+def company_schedule_summary(row: dict) -> dict:
+    return dto(
+        "CompanyScheduleSummary",
+        row,
+        schedule_id=row["id"],
+        status="active" if row["enabled"] else "paused",
+    )
+
+
+def reassign_company_schedule(u: UnitOfWork, schedule: dict, new_assignee: str) -> dict:
+    pause_company_schedule(u, schedule)
+    u.change(
+        "schedules",
+        {"id": schedule["id"]},
+        assignee_user_id=new_assignee,
+        settings_ref={
+            **schedule["settings_ref"],
+            "input_modes": ["direct"],
+            "input_source_ids": [],
+            "output_source_ids": [],
+            "recipients": [],
+        },
+    )
+    return company_schedule_summary(u.get("schedules", schedule["id"]))
 
 
 def update_schedule(
     u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime
 ) -> dict:
-    u.owner("schedules", p["schedule_id"], a)
+    allow_company = True
+    schedule_access(u, p["schedule_id"], a, allow_company=allow_company)
     user_by_id(u, a, lock=True)
-    r = u.owner("schedules", p["schedule_id"], a, lock=True)
+    r = schedule_access(u, p["schedule_id"], a, allow_company=allow_company, write=True)
     require(
         r["schedule_version"] == b["expected_schedule_version"],
         "SCHEDULE_VERSION_CONFLICT",
     )
-    values = schedule_values(u, a, b["config"])
-    selected_template = b["config"]["defaults"].get("template_id")
+    defaults = b["config"]["defaults"]
+    if r["owner_company_id"] is not None:
+        require(defaults.get("work_context") == r["settings_ref"]["work_context"])
+        _validate_company_schedule(u, a, defaults, app)
+    else:
+        require(
+            not (
+                defaults.keys() & {"work_context", "completion_policy", "scope_values"}
+            )
+        )
+    values = schedule_values(
+        u,
+        a,
+        b["config"],
+        enforce_catalog=True,
+    )
+    selected_template = defaults.get("template_id")
     if b.get("apply_template_to_pending", False):
         require(bool(selected_template), "VALIDATION_ERROR", 422)
     save_schedule_version(u, r)
-    register_occurrences(u, owner_id=a)
+    register_occurrences(
+        u, owner_id=a, schedule_id=r["id"] if r["owner_company_id"] else None
+    )
     u.change(
         "schedules",
         {"id": r["id"]},
@@ -1138,10 +1683,20 @@ def update_schedule(
 def list_schedules(
     u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime
 ) -> dict:
-    return page([schedule_dto(r) for r in u.rows("schedules", owner_id=a)], q)
+    rows = u.rows("schedules", owner_id=a)
+    rows += [
+        row
+        for company_id, is_admin in company_workflow_scopes(u, a).items()
+        for row in u.rows(
+            "schedules",
+            owner_company_id=company_id,
+            **({} if is_admin else {"assignee_user_id": a}),
+        )
+    ]
+    return page([schedule_dto(row) for row in rows], q)
 
 
-def occurrence_dto(u: UnitOfWork, r: dict) -> dict:
+def occurrence_dto(u: UnitOfWork, r: dict, *, enforce_catalog: bool = True) -> dict:
     w = u.one("workflows", occurrence_id=r["id"])
     needs_template = False
     if r["status"] in {"scheduled", "queued"}:
@@ -1150,7 +1705,10 @@ def occurrence_dto(u: UnitOfWork, r: dict) -> dict:
         needs_template = not (
             defaults
             and template_if_enabled(
-                u, defaults.get("template_id"), schedule["owner_id"]
+                u,
+                defaults.get("template_id"),
+                schedule["assignee_user_id"] or schedule["owner_id"],
+                enforce_catalog=enforce_catalog,
             )
         )
     return dto(
@@ -1164,10 +1722,14 @@ def occurrence_dto(u: UnitOfWork, r: dict) -> dict:
 def list_occurrences(
     u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime
 ) -> dict:
-    u.owner("schedules", p["schedule_id"], a)
+    schedule_access(u, p["schedule_id"], a, allow_company=True)
     return page(
         [
-            occurrence_dto(u, r)
+            occurrence_dto(
+                u,
+                r,
+                enforce_catalog=True,
+            )
             for r in u.rows("schedule_occurrences", schedule_id=p["schedule_id"])
         ],
         q,
@@ -1177,8 +1739,9 @@ def list_occurrences(
 def cancel_occurrence(
     u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime
 ) -> dict:
-    r = u.get("schedule_occurrences", p["occurrence_id"], lock=True)
-    u.owner("schedules", r["schedule_id"], a)
+    r = u.get("schedule_occurrences", p["occurrence_id"])
+    schedule_access(u, r["schedule_id"], a, allow_company=True, write=True)
+    r = u.get("schedule_occurrences", r["id"], lock=True)
     require(r["status"] in {"scheduled", "queued"})
     u.change("schedule_occurrences", {"id": r["id"]}, status="cancelled")
     return occurrence_dto(u, u.get("schedule_occurrences", r["id"]))
@@ -1213,7 +1776,31 @@ def invalidate_template_overrides(u: UnitOfWork, template_id: str) -> None:
             )
 
 
-def register_occurrences(u: UnitOfWork, *, owner_id: str | None = None) -> None:
+def _active_company_schedule(
+    u: UnitOfWork, schedule: dict, actor: str, *, lock: bool = False
+) -> bool:
+    if not schedule["enabled"] or not actor:
+        return False
+    company_id = schedule["owner_company_id"]
+    try:
+        company, _ = authorize_company(u, company_id, actor, write=lock)
+        if company["status"] != "active":
+            return False
+        if org_id := schedule["settings_ref"]["work_context"].get("org_id"):
+            require_team_member(u, org_id, actor, company_id=company_id)
+    except AppError as error:
+        if error.status not in {404, 409}:
+            raise
+        return False
+    return True
+
+
+def register_occurrences(
+    u: UnitOfWork,
+    *,
+    owner_id: str | None = None,
+    schedule_id: str | None = None,
+) -> None:
     """현지 일자별 예정 회차를 등록한다. 설정 변경 직전에도 사용한다."""
     from calendar import monthrange
     from datetime import datetime, time, timezone
@@ -1249,20 +1836,31 @@ def register_occurrences(u: UnitOfWork, *, owner_id: str | None = None) -> None:
             day -= timedelta(days=1)
         return instant(s, day)
 
-    candidates = u.rows(
-        "schedules", enabled=True, **({"owner_id": owner_id} if owner_id else {})
+    filters = (
+        {"id": schedule_id}
+        if schedule_id
+        else {"owner_id": owner_id}
+        if owner_id
+        else {}
     )
-    u.lock_users(*(candidate["owner_id"] for candidate in candidates))
-    schedules = [
-        u.get("schedules", candidate["id"], lock=True) for candidate in candidates
-    ]
+    candidates = u.rows("schedules", enabled=True, **filters)
+    u.lock_users(*(_schedule_actor(candidate) for candidate in candidates))
+    schedules = []
+    for candidate in sorted(
+        candidates, key=lambda row: (row["owner_company_id"] or "", row["id"])
+    ):
+        actor = _schedule_actor(candidate)
+        if not actor or user_by_id(u, actor)["status"] != "active":
+            continue
+        if candidate["owner_company_id"] and not _active_company_schedule(
+            u, candidate, actor, lock=True
+        ):
+            continue
+        current = u.one("schedules", id=candidate["id"], lock=True)
+        if current and current["enabled"] and _schedule_actor(current) == actor:
+            schedules.append(current)
     seq = queue_sequence(u) - 1
     for s in schedules:
-        owner = user_by_id(u, s["owner_id"], lock=True)
-        if not s["enabled"]:
-            continue
-        if owner["status"] != "active":
-            continue
         existing_times = sorted(
             row["scheduled_at"]
             for row in u.rows("schedule_occurrences", schedule_id=s["id"], live=False)
@@ -1308,11 +1906,18 @@ def register_occurrences(u: UnitOfWork, *, owner_id: str | None = None) -> None:
                         registration_order=seq,
                         status="queued",
                         schedule_version=s["schedule_version"],
+                        settings_snapshot=s["settings_ref"]
+                        if s["owner_company_id"]
+                        else None,
                     )
                     previous_occurrence = when
-                    u.bump(s["owner_id"])
+                    u.bump(_schedule_actor(s))
             day += timedelta(days=1)
     return
+
+
+def _schedule_actor(schedule: dict) -> str | None:
+    return schedule["assignee_user_id"] or schedule["owner_id"]
 
 
 def activate_occurrences(
@@ -1324,6 +1929,8 @@ def activate_occurrences(
 ) -> None:
     from app.modules.workflow.pc import begin_collection
 
+    enforce_catalog = True
+
     for o in sorted(
         u.rows("schedule_occurrences", status="queued"),
         key=lambda x: (x["scheduled_at"], x["registration_order"]),
@@ -1331,11 +1938,15 @@ def activate_occurrences(
         s = u.one("schedules", id=o["schedule_id"])
         if not s:
             continue
-        a = s["owner_id"]
-        user_by_id(u, a, lock=True)
+        a = _schedule_actor(s)
+        if not a or user_by_id(u, a, lock=True)["status"] != "active":
+            continue
+        company_id = s["owner_company_id"]
+        if company_id and not _active_company_schedule(u, s, a, lock=True):
+            continue
         s = u.one("schedules", id=o["schedule_id"], lock=True)
         o = u.one("schedule_occurrences", id=o["id"], lock=True)
-        if not s or not o or o["status"] != "queued":
+        if not s or not o or o["status"] != "queued" or _schedule_actor(s) != a:
             continue
         defaults = _occurrence_defaults(u, s, o)
         if defaults is None:
@@ -1349,14 +1960,30 @@ def activate_occurrences(
         ):
             if activate_edit(u, waiting[0]):
                 continue
-        template = template_if_enabled(u, defaults.get("template_id"), a)
+        template = template_if_enabled(
+            u, defaults.get("template_id"), a, enforce_catalog=enforce_catalog
+        )
         if not template:
             continue
+        scope = {"owner_id": a}
+        if company_id:
+            if (
+                template["owner_id"]
+                or template["schema"].get("definition_format") == "flow_v2"
+            ):
+                continue
+            scope = {
+                "owner_kind": "company",
+                "owner_company_id": company_id,
+                "assignee_user_id": a,
+                "work_context": defaults["work_context"],
+            }
         w = u.add(
             "workflows",
-            owner_id=a,
             start_key=f"occurrence:{o['id']}",
             occurrence_id=o["id"],
+            created_by=a if company_id else None,
+            **scope,
         )
         modes = defaults["input_modes"]
         source_ids = defaults["input_source_ids"]
@@ -1369,7 +1996,6 @@ def activate_occurrences(
         run = u.add(
             "workflow_runs",
             workflow_id=w["id"],
-            owner_id=a,
             kind="initial",
             status="collecting",
             template_id=template["id"],
@@ -1377,6 +2003,9 @@ def activate_occurrences(
             period_start=o["period_start"],
             period_end=o["period_end"],
             state_version=1,
+            assignment_epoch=1 if company_id else None,
+            completion_policy="independent_review" if company_id else None,
+            **scope,
         )
         acquire(u, a, run["id"])
         u.change(
@@ -1385,6 +2014,9 @@ def activate_occurrences(
             status="started",
             started_at=u.timestamp,
         )
+        if company_id:
+            u.bump(a)
+            continue
         valid_sources = [source_for_user(u, a, x) for x in source_ids]
         valid_sources = [
             source
@@ -1414,7 +2046,12 @@ def activate_occurrences(
         u.rows("workflow_runs", status="waiting_slot"),
         key=lambda r: (r["queue_at"], r["queue_order"]),
     ):
-        queued = eligible_queued_occurrences(u, run["owner_id"])
+        queued = eligible_queued_occurrences(
+            u,
+            run["owner_id"],
+            include_company=True,
+            enforce_catalog=enforce_catalog,
+        )
         if queued and (queued[0]["scheduled_at"], queued[0]["registration_order"]) < (
             run["queue_at"],
             run["queue_order"],

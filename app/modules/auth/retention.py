@@ -6,6 +6,8 @@ RETENTION = RetentionOwner(
     "auth",
     frozenset(
         {
+            "companies",
+            "company_memberships",
             "credential_revocations",
             "integrations",
             "org_memberships",

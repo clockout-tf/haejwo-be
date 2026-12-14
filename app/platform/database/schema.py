@@ -6,6 +6,14 @@ from pathlib import Path
 import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import JSONB
 
+from app.platform.database.ownership import (
+    OWNERSHIP_CHECK,
+    OWNERSHIP_COLUMNS,
+    PARENTS,
+    install_ownership_triggers,
+)
+from app.platform.database.scope_metadata import PRIMARY_SCOPE_CHECKS
+
 metadata = sa.MetaData()
 SPEC = json.loads(Path(__file__).with_name("erd.json").read_text())
 TYPES = {
@@ -40,8 +48,20 @@ for name, spec in SPEC.items():
                 **(
                     {"server_default": "unspecified"}
                     if name == "absence_periods" and key == "absence_type"
+                    else {"server_default": "original"}
+                    if name == "report_template_assets" and key == "asset_key"
                     else {"server_default": "1"}
                     if name == "organizations" and key == "revision"
+                    else {"server_default": "independent_review"}
+                    if name == "schedules" and key == "completion_policy"
+                    else {"server_default": sa.text('\'{"kind":"personal"}\'')}
+                    if name == "schedules" and key == "work_context"
+                    else {"server_default": "docx_v1"}
+                    if name == "report_templates" and key == "definition_format"
+                    else {"server_default": "official"}
+                    if name == "report_templates" and key == "catalog_visibility"
+                    else {"server_default": "public"}
+                    if name == "report_templates" and key == "owner_kind"
                     else {"server_default": sa.false()}
                     if name == "schedule_occurrences"
                     and key == "template_override_missing"
@@ -52,18 +72,44 @@ for name, spec in SPEC.items():
     sa.Table(name, metadata, *cols, *(sa.UniqueConstraint(*u) for u in spec["unique"]))
 CHECKS = {
     "users": ["(nickname IS NULL) = (nickname_key IS NULL)"],
+    "companies": [
+        "status IN ('active','admin_vacant','retired')",
+        "revision >= 1 AND authz_revision >= 1 AND quota_bytes >= 0",
+        "(status = 'retired' AND retired_at IS NOT NULL AND purge_due_at IS NOT NULL) "
+        "OR (status <> 'retired' AND retired_at IS NULL AND purge_due_at IS NULL)",
+    ],
+    "company_memberships": ["(NOT is_admin OR active) AND revision >= 1"],
+    "company_storage_usage": ["used_bytes >= 0 AND reserved_bytes >= 0"],
+    "company_purge_tasks": [
+        "status IN ('pending','running','retry_wait','succeeded','failed')",
+        "lease_epoch >= 0 AND attempt_count >= 0",
+        "(asset_kind IS NULL AND asset_id IS NULL) OR "
+        "(asset_kind IS NOT NULL AND asset_kind IN ('document','report','template') AND asset_id IS NOT NULL)",
+    ],
+    "template_registration_drafts": [
+        "((owner_kind = 'user' AND owner_id IS NOT NULL AND owner_company_id IS NULL) OR "
+        "(owner_kind = 'company' AND owner_id IS NULL AND owner_company_id IS NOT NULL))",
+        "source_kind IN ('upload','clone','revision_fork')",
+        "status IN ('draft','analyzing','needs_confirmation','validating','ready',"
+        "'active','failed','cancelled','expired') AND revision >= 1",
+        "status <> 'ready' OR (validated_digest IS NOT NULL AND candidate_digest IS NOT NULL)",
+    ],
+    "personal_finalizations": ["length(snapshot_sha256) = 64"],
+    "report_templates": ["owner_id IS NULL OR owner_company_id IS NULL"],
     "support_tickets": ["status IN ('open','answered')"],
     "support_messages": ["author_kind IN ('user','operator')"],
     "support_email_deliveries": [
         "status IN ('pending','sending','accepted','failed','unknown')"
     ],
     "report_template_assets": [
-        "asset_role IN ('markdown','docx')",
+        "asset_role IN ('markdown','docx','source')",
         "(object_key IS NULL OR length(object_key) > 0) AND length(filename) > 0 "
         "AND length(media_type) > 0",
         "(asset_role = 'markdown' AND media_type = 'text/markdown') OR "
         "(asset_role = 'docx' AND media_type = "
-        "'application/vnd.openxmlformats-officedocument.wordprocessingml.document')",
+        "'application/vnd.openxmlformats-officedocument.wordprocessingml.document') OR "
+        "(asset_role = 'source' AND media_type IN ('application/pdf', "
+        "'application/vnd.openxmlformats-officedocument.wordprocessingml.document'))",
         "sha256 ~ '^[0-9a-f]{64}$'",
         "size_bytes > 0",
         "object_key IS NULL OR file_ref_id IS NULL",
@@ -86,8 +132,10 @@ CHECKS = {
         "actor_kind IN ('operator','deployment','unauthenticated','user')",
         "outcome IN ('succeeded','denied','failed')",
         "action IN ('teams_read','team_create','team_retire','membership_set',"
-        "'usage_read','members_read','user_lookup','team_backup_export','grant','revoke','support_read','support_reply')",
-        "target_kind IS NULL OR target_kind IN ('team','user','grant')",
+        "'usage_read','members_read','user_lookup','team_backup_export','grant','revoke','support_read','support_reply',"
+        "'companies_read','company_create','company_members_read','company_membership_set','company_admin_recover',"
+        "'company_retire_preview','company_retire','company_purge_read')",
+        "target_kind IS NULL OR target_kind IN ('team','user','grant','company')",
         "(target_kind IS NULL AND target_id IS NULL) OR "
         "(target_kind IS NOT NULL AND target_id IS NOT NULL)",
     ],
@@ -110,7 +158,7 @@ CHECKS = {
         "<= 2147483648"
     ],
     "upload_reservations": [
-        "purpose IN ('input','backup','pc_result')",
+        "purpose IN ('input','backup','pc_result','template_registration','company_library')",
         "declared_bytes >= 0",
         "actual_bytes >= 0",
     ],
@@ -143,7 +191,7 @@ ADDITIONAL_CHECKS = {
     },
     "input_items": {
         "identity": "source_kind IS NOT NULL AND "
-        "source_kind IN ('direct','drive','pc','recording') AND "
+        "source_kind IN ('direct','drive','pc','recording','company_library') AND "
         "status IS NOT NULL AND status IN "
         "('selected','acquiring','valid','failed','excluded') AND "
         "((status = 'excluded' AND excluded_at IS NOT NULL) OR "
@@ -231,8 +279,23 @@ sa.Index(
     report_templates.c.template_key,
     report_templates.c.version,
     unique=True,
-    postgresql_where=report_templates.c.owner_id.is_(None),
-    sqlite_where=report_templates.c.owner_id.is_(None),
+    postgresql_where=sa.and_(
+        report_templates.c.owner_id.is_(None),
+        report_templates.c.owner_company_id.is_(None),
+    ),
+    sqlite_where=sa.and_(
+        report_templates.c.owner_id.is_(None),
+        report_templates.c.owner_company_id.is_(None),
+    ),
+)
+sa.Index(
+    "uq_report_templates_company_version",
+    report_templates.c.owner_company_id,
+    report_templates.c.template_key,
+    report_templates.c.version,
+    unique=True,
+    postgresql_where=report_templates.c.owner_company_id.is_not(None),
+    sqlite_where=report_templates.c.owner_company_id.is_not(None),
 )
 sa.Index(
     "uq_report_templates_owner_version",
@@ -248,23 +311,20 @@ sa.Index(
 MINIMUM_FIELDS = {"id", "created_at", "expires_at", "access_state"}
 ACTIVE_REQUIRED = {
     "support_tickets": "owner_id type status updated_at",
-    "workflows": "owner_id start_key",
+    "workflows": "start_key",
     "workflow_runs": (
-        "workflow_id owner_id kind status settings_snapshot period_start "
+        "workflow_id kind status settings_snapshot period_start "
         "period_end state_version"
     ),
     "jobs": (
-        "owner_id kind target_id effect_key status attempt_count recovery_round "
+        "kind target_id effect_key status attempt_count recovery_round "
         "lease_epoch input_ref reconcile_count"
     ),
-    "documents": "owner_id title tracked",
-    "recordings": (
-        "run_id owner_id mode codec container status duration_ms missing_ranges"
-    ),
-    "reports": "workflow_id owner_id known_max_version state_version",
+    "documents": "title tracked",
+    "recordings": ("run_id mode codec container status duration_ms missing_ranges"),
+    "reports": "workflow_id known_max_version state_version",
     "report_revisions": (
-        "owner_id workflow_id report_id version_no title body source_refs "
-        "delivery_config"
+        "workflow_id report_id version_no title body source_refs delivery_config"
     ),
     "report_outputs": (
         "revision_id audience_key config_digest output_format author_name"
@@ -282,12 +342,22 @@ ACTIVE_REQUIRED = {
     ),
     "requests": "target_user_id kind subject_id request_key status",
     "confirmation_records": "request_id user_id classification",
-    "deletion_tasks": "owner_id reason scope status",
+    "deletion_tasks": "reason scope status",
 }
 for name, required in ACTIVE_REQUIRED.items():
     table = metadata.tables[name]
+    # Historical migrations install this check before the new derivation fields.
+    inherited = set(OWNERSHIP_COLUMNS) if name in PARENTS else set()
+    if name == "delivery_messages":
+        inherited.discard("ownership_company_id")
+    if name == "deletion_tasks":
+        inherited.update(("owner_kind", "owner_company_id"))
     cleared = sa.and_(
-        *(column.is_(None) for column in table.c if column.name not in MINIMUM_FIELDS)
+        *(
+            column.is_(None)
+            for column in table.c
+            if column.name not in MINIMUM_FIELDS | inherited
+        )
     )
     present = sa.and_(*(table.c[column].is_not(None) for column in required.split()))
     table.append_constraint(
@@ -302,6 +372,112 @@ for name, required in ACTIVE_REQUIRED.items():
             name=f"ck7_{name}_required",
         )
     )
+
+for name in ("workflows", "workflow_runs"):
+    table = metadata.tables[name]
+    table.append_constraint(
+        sa.CheckConstraint(
+            "access_state <> 'active' OR "
+            "((owner_id IS NOT NULL AND owner_company_id IS NULL AND "
+            "(owner_kind IS NULL OR owner_kind = 'user')) OR "
+            "(owner_id IS NULL AND owner_company_id IS NOT NULL "
+            "AND owner_kind IS NOT NULL AND owner_kind = 'company'))",
+            name=f"ck_{name}_owner_scope",
+        )
+    )
+
+
+COMPANY_ASSET_OWNER_TABLES = (
+    "file_refs",
+    "upload_reservations",
+    "documents",
+    "document_versions",
+    "backup_packages",
+    "schedules",
+    "recordings",
+)
+for name in COMPANY_ASSET_OWNER_TABLES:
+    owner_xor = (
+        "owner_kind IS NOT NULL AND "
+        "((owner_kind = 'user' AND owner_id IS NOT NULL AND owner_company_id IS NULL) OR "
+        "(owner_kind = 'company' AND owner_id IS NULL AND owner_company_id IS NOT NULL))"
+    )
+    active_owner = (
+        f"access_state <> 'active' OR ({owner_xor})"
+        if name in {"documents", "recordings"}
+        else owner_xor
+    )
+    metadata.tables[name].append_constraint(
+        sa.CheckConstraint(active_owner, name=f"ck_{name}_owner_scope")
+    )
+
+for name in ("audio_chunks", "transcripts"):
+    metadata.tables[name].append_constraint(
+        sa.CheckConstraint(
+            "(ownership_kind IS NULL AND ownership_user_id IS NULL AND ownership_company_id IS NULL) OR "
+            "(ownership_kind IS NOT NULL AND ((ownership_kind = 'user' "
+            "AND ownership_user_id IS NOT NULL AND ownership_company_id IS NULL) OR "
+            "(ownership_kind = 'company' AND ownership_user_id IS NULL AND ownership_company_id IS NOT NULL)))",
+            name=f"ck_{name}_owner_scope",
+        )
+    )
+
+for name in PARENTS:
+    metadata.tables[name].append_constraint(
+        sa.CheckConstraint(OWNERSHIP_CHECK, name=f"ck_{name}_inherited_owner")
+    )
+
+for name, condition in PRIMARY_SCOPE_CHECKS.items():
+    metadata.tables[name].append_constraint(
+        sa.CheckConstraint(condition, name=f"ck_{name}_scope_metadata")
+    )
+
+
+@sa.event.listens_for(metadata, "after_create")
+def _create_owner_triggers(target, connection, *, tables, **kwargs):
+    install_ownership_triggers(connection, {table.name for table in tables})
+
+
+for name in ("reports", "report_revisions", "jobs"):
+    metadata.tables[name].append_constraint(
+        sa.CheckConstraint(
+            "access_state <> 'active' OR "
+            "((owner_id IS NOT NULL AND owner_company_id IS NULL "
+            "AND (owner_kind IS NULL OR owner_kind = 'user')) OR "
+            "(owner_id IS NULL AND owner_company_id IS NOT NULL "
+            "AND owner_kind IS NOT NULL AND owner_kind = 'company'))",
+            name=f"ck_{name}_owner_scope",
+        )
+    )
+
+metadata.tables["input_items"].append_constraint(
+    sa.CheckConstraint(
+        "source_kind <> 'company_library' OR "
+        "(ownership_kind IS NOT NULL AND ownership_kind = 'company' "
+        "AND ownership_company_id IS NOT NULL AND ownership_user_id IS NULL "
+        "AND (status <> 'valid' OR document_version_id IS NOT NULL))",
+        name="ck_input_items_company_owner",
+    )
+)
+metadata.tables["job_attempts"].append_constraint(
+    sa.CheckConstraint(
+        "usage_company_id IS NULL OR usage_user_id IS NULL",
+        name="ck_job_attempts_usage_scope",
+    )
+)
+
+uploads = metadata.tables["upload_reservations"]
+for scope, owner_key in (("user", "owner_id"), ("company", "owner_company_id")):
+    scope_filter = uploads.c.owner_kind == scope
+    sa.Index(
+        f"uq_upload_reservations_{scope}_key",
+        uploads.c[owner_key],
+        uploads.c.upload_key,
+        unique=True,
+        postgresql_where=scope_filter,
+        sqlite_where=scope_filter,
+    )
+
 
 COMPOSITE_INDEXES = {
     "team_purge_tasks": (

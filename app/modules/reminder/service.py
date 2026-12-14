@@ -5,7 +5,11 @@ from typing import TYPE_CHECKING, Any, Callable, TypedDict
 
 from app.core.contracts import dto, page
 from app.core.exceptions import require
-from app.modules.auth import active_member_user_ids, admin
+from app.modules.auth import (
+    active_member_user_ids,
+    membership_for_user_org,
+    team_resource_admin,
+)
 from app.modules.report import all_revisions, has_output
 from app.modules.settings import (
     absences_for_user,
@@ -407,16 +411,50 @@ def admin_confirmations(
     q: dict[str, Any],
     app: Runtime,
 ) -> dict[str, Any]:
-    admin(u, a, p["org_id"])
+    team = team_resource_admin(u, a, p["org_id"])
     users = active_member_user_ids(u, p["org_id"])
     return page(
         [
             dto("Confirmation", c)
             for user in users
             for c in u.rows("confirmation_records", user_id=user)
+            if _confirmation_in_team(u, c, team)
         ],
         q,
     )
+
+
+def _confirmation_in_team(u: UnitOfWork, confirmation: dict, team: dict) -> bool:
+    from app.modules.workflow import existing_workflow
+
+    request = u.one("requests", id=confirmation["request_id"])
+    work = (
+        existing_workflow(u, request["workflow_id"])
+        if request and request["workflow_id"]
+        else None
+    )
+    company_id = team["company_id"]
+    if company_id is None:
+        return not work or work["owner_kind"] != "company"
+    return bool(
+        work
+        and work["owner_company_id"] == company_id
+        and (work["work_context"] or {}).get("org_id") == team["id"]
+    )
+
+
+def team_confirmation_access(
+    u: UnitOfWork, actor: str, org_id: str, confirmation_id: str, *, write: bool = False
+) -> dict:
+    team = team_resource_admin(u, actor, org_id, write=write)
+    confirmation = u.get("confirmation_records", confirmation_id, lock=write)
+    require(
+        membership_for_user_org(u, confirmation["user_id"], org_id)
+        and _confirmation_in_team(u, confirmation, team),
+        "RESOURCE_NOT_FOUND",
+        404,
+    )
+    return confirmation
 
 
 def correction(
@@ -449,8 +487,7 @@ def correct(
     q: dict[str, Any],
     app: Runtime,
 ) -> dict[str, Any]:
-    c = u.get("confirmation_records", p["confirmation_id"])
-    admin(u, a, p["org_id"], c["user_id"])
+    c = team_confirmation_access(u, a, p["org_id"], p["confirmation_id"], write=True)
     require(b["reason"].strip(), "VALIDATION_ERROR", 422)
     if b["classification"] == "confirmed":
         require(c["confirmed_at"] is not None, "INVALID_STATE")

@@ -97,6 +97,7 @@ def register_personal_template(
     template = u.add(
         "report_templates",
         owner_id=owner_id,
+        source_template_id=previous_id,
         template_key=template_key,
         version=version,
         schema=verified.schema,

@@ -1,0 +1,574 @@
+{
+  "template_key": "D08-02",
+  "format": "layout-bindings-v1",
+  "source": {
+    "form_sha256": "e72a9f0e325a9e50591c45052d95fc18581d2c1a865db2286c062175479688f2",
+    "pdf_sha256": "1ddbb4b5574b1d9b333ef8ed74d9b62167cbb346a14d135c22fdebaf07b2b506",
+    "reference_pages": 4,
+    "reference_table_count": 7
+  },
+  "fields": {
+    "evaluation_tag": {
+      "kind": "path",
+      "keys": [
+        "verification",
+        "evaluation_tag"
+      ]
+    },
+    "baseline_tag": {
+      "kind": "path",
+      "keys": [
+        "verification",
+        "baseline_tag"
+      ]
+    },
+    "evaluation_runs": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "evaluation_count"
+      ]
+    },
+    "evaluation_errors": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "evaluation_errors"
+      ]
+    },
+    "read_throughput": {
+      "kind": "cell",
+      "table": "release-comparison",
+      "row": null,
+      "key": "throughput_change",
+      "match": {
+        "test": "디스크 읽기"
+      }
+    },
+    "network_throughput": {
+      "kind": "cell",
+      "table": "release-comparison",
+      "row": null,
+      "key": "throughput_change",
+      "match": {
+        "test": "네트워크"
+      }
+    },
+    "rule_verdict": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "release_decision"
+      ]
+    },
+    "observations": {
+      "kind": "root",
+      "key": "summary"
+    },
+    "version_runs": {
+      "kind": "table",
+      "table": "server-versions",
+      "row_id_key": "tag",
+      "columns": {
+        "tag": {
+          "source": "tag",
+          "type": "text",
+          "unit": "none"
+        },
+        "count": {
+          "source": "count",
+          "type": "integer",
+          "unit": "count"
+        },
+        "errors": {
+          "source": "errors",
+          "type": "integer",
+          "unit": "count"
+        },
+        "error_rate": {
+          "source": "error_rate",
+          "type": "decimal",
+          "unit": "percent"
+        }
+      }
+    },
+    "transitions": {
+      "kind": "nested_rows",
+      "source": {
+        "kind": "path",
+        "keys": [
+          "layout_facts",
+          "transitions"
+        ]
+      },
+      "child_key": "tests",
+      "row_id_keys": [
+        "before",
+        "after",
+        "test"
+      ],
+      "columns": {
+        "test": {
+          "source": "test",
+          "type": "text",
+          "unit": "none"
+        },
+        "before": {
+          "source": "before",
+          "type": "text",
+          "unit": "none"
+        },
+        "after": {
+          "source": "after",
+          "type": "text",
+          "unit": "none"
+        },
+        "change": {
+          "source": "change",
+          "type": "decimal",
+          "unit": "percent"
+        }
+      }
+    },
+    "degraded_servers": {
+      "kind": "nested_rows",
+      "source": {
+        "kind": "path",
+        "keys": [
+          "layout_facts",
+          "transitions"
+        ]
+      },
+      "child_key": "tests",
+      "row_id_keys": [
+        "before",
+        "after",
+        "test"
+      ],
+      "columns": {
+        "test": {
+          "source": "test",
+          "type": "text",
+          "unit": "none"
+        },
+        "before": {
+          "source": "before",
+          "type": "text",
+          "unit": "none"
+        },
+        "after": {
+          "source": "after",
+          "type": "text",
+          "unit": "none"
+        },
+        "degraded": {
+          "source": "degraded",
+          "type": "integer",
+          "unit": "count"
+        },
+        "hosts": {
+          "source": "hosts",
+          "type": "integer",
+          "unit": "count"
+        }
+      }
+    },
+    "historical_candidate": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "historical_title"
+      ]
+    },
+    "historical_basis": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "historical_note"
+      ]
+    },
+    "aggregation_basis": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "composition_note"
+      ]
+    },
+    "normal_sample": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "normal_group_note"
+      ]
+    },
+    "release_comparison": {
+      "kind": "table",
+      "table": "release-comparison",
+      "row_id_key": "test",
+      "columns": {
+        "test": {
+          "source": "test",
+          "type": "text",
+          "unit": "none"
+        },
+        "throughput_change": {
+          "source": "throughput_change",
+          "type": "decimal",
+          "unit": "percent"
+        },
+        "p95_change": {
+          "source": "p95_change",
+          "type": "decimal",
+          "unit": "percent"
+        },
+        "duration_change": {
+          "source": "duration_change",
+          "type": "decimal",
+          "unit": "percent"
+        },
+        "error_delta": {
+          "source": {
+            "kind": "join",
+            "source": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "release"
+              ]
+            },
+            "match_keys": [
+              "test"
+            ],
+            "field": "error_delta"
+          },
+          "type": "decimal",
+          "unit": "percent_point"
+        }
+      }
+    },
+    "worst_test": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "release_worst",
+        "test"
+      ]
+    },
+    "worst_hosts": {
+      "kind": "table",
+      "table": "server-release-worst",
+      "row_id_key": "host",
+      "columns": {
+        "host": {
+          "source": "host",
+          "type": "text",
+          "unit": "none"
+        },
+        "metric_value": {
+          "source": "metric_value",
+          "type": "decimal",
+          "unit": "percent"
+        }
+      }
+    },
+    "release_error_rates": {
+      "kind": "rows",
+      "source": {
+        "kind": "path",
+        "keys": [
+          "layout_facts",
+          "release"
+        ]
+      },
+      "row_id_key": "test",
+      "columns": {
+        "test": {
+          "source": "test",
+          "type": "text",
+          "unit": "none"
+        },
+        "baseline_basis": {
+          "source": "baseline_basis",
+          "type": "text",
+          "unit": "none"
+        },
+        "evaluation_basis": {
+          "source": "evaluation_basis",
+          "type": "text",
+          "unit": "none"
+        }
+      }
+    },
+    "release_thresholds": {
+      "kind": "mapped_rows",
+      "rows": [
+        {
+          "id": "throughput",
+          "values": {
+            "metric": {
+              "kind": "literal",
+              "value": "처리량 감소"
+            },
+            "normal": {
+              "kind": "literal",
+              "value": "5% 미만"
+            },
+            "watch": {
+              "kind": "literal",
+              "value": "5~10% 미만"
+            },
+            "hold": {
+              "kind": "literal",
+              "value": "10% 이상"
+            }
+          }
+        },
+        {
+          "id": "p95",
+          "values": {
+            "metric": {
+              "kind": "literal",
+              "value": "P95 지연 증가"
+            },
+            "normal": {
+              "kind": "literal",
+              "value": "10% 미만"
+            },
+            "watch": {
+              "kind": "literal",
+              "value": "10~20% 미만"
+            },
+            "hold": {
+              "kind": "literal",
+              "value": "20% 이상"
+            }
+          }
+        },
+        {
+          "id": "errors",
+          "values": {
+            "metric": {
+              "kind": "literal",
+              "value": "오류 기록률 증가"
+            },
+            "normal": {
+              "kind": "literal",
+              "value": "0.5%p 미만"
+            },
+            "watch": {
+              "kind": "literal",
+              "value": "0.5~1%p 미만"
+            },
+            "hold": {
+              "kind": "literal",
+              "value": "1%p 이상"
+            }
+          }
+        }
+      ],
+      "columns": {
+        "metric": {
+          "source": "metric",
+          "type": "text",
+          "unit": "none"
+        },
+        "normal": {
+          "source": "normal",
+          "type": "text",
+          "unit": "none"
+        },
+        "watch": {
+          "source": "watch",
+          "type": "text",
+          "unit": "none"
+        },
+        "hold": {
+          "source": "hold",
+          "type": "text",
+          "unit": "none"
+        }
+      }
+    },
+    "evaluation_verdicts": {
+      "kind": "rows",
+      "source": {
+        "kind": "path",
+        "keys": [
+          "layout_facts",
+          "release"
+        ]
+      },
+      "row_id_key": "test",
+      "columns": {
+        "test": {
+          "source": "test",
+          "type": "text",
+          "unit": "none"
+        },
+        "verdict": {
+          "source": "verdict",
+          "type": "text",
+          "unit": "none"
+        },
+        "basis": {
+          "source": "basis",
+          "type": "text",
+          "unit": "none"
+        }
+      }
+    },
+    "matrix_columns": {
+      "kind": "rows",
+      "source": {
+        "kind": "path",
+        "keys": [
+          "layout_facts",
+          "matrix_columns"
+        ]
+      },
+      "row_id_key": "id",
+      "columns": {
+        "label": {
+          "source": "label",
+          "type": "text",
+          "unit": "none"
+        },
+        "highlight": {
+          "source": "highlight",
+          "type": "integer",
+          "unit": "count"
+        }
+      },
+      "row_id_transform": "identity"
+    },
+    "transition_matrix": {
+      "kind": "rows",
+      "source": {
+        "kind": "path",
+        "keys": [
+          "layout_facts",
+          "transition_matrix"
+        ]
+      },
+      "row_id_key": "id",
+      "columns": {
+        "transition": {
+          "source": "transition",
+          "type": "text",
+          "unit": "none"
+        }
+      },
+      "dynamic_columns": {
+        "source": {
+          "kind": "path",
+          "keys": [
+            "layout_facts",
+            "matrix_columns"
+          ]
+        },
+        "id_key": "id",
+        "type": "decimal",
+        "unit": "percent"
+      }
+    },
+    "degraded_matrix": {
+      "kind": "rows",
+      "source": {
+        "kind": "path",
+        "keys": [
+          "layout_facts",
+          "degraded_matrix"
+        ]
+      },
+      "row_id_key": "id",
+      "columns": {
+        "transition": {
+          "source": "transition",
+          "type": "text",
+          "unit": "none"
+        }
+      },
+      "dynamic_columns": {
+        "source": {
+          "kind": "path",
+          "keys": [
+            "layout_facts",
+            "matrix_columns"
+          ]
+        },
+        "id_key": "id",
+        "type": "text",
+        "unit": "none"
+      }
+    },
+    "detail_heading": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "detail_heading"
+      ]
+    },
+    "comparison_basis_caption": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "comparison_basis_caption"
+      ]
+    },
+    "worst_hosts_heading": {
+      "kind": "compound",
+      "parts": [
+        {
+          "kind": "path",
+          "keys": [
+            "layout_facts",
+            "release_worst",
+            "test"
+          ]
+        },
+        {
+          "kind": "literal",
+          "value": ": 처리량 감소폭 상위 "
+        },
+        {
+          "kind": "aggregate",
+          "table": "server-release-worst",
+          "key": "host",
+          "op": "count"
+        },
+        {
+          "kind": "literal",
+          "value": "대"
+        }
+      ]
+    }
+  },
+  "authored_initialization": {
+    "release_judgment": {
+      "default": ""
+    },
+    "historical_interpretation": {
+      "default": ""
+    },
+    "aggregation_interpretation": {
+      "default": ""
+    },
+    "retest_proposal": {
+      "default": ""
+    },
+    "approval_limits_title": {
+      "default": "한계 및 승인 조건"
+    },
+    "approval_limits": {
+      "default": "",
+      "optional_suggestion": {
+        "kind": "literal",
+        "value": "실행 날짜·배포 이력·SLO 부재로 실제 배포 실패를 확정할 수 없습니다. 반복 검증과 담당자 승인 후 조치합니다."
+      }
+    }
+  },
+  "layout_substitutions": [
+    "Original transition matrices are reflowed to rows keyed by test/before/after to avoid a fixed number of available Git comparisons.",
+    "Worst-host bars retain signed throughput change linked to each server ID. Different releases with identical test names retain independent rows."
+  ]
+}

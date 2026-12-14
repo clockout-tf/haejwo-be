@@ -1,0 +1,796 @@
+{
+  "source_sha256": "b97e07fc24ea05cce748db702982123d363e76107a370a8df5628920dabe20eb",
+  "print_layout": {
+    "version": 1,
+    "page": {
+      "width_pt": 595.304,
+      "height_pt": 841.89,
+      "margin_left_pt": 51.1,
+      "margin_right_pt": 51.1,
+      "margin_top_pt": 43.77,
+      "margin_bottom_pt": 35
+    },
+    "theme": {
+      "accent": "#17334A",
+      "default_font_size_pt": 9,
+      "body_line_height": 1.2,
+      "title_size_pt": 22.0
+    },
+    "rows": [
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "source_p01_t0003"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "source_p01_t0004"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "cutoff"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "proposal"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 33.34,
+            "block_ids": [
+              "retention_rate",
+              "source_p01_t0005",
+              "retained",
+              "prior_population"
+            ],
+            "background": "#F0F4F5",
+            "min_height_pt": 60.15,
+            "padding_pt": 5.45
+          },
+          {
+            "width_pct": 33.34,
+            "block_ids": [
+              "incomplete",
+              "source_p01_t0006",
+              "learners"
+            ],
+            "background": "#F0F4F5",
+            "min_height_pt": 60.15,
+            "padding_pt": 5.45
+          },
+          {
+            "width_pct": 33.32,
+            "block_ids": [
+              "campaign_primary",
+              "source_p01_t0007"
+            ],
+            "background": "#F0F4F5",
+            "min_height_pt": 60.15,
+            "padding_pt": 5.1
+          }
+        ],
+        "gap_pt": 0.05
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "retention_stack"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "retention_limit",
+              "retention_caption"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "selection_title"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "selection_rules",
+              "selection_paragraph"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "campaign_priorities"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "campaign_note",
+              "campaign_caption"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "candidate_cohorts"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "other_observations"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "source_p01_t0016"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "operating_checks"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "consent_note"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "source_p02_t0003"
+            ]
+          }
+        ],
+        "page_break_before": true
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "source_p02_t0004"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "operation_goal"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "campaign_schedule"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "message_draft"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "campaign_backtest",
+              "observed_backtest"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "backtest_rules",
+              "backtest_note",
+              "backtest_caption"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "trial_plan"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "execution_timeline"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "analysis_basis",
+              "analysis_limits"
+            ]
+          }
+        ]
+      }
+    ],
+    "block_styles": {
+      "period": {
+        "space_after_pt": 0,
+        "foreground": "#647481",
+        "font_size_pt": 8
+      },
+      "cutoff": {
+        "space_after_pt": 0,
+        "foreground": "#647481",
+        "font_size_pt": 9.0
+      },
+      "proposal": {
+        "space_after_pt": 0,
+        "foreground": "#138479",
+        "font_size_pt": 10,
+        "bold": true
+      },
+      "retention_rate": {
+        "space_after_pt": 0,
+        "foreground": "#17334A",
+        "font_size_pt": 20.0,
+        "line_height": 1.35,
+        "bold": true,
+        "background": "#F0F4F5"
+      },
+      "retained": {
+        "space_after_pt": 0,
+        "foreground": "#647481",
+        "font_size_pt": 8.5,
+        "background": "#F0F4F5"
+      },
+      "prior_population": {
+        "space_after_pt": 0,
+        "foreground": "#647481",
+        "font_size_pt": 8.5,
+        "background": "#F0F4F5"
+      },
+      "incomplete": {
+        "space_after_pt": 0,
+        "foreground": "#17334A",
+        "font_size_pt": 20.0,
+        "line_height": 1.35,
+        "bold": true,
+        "background": "#F0F4F5"
+      },
+      "learners": {
+        "space_after_pt": 0,
+        "foreground": "#647481",
+        "font_size_pt": 8.5,
+        "background": "#F0F4F5"
+      },
+      "campaign_primary": {
+        "space_after_pt": 0,
+        "foreground": "#17334A",
+        "font_size_pt": 20.0,
+        "line_height": 1.35,
+        "bold": true,
+        "background": "#F0F4F5"
+      },
+      "retention_stack": {
+        "space_after_pt": 0,
+        "border_style": "solid",
+        "border_color": "#DEE5EB",
+        "border_width_pt": 0.45,
+        "padding_pt": 8
+      },
+      "retention_caption": {
+        "space_after_pt": 0,
+        "foreground": "#647481",
+        "font_size_pt": 8
+      },
+      "retention_limit": {
+        "space_after_pt": 0,
+        "foreground": "#647481",
+        "font_size_pt": 8
+      },
+      "selection_title": {
+        "space_after_pt": 0,
+        "foreground": "#17334A",
+        "font_size_pt": 13.0,
+        "bold": true
+      },
+      "selection_paragraph": {
+        "space_after_pt": 0,
+        "foreground": "#253B48",
+        "font_size_pt": 10.0,
+        "line_height": 1.33
+      },
+      "selection_rules": {
+        "space_after_pt": 0,
+        "foreground": "#253B48",
+        "font_size_pt": 10.0,
+        "line_height": 1.33
+      },
+      "campaign_priorities": {
+        "space_after_pt": 0,
+        "border_style": "solid",
+        "border_color": "#DEE5EB",
+        "border_width_pt": 0.45,
+        "padding_pt": 8
+      },
+      "campaign_caption": {
+        "space_after_pt": 0,
+        "foreground": "#647481",
+        "font_size_pt": 8
+      },
+      "candidate_cohorts": {
+        "space_after_pt": 0
+      },
+      "other_observations": {
+        "space_after_pt": 0,
+        "foreground": "#647481",
+        "font_size_pt": 8,
+        "line_height": 1.29
+      },
+      "operating_checks": {
+        "space_after_pt": 0,
+        "foreground": "#253B48",
+        "font_size_pt": 10.0,
+        "line_height": 1.33
+      },
+      "consent_note": {
+        "space_after_pt": 0,
+        "foreground": "#647481",
+        "font_size_pt": 8
+      },
+      "operation_goal": {
+        "space_after_pt": 0,
+        "foreground": "#647481",
+        "font_size_pt": 9.0
+      },
+      "campaign_schedule": {
+        "space_after_pt": 0
+      },
+      "message_draft": {
+        "space_after_pt": 0,
+        "foreground": "#138479",
+        "font_size_pt": 10.0,
+        "bold": true
+      },
+      "campaign_backtest": {
+        "space_after_pt": 0,
+        "border_style": "solid",
+        "border_color": "#DEE5EB",
+        "border_width_pt": 0.45,
+        "padding_pt": 8
+      },
+      "observed_backtest": {
+        "space_after_pt": 0,
+        "font_size_pt": 9,
+        "bold": false
+      },
+      "backtest_caption": {
+        "space_after_pt": 0,
+        "foreground": "#647481",
+        "font_size_pt": 8,
+        "line_height": 1.29
+      },
+      "backtest_rules": {
+        "space_after_pt": 0,
+        "foreground": "#647481",
+        "font_size_pt": 8,
+        "line_height": 1.29
+      },
+      "trial_plan": {
+        "space_after_pt": 0
+      },
+      "execution_timeline": {
+        "space_after_pt": 0,
+        "foreground": "#138479",
+        "font_size_pt": 10,
+        "bold": true
+      },
+      "analysis_basis": {
+        "space_after_pt": 0,
+        "foreground": "#647481",
+        "font_size_pt": 8,
+        "line_height": 1.29
+      },
+      "analysis_limits": {
+        "space_after_pt": 0,
+        "foreground": "#647481",
+        "font_size_pt": 8,
+        "line_height": 1.29
+      },
+      "source_p01_t0005": {
+        "space_after_pt": 0,
+        "foreground": "#253B48",
+        "font_size_pt": 9.0,
+        "bold": true,
+        "background": "#F0F4F5"
+      },
+      "source_p01_t0006": {
+        "space_after_pt": 0,
+        "foreground": "#253B48",
+        "font_size_pt": 9.0,
+        "bold": true,
+        "background": "#F0F4F5"
+      },
+      "source_p01_t0007": {
+        "space_after_pt": 0,
+        "foreground": "#253B48",
+        "font_size_pt": 9.0,
+        "bold": true,
+        "background": "#F0F4F5"
+      },
+      "source_p01_t0016": {
+        "space_after_pt": 0,
+        "foreground": "#17334A",
+        "font_size_pt": 13.0,
+        "bold": true
+      },
+      "source_p01_t0003": {
+        "space_after_pt": 0,
+        "foreground": "#138479",
+        "font_size_pt": 9.0,
+        "bold": true
+      },
+      "source_p01_t0004": {
+        "space_after_pt": 0,
+        "foreground": "#17334A",
+        "font_size_pt": 22.0,
+        "line_height": 1.35,
+        "bold": true
+      },
+      "source_p02_t0003": {
+        "space_after_pt": 0,
+        "foreground": "#138479",
+        "font_size_pt": 9.0,
+        "bold": true
+      },
+      "source_p02_t0004": {
+        "space_after_pt": 0,
+        "foreground": "#17334A",
+        "font_size_pt": 22.0,
+        "line_height": 1.35,
+        "bold": true
+      },
+      "campaign_note": {
+        "space_after_pt": 0,
+        "foreground": "#647481",
+        "font_size_pt": 8
+      },
+      "backtest_note": {
+        "space_after_pt": 0,
+        "foreground": "#647481",
+        "font_size_pt": 8,
+        "line_height": 1.29
+      }
+    },
+    "tables": {
+      "candidate_cohorts": {
+        "row_rule": "horizontal",
+        "border_width_pt": 0.5,
+        "column_widths_pct": {
+          "target": 29,
+          "rule": 39,
+          "support": 32
+        },
+        "header_background": "#17334A",
+        "header_foreground": "#FFFFFF",
+        "title_style": {
+          "font_size_pt": 9.0,
+          "foreground": "#17334A",
+          "bold": true
+        },
+        "column_groups": [
+          {
+            "id": "target",
+            "title": "우선순위 / 대상",
+            "column_ids": [
+              "label",
+              "count"
+            ],
+            "width_pct": 29
+          },
+          {
+            "id": "rule",
+            "title": "미완료 학습 분류 기준",
+            "column_ids": [
+              "rule"
+            ],
+            "width_pct": 39
+          },
+          {
+            "id": "support",
+            "title": "지원 방안",
+            "column_ids": [
+              "support"
+            ],
+            "width_pct": 32
+          }
+        ],
+        "suppress_title": true
+      },
+      "campaign_schedule": {
+        "row_rule": "horizontal",
+        "border_width_pt": 0.5,
+        "column_widths_pct": {
+          "combined_stage": 15.5,
+          "combined_plan": 63.8,
+          "combined_owner": 20.7
+        },
+        "header_background": "#17334A",
+        "header_foreground": "#FFFFFF",
+        "title_style": {
+          "font_size_pt": 13.0,
+          "foreground": "#17334a",
+          "bold": true
+        },
+        "column_groups": [
+          {
+            "id": "combined_stage",
+            "title": "시점",
+            "column_ids": [
+              "source_stage",
+              "stage"
+            ],
+            "width_pct": 15.5
+          },
+          {
+            "id": "combined_plan",
+            "title": "실행 내용",
+            "column_ids": [
+              "source_plan",
+              "plan"
+            ],
+            "width_pct": 63.8
+          },
+          {
+            "id": "combined_owner",
+            "title": "담당",
+            "column_ids": [
+              "source_owner",
+              "owner"
+            ],
+            "width_pct": 20.7
+          }
+        ]
+      },
+      "observed_backtest": {
+        "row_rule": "horizontal",
+        "border_width_pt": 0.5
+      },
+      "trial_plan": {
+        "row_rule": "horizontal",
+        "border_width_pt": 0.5,
+        "column_widths_pct": {
+          "item": 22.99,
+          "verification": 77.01
+        },
+        "header_background": "#17334A",
+        "header_foreground": "#FFFFFF",
+        "title_style": {
+          "font_size_pt": 13.0,
+          "foreground": "#17334a",
+          "bold": true
+        },
+        "column_groups": [
+          {
+            "id": "item",
+            "title": "항목",
+            "column_ids": [
+              "item"
+            ],
+            "width_pct": 23
+          },
+          {
+            "id": "verification",
+            "title": "검증 계획",
+            "column_ids": [
+              "guidance",
+              "plan"
+            ],
+            "width_pct": 77
+          }
+        ]
+      }
+    },
+    "charts": {
+      "retention_stack": {
+        "height_pt": 61.0,
+        "palette": [
+          "#476E99",
+          "#B5BEC8"
+        ]
+      },
+      "campaign_priorities": {
+        "height_pt": 86,
+        "palette": [
+          "#386C9D"
+        ],
+        "render_mode": "horizontal_bar"
+      },
+      "campaign_backtest": {
+        "height_pt": 131.0,
+        "palette": [
+          "#476E99",
+          "#476E99",
+          "#476E99"
+        ],
+        "show_legend": false
+      }
+    },
+    "show_section_rule": false,
+    "header_style": {
+      "border_style": "none",
+      "font_size_pt": 8.0,
+      "foreground": "#647481"
+    },
+    "footer_style": {
+      "border_style": "none"
+    },
+    "title_block_id": "source_p01_t0004",
+    "header_text": "교육 서비스 / 데이터 분석 보고서",
+    "header_align": "right",
+    "block_layouts": {
+      "period": {
+        "min_height_pt": 11.21
+      },
+      "cutoff": {
+        "min_height_pt": 20.15
+      },
+      "proposal": {
+        "min_height_pt": 12
+      },
+      "retention_rate": {
+        "min_height_pt": 28.12
+      },
+      "retained": {
+        "min_height_pt": 10
+      },
+      "prior_population": {
+        "min_height_pt": 10
+      },
+      "incomplete": {
+        "min_height_pt": 28.12
+      },
+      "learners": {
+        "min_height_pt": 10
+      },
+      "campaign_primary": {
+        "min_height_pt": 28.12
+      },
+      "retention_caption": {
+        "min_height_pt": 12
+      },
+      "selection_paragraph": {
+        "min_height_pt": 12
+      },
+      "campaign_caption": {
+        "min_height_pt": 12
+      },
+      "other_observations": {
+        "min_height_pt": 12
+      },
+      "operating_checks": {
+        "min_height_pt": 12
+      },
+      "message_draft": {
+        "min_height_pt": 12
+      },
+      "backtest_caption": {
+        "min_height_pt": 12
+      },
+      "execution_timeline": {
+        "min_height_pt": 12
+      },
+      "analysis_basis": {
+        "min_height_pt": 16
+      },
+      "analysis_limits": {
+        "min_height_pt": 16
+      }
+    },
+    "footer_block_ids": [
+      "period"
+    ]
+  }
+}

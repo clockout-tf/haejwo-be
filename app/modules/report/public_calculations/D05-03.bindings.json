@@ -1,0 +1,209 @@
+{
+  "template_key": "D05-03",
+  "format": "layout-bindings-v1",
+  "source": {
+    "form_sha256": "1bb1d2897f77aea5186e089499bf277880a1c50052103d35e8bbbe3c8593b210",
+    "pdf_sha256": "6104dd12381cd1cb704e95d0c73b85e0cce9a9f96b8caa7f7f11f5911adb9e55",
+    "reference_pages": 1,
+    "reference_table_count": 1
+  },
+  "fields": {
+    "period_label": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "period_label"
+      ]
+    },
+    "coverage": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "coverage"
+      ]
+    },
+    "active_groups": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "active_groups"
+      ]
+    },
+    "sessions": {
+      "kind": "metric",
+      "section": "overview",
+      "metric": "sessions"
+    },
+    "no_completion_groups": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "no_completion_groups"
+      ]
+    },
+    "priority_groups": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "priority_groups"
+      ]
+    },
+    "no_completion_share": {
+      "kind": "calculation",
+      "op": "percent",
+      "args": [
+        {
+          "kind": "path",
+          "keys": [
+            "layout_facts",
+            "no_completion_groups"
+          ]
+        },
+        {
+          "kind": "path",
+          "keys": [
+            "layout_facts",
+            "active_groups"
+          ]
+        }
+      ]
+    },
+    "top_sessions": {
+      "kind": "table",
+      "table": "top",
+      "row_id_key": "label",
+      "columns": {
+        "label": {
+          "source": "label",
+          "type": "text",
+          "unit": "none"
+        },
+        "count": {
+          "source": "count",
+          "type": "integer",
+          "unit": "count"
+        }
+      }
+    },
+    "inspection_rows": {
+      "kind": "concat",
+      "sources": [
+        {
+          "kind": "table",
+          "table": "performance",
+          "row_id_key": "label",
+          "limit": 5
+        },
+        {
+          "kind": "mapped_rows",
+          "rows": [
+            {
+              "id": "all_month",
+              "values": {
+                "label": {
+                  "kind": "literal",
+                  "value": "월간 전체"
+                },
+                "users": {
+                  "kind": "metric",
+                  "section": "overview",
+                  "metric": "users"
+                },
+                "count": {
+                  "kind": "metric",
+                  "section": "overview",
+                  "metric": "sessions"
+                },
+                "complete": {
+                  "kind": "metric",
+                  "section": "overview",
+                  "metric": "completed"
+                },
+                "rate": {
+                  "kind": "metric",
+                  "section": "overview",
+                  "metric": "rate"
+                },
+                "quiz_rate": {
+                  "kind": "path",
+                  "keys": [
+                    "layout_facts",
+                    "quiz_rate"
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      ],
+      "columns": {
+        "label": {
+          "source": "label",
+          "type": "text",
+          "unit": "none"
+        },
+        "users": {
+          "source": "users",
+          "type": "integer",
+          "unit": "count"
+        },
+        "count": {
+          "source": "count",
+          "type": "integer",
+          "unit": "count"
+        },
+        "complete": {
+          "source": "complete",
+          "type": "integer",
+          "unit": "count"
+        },
+        "rate": {
+          "source": "rate",
+          "type": "decimal",
+          "unit": "percent"
+        },
+        "quiz_rate": {
+          "source": "quiz_rate",
+          "type": "decimal",
+          "unit": "percent"
+        }
+      }
+    },
+    "inspection_groups": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "inspection_groups"
+      ]
+    },
+    "source_files": {
+      "kind": "source_names"
+    }
+  },
+  "authored_initialization": {
+    "diagnosis": {
+      "default": "",
+      "optional_suggestion": {
+        "kind": "path",
+        "keys": [
+          "layout_facts",
+          "diagnosis"
+        ]
+      }
+    },
+    "operations": {
+      "default": "",
+      "optional_suggestion": {
+        "kind": "path",
+        "keys": [
+          "layout_facts",
+          "operation"
+        ]
+      }
+    }
+  },
+  "layout_substitutions": [
+    "원본 가로 막대 차트를 기존 inline_bars로 옮겼습니다. 구간과 순서는 원본과 같습니다.",
+    "상위 다섯을 내림차순 세션 막대로, 점검표는 다른 조건의 오름차순 수료 발생률로 정렬합니다. 빈 후보를 추가하지 않습니다."
+  ]
+}

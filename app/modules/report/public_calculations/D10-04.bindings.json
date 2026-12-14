@@ -1,0 +1,353 @@
+{
+  "template_key": "D10-04",
+  "format": "layout-bindings-v1",
+  "source": {
+    "form_sha256": "d1b13cff017a9e5c8c9ecfd5648aee40a0b5eccdb2c0b4e11e6d012026d44842",
+    "pdf_sha256": "54f48ae8636b86428e3588c33a3b72d8e3932c23f4fe0950b781543b08076e01",
+    "reference_pages": 2,
+    "reference_table_count": 4
+  },
+  "fields": {
+    "risk_delta_previous": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "kpi_supplement",
+        "risk_delta_previous"
+      ]
+    },
+    "anomaly_rate": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "kpi_supplement",
+        "anomaly_rate"
+      ]
+    },
+    "anomaly_user_count": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "kpi_supplement",
+        "anomaly_user_count"
+      ]
+    },
+    "important_privilege_success": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "kpi_supplement",
+        "important_privilege_success"
+      ]
+    },
+    "range": {
+      "kind": "root",
+      "key": "subtitle"
+    },
+    "risk": {
+      "kind": "metric",
+      "section": "trend",
+      "metric": "risk"
+    },
+    "count": {
+      "kind": "metric",
+      "section": "trend",
+      "metric": "count"
+    },
+    "anomalies": {
+      "kind": "metric",
+      "section": "trend",
+      "metric": "anomalies"
+    },
+    "important": {
+      "kind": "metric",
+      "section": "trend",
+      "metric": "important"
+    },
+    "day_coverage": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "audit_fields",
+        "p01_line007"
+      ]
+    },
+    "learners": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "audit_fields",
+        "p01_line010"
+      ]
+    },
+    "abnormal_share": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "audit_fields",
+        "p01_line013"
+      ]
+    },
+    "privilege_count": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "audit_fields",
+        "p01_line016"
+      ]
+    },
+    "daily_scores": {
+      "kind": "table",
+      "table": "audit-days",
+      "row_id_key": "date",
+      "columns": {
+        "date": {
+          "source": "date",
+          "type": "text",
+          "unit": "none"
+        },
+        "score": {
+          "source": "score",
+          "type": "decimal",
+          "unit": "score"
+        }
+      }
+    },
+    "chart_basis": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "audit_fields",
+        "p01_line021"
+      ]
+    },
+    "period_comparison": {
+      "kind": "table",
+      "table": "audit-period-compare",
+      "row_id_key": "label",
+      "columns": {
+        "label": {
+          "source": "label",
+          "type": "text",
+          "unit": "none"
+        },
+        "previous": {
+          "source": "previous",
+          "type": "decimal",
+          "unit": "source_metric_unit"
+        },
+        "current": {
+          "source": "current",
+          "type": "decimal",
+          "unit": "source_metric_unit"
+        },
+        "delta": {
+          "source": "delta",
+          "type": "decimal",
+          "unit": "source_metric_unit"
+        },
+        "metric_unit": {
+          "source": "unit",
+          "type": "text",
+          "unit": "none"
+        }
+      }
+    },
+    "comparison_period": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "audit_fields",
+        "p01_line033"
+      ]
+    },
+    "summary_sources": {
+      "kind": "source_names"
+    },
+    "detail_range": {
+      "kind": "root",
+      "key": "subtitle"
+    },
+    "type_risk": {
+      "kind": "table",
+      "table": "audit-types",
+      "row_id_key": "label",
+      "columns": {
+        "label": {
+          "source": "label",
+          "type": "text",
+          "unit": "none"
+        },
+        "count": {
+          "source": "count",
+          "type": "integer",
+          "unit": "count"
+        },
+        "success": {
+          "source": "success",
+          "type": "integer",
+          "unit": "count"
+        },
+        "important": {
+          "source": "important",
+          "type": "integer",
+          "unit": "count"
+        },
+        "events": {
+          "source": "events",
+          "type": "integer",
+          "unit": "count"
+        },
+        "risk": {
+          "source": "risk",
+          "type": "decimal",
+          "unit": "score"
+        }
+      }
+    },
+    "score_basis": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "audit_fields",
+        "p02_line006"
+      ]
+    },
+    "system_exposure": {
+      "kind": "table",
+      "table": "audit-systems",
+      "row_id_key": "system",
+      "columns": {
+        "system": {
+          "source": "system",
+          "type": "text",
+          "unit": "none"
+        },
+        "count": {
+          "source": "count",
+          "type": "integer",
+          "unit": "count"
+        },
+        "abnormal": {
+          "source": "abnormal",
+          "type": "integer",
+          "unit": "count"
+        },
+        "rate": {
+          "source": "rate",
+          "type": "decimal",
+          "unit": "percent"
+        },
+        "important": {
+          "source": "important",
+          "type": "integer",
+          "unit": "count"
+        },
+        "priv_success": {
+          "source": "priv_success",
+          "type": "integer",
+          "unit": "count"
+        }
+      }
+    },
+    "exposure_order": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "audit_fields",
+        "p02_line032"
+      ]
+    },
+    "high_days": {
+      "kind": "table",
+      "table": "audit-top-days",
+      "row_id_key": "date",
+      "columns": {
+        "date": {
+          "source": "date",
+          "type": "text",
+          "unit": "date"
+        },
+        "score": {
+          "source": "score",
+          "type": "decimal",
+          "unit": "score"
+        },
+        "abnormal": {
+          "source": "abnormal",
+          "type": "integer",
+          "unit": "count"
+        },
+        "burst_events": {
+          "source": "burst_events",
+          "type": "integer",
+          "unit": "count"
+        },
+        "priv_success": {
+          "source": "priv_success",
+          "type": "integer",
+          "unit": "count"
+        },
+        "important": {
+          "source": "important",
+          "type": "integer",
+          "unit": "count"
+        }
+      },
+      "extension_columns": {
+        "level": {
+          "source": "level",
+          "type": "text",
+          "unit": "none"
+        }
+      }
+    },
+    "high_days_basis": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "audit_fields",
+        "p02_line082"
+      ]
+    },
+    "action_status": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "audit_fields",
+        "p02_line123"
+      ]
+    },
+    "risk_formula": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "audit_fields",
+        "p02_line124"
+      ]
+    },
+    "detail_sources": {
+      "kind": "source_names"
+    }
+  },
+  "authored_initialization": {
+    "judgment": {
+      "default": "",
+      "optional_suggestion": {
+        "kind": "root",
+        "key": "summary"
+      }
+    },
+    "manager_judgment": {
+      "default": ""
+    },
+    "followup": {
+      "default": ""
+    }
+  },
+  "layout_substitutions": [
+    "후속 조치 권고의 세 원본 줄은 처음부터 하나의 편집 가능한 문단에 대응합니다.",
+    "월력 미관측일의 score는 null. 휴일이나 누락 날짜에 0점을 보간하지 않습니다.",
+    "출처와 날짜는 선택 원자료에서 가져오며 예시의 정적인 2025년 분기 값을 남기지 않습니다."
+  ]
+}

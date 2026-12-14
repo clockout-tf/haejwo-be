@@ -20,7 +20,7 @@ from app.modules import (
 )
 from app.modules.lifecycle import deletion, pdf_only_preservation_choice
 from app.platform.database.store import UnitOfWork
-from app.platform.storage.files import upload_dto
+from app.platform.storage.files import file_access, upload_dto, upload_reservation
 from app.use_cases.input_flow import run_dto as _run_dto
 
 
@@ -35,6 +35,36 @@ def replay(
     app: Runtime,
 ) -> object:
     id = record["result_ref"]
+    from app.use_cases import (
+        company_asset_deletion,
+        company_flow,
+        owner_backups,
+        template_registration_flow,
+    )
+
+    if op in {"previewOpsCompanyRetirement", "retireOpsCompany"}:
+        from app.use_cases import company_retirement
+
+        auth.require_service_admin(u, a, lock=True)
+        if op == "previewOpsCompanyRetirement":
+            require(record["result_context"], "RESOURCE_NOT_FOUND", 404)
+            return record["result_context"]
+        return company_retirement.get_task(u, p["company_id"], id)
+    if op == company_asset_deletion.PREVIEW:
+        return company_asset_deletion.replay_preview(
+            u, a, p["company_id"], record["result_context"]
+        )
+    if op in company_flow.OPERATIONS:
+        return company_flow.replay(u, a, op, id, b, p)
+    if op in template_registration_flow.OPERATIONS:
+        return template_registration_flow.replay(u, a, op, id, p)
+    if op in owner_backups.OPERATIONS and record.get("result_context"):
+        return owner_backups.replay(u, a, b, record["result_context"])
+    if op == "finalizePersonalReport":
+        from app.use_cases.personal_completion import replay_finalize
+
+        return replay_finalize(u, a, p["report_id"], id)
+
     if op == "adminAddTeamMember":
         return auth.team_member_result(u, a, p["org_id"], p["user_id"])
     if op in {"createSupportTicket", "createOpsSupportReply"}:
@@ -42,14 +72,14 @@ def replay(
 
         return support_flow.replay(u, a, op, id, p, q, app)
     if op == "startWorkflow" and id:
-        row = u.owner("workflows", id, a)
+        row = workflow.access(u, id, a)
         run = u.one("workflow_runs", workflow_id=row["id"], kind="initial")
         require(run is not None, "RESOURCE_NOT_FOUND", 404)
         from app.use_cases.workflow_flow import get_workflow
 
         return {
             "workflow": get_workflow(u, a, {}, {"workflow_id": row["id"]}, {}, app),
-            "run": _run_dto(u, run),
+            "run": _run_dto(u, run, actor=a),
         }
     if op == "approveReport" and id:
         review.review_access(u, p["review_id"], a, True)
@@ -57,7 +87,7 @@ def replay(
 
         return approval_dto(u, u.get("approvals", id))
     if op in {"reserveUpload", "uploadContent"} and id:
-        return upload_dto(u.owner("upload_reservations", id, a))
+        return upload_dto(upload_reservation(u, id, a))
     if op == "updateMyNickname":
         return {"nickname": auth.normalize_nickname(b["nickname"])[0]}
     if (
@@ -77,28 +107,38 @@ def replay(
         in {"startRecording", "putAudioChunk", "finishRecording", "interruptRecording"}
         and id
     ):
-        return transcription.recording_dto(u, u.owner("recordings", id, a))
+        return transcription.recording_dto(u, transcription.recording_access(u, id, a))
     if (
         op in {"selectInput", "attachInputUpload", "resolveInput", "reportInputFailure"}
         and id
     ):
         item = u.get("input_items", id)
         workflow.run_access(u, item["run_id"], a, True)
+        if item["source_kind"] == "company_library":
+            version = document.version_by_id(u, item["document_version_id"])
+            file_access(u, a, version["file_ref_id"])
         return document.input_dto(item)
     if op == "updateSettings":
         return settings.get_settings(u, a, b, p, q, app)
     if op in {"createSchedule", "updateSchedule"}:
-        return workflow.schedule_dto(u.owner("schedules", id, a))
+        return workflow.schedule_dto(
+            workflow.schedule_access(u, id, a, allow_company=True)
+        )
     if op == "cancelOccurrence":
         r = u.get("schedule_occurrences", id)
-        u.owner("schedules", r["schedule_id"], a)
+        workflow.schedule_access(
+            u,
+            r["schedule_id"],
+            a,
+            allow_company=True,
+        )
         return workflow.occurrence_dto(u, r)
     if op in {"endRun", "completeInputSelection"}:
-        return _run_dto(u, workflow.run_access(u, p["run_id"], a, True))
+        return _run_dto(u, workflow.run_access(u, p["run_id"], a, True), actor=a)
     if op in {"retryJob", "reconcileUnknown"}:
         return workflow.job_dto(u.owner("jobs", id or p["job_id"], a))
     if op in {"prepareOutputs", "requestRecheck", "prepareBackup", "checkBackup"}:
-        r = u.owner("jobs", id, a)
+        r = workflow.owned_job(u, id, a)
         return {"job_id": r["id"], "status": r["status"]}
     if op == "saveGuideProgress":
         return settings.settings(u, a)["guide_progress"]
@@ -124,9 +164,18 @@ def replay(
     if op == "restoreDocument":
         return document.doc_version_dto(u, u.owner("document_versions", id, a))
     if op in {"restoreReport", "commitEdit"}:
-        return report.revision_dto(u, report.revision_access(u, id, a, True), a)
+        return report.revision_dto(
+            u,
+            report.revision_access(u, id, a, True, company_review=op == "commitEdit"),
+            a,
+            font_paths=(app.config.pdf_font_regular, app.config.pdf_font_bold),
+        )
     if op in {"startEdit", "saveDraft", "chooseAfterApproval", "cancelEdit"}:
-        return report.edit_dto(report.edit_access(u, id or p["edit_id"], a))
+        return report.edit_dto(
+            report.edit_access(u, id or p["edit_id"], a),
+            u=u,
+            font_paths=(app.config.pdf_font_regular, app.config.pdf_font_bold),
+        )
     if op == "setReviewer":
         parent = report.report_access(u, p["report_id"], a, True)
         value = review.workflow_assignment(
@@ -157,9 +206,9 @@ def replay(
             u.owner("confirmation_corrections", id, a, "requested_by"),
         )
     if op == "adminCorrectConfirmation":
-        row = u.get("confirmation_records", id)
-        auth.admin(u, a, p["org_id"], row["user_id"])
-        return dto("Confirmation", row)
+        return dto(
+            "Confirmation", reminder.team_confirmation_access(u, a, p["org_id"], id)
+        )
     if op == "acknowledgeRequest":
         r = u.owner("requests", p["request_id"], a, "target_user_id")
         return dto("Confirmation", u.get("confirmation_records", id))
@@ -170,7 +219,7 @@ def replay(
 
         return get_preference(u, a, b, p, q, app)
     if op in {"createDictionary", "updateDictionary"}:
-        auth.admin(u, a, p["org_id"])
+        auth.team_resource_admin(u, a, p["org_id"])
         row = u.get("dictionaries", id)
         require(row["org_id"] == p["org_id"], "RESOURCE_NOT_FOUND", 404)
         return transcription.dict_dto(u, row)

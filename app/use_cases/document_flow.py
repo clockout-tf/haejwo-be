@@ -33,6 +33,7 @@ def list_documents(
         reviewer_assignments=assignments,
         grants_by_role=grants,
         report_revisions=report.revisions_for_owner(u, a),
+        include_company_copy=True,
     )
 
 

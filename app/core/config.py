@@ -7,6 +7,8 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from app.core.surface import ApiSurface
 
+PDF_FONT_DIRECTORY = Path(__file__).resolve().parent.parent / "fonts"
+
 
 class Config(BaseSettings):
     model_config = SettingsConfigDict(
@@ -69,8 +71,8 @@ class Config(BaseSettings):
     test_login_key: str = Field(default="", repr=False)
     test_run_id: str = ""
     cookie_secure: bool = True
-    pdf_font_regular: str = "/usr/share/fonts/truetype/nanum/NanumGothic.ttf"
-    pdf_font_bold: str = "/usr/share/fonts/truetype/nanum/NanumGothicBold.ttf"
+    pdf_font_regular: str = str(PDF_FONT_DIRECTORY / "NotoSansKR-Regular.ttf")
+    pdf_font_bold: str = str(PDF_FONT_DIRECTORY / "NotoSansKR-Bold.ttf")
 
     @property
     def session_cookie_name(self) -> str:

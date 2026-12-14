@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import json
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Callable
 
 from app.core.contracts import (
@@ -13,9 +13,19 @@ from app.core.contracts import (
     validate_recipients,
 )
 from app.core.exceptions import AppError, require
-from app.modules.auth import active_user_by_id, user_by_id
+from app.modules.auth import (
+    active_user_by_id,
+    authorize_company,
+    company_authorization_revision,
+    user_by_id,
+)
 from app.modules.document import input_item_by_id, version_by_id, version_if_exists
+from app.modules.report import flow_body, flow_generation, flow_history
+from app.modules.report.bound_document import bind as bind_flow_document
 from app.modules.report.docx_output import fill_docx
+from app.modules.report.flow_chart_projection import attach_chart_svgs
+from app.modules.report.native_flow import RENDERER_KEY, document_facts
+from app.modules.report.source_availability import recalculation_blocked_reason
 from app.modules.report.template_body import (
     formal_template_body,
     keep_user_sections_blank,
@@ -39,6 +49,7 @@ from app.modules.workflow import (
     access,
     active_slot_for_owner,
     active_slot_for_run,
+    actor_scope,
     end_waiting_run,
     next_report_run,
     register_job,
@@ -46,6 +57,7 @@ from app.modules.workflow import (
     resume_editing,
     run_access,
     run_by_id,
+    run_if_exists,
     run_period,
     target_jobs,
     workflow_by_id,
@@ -53,6 +65,7 @@ from app.modules.workflow import (
 from app.modules.workflow import acquire as acquire
 from app.platform.database.store import UnitOfWork, uid, utc
 from app.platform.docx_output import DOCX_MAPPING, open_docx, parse_mapping
+from app.platform.storage.company_grants import readable as company_resource_readable
 from app.platform.storage.files import (
     create_ref,
     file_access,
@@ -65,14 +78,16 @@ from app.platform.storage.files import (
 
 if TYPE_CHECKING:
     from app.bootstrap import Runtime
+    from app.modules.report.calculations import CalculatedFacts
+    from app.modules.report.server_print_layout import PrintLayoutProfile
     from app.platform.storage.files import PreparedObject
 
 
 def revision_by_id(
-    u: UnitOfWork, revision_id: str, *, owner_id: str | None = None
+    u: UnitOfWork, revision_id: str, *, owner_id: str | None = None, lock: bool = False
 ) -> dict:
     """보고서 버전을 식별자로 조회하고, 지정되면 소유자도 확인한다."""
-    row = u.get("report_revisions", revision_id)
+    row = u.get("report_revisions", revision_id, lock=lock)
     require(owner_id is None or row["owner_id"] == owner_id, "RESOURCE_NOT_FOUND", 404)
     return row
 
@@ -279,14 +294,37 @@ def expiring_edit_sessions(
 
 
 def backup_snapshot(
-    u: UnitOfWork, revision_id: str, owner_id: str, *, lock: bool = False
-) -> tuple[tuple[str, str, str, str, str, int], bytes, dict]:
-    """보고서 revision과 전체 공개 PDF를 백업용 불변 스냅샷으로 반환한다."""
-    revision = u.owner("report_revisions", revision_id, owner_id, lock=lock)
+    u: UnitOfWork,
+    revision_id: str,
+    owner_id: str | None,
+    *,
+    company_id: str | None = None,
+) -> tuple[tuple[str, str, str, str, str, int] | None, bytes, dict]:
+    """보고서 버전과 현재 전체 PDF를 백업용 스냅샷으로 고정한다."""
+    if company_id is None:
+        revision = u.owner("report_revisions", revision_id, owner_id)
+    else:
+        revision = revision_by_id(u, revision_id)
+        require(revision["owner_company_id"] == company_id, "RESOURCE_NOT_FOUND", 404)
     output = u.one("report_outputs", revision_id=revision["id"], audience_key="full")
-    require(output is not None, "INVALID_STATE")
-    pdf = file_ref_by_id(u, output["file_ref_id"])
-    pdf_snapshot = ref_snapshot(u, pdf)
+    pdf_snapshot = None
+    personal_finalization = None
+    if output is None:
+        personal_finalization = u.one(
+            "personal_finalizations", revision_id=revision_id, owner_id=owner_id
+        )
+        require(
+            company_id is None and personal_finalization is not None,
+            "INVALID_STATE",
+        )
+    else:
+        pdf = file_ref_by_id(u, output["file_ref_id"])
+        require(
+            pdf["owner_company_id"] == company_id and pdf["owner_id"] == owner_id,
+            "BACKUP_INVALID",
+            422,
+        )
+        pdf_snapshot = ref_snapshot(u, pdf)
     report = u.get("reports", revision["report_id"])
     period = run_period(u, revision["run_id"]) if revision["run_id"] else None
     body = {
@@ -307,9 +345,29 @@ def backup_snapshot(
     facts = {
         "owner_id": owner_id,
         "revision_id": revision_id,
-        "pdf_sha256": pdf_snapshot[-2],
+        "pdf_sha256": pdf_snapshot[-2] if pdf_snapshot is not None else None,
         "json_sha256": sha(data),
     }
+    is_flow = flow_body.is_flow(revision["body"])
+    if company_id is not None or (
+        personal_finalization is not None and revision["template_id"]
+    ):
+        template = template_by_id(
+            u,
+            revision["template_id"],
+            owner_id or revision["created_by"],
+            company_id=company_id,
+        )
+        facts.update(
+            body_format=flow_body.BODY_FORMAT if is_flow else "legacy_sections",
+            template_id=revision["template_id"],
+            expires_at=revision["expires_at"].isoformat(),
+            template_definition_digest=digest(
+                public_template_schema(template["schema"])
+            ),
+        )
+    if company_id is not None:
+        facts.update(owner_kind="company", owner_company_id=company_id)
     return pdf_snapshot, data, facts
 
 
@@ -424,6 +482,20 @@ def report_access(
 ) -> dict:
     lock_report = write if lock is None else lock
     r = u.get("reports", id)
+    if company_id := r["owner_company_id"]:
+        _, member = authorize_company(u, company_id, a)
+        work = workflow_by_id(u, r["workflow_id"])
+        require(work["owner_company_id"] == company_id, "RESOURCE_NOT_FOUND", 404)
+        require(
+            member["is_admin"]
+            or work["assignee_user_id"] == a
+            or reviewer_assigned
+            or company_resource_readable(u, company_id, "report", id, a),
+            "RESOURCE_NOT_FOUND",
+            404,
+        )
+        require(not write, "INVALID_STATE")
+        return r
     if write and lock_report:
         user_by_id(u, r["owner_id"], lock=True)
         r = u.get("reports", id, lock=True)
@@ -451,8 +523,23 @@ def revision_access(
     write: bool = False,
     *,
     reviewer_assigned: bool = False,
+    company_review: bool = False,
 ) -> dict:
     r = u.get("report_revisions", id)
+    if r["owner_company_id"]:
+        if company_review:
+            owner = review_report_access(u, r["report_id"], a)
+        else:
+            owner = report_access(
+                u, r["report_id"], a, reviewer_assigned=reviewer_assigned
+            )
+            require(not write, "INVALID_STATE")
+        require(
+            owner["owner_company_id"] == r["owner_company_id"],
+            "RESOURCE_NOT_FOUND",
+            404,
+        )
+        return r
     if r["owner_id"] != a:
         require(
             not write and reviewer_assigned,
@@ -467,18 +554,139 @@ def revision_access(
     return r
 
 
+def review_report_access(
+    u: UnitOfWork, report_id: str, actor: str, *, lock: bool = True
+) -> dict:
+    report = report_by_id(u, report_id)
+    if not report["owner_company_id"]:
+        return report_access(u, report_id, actor, True, lock=lock)
+    workflow = workflow_by_id(u, report["workflow_id"])
+    require(
+        workflow["owner_company_id"] == report["owner_company_id"],
+        "RESOURCE_NOT_FOUND",
+        404,
+    )
+    company, _ = authorize_company(u, report["owner_company_id"], actor, write=lock)
+    require(
+        company["status"] == "active" and workflow["assignee_user_id"] == actor,
+        "RESOURCE_NOT_FOUND",
+        404,
+    )
+    return report_by_id(u, report_id, lock=lock)
+
+
 def version_label(num: int, mode: str) -> str:
     if mode == "numeric":
         return f"v{num}"
     return "최" * num if num <= 20 else f"최 x {num}"
 
 
-def revision_dto(
-    u: UnitOfWork, r: dict, a: str, *, reviewer_assigned: bool = False
+def revision_completion_policy(u: UnitOfWork, revision: dict) -> str | None:
+    if revision.get("completion_policy"):
+        return revision["completion_policy"]
+    run = run_if_exists(u, revision["run_id"]) if revision["run_id"] else None
+    return run["completion_policy"] if run else None
+
+
+def require_independent_review(u: UnitOfWork, revision: dict) -> None:
+    require(
+        revision_completion_policy(u, revision) != "private_finalize", "INVALID_STATE"
+    )
+
+
+def flow_definition(u: UnitOfWork, revision: dict) -> dict:
+    require(revision["template_id"], "INVALID_STATE")
+    template = template_by_id(
+        u,
+        revision["template_id"],
+        revision["owner_id"],
+        company_id=revision["owner_company_id"],
+    )
+    definition = template["schema"]
+    require(definition.get("definition_format") == "flow_v2", "INVALID_STATE")
+    return definition
+
+
+def _flow_revision_dto(
+    u: UnitOfWork,
+    revision: dict,
+    actor: str,
+    display: str,
+    *,
+    flow_review_authorized: bool,
+    font_paths: tuple[str, str] | None = None,
 ) -> dict:
+    company_id = revision["owner_company_id"]
+    run = run_by_id(u, revision["run_id"])
+    editor = revision["owner_id"] == actor
+    if company_id:
+        company, _ = authorize_company(u, company_id, actor)
+        editor = (
+            company["status"] == "active"
+            and run["assignee_user_id"] == actor
+            and bool(active_slot_for_run(u, actor, run["id"]))
+        )
+    require(editor or flow_review_authorized or company_id, "RESOURCE_NOT_FOUND", 404)
+    document = bind_flow_document(
+        flow_definition(u, revision),
+        revision["body"],
+        revision_id=revision["id"],
+        template_id=revision["template_id"],
+        editable=editor,
+    )
+    if font_paths:
+        attach_chart_svgs(document, font_paths)
+    return dto(
+        "Revision",
+        revision,
+        display_label=display,
+        completion_policy=run["completion_policy"] or "independent_review",
+        actor_scope=actor_scope(u, run) if editor or company_id else None,
+        body=revision["body"] if editor else None,
+        access_mode="editor" if editor else "projected",
+        document=document,
+    )
+
+
+def revision_dto(
+    u: UnitOfWork,
+    r: dict,
+    a: str,
+    *,
+    reviewer_assigned: bool = False,
+    flow_review_authorized: bool = False,
+    include_source_status: bool = False,
+    font_paths: tuple[str, str] | None = None,
+) -> dict:
+    reason = recalculation_blocked_reason(u, r, a) if include_source_status else None
     display = version_label(r["version_no"], settings(u, a)["version_display"])
-    result = dto("Revision", r, display_label=display)
-    role = f"review:{r['workflow_id']}" if r["owner_id"] != a else None
+    if flow_body.is_flow(r["body"]):
+        result = _flow_revision_dto(
+            u,
+            r,
+            a,
+            display,
+            flow_review_authorized=flow_review_authorized,
+            font_paths=font_paths,
+        )
+        if reason:
+            result["recalculation_blocked_reason"] = reason
+        return result
+    result = dto(
+        "Revision",
+        r,
+        display_label=display,
+        recalculation_blocked_reason=reason,
+        completion_policy=revision_completion_policy(u, r),
+        actor_scope=actor_scope(u, workflow_by_id(u, r["workflow_id"]))
+        if r["owner_company_id"]
+        else None,
+    )
+    role = (
+        f"review:{r['workflow_id']}"
+        if not r["owner_company_id"] and r["owner_id"] != a
+        else None
+    )
 
     def visible_refs(refs: list[dict]) -> list[dict]:
         visible = []
@@ -557,7 +765,16 @@ def get_report(
         "Report",
         r,
         current_revision=(
-            revision_dto(u, v, a, reviewer_assigned=reviewer_assigned) if v else None
+            revision_dto(
+                u,
+                v,
+                a,
+                reviewer_assigned=reviewer_assigned,
+                include_source_status=True,
+                font_paths=(app.config.pdf_font_regular, app.config.pdf_font_bold),
+            )
+            if v
+            else None
         ),
         latest_revision_id=v["id"] if v else None,
         reviewer_assignment=reviewer_assignment,
@@ -579,6 +796,8 @@ def get_revision(
         revision_access(u, p["revision_id"], a, reviewer_assigned=reviewer_assigned),
         a,
         reviewer_assigned=reviewer_assigned,
+        include_source_status=True,
+        font_paths=(app.config.pdf_font_regular, app.config.pdf_font_bold),
     )
 
 
@@ -595,7 +814,14 @@ def list_revisions(
     r = report_access(u, p["report_id"], a, reviewer_assigned=reviewer_assigned)
     return page(
         [
-            revision_dto(u, v, a, reviewer_assigned=reviewer_assigned)
+            revision_dto(
+                u,
+                v,
+                a,
+                reviewer_assigned=reviewer_assigned,
+                include_source_status=True,
+                font_paths=(app.config.pdf_font_regular, app.config.pdf_font_bold),
+            )
             for v in sorted(
                 u.rows("report_revisions", report_id=r["id"]),
                 key=lambda x: x["version_no"],
@@ -617,10 +843,15 @@ def sources(u: UnitOfWork, r: dict) -> list[dict]:
             v = version_by_id(u, ref["version_id"])
             require(
                 v["owner_id"] == r["owner_id"]
+                and v["owner_company_id"] == r["owner_company_id"]
                 and bool(v["extracted_text"])
                 and v["extraction_version"] == ref["extraction_version"]
             )
-            file_ref_by_id(u, v["file_ref_id"])
+            if r["owner_company_id"]:
+                ref_row = file_access(u, r["assignee_user_id"], v["file_ref_id"])
+                require(ref_row["owner_company_id"] == r["owner_company_id"])
+            else:
+                file_ref_by_id(u, v["file_ref_id"])
             from app.modules.document import catalog
 
             blocks = (
@@ -647,6 +878,8 @@ def sources(u: UnitOfWork, r: dict) -> list[dict]:
             recording = recording_by_id(u, v["recording_id"])
             require(
                 recording["owner_id"] == r["owner_id"]
+                and recording["owner_company_id"] == r["owner_company_id"]
+                and (r["owner_company_id"] is None or recording["run_id"] == r["id"])
                 and v["dictionary_version_id"] == ref["dictionary_version_id"]
                 and bool(v["corrected_text"])
             )
@@ -709,7 +942,11 @@ def _revision_source_ref_is_accessible(
     if not transcript:
         return False
     recording = recording_if_exists(u, transcript["recording_id"])
-    if not recording or recording["owner_id"] != revision["owner_id"]:
+    if (
+        not recording
+        or recording["owner_id"] != revision["owner_id"]
+        or recording["owner_company_id"] != revision["owner_company_id"]
+    ):
         return False
     try:
         run_access(
@@ -831,7 +1068,9 @@ def safety_findings_for_revision(
             source_texts.append({**ref, "text": text})
 
     return detect_content_warnings(
-        revision["body"], source_texts, parse_allowed_domains(allowed_domains)
+        flow_generation.review_view(revision["body"]),
+        source_texts,
+        parse_allowed_domains(allowed_domains),
     )
 
 
@@ -859,7 +1098,7 @@ def allowed_sources(refs: list[dict]) -> dict[tuple[str, str, str], str | None]:
 
 
 def validate_body(body: dict, refs: list[dict]) -> None:
-    validate(SCHEMAS["ReportBody"], body)
+    validate(SCHEMAS["LegacyReportBody"], body)
     validate_followup_keys(body)
     from app.modules.report.renderer import validate_tables
 
@@ -891,14 +1130,37 @@ def new_revision(
     *,
     restored: str | None = None,
     model_meta: dict | None = None,
+    expires_at: datetime | None = None,
 ) -> dict:
-    validate_body(body, refs)
-    if run["template_id"]:
-        version = template_by_id(u, run["template_id"], rep["owner_id"])
-        body = formal_template_body(body, version["schema"])
+    definition = (
+        template_by_id(
+            u,
+            run["template_id"],
+            rep["owner_id"],
+            company_id=rep.get("owner_company_id"),
+        )["schema"]
+        if run["template_id"]
+        else {}
+    )
+    if definition.get("definition_format") == "flow_v2":
+        flow_body.validate_body(body, definition)
+    else:
+        validate_body(body, refs)
+        if definition:
+            body = formal_template_body(body, definition)
+    creator = run.get("assignee_user_id") or rep["owner_id"]
+    owner = {"owner_id": rep["owner_id"]}
+    if rep.get("owner_company_id"):
+        owner = {
+            "owner_kind": "company",
+            "owner_company_id": rep["owner_company_id"],
+            "work_context": run["work_context"],
+            "contributor_ids": [creator],
+        }
     v = u.add(
         "report_revisions",
-        owner_id=rep["owner_id"],
+        **owner,
+        **({"expires_at": expires_at} if expires_at is not None else {}),
         workflow_id=rep["workflow_id"],
         report_id=rep["id"],
         run_id=run["id"],
@@ -911,7 +1173,8 @@ def new_revision(
         source_refs=refs,
         delivery_config=config,
         model_meta=model_meta,
-        created_by=rep["owner_id"],
+        created_by=creator,
+        completion_policy=run.get("completion_policy"),
     )
     u.change(
         "reports",
@@ -923,15 +1186,11 @@ def new_revision(
     return v
 
 
-def generate_job(
-    u: UnitOfWork, job: dict, app: Runtime, body: dict, prepared: dict
-) -> str:
-    r = run_by_id(u, job["run_id"], lock=True)
-    require(r["status"] == "generating")
-    refs = prepared["sources"]
-    template = prepared["template"]
+def _legacy_generation_body(
+    body: dict, template: dict, definition: dict, refs: list[dict]
+) -> dict:
     validate_body(body, refs)
-    body = keep_user_sections_blank(body, prepared["template_definition"])
+    body = keep_user_sections_blank(body, definition)
     required = template.get("sections", [])
     required_ids = {
         section if isinstance(section, str) else section.get("id")
@@ -942,7 +1201,7 @@ def generate_job(
         "INVALID_CONTENT",
         422,
     )
-    validate_generated_content(body, prepared["template_definition"])
+    validate_generated_content(body, definition)
     require(
         all(
             f["assignee_id"] is None
@@ -954,10 +1213,66 @@ def generate_job(
         "INVALID_CONTENT",
         422,
     )
+    return body
+
+
+def generate_job(
+    u: UnitOfWork,
+    job: dict,
+    app: Runtime,
+    body: dict,
+    prepared: dict,
+    *,
+    calculated: "CalculatedFacts | None" = None,
+) -> str:
+    r = run_by_id(u, job["run_id"], lock=True)
+    require(r["status"] == "generating")
+    refs = prepared["sources"]
+    template = prepared["template"]
+    if template.get("definition_format") == "flow_v2":
+        require(
+            template["calculation_plan"]["mode"]
+            in ({"declarative", "domain"} if calculated else {"none"}),
+            "INVALID_CONTENT",
+            422,
+        )
+        refs = flow_generation.writer_sources(refs, calculated)
+        facts = calculated.facts if calculated else {}
+        provenance = calculated.provenance if calculated else {}
+        if template["render_spec"]["renderer_key"] == RENDERER_KEY:
+            actor = r["assignee_user_id"] or r["owner_id"]
+            metadata = document_facts(
+                template,
+                actor_name=user_by_id(u, actor)["display_name"],
+                created_at=job["created_at"],
+                report_start=r["period_start"],
+                report_end=r["period_end"],
+                zone=tz(settings(u, actor)["timezone"]),
+            )
+            facts = {**facts, **metadata.facts}
+            provenance = {**provenance, **metadata.provenance}
+        body = flow_generation.generated_body(
+            prepared["template_definition"],
+            refs,
+            body,
+            facts=facts,
+            provenance=provenance,
+        )
+    else:
+        body = _legacy_generation_body(
+            body, template, prepared["template_definition"], refs
+        )
+    owner = {"owner_id": r["owner_id"]}
+    if r["owner_company_id"]:
+        owner = {
+            "owner_kind": "company",
+            "owner_company_id": r["owner_company_id"],
+            "work_context": r["work_context"],
+        }
     rep = u.add(
         "reports",
         workflow_id=r["workflow_id"],
-        owner_id=r["owner_id"],
+        **owner,
         known_max_version=0,
         state_version=1,
     )
@@ -995,7 +1310,7 @@ def generate_job(
         u,
         "check_report",
         v["id"],
-        r["owner_id"],
+        r["assignee_user_id"] or r["owner_id"],
         workflow_id=r["workflow_id"],
         run_id=r["id"],
     )
@@ -1022,8 +1337,9 @@ def check_job(
     r = run_by_id(u, job["run_id"])
     require(r["status"] not in {"ended", "approved"})
     target = job["input_ref"]
+    inspected = flow_generation.review_view(v["body"])
     valid_sections = set(
-        target.get("section_ids", [s["id"] for s in v["body"]["sections"]])
+        target.get("section_ids", [s["id"] for s in inspected["sections"]])
     )
     valid_followups = {item["action_key"] for item in v["body"]["followups"]}
     valid_refs = allowed_sources(v["source_refs"])
@@ -1230,20 +1546,53 @@ def request_recheck(
     return {"job_id": j["id"], "status": j["status"]}
 
 
-def edit_dto(row: dict) -> dict:
+def _draft_from_revision(revision: dict) -> dict:
+    body = revision["body"]
+    return {
+        "title": revision["title"],
+        "body": flow_body.editable_body(body) if flow_body.is_flow(body) else body,
+        "delivery_config": revision["delivery_config"],
+    }
+
+
+def edit_dto(
+    row: dict,
+    *,
+    u: UnitOfWork | None = None,
+    font_paths: tuple[str, str] | None = None,
+) -> dict:
     heartbeat = (
         utc(row["last_heartbeat_at"]) + timedelta(seconds=30)
         if row["last_heartbeat_at"]
         else None
     )
+    draft = row["draft_body"]
+    document = None
+    if u is not None and draft and flow_body.is_flow(draft["body"]):
+        revision = revision_by_id(u, row["base_revision_id"])
+        definition = flow_definition(u, revision)
+        body = flow_body.merge_edit(revision["body"], draft["body"], definition)
+        document = bind_flow_document(
+            definition,
+            body,
+            revision_id=revision["id"],
+            template_id=revision["template_id"],
+            editable=True,
+        )
+        if font_paths:
+            attach_chart_svgs(document, font_paths)
     return dto(
-        "EditSession", row, draft=row["draft_body"], heartbeat_expires_at=heartbeat
+        "EditSession",
+        row,
+        draft=draft,
+        heartbeat_expires_at=heartbeat,
+        document=document,
     )
 
 
 def workflow_id_for_edit_owner(u: UnitOfWork, edit_id: str, owner_id: str) -> str:
     edit = u.owner("edit_sessions", edit_id, owner_id, "user_id")
-    return report_access(u, edit["report_id"], owner_id, True, lock=False)[
+    return review_report_access(u, edit["report_id"], owner_id, lock=False)[
         "workflow_id"
     ]
 
@@ -1255,12 +1604,32 @@ def owned_edit_session(
     return u.owner("edit_sessions", edit_id, owner_id, "user_id", lock=lock)
 
 
-def edit_access(u: UnitOfWork, id: str, a: str) -> dict:
+def edit_access(
+    u: UnitOfWork, id: str, a: str, *, require_current_scope: bool = True
+) -> dict:
     row = u.owner("edit_sessions", id, a, "user_id")
     user_by_id(u, row["user_id"], lock=True)
-    u.get("reports", row["report_id"], lock=True)
+    report = review_report_access(u, row["report_id"], a)
     row = u.owner("edit_sessions", id, a, "user_id", lock=True)
+    if (
+        require_current_scope
+        and report["owner_company_id"]
+        and row["status"] in {"editing", "awaiting_choice", "waiting_slot"}
+    ):
+        run = run_by_id(u, row["run_id"])
+        require(
+            row["assignment_epoch"] == run["assignment_epoch"]
+            and row["authz_revision"]
+            == company_authorization_revision(u, report["owner_company_id"]),
+            "REVISION_CONFLICT",
+        )
     return row
+
+
+def _flow_fonts(app: Runtime, body: dict) -> tuple[str, str] | None:
+    if not flow_body.is_flow(body):
+        return None
+    return app.config.pdf_font_regular, app.config.pdf_font_bold
 
 
 def start_edit(
@@ -1273,13 +1642,25 @@ def start_edit(
     *,
     approval_for_revision: Callable[[UnitOfWork, str], dict | None],
 ) -> dict:
-    rep = report_access(u, p["report_id"], a, True)
+    rep = review_report_access(u, p["report_id"], a)
     require(rep["latest_revision_id"] == b["expected_revision_id"], "REVISION_CONFLICT")
     v = u.get("report_revisions", rep["latest_revision_id"])
+    require(
+        not u.one("personal_finalizations", revision_id=v["id"]),
+        "INVALID_STATE",
+    )
     approval = approval_for_revision(u, v["id"])
+    if rep["owner_company_id"]:
+        require(not approval and active_slot_for_run(u, a, v["run_id"]))
     approved = approval is not None
     status = "editing"
     run = v["run_id"]
+    scope = {}
+    if company_id := rep["owner_company_id"]:
+        scope = {
+            "assignment_epoch": run_by_id(u, run)["assignment_epoch"],
+            "authz_revision": company_authorization_revision(u, company_id),
+        }
     if approved:
         status = "awaiting_choice"
     existing = [
@@ -1288,7 +1669,12 @@ def start_edit(
         if e["status"] in {"editing", "awaiting_choice", "waiting_slot"}
     ]
     if existing:
-        return edit_dto(existing[0])
+        require(existing[0]["user_id"] == a, "RESOURCE_NOT_FOUND", 404)
+        return edit_dto(
+            existing[0],
+            u=u,
+            font_paths=_flow_fonts(app, v["body"]),
+        )
     return edit_dto(
         u.add(
             "edit_sessions",
@@ -1298,11 +1684,7 @@ def start_edit(
             observed_review_id=b["observed_review_id"],
             user_id=a,
             status=status,
-            draft_body={
-                "title": v["title"],
-                "body": v["body"],
-                "delivery_config": v["delivery_config"],
-            },
+            draft_body=_draft_from_revision(v),
             draft_version=0,
             dirty=False,
             last_heartbeat_at=u.timestamp,
@@ -1310,12 +1692,21 @@ def start_edit(
             last_saved_at=u.timestamp,
             expires_at=u.timestamp + timedelta(hours=24),
             approval_conflict_id=approval["id"] if approval else None,
-        )
+            **scope,
+        ),
+        u=u,
+        font_paths=_flow_fonts(app, v["body"]),
     )
 
 
 def get_edit(u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime) -> dict:
-    return edit_dto(edit_access(u, p["edit_id"], a))
+    session = edit_access(u, p["edit_id"], a, require_current_scope=False)
+    draft = session["draft_body"]
+    return edit_dto(
+        session,
+        u=u,
+        font_paths=_flow_fonts(app, draft["body"]) if draft else None,
+    )
 
 
 def check_edit(row: dict, b: dict) -> None:
@@ -1339,18 +1730,21 @@ def save_draft(u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime) -
         u.get("reports", row["report_id"], lock=True)["latest_revision_id"] == v["id"],
         "REVISION_CONFLICT",
     )
-    validate_body(b["draft"]["body"], v["source_refs"])
+    if flow_body.is_flow(v["body"]):
+        flow_body.merge_edit(v["body"], b["draft"]["body"], flow_definition(u, v))
+    else:
+        validate_body(b["draft"]["body"], v["source_refs"])
+    if revision_completion_policy(u, v) == "private_finalize":
+        config = b["draft"]["delivery_config"]
+        require(
+            not config["recipients"] and not config["output_source_ids"],
+            "INVALID_STATE",
+        )
     validate_recipients(
         b["draft"]["delivery_config"]["recipients"],
         app.config.max_report_recipients,
     )
-    dirty = digest(b["draft"]) != digest(
-        {
-            "title": v["title"],
-            "body": v["body"],
-            "delivery_config": v["delivery_config"],
-        }
-    )
+    dirty = digest(b["draft"]) != digest(_draft_from_revision(v))
     u.change(
         "edit_sessions",
         {"id": row["id"]},
@@ -1379,7 +1773,7 @@ def commit_edit(
     row = edit_access(u, p["edit_id"], a)
     check_edit(row, b)
     require(row["dirty"], "NO_CHANGES")
-    rep = report_access(u, row["report_id"], a, True)
+    rep = review_report_access(u, row["report_id"], a)
     require(rep["latest_revision_id"] == row["base_revision_id"], "REVISION_CONFLICT")
     v = u.get("report_revisions", row["base_revision_id"])
     run = run_by_id(u, row["run_id"])
@@ -1388,22 +1782,32 @@ def commit_edit(
     validate_recipients(
         draft["delivery_config"]["recipients"], app.config.max_report_recipients
     )
+    body = (
+        flow_body.merge_edit(v["body"], draft["body"], flow_definition(u, v))
+        if flow_body.is_flow(v["body"])
+        else draft["body"]
+    )
     new = new_revision(
         u,
         rep,
         run,
-        draft["body"],
+        body,
         draft["title"],
         draft["delivery_config"],
         v["source_refs"],
     )
     u.change("edit_sessions", {"id": row["id"]}, status="committed", dirty=False)
     resume_editing(u, run["id"])
-    return revision_dto(u, new, a), v["id"]
+    return revision_dto(
+        u,
+        new,
+        a,
+        font_paths=_flow_fonts(app, body),
+    ), v["id"]
 
 
 def cancel_edit(u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime) -> dict:
-    row = edit_access(u, p["edit_id"], a)
+    row = edit_access(u, p["edit_id"], a, require_current_scope=False)
     require(
         row["draft_version"] == b["expected_draft_version"], "DRAFT_VERSION_CONFLICT"
     )
@@ -1452,6 +1856,7 @@ def restore(
 ) -> tuple[dict, str]:
     rep = report_access(u, p["report_id"], a, True)
     require(rep["latest_revision_id"] == b["expected_latest_id"], "REVISION_CONFLICT")
+    require(not u.one("personal_finalizations", revision_id=rep["latest_revision_id"]))
     v = revision_access(u, b["source_version_id"], a, True)
     require(v["report_id"] == rep["id"], "RESOURCE_NOT_FOUND", 404)
     slot = active_slot_for_owner(u, a)
@@ -1460,6 +1865,8 @@ def restore(
     )
     require(run["workflow_id"] == rep["workflow_id"], "ACTIVE_SLOT_BUSY")
     require(run["status"] in {"editing", "review_pending"}, "INVALID_STATE")
+    if flow_body.is_flow(v["body"]):
+        require(run["template_id"] == v["template_id"], "VALIDATION_ERROR", 422)
     require(
         not any(
             e["status"] == "editing" and e["dirty"]
@@ -1490,6 +1897,7 @@ def restore(
             restored=v["id"],
         ),
         a,
+        font_paths=_flow_fonts(app, v["body"]),
     ), rep["latest_revision_id"]
 
 
@@ -1523,6 +1931,18 @@ def diff(
         "RESOURCE_NOT_FOUND",
         404,
     )
+    left_flow, right_flow = (
+        flow_body.is_flow(left_revision["body"]),
+        flow_body.is_flow(r["body"]),
+    )
+    if left_flow or right_flow:
+        require(
+            left_revision["owner_id"] == r["owner_id"] == a, "RESOURCE_NOT_FOUND", 404
+        )
+        require(left_flow and right_flow, "VALIDATION_ERROR", 422)
+        return flow_history.diff(
+            left_revision, r, flow_definition(u, left_revision), flow_definition(u, r)
+        )
     lm = {item["id"]: item for item in left_revision["body"]["sections"]}
     rm = {item["id"]: item for item in r["body"]["sections"]}
     changes = []
@@ -1649,30 +2069,76 @@ def list_outputs(
     *,
     reviewer_assigned: bool = False,
 ) -> dict:
-    revision_access(u, p["revision_id"], a, reviewer_assigned=reviewer_assigned)
-    return page(
-        [
-            output_dto(u, r)
-            for r in u.rows("report_outputs", revision_id=p["revision_id"])
-        ],
-        q,
+    revision = revision_access(
+        u, p["revision_id"], a, reviewer_assigned=reviewer_assigned
     )
+    outputs = u.rows("report_outputs", revision_id=p["revision_id"])
+    if flow_body.is_flow(revision["body"]):
+        definition = flow_definition(u, revision)
+        current_digests = {
+            flow_output_config_digest(revision, definition, purpose=purpose)
+            for purpose in ("review", "personal_export")
+        }
+        outputs = [row for row in outputs if row["config_digest"] in current_digests]
+    return page([output_dto(u, row) for row in outputs], q)
 
 
 def prepare_outputs(
     u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime
 ) -> dict:
-    v = revision_access(u, p["revision_id"], a, True)
+    purpose = b.get("purpose", "review")
+    definition = None
+    v = revision_access(
+        u, p["revision_id"], a, True, company_review=purpose == "review"
+    )
+    validate_recipients(
+        v["delivery_config"]["recipients"], app.config.max_report_recipients
+    )
+    if v.get("owner_company_id"):
+        require_internal_company_review(
+            v, allow_local_delivery=app.config.use_test_adapters
+        )
+    if purpose == "personal_export":
+        require(
+            revision_completion_policy(u, v) == "private_finalize"
+            and u.one("personal_finalizations", revision_id=v["id"], owner_id=a)
+        )
+    else:
+        require(purpose == "review")
+        require_independent_review(u, v)
+        if flow_body.is_flow(v["body"]):
+            definition = require_internal_flow_review(
+                u, v, allow_local_delivery=app.config.use_test_adapters
+            )
     require(
         v["id"] == b["expected_revision_id"]
         and u.get("reports", v["report_id"])["latest_revision_id"] == v["id"],
         "REVISION_CONFLICT",
     )
-    validate_recipients(
-        v["delivery_config"]["recipients"], app.config.max_report_recipients
-    )
+    effect_key = None
+    if flow_body.is_flow(v["body"]):
+        definition = definition or flow_definition(u, v)
+        output_digest = flow_output_config_digest(v, definition, purpose=purpose)
+        run = run_by_id(u, v["run_id"]) if v["run_id"] else None
+        assignment_scope = (
+            f":assignee-{run['assignment_epoch']}"
+            if run and run["owner_company_id"]
+            else ""
+        )
+        effect_key = (
+            f"prepare_pdf:{v['id']}:{purpose}:{output_digest}{assignment_scope}"
+        )
+    elif purpose == "personal_export":
+        effect_key = f"prepare_pdf:{v['id']}:personal_export"
     j = register_job(
-        u, "prepare_pdf", v["id"], a, workflow_id=v["workflow_id"], run_id=v["run_id"]
+        u,
+        "prepare_pdf",
+        v["id"],
+        a,
+        workflow_id=v["workflow_id"],
+        run_id=v["run_id"],
+        input_ref={"purpose": purpose} if purpose == "personal_export" else None,
+        effect_key=effect_key,
     )
     return {"job_id": j["id"], "status": j["status"]}
 
@@ -1731,22 +2197,36 @@ def project_output(
     return {"sections": sections, "followups": followups}
 
 
-def output_snapshot(u: UnitOfWork, job: dict, max_recipients: int) -> dict:
+def output_snapshot(
+    u: UnitOfWork, job: dict, max_recipients: int, *, allow_local_delivery: bool = False
+) -> dict:
     revision = u.get("report_revisions", job["target_id"])
     config = revision["delivery_config"]
     validate_recipients(config["recipients"], max_recipients)
-    author = user_by_id(u, revision["owner_id"])["display_name"]
+    company_id = revision["owner_company_id"]
+    actor = revision["owner_id"] or revision["created_by"] or job.get("actor_user_id")
+    if company_id:
+        require_internal_company_review(
+            revision, allow_local_delivery=allow_local_delivery
+        )
+        require(job["owner_company_id"] == company_id)
+    author = user_by_id(u, actor)["display_name"]
+    if (job.get("input_ref") or {}).get("purpose") == "personal_export":
+        return _personal_export_snapshot(u, job, revision, author)
+    if flow_body.is_flow(revision["body"]):
+        definition = require_internal_flow_review(
+            u, revision, allow_local_delivery=allow_local_delivery
+        )
+        return _flow_output_snapshot(revision, author, definition, "review")
     projections = [("full", project_output(u, revision["body"]))]
     projections += [
         (audience(rec), project_output(u, revision["body"], rec))
         for rec in config["recipients"]
     ]
-    preferences = settings(u, revision["owner_id"])
+    preferences = settings(u, actor)
     label = version_label(revision["version_no"], preferences["version_display"])
     template_id = revision["template_id"]
-    template = (
-        template_by_id(u, template_id, revision["owner_id"]) if template_id else None
-    )
+    template = template_by_id(u, template_id, actor) if template_id else None
     schema = template["schema"] if template else {}
     local_zone = tz(preferences["timezone"])
     values = {
@@ -1764,14 +2244,14 @@ def output_snapshot(u: UnitOfWork, job: dict, max_recipients: int) -> dict:
     return {
         "revision_id": revision["id"],
         "owner_id": revision["owner_id"],
+        "owner_company_id": company_id,
+        "expires_at": revision["expires_at"] if company_id else None,
         "author": author,
         "title": revision["title"],
         "config_digest": digest(config),
         "filename": f"report_{label}.pdf",
         "projections": projections,
-        "template_assets": template_asset_snapshot(
-            u, template_id, revision["owner_id"]
-        ),
+        "template_assets": template_asset_snapshot(u, template_id, actor),
         "docx_mapping": schema.get(DOCX_MAPPING),
         "template_section_ids": {
             section if isinstance(section, str) else section["id"]
@@ -1779,6 +2259,207 @@ def output_snapshot(u: UnitOfWork, job: dict, max_recipients: int) -> dict:
         },
         "template_values": values,
     }
+
+
+def require_internal_company_review(
+    revision: dict, *, allow_local_delivery: bool = False
+) -> None:
+    config = revision["delivery_config"]
+    require(
+        revision["completion_policy"] == "independent_review"
+        and (allow_local_delivery or not config["recipients"])
+        and not config["attachment_ref_ids"]
+        and (
+            not config["output_source_ids"]
+            or (allow_local_delivery and flow_body.is_flow(revision["body"]))
+        )
+        and not revision["body"]["followups"],
+        "INVALID_STATE",
+    )
+
+
+def _personal_export_snapshot(
+    u: UnitOfWork, job: dict, revision: dict, author: str
+) -> dict:
+    require(job["owner_id"] == revision["owner_id"], "RESOURCE_NOT_FOUND", 404)
+    require(
+        u.one(
+            "personal_finalizations",
+            revision_id=revision["id"],
+            owner_id=job["owner_id"],
+        )
+        and run_by_id(u, revision["run_id"])["status"] == "finalized"
+    )
+    if flow_body.is_flow(revision["body"]):
+        return _flow_output_snapshot(
+            revision, author, flow_definition(u, revision), "personal_export"
+        )
+    body = project_output(u, revision["body"])
+    document_digest = digest(body)
+    return {
+        "revision_id": revision["id"],
+        "owner_id": revision["owner_id"],
+        "title": revision["title"],
+        "author": author,
+        "config_digest": digest(
+            {"purpose": "personal_export", "document_digest": document_digest}
+        ),
+        "filename": f"report_{revision['version_no']}_personal.pdf",
+        "projections": [("full", body)],
+        "purpose": "personal_export",
+        "render_spec_digest": digest({"renderer": "reportlab_legacy_text"}),
+        "document_digest": document_digest,
+    }
+
+
+def require_internal_flow_review(
+    u: UnitOfWork, revision: dict, *, allow_local_delivery: bool = False
+) -> dict:
+    config = revision["delivery_config"]
+    require(
+        revision_completion_policy(u, revision) == "independent_review"
+        and (allow_local_delivery or not config["recipients"])
+        and not config["attachment_ref_ids"]
+        and (
+            not config["output_source_ids"]
+            or (allow_local_delivery and revision["owner_company_id"])
+        )
+        and not revision["body"]["followups"],
+        "INVALID_STATE",
+        409,
+    )
+    definition = flow_definition(u, revision)
+    flow_body.validate_body(revision["body"], definition, completing=True)
+    groups = {group["id"] for group in definition["document_spec"]["groups"]}
+    recipients = config["recipients"]
+    require(
+        len({recipient["email"].casefold() for recipient in recipients})
+        == len(recipients),
+        "VALIDATION_ERROR",
+        422,
+    )
+    for recipient in recipients:
+        require(
+            set(recipient["visible_section_ids"]) <= groups
+            and not any(
+                recipient.get(key)
+                for key in (
+                    "attachment_ref_ids",
+                    "visible_followup_keys",
+                    "visible_assignee_keys",
+                    "visible_deadline_keys",
+                    "visible_source_ref_keys",
+                )
+            ),
+            "APPROVAL_OUTPUT_MISMATCH",
+        )
+    return definition
+
+
+def reviewable_section_ids(body: dict) -> set[str]:
+    return {section["id"] for section in flow_generation.review_view(body)["sections"]}
+
+
+def _flow_output_snapshot(
+    revision: dict, author: str, definition: dict, purpose: str
+) -> dict:
+    from app.modules.report.server_print_layout import load_profile
+
+    def project(visible_groups: set[str] | None = None) -> dict:
+        return bind_flow_document(
+            definition,
+            revision["body"],
+            revision_id=revision["id"],
+            template_id=revision["template_id"],
+            editable=False,
+            visible_groups=visible_groups,
+        )
+
+    document = project()
+    print_profile = load_profile(definition)
+    projections = [("full", document)]
+    render_digest = _flow_render_spec_digest(definition, document, print_profile)
+    config_digest = _flow_output_config_digest(
+        revision, document, render_digest, purpose
+    )
+    if purpose == "review":
+        suffix = "review"
+        projections.extend(
+            (audience(recipient), project(set(recipient["visible_section_ids"])))
+            for recipient in revision["delivery_config"]["recipients"]
+        )
+    else:
+        suffix = "personal"
+    return {
+        "revision_id": revision["id"],
+        "owner_id": revision["owner_id"],
+        "owner_company_id": revision["owner_company_id"],
+        "expires_at": revision["expires_at"] if revision["owner_company_id"] else None,
+        "author": author,
+        "title": revision["title"],
+        "config_digest": config_digest,
+        "filename": f"report_{revision['version_no']}_{suffix}.pdf",
+        "projections": projections,
+        "purpose": purpose,
+        "render_spec_digest": render_digest,
+        "document_digest": document["document_digest"],
+        "print_profile": print_profile,
+    }
+
+
+def _flow_render_spec_digest(
+    definition: dict,
+    document: dict,
+    print_profile: PrintLayoutProfile | None,
+) -> str:
+    render_contract = {
+        "definition": definition["render_spec"],
+        "renderer": "reportlab_flow_v3",
+    }
+    print_layout = document.get("print_layout")
+    if print_layout or print_profile:
+        render_contract["renderer"] = "reportlab_reference_v4"
+    if print_layout:
+        render_contract["print_layout"] = print_layout
+    if print_profile:
+        render_contract["server_print_profile"] = print_profile.contract()
+    return digest(render_contract)
+
+
+def _flow_output_config_digest(
+    revision: dict, document: dict, render_digest: str, purpose: str
+) -> str:
+    if purpose == "review":
+        return digest(
+            {
+                "delivery_config": revision["delivery_config"],
+                "render_spec_digest": render_digest,
+            }
+        )
+    return digest(
+        {
+            "purpose": purpose,
+            "document_digest": document["document_digest"],
+            "render_spec_digest": render_digest,
+        }
+    )
+
+
+def flow_output_config_digest(
+    revision: dict, definition: dict, *, purpose: str = "review"
+) -> str:
+    from app.modules.report.server_print_layout import load_profile
+
+    document = bind_flow_document(
+        definition,
+        revision["body"],
+        revision_id=revision["id"],
+        template_id=revision["template_id"],
+        editable=False,
+    )
+    print_profile = load_profile(definition)
+    render_digest = _flow_render_spec_digest(definition, document, print_profile)
+    return _flow_output_config_digest(revision, document, render_digest, purpose)
 
 
 def missing_outputs(u: UnitOfWork, snapshot: dict) -> list[tuple[str, dict]]:
@@ -1799,6 +2480,23 @@ def render_outputs(
 ) -> dict[str, tuple[bytes, PreparedObject]]:
     if not missing:
         return {}
+    if snapshot.get("render_spec_digest"):
+        from app.modules.report.flow_pdf import render
+
+        rendered = {}
+        for key, body in missing:
+            data = (
+                render(
+                    app.renderer,
+                    snapshot["title"],
+                    body,
+                    print_profile=snapshot.get("print_profile"),
+                )
+                if "document_digest" in body
+                else app.renderer.render(snapshot["title"], body, snapshot["author"])
+            )
+            rendered[key] = (data, prepare_object(app.storage, data))
+        return rendered
     originals = verify_template_assets(app.storage, snapshot["template_assets"])
     require(
         snapshot["docx_mapping"] is not None,
@@ -1836,25 +2534,33 @@ def commit_outputs(
     rendered: dict[str, tuple[bytes, PreparedObject]],
 ) -> str:
     require(
-        output_snapshot(u, job, app.config.max_report_recipients) == snapshot,
+        output_snapshot(
+            u,
+            job,
+            app.config.max_report_recipients,
+            allow_local_delivery=getattr(app.config, "use_test_adapters", False),
+        )
+        == snapshot,
         "INVALID_STATE",
         409,
         "출력 조건이 변경되었습니다.",
     )
-    for key, _ in missing_outputs(u, snapshot):
+    for key, projection in missing_outputs(u, snapshot):
         require(key in rendered)
         data, prepared = rendered[key]
         output_id = uid()
         ref = create_ref(
             u,
             app.storage,
-            snapshot["owner_id"],
+            snapshot["owner_id"] or job["actor_user_id"],
             "report_pdf" if key == "full" else "recipient_pdf",
             output_id,
             snapshot["filename"],
             "application/pdf",
             data,
             prepared=prepared,
+            company_id=snapshot.get("owner_company_id"),
+            expires_at=snapshot.get("expires_at"),
         )
         u.add(
             "report_outputs",
@@ -1865,12 +2571,22 @@ def commit_outputs(
             config_digest=snapshot["config_digest"],
             output_format="pdf",
             author_name=snapshot["author"],
+            purpose=snapshot.get("purpose"),
+            render_spec_digest=snapshot.get("render_spec_digest"),
+            document_digest=projection.get(
+                "document_digest", snapshot.get("document_digest")
+            ),
         )
     return snapshot["revision_id"]
 
 
 def prepare_job(u: UnitOfWork, job: dict, app: Runtime) -> str:
-    snapshot = output_snapshot(u, job, app.config.max_report_recipients)
+    snapshot = output_snapshot(
+        u,
+        job,
+        app.config.max_report_recipients,
+        allow_local_delivery=getattr(app.config, "use_test_adapters", False),
+    )
     rendered = render_outputs(app, snapshot, missing_outputs(u, snapshot))
     return commit_outputs(u, job, app, snapshot, rendered)
 
@@ -1886,19 +2602,29 @@ OPERATIONS = {
 }
 
 
+def review_output_config_digest(u: UnitOfWork, revision: dict) -> str:
+    if flow_body.is_flow(revision["body"]):
+        return flow_output_config_digest(revision, flow_definition(u, revision))
+    return digest(revision["delivery_config"])
+
+
 def auto_review_context(u: UnitOfWork, revision_id: str) -> tuple[dict, str, list[str]]:
     revision = u.get("report_revisions", revision_id)
     run = run_by_id(u, revision["run_id"])
     outputs = u.rows(
         "report_outputs",
         revision_id=revision_id,
-        config_digest=digest(revision["delivery_config"]),
+        config_digest=review_output_config_digest(u, revision),
     )
     return (
         revision,
         run["settings_snapshot"]["reviewer_id"],
         [row["id"] for row in outputs],
     )
+
+
+def template_has_revision(u: UnitOfWork, template_id: str) -> bool:
+    return u.one("report_revisions", template_id=template_id, live=False) is not None
 
 
 def run_revision_ids(u: UnitOfWork, run_id: str) -> list[str]:

@@ -26,16 +26,23 @@ class ExtractedDocument:
     blocks: list[Row]
     limitations: list[str]
     extraction_version: str = "v2"
+    nested_table_headings: tuple[tuple[str, ...], ...] = ()
 
     def metadata(self, media: str) -> Row:
         return {"format": media, "blocks": self.blocks, "limitations": self.limitations}
 
 
 def from_blocks(
-    blocks: list[Row], limitations: tuple[str, ...] | list[str] = ()
+    blocks: list[Row],
+    limitations: tuple[str, ...] | list[str] = (),
+    *,
+    nested_table_headings: tuple[tuple[str, ...], ...] = (),
 ) -> ExtractedDocument:
     return ExtractedDocument(
-        "\n".join(block["text"] for block in blocks), blocks, list(limitations)
+        "\n".join(block["text"] for block in blocks),
+        blocks,
+        list(limitations),
+        nested_table_headings=nested_table_headings,
     )
 
 
@@ -63,6 +70,7 @@ def docx_extract(data: bytes) -> ExtractedDocument:
     blocks = []
     paragraph_no = table_no = 0
     limitations = []
+    nested_tables = []
     for element in doc.iter_inner_content():
         if isinstance(element, Paragraph):
             paragraph_no += 1
@@ -95,6 +103,7 @@ def docx_extract(data: bytes) -> ExtractedDocument:
                         limitations.append(
                             f"{locator}: nested table structure unavailable"
                         )
+                        nested_tables.extend(cell.tables)
                     block = {
                         "kind": "cell",
                         "locator": locator,
@@ -107,7 +116,24 @@ def docx_extract(data: bytes) -> ExtractedDocument:
                     }
                     seen[cell._tc] = block
                     blocks.append(block)
-    return from_blocks(blocks, limitations)
+    nested_headings = []
+    while nested_tables:
+        nested = nested_tables.pop()
+        if not nested.rows:
+            nested_headings.append(())
+            continue
+        nested_headings.append(
+            tuple(cell.text.strip() for cell in nested.rows[0].cells)
+        )
+        nested_tables.extend(
+            nested_table
+            for row in nested.rows
+            for cell in row.cells
+            for nested_table in cell.tables
+        )
+    return from_blocks(
+        blocks, limitations, nested_table_headings=tuple(nested_headings)
+    )
 
 
 def _pdf_page_block(page: object, page_no: int) -> Row:

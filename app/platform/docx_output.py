@@ -13,8 +13,8 @@ from lxml.etree import XMLSyntaxError
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from app.core.exceptions import AppError, require
+from app.core.template_payload import DOCX_MAPPING as DOCX_MAPPING
 
-DOCX_MAPPING = "x-docx-mapping"
 Position = Annotated[int, Field(gt=0)]
 
 
