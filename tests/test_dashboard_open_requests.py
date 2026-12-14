@@ -132,6 +132,7 @@ def test_대시보드와_동기화는_본인의_현재_업무와_열린_요청�
     assert sync_data["requests"] == checklist
     assert dashboard_data["active_run"]["id"] == run_id
     assert sync_data["active_run"] == dashboard_data["active_run"]
+    assert dashboard_data["active_run"]["input_modes"] == ["direct"]
     assert {
         row["template_key"]: row["title"] for row in dashboard_data["templates"]
     } == {
