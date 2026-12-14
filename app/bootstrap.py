@@ -78,5 +78,8 @@ class Runtime(ApiRuntime):
         else:
             from app.platform.document_index import DocumentIndex
 
-            self.search = DocumentIndex(config.elasticsearch_url)
+            self.search = DocumentIndex(
+                config.elasticsearch_url,
+                ca_certs=config.elasticsearch_ca_certs,
+            )
         self.renderer = PdfRenderer(config.pdf_font_regular, config.pdf_font_bold)
