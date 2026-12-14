@@ -91,6 +91,83 @@ def _create(request, admin, name, *, key=None):
     return response.json()["data"]
 
 
+def _set_company_member(request, runtime, company_id, user_id, active):
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        company = u.get("companies", company_id)
+        member = u.one("company_memberships", company_id=company_id, user_id=user_id)
+        body = {
+            "expected_company_revision": company["revision"],
+            "expected_member_revision": member["revision"] if member else None,
+            "active": active,
+            "is_admin": False,
+        }
+    response = request(
+        "alice",
+        "PUT",
+        f"/admin/companies/{company_id}/members/{user_id}",
+        json=body,
+    )
+    assert response.status_code == 200, response.json()
+    return response.json()["data"]
+
+
+def _start_company_run(request, ids, runtime):
+    from app.modules.settings.service import initialize
+
+    company = _create(request, ids["alice"], f"재개 회사 {uuid4()}")
+    _set_company_member(request, runtime, company["id"], ids["bob"], True)
+    _set_company_member(request, runtime, company["id"], ids["charlie"], True)
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        initialize(u, ids["bob"])
+        initialize(u, ids["charlie"])
+        template = u.add(
+            "report_templates",
+            template_key=f"fixture-company-resume-{uuid4()}",
+            schema={"title": "회사 보고", "sections": ["summary"]},
+            version=1,
+            enabled=True,
+        )
+    response = request(
+        "bob",
+        "POST",
+        "/workflows",
+        json={
+            "template_id": template["id"],
+            "source_ids": [],
+            "input_modes": ["direct"],
+            "work_context": {
+                "kind": "company",
+                "company_id": company["id"],
+                "org_id": None,
+            },
+        },
+    )
+    assert response.status_code == 201, response.json()
+    return company, template, response.json()["data"]
+
+
+def _reassign_company_run(request, runtime, company, work, successor_id):
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        current_company = u.get("companies", company["id"])
+        run = u.get("workflow_runs", work["run"]["id"])
+        body = {
+            "expected_company_revision": current_company["revision"],
+            "expected_state_version": run["state_version"],
+            "assignee_user_id": successor_id,
+        }
+    response = request(
+        "alice",
+        "POST",
+        f"/admin/companies/{company['id']}/workflows/{work['workflow']['id']}/reassign",
+        json=body,
+    )
+    assert response.status_code == 200, response.json()
+    return response.json()["data"]
+
+
 def test_회사를_생성하고_같은_멱등키에서_동일_회사만_돌려준다(company_case):
     request, ids, runtime = company_case
     key = str(uuid4())
@@ -391,6 +468,288 @@ def test_회사_업무가_행위자와_소유자를_분리하고_타사_접근�
         )
         with pytest.raises(AppError):
             live_job(u, lease)
+
+
+def test_회사_재배정은_차단을_유지하고_동시_명시_재개는_한_번만_슬롯을_얻는다(
+    company_case,
+):
+    from concurrent.futures import ThreadPoolExecutor
+    from datetime import timedelta
+
+    from app.core.contracts import digest
+    from app.core.exceptions import AppError
+    from app.modules.workflow import claim_job, live_job, register_job
+
+    request, ids, runtime = company_case
+    company, template, work = _start_company_run(request, ids, runtime)
+    original_run_id = work["run"]["id"]
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        original = u.get("workflow_runs", original_run_id)
+        report_row = u.add(
+            "reports",
+            workflow_id=work["workflow"]["id"],
+            owner_company_id=company["id"],
+            owner_kind="company",
+            work_context={"kind": "company", "company_id": company["id"]},
+            latest_revision_id=None,
+            known_max_version=1,
+            state_version=1,
+        )
+        revision = u.add(
+            "report_revisions",
+            owner_id=None,
+            owner_company_id=company["id"],
+            owner_kind="company",
+            workflow_id=work["workflow"]["id"],
+            report_id=report_row["id"],
+            run_id=original_run_id,
+            version_no=1,
+            template_id=template["id"],
+            title="이전 승인본",
+            body={"sections": [{"id": "summary", "text": "보존할 내용"}]},
+            source_refs=[],
+            delivery_config={},
+            created_by=ids["bob"],
+            completion_policy="independent_review",
+        )
+        u.change("reports", {"id": report_row["id"]}, latest_revision_id=revision["id"])
+        u.add(
+            "review_assignments",
+            workflow_id=work["workflow"]["id"],
+            reviewer_id=ids["alice"],
+            assigned_by=ids["bob"],
+            assigned_at=u.timestamp,
+        )
+        review_request = u.add(
+            "review_requests",
+            revision_id=revision["id"],
+            workflow_id=work["workflow"]["id"],
+            sender_user_id=ids["bob"],
+            reviewer_id=ids["alice"],
+            status="approved",
+            assigned_at=u.timestamp,
+            requested_at=u.timestamp,
+            decided_at=u.timestamp,
+            config_digest="approved-config",
+        )
+        snapshot = {"revision_id": revision["id"], "decision": "approved"}
+        approval = u.add(
+            "approvals",
+            review_request_id=review_request["id"],
+            revision_id=revision["id"],
+            reviewer_id=ids["alice"],
+            approved_at=u.timestamp,
+            snapshot=snapshot,
+            snapshot_sha256=digest(snapshot),
+        )
+        delivery = u.add(
+            "delivery_messages",
+            approval_id=approval["id"],
+            audience_key="approved-recipient",
+            message_key=f"accepted:{approval['id']}",
+            sender_user_id=ids["bob"],
+            status="accepted",
+            provider_message_id="preserved-provider-message",
+            accepted_at=u.timestamp,
+            mime_digest=digest({"effect": "accepted"}),
+        )
+        u.change(
+            "workflow_runs",
+            {"id": original_run_id},
+            status="approved",
+            state_version=original["state_version"] + 1,
+            created_at=u.timestamp - timedelta(seconds=1),
+        )
+        u.remove("active_slots", owner_id=ids["bob"], run_id=original_run_id)
+        current = u.add(
+            "workflow_runs",
+            workflow_id=work["workflow"]["id"],
+            owner_kind="company",
+            owner_company_id=company["id"],
+            assignee_user_id=ids["bob"],
+            assignment_epoch=1,
+            kind="revision",
+            status="editing",
+            template_id=template["id"],
+            settings_snapshot=original["settings_snapshot"],
+            work_context=original["work_context"],
+            completion_policy="independent_review",
+            period_start=original["period_start"],
+            period_end=original["period_end"],
+            state_version=1,
+            created_at=u.timestamp,
+        )
+        u.add(
+            "active_slots",
+            owner_id=ids["bob"],
+            run_id=current["id"],
+            acquired_at=u.timestamp,
+        )
+        history = {
+            "revision": u.get("report_revisions", revision["id"]),
+            "approval": u.get("approvals", approval["id"]),
+            "delivery": u.get("delivery_messages", delivery["id"]),
+        }
+    work = {**work, "run": current}
+    run_id = work["run"]["id"]
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        job = register_job(
+            u,
+            "generate_report",
+            run_id,
+            ids["bob"],
+            workflow_id=work["workflow"]["id"],
+            run_id=run_id,
+            input_ref={"fixture": "stale assignment"},
+        )
+        stale_lease = claim_job(u, job["id"], "old-company-worker")
+    assert stale_lease is not None
+
+    _set_company_member(request, runtime, company["id"], ids["bob"], False)
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        assert u.get("workflow_runs", run_id)["status"] == "blocked"
+        assert u.get("jobs", job["id"])["status"] == "cancelled"
+        with pytest.raises(AppError):
+            live_job(u, stale_lease)
+
+    _reassign_company_run(request, runtime, company, work, ids["charlie"])
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        with pytest.raises(AppError):
+            live_job(u, stale_lease)
+    fetched = request("charlie", "GET", f"/runs/{run_id}")
+    assert fetched.status_code == 200, fetched.json()
+    blocked = fetched.json()["data"]
+    assert blocked["status"] == "blocked"
+    assert blocked["slot_held"] is False
+    assert blocked["assignment_epoch"] >= 3
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        assert not u.one("active_slots", owner_id=ids["charlie"])
+
+    resume_body = {
+        "expected_state_version": blocked["state_version"],
+        "expected_assignment_epoch": blocked["assignment_epoch"],
+    }
+    denied_admin = request("alice", "POST", f"/runs/{run_id}/resume", json=resume_body)
+    assert denied_admin.status_code == 404, denied_admin.json()
+
+    keys = [str(uuid4()), str(uuid4())]
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        attempts = list(
+            pool.map(
+                lambda key: (
+                    key,
+                    request(
+                        "charlie",
+                        "POST",
+                        f"/runs/{run_id}/resume",
+                        key=key,
+                        json=resume_body,
+                    ),
+                ),
+                keys,
+            )
+        )
+    succeeded = [
+        (key, response) for key, response in attempts if response.status_code == 200
+    ]
+    rejected = [response for _, response in attempts if response.status_code == 409]
+    assert len(succeeded) == 1
+    assert len(rejected) == 1
+    key, resumed = succeeded[0]
+    resumed_run = resumed.json()["data"]
+    assert resumed_run["status"] == "editing"
+    assert resumed_run["slot_held"] is True
+    replayed = request(
+        "charlie",
+        "POST",
+        f"/runs/{run_id}/resume",
+        key=key,
+        json=resume_body,
+    )
+    assert replayed.status_code == 200, replayed.json()
+    assert replayed.json()["data"]["id"] == run_id
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        slots = u.rows("active_slots", owner_id=ids["charlie"])
+        assert len(slots) == 1
+        assert slots[0]["run_id"] == run_id
+        assert (
+            u.get("report_revisions", history["revision"]["id"]) == history["revision"]
+        )
+        assert u.get("approvals", history["approval"]["id"]) == history["approval"]
+        assert (
+            u.get("delivery_messages", history["delivery"]["id"]) == history["delivery"]
+        )
+
+
+def test_회사_재개는_선임_슬롯_뒤에_대기하고_권한_회수_후_멱등_재생을_차단한다(
+    company_case,
+):
+    request, ids, runtime = company_case
+    company, template, work = _start_company_run(request, ids, runtime)
+    run_id = work["run"]["id"]
+    personal = request(
+        "charlie",
+        "POST",
+        "/workflows",
+        json={
+            "template_id": template["id"],
+            "source_ids": [],
+            "input_modes": ["direct"],
+            "work_context": {"kind": "personal"},
+            "completion_policy": "private_finalize",
+        },
+    )
+    assert personal.status_code == 201, personal.json()
+    personal_run_id = personal.json()["data"]["run"]["id"]
+    _set_company_member(request, runtime, company["id"], ids["bob"], False)
+    _reassign_company_run(request, runtime, company, work, ids["charlie"])
+    blocked = request("charlie", "GET", f"/runs/{run_id}").json()["data"]
+    body = {
+        "expected_state_version": blocked["state_version"],
+        "expected_assignment_epoch": blocked["assignment_epoch"],
+    }
+    key = str(uuid4())
+    waiting = request("charlie", "POST", f"/runs/{run_id}/resume", key=key, json=body)
+    assert waiting.status_code == 200, waiting.json()
+    assert waiting.json()["data"]["status"] == "waiting_slot"
+    assert waiting.json()["data"]["slot_held"] is False
+    replayed_wait = request(
+        "charlie", "POST", f"/runs/{run_id}/resume", key=key, json=body
+    )
+    assert replayed_wait.status_code == 200, replayed_wait.json()
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        queued = u.get("workflow_runs", run_id)
+        assert queued["queue_at"] is not None
+        assert queued["queue_order"] is not None
+        assert not u.one("active_slots", owner_id=ids["charlie"], run_id=run_id)
+
+    ended = request("charlie", "POST", f"/runs/{personal_run_id}/end", json={})
+    assert ended.status_code == 200, ended.json()
+    from app.use_cases.workflow_flow import schedule_tick
+
+    with runtime.engine.begin() as connection:
+        schedule_tick(UnitOfWork(connection), runtime)
+    active = request("charlie", "GET", f"/runs/{run_id}")
+    assert active.status_code == 200, active.json()
+    assert active.json()["data"]["status"] == "collecting"
+    assert active.json()["data"]["slot_held"] is True
+
+    _set_company_member(request, runtime, company["id"], ids["charlie"], False)
+    denied_replay = request(
+        "charlie", "POST", f"/runs/{run_id}/resume", key=key, json=body
+    )
+    assert denied_replay.status_code == 404, denied_replay.json()
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        assert u.get("workflow_runs", run_id)["status"] == "blocked"
+        assert not u.one("active_slots", owner_id=ids["charlie"])
 
 
 def test_v2_편집_API가_실제_Revision의_사실을_고정한_채_작성값을_저장한다(

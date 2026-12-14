@@ -1010,7 +1010,10 @@
       "owner_kind": {"type": "text","pk": false,"unique": false,"nullable": true},
       "owner_company_id": {"type": "uuid","pk": false,"unique": false,"nullable": true,"fk": ["companies","id","RESTRICT"]},
       "assignee_user_id": {"type": "uuid","pk": false,"unique": false,"nullable": true,"fk": ["users","id","SET NULL"]},
-      "assignment_epoch": {"type": "bigint","pk": false,"unique": false,"nullable": true}
+      "assignment_epoch": {"type": "bigint","pk": false,"unique": false,"nullable": true},
+      "resume_status": {"type": "text","pk": false,"unique": false,"nullable": true},
+      "resume_blocked_stage": {"type": "text","pk": false,"unique": false,"nullable": true},
+      "resume_slot_held": {"type": "boolean","pk": false,"unique": false,"nullable": true}
     },
     "unique": []
   },

@@ -2676,6 +2676,66 @@ paths:
       - AI_COST_LIMIT
       - AI_PROVIDER_CONFIG_UNAVAILABLE
       - JOB_TIMEOUT
+  /runs/{run_id}/resume:
+    post:
+      tags:
+      - 업무·예약
+      operationId: resumeCompanyRun
+      summary: 회사 업무 명시 재개
+      description: 현재 배정된 활성 회사 구성원만 사용할 수 있다. expected_state_version과 expected_assignment_epoch를 확인하고 기존 사용자당 활성 슬롯 및 대기 순서를 적용한다. 슬롯 확보 후 안전한 단계로 복귀한다. 개인 업무에는 적용하지 않는다.
+      parameters:
+      - $ref: '#/components/parameters/HeaderExpectedUser'
+      - $ref: '#/components/parameters/PathRunId'
+      - $ref: '#/components/parameters/HeaderXCsrfToken'
+      - $ref: '#/components/parameters/HeaderIdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ResumeRunInput'
+      responses:
+        '200':
+          $ref: '#/components/responses/RunResponse200'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '413':
+          $ref: '#/components/responses/Error413'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '500':
+          $ref: '#/components/responses/Error500'
+      x-error-codes:
+        '400':
+        - VALIDATION_ERROR
+        '401':
+        - AUTH_REQUIRED
+        - SESSION_EXPIRED
+        '403':
+        - ACCESS_DENIED
+        - CSRF_INVALID
+        '404':
+        - RESOURCE_NOT_FOUND
+        '409':
+        - INVALID_STATE
+        - REVISION_CONFLICT
+        - IDEMPOTENCY_CONFLICT
+        '413':
+        - FILE_SIZE_LIMIT
+        '422':
+        - VALIDATION_ERROR
+        '500':
+        - INTERNAL_ERROR
+      x-actor-policy: 해당 회사의 활성 소속이면서 현재 배정된 담당자. 회사 소유 실행만 허용하며 개인 업무는 허용하지 않는다.
+      x-ui-error-action: 회사 소속·담당자·상태 버전을 확인하고, 슬롯 대기 중에는 기존 대기 순서를 따른다.
   /runs/{run_id}/end:
     post:
       tags:
@@ -14122,8 +14182,7 @@ paths:
     post:
       operationId: reassignCompanyWorkflow
       summary: reassignCompanyWorkflow
-      description: 활성 회사 관리자. 회사 소유 자원만. 개인/다른 회사 접근 금지. 잠금, 활성 새 담당자, 이전 실행권 무효화
-        및 명시 인수.
+      description: 활성 회사 관리자. 회사 소유 자원만. 개인/다른 회사 접근 금지. 활성 새 담당자와 assignment_epoch/state_version을 갱신하지만 run은 blocked 상태와 슬롯 미점유를 유지한다. 후임 담당자가 별도 명시 재개를 호출한다.
       parameters:
       - $ref: '#/components/parameters/HeaderExpectedUser'
       - name: company_id
@@ -14198,8 +14257,7 @@ paths:
         - VALIDATION_ERROR
         '503':
         - INTEGRATION_UNAVAILABLE
-      x-actor-policy: 활성 회사 관리자. 회사 소유 자원만. 개인/다른 회사 접근 금지. 잠금, 활성 새 담당자, 이전 실행권 무효화
-        및 명시 인수.
+      x-actor-policy: 활성 회사 관리자. 회사 소유 자원만. 개인/다른 회사 접근 금지. 재배정만 수행하며 run은 blocked 상태와 슬롯 미점유를 유지한다.
       requestBody:
         required: true
         content:
@@ -15830,6 +15888,11 @@ components:
           type: integer
           format: int64
           description: 사용자에게 보이는 확정 상태 변경 번호
+        assignment_epoch:
+          type: integer
+          format: int64
+          minimum: 1
+          description: 회사 업무에서 현재 담당자 배정을 식별하는 세대 번호. 회사 Run 조회 응답에 포함한다.
         input_selection_closed_at:
           anyOf:
           - type: string
@@ -24648,6 +24711,21 @@ components:
       - as_of
       - storage
       - ai
+      additionalProperties: false
+    ResumeRunInput:
+      type: object
+      properties:
+        expected_state_version:
+          type: integer
+          format: int64
+          minimum: 1
+        expected_assignment_epoch:
+          type: integer
+          format: int64
+          minimum: 1
+      required:
+      - expected_state_version
+      - expected_assignment_epoch
       additionalProperties: false
     ReassignInput:
       type: object

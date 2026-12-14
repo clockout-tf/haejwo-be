@@ -363,6 +363,8 @@ def pause_company_assignee_runs(
             continue
         if run["status"] in {"approved", "ended", "finalized"}:
             continue
+        resume_status = "editing" if run["status"] == "waiting_slot" else run["status"]
+        has_slot = active_slot_for_run(u, actor, run["id"]) is not None
         u.change(
             "workflow_runs",
             {"id": run["id"]},
@@ -370,6 +372,9 @@ def pause_company_assignee_runs(
             blocked_stage="assignee_unavailable",
             state_version=run["state_version"] + 1,
             assignment_epoch=run["assignment_epoch"] + 1,
+            resume_status=resume_status,
+            resume_blocked_stage=run["blocked_stage"],
+            resume_slot_held=has_slot,
         )
         release_run_slot(u, run["id"])
         for job in u.rows("jobs", run_id=run["id"], lock=True):
@@ -823,10 +828,9 @@ def register_frozen_generation(
 
 
 def waiting_runs(u: UnitOfWork, owner: str) -> list[dict]:
-    return sorted(
-        u.rows("workflow_runs", owner_id=owner, status="waiting_slot"),
-        key=lambda r: (r["queue_at"], r["queue_order"]),
-    )
+    rows = u.rows("workflow_runs", owner_id=owner, status="waiting_slot")
+    rows.extend(u.rows("workflow_runs", assignee_user_id=owner, status="waiting_slot"))
+    return sorted(rows, key=lambda r: (r["queue_at"], r["queue_order"]))
 
 
 def _occurrence_defaults(
@@ -2046,9 +2050,12 @@ def activate_occurrences(
         u.rows("workflow_runs", status="waiting_slot"),
         key=lambda r: (r["queue_at"], r["queue_order"]),
     ):
+        actor = run["assignee_user_id"] or run["owner_id"]
+        if not actor:
+            continue
         queued = eligible_queued_occurrences(
             u,
-            run["owner_id"],
+            actor,
             include_company=True,
             enforce_catalog=enforce_catalog,
         )
