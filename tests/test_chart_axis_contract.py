@@ -1,4 +1,4 @@
-"""Acceptance fixtures exercise product axis calculation and the chart renderer."""
+"""Chart-axis cases exercise calculation and rendering contracts."""
 
 import json
 from pathlib import Path
@@ -43,7 +43,7 @@ def test_interval_density_rejects_invalid_counts(density):
 
 
 CASES = json.loads(
-    (BACKEND_ROOT / "tests/fixtures/poc/axis_cases.json").read_text(encoding="utf-8")
+    (BACKEND_ROOT / "tests/fixtures/chart-axis-cases.json").read_text(encoding="utf-8")
 )
 
 

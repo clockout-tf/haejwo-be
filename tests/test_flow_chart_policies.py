@@ -2059,48 +2059,81 @@ def test_point_bands_require_complete_nonoverlapping_scale():
 
 
 def test_reference_binding_projects_fact_without_exposing_internal_field():
-    import json
-    from copy import deepcopy
-    from pathlib import Path
     from uuid import uuid4
 
     from app.core.template_payload import FLOW_PRINT_LAYOUT
     from app.modules.report.bound_document import bind
     from app.modules.report.flow_body import empty_layout
 
-    root = Path(__file__).resolve().parents[1]
-    definition = json.loads(
-        (root / "tests/fixtures/poc/D09-01-definition.json").read_text()
-    )
-    definition["fields"].append(
-        {
-            "field_id": "overall_numeric",
-            "origin": "facts",
-            "meaning": "overall",
-            "value_type": "decimal",
-            "unit": "percent",
-            "required_for_completion": False,
-        }
-    )
+    definition = {
+        "fields": [
+            {
+                "field_id": "overall_numeric",
+                "origin": "facts",
+                "meaning": "overall",
+                "value_type": "decimal",
+                "unit": "percent",
+                "required_for_completion": False,
+            }
+        ],
+        "document_spec": {
+            "page": {
+                "size": "A4",
+                "orientation": "portrait",
+                "margin_pt": 36,
+                "header": "",
+                "footer": "",
+                "page_numbers": False,
+            },
+            "default_style": {},
+            "groups": [{"id": "main", "title": "Main"}],
+            "blocks": [
+                {
+                    "id": "chart",
+                    "kind": "chart",
+                    "style": {},
+                    "chart_kind": "bubble",
+                    "visibility_group": "main",
+                    "required_display": True,
+                    "row_source": {"origin": "facts", "field_id": "points"},
+                    "x_field": "x",
+                    "y_fields": ["value"],
+                    "size_field": "size",
+                    "series_field": "series",
+                    "series_labels": ["Value"],
+                }
+            ],
+        },
+    }
     definition[FLOW_PRINT_LAYOUT] = {
         "version": 1,
         "charts": {
-            "chart_demand_bubbles": {
+            "chart": {
                 "y_reference_binding": {"field_id": "overall_numeric", "label": "전체"}
             }
         },
     }
-    data = deepcopy(definition["sample_data"])
-    data["authored_evidence"] = {}
-    data["facts"]["overall_numeric"] = 31.25
+    data = {
+        "facts": {
+            "overall_numeric": 31.25,
+            "points": {
+                "order": ["point-1"],
+                "rows": {
+                    "point-1": {"x": "1", "value": 80, "size": 16, "series": "A"}
+                },
+            },
+        },
+        "authored": {},
+        "authored_evidence": {},
+    }
     args = {"revision_id": str(uuid4()), "template_id": str(uuid4()), "editable": True}
     document = bind(definition, {"layout_patch": empty_layout(), "data": data}, **args)
-    policy = document["print_layout"]["charts"]["chart_demand_bubbles"]
+    policy = document["print_layout"]["charts"]["chart"]
     assert "y_reference_binding" not in policy
     assert policy["y_reference_lines"] == [{"value": 31.25, "label": "전체"}]
     assert (
         "y_reference_binding"
-        in definition[FLOW_PRINT_LAYOUT]["charts"]["chart_demand_bubbles"]
+        in definition[FLOW_PRINT_LAYOUT]["charts"]["chart"]
     )
     data["facts"]["overall_numeric"] = None
     with pytest.raises(AppError):

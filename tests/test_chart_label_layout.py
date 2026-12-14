@@ -1,9 +1,7 @@
-"""Source-specific chart options remain dynamic for changed input."""
+"""Chart labels preserve declared policies and avoid collisions."""
 
-import json
 from copy import deepcopy
 from hashlib import sha256
-from pathlib import Path
 
 import pytest
 from reportlab.graphics import renderSVG
@@ -29,22 +27,20 @@ from app.modules.report.flow_print_layout import (
 from app.modules.report.renderer import PdfRenderer
 from tests.fixtures.pdf_fonts import pdf_font_paths
 
-BACKEND_ROOT = Path(__file__).resolve().parents[1]
 
-
-def _chart_policy_contract(template_id, chart_id):
-    fixture_path = BACKEND_ROOT / "tests/fixtures/poc/chart_policy_contract_blocks.json"
-    contract_fixture = json.loads(fixture_path.read_text(encoding="utf-8"))
-    profile_path = (
-        BACKEND_ROOT / "app/use_cases/print_layouts/restored" / f"{template_id}.json"
-    )
-    profile = json.loads(profile_path.read_text(encoding="utf-8"))["print_layout"]
+def _chart_policy_contract(chart_kind, policy):
     return (
+        {"version": 1, "charts": {"chart": policy}},
         {
-            "version": profile["version"],
-            "charts": {chart_id: profile["charts"][chart_id]},
+            "blocks": [
+                {
+                    "id": "chart",
+                    "kind": "chart",
+                    "chart_kind": chart_kind,
+                    "y_fields": ["value"],
+                }
+            ]
         },
-        {"blocks": [contract_fixture["chart_blocks"][template_id]]},
     )
 
 
@@ -359,30 +355,35 @@ def test_composition_category_count_share_zero_total_keeps_unavailable_distinct(
 
 
 def test_composition_segment_label_profile_requires_mode_scope_and_palette_contract():
-    profile, specification = _chart_policy_contract("D09-02", "retention_stack")
+    profile, specification = _chart_policy_contract(
+        "composition",
+        {
+            "render_mode": "composition_bar",
+            "segment_label_mode": "category_count_share",
+            "show_value_labels": True,
+            "palette": ["#12847A", "#B5C6CD"],
+        },
+    )
 
     validate_profile(profile, specification)
 
     missing_value_labels = deepcopy(profile)
-    missing_value_labels["charts"]["retention_stack"]["show_value_labels"] = False
+    missing_value_labels["charts"]["chart"]["show_value_labels"] = False
     with pytest.raises(AppError):
         validate_profile(missing_value_labels, specification)
 
     invalid_mode = deepcopy(profile)
-    invalid_mode["charts"]["retention_stack"]["segment_label_mode"] = "html"
+    invalid_mode["charts"]["chart"]["segment_label_mode"] = "html"
     with pytest.raises(AppError):
         validate_profile(invalid_mode, specification)
 
     invalid_kind = deepcopy(specification)
-    retention = next(
-        block for block in invalid_kind["blocks"] if block["id"] == "retention_stack"
-    )
-    retention["chart_kind"] = "line"
+    invalid_kind["blocks"][0]["chart_kind"] = "line"
     with pytest.raises(AppError):
         validate_profile(profile, invalid_kind)
 
     invalid_palette = deepcopy(profile)
-    invalid_palette["charts"]["retention_stack"]["palette"][0] = "green"
+    invalid_palette["charts"]["chart"]["palette"][0] = "green"
     with pytest.raises(AppError):
         validate_profile(invalid_palette, specification)
 
@@ -927,37 +928,68 @@ def test_heatmap_geometry_is_opt_in_and_preserves_legacy_svg_bytes():
 
 
 def test_heatmap_scale_profile_requires_heatmap_kind_and_finite_increasing_bounds():
-    profile, specification = _chart_policy_contract("D07-02", "pearson_all")
+    profile, specification = _chart_policy_contract(
+        "heatmap", {"heatmap_scale": {"min": 0, "max": 1}}
+    )
 
     validate_profile(profile, specification)
 
     invalid_bounds = deepcopy(profile)
-    invalid_bounds["charts"]["pearson_all"]["heatmap_scale"]["max"] = -1
+    invalid_bounds["charts"]["chart"]["heatmap_scale"]["max"] = -1
     with pytest.raises(AppError):
         validate_profile(invalid_bounds, specification)
 
     invalid_kind = deepcopy(specification)
-    chart = next(
-        block for block in invalid_kind["blocks"] if block["id"] == "pearson_all"
-    )
-    chart["chart_kind"] = "line"
+    invalid_kind["blocks"][0]["chart_kind"] = "line"
     with pytest.raises(AppError):
         validate_profile(profile, invalid_kind)
 
 
 def test_table_authored_overlay_binding_must_reference_a_declared_authored_column():
-    definition = json.loads(
-        (BACKEND_ROOT / "tests/fixtures/poc/D04-02-definition.json").read_text(
-            encoding="utf-8"
-        )
-    )
+    definition = {
+        "authored_schema": {
+            "properties": {
+                "notes": {
+                    "properties": {
+                        "rows": {
+                            "properties": {
+                                "row-1": {
+                                    "properties": {"memo": {"type": "string"}}
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "document_spec": {
+            "blocks": [
+                {
+                    "id": "table",
+                    "kind": "table",
+                    "row_source": {"origin": "authored", "field_id": "notes"},
+                    "columns": [
+                        {
+                            "id": "memo",
+                            "role": "authored",
+                            "binding": {
+                                "kind": "authored_overlay",
+                                "field_id": "notes",
+                                "column_id": "memo",
+                            },
+                        }
+                    ],
+                }
+            ]
+        },
+    }
     validate_row_cell_bindings(definition)
 
     invalid = deepcopy(definition)
     table = next(
         block
         for block in invalid["document_spec"]["blocks"]
-        if block["id"] == "b_documents"
+        if block["id"] == "table"
     )
     table["columns"][-1]["binding"]["column_id"] = "missing_authored_cell"
     with pytest.raises(AppError):
@@ -1163,10 +1195,12 @@ def test_sized_bubble_uses_explicit_suffix_and_styled_label_without_size_note():
 
 def test_bubble_profile_keeps_vertical_title_clear_of_y_tick_labels():
     PdfRenderer(*pdf_font_paths())
-    definition_path = BACKEND_ROOT / "app/use_cases/print_layouts/restored/D09-01.json"
-    profile = json.loads(definition_path.read_text(encoding="utf-8"))["print_layout"][
-        "charts"
-    ]["chart_demand_bubbles"]
+    profile = {
+        "axis_title_style": {"font_size_pt": 8.5},
+        "y_tick_style": {"font_size_pt": 8},
+        "y_label_position": "left-vertical",
+        "y_label_offset_pt": 12,
+    }
     block = {
         **chart_block(
             "bubble",
@@ -1188,10 +1222,10 @@ def test_bubble_profile_keeps_vertical_title_clear_of_y_tick_labels():
             ],
         ),
         "id": "chart_demand_bubbles",
-        "title": "수요·중단 의심률에 따른 편성 판단",
-        "series_labels": ["중단 의심률 (%)"],
-        "x_label": "비중 변화 (%p)",
-        "y_label": "중단 의심률 (%)",
+        "title": "측정 결과",
+        "series_labels": ["측정값 (%)"],
+        "x_label": "변화 (%)",
+        "y_label": "측정값 (%)",
     }
 
     drawing = draw(block, 493.104, profile)
@@ -1228,24 +1262,26 @@ def test_bubble_profile_keeps_vertical_title_clear_of_y_tick_labels():
 
 def test_interval_value_label_moves_only_to_avoid_its_actual_marker():
     PdfRenderer(*pdf_font_paths())
-    profile_path = BACKEND_ROOT / "app/use_cases/print_layouts/restored/D09-01.json"
-    profile = json.loads(profile_path.read_text(encoding="utf-8"))["print_layout"][
-        "charts"
-    ]["chart_demand_interval"]
+    profile = {
+        "render_mode": "horizontal_interval",
+        "show_value_labels": True,
+        "value_fixed_decimals": 2,
+        "plot_margins_pt": {"left": 70, "right": 4, "top": 8, "bottom": 20},
+    }
     block = chart_block(
         "interval",
         [
-            {"id": "negative", "x": "감소", "ys": ["-100", "0", "-100"]},
-            {"id": "positive", "x": "증가", "ys": ["0", "100", "100"]},
+            {"id": "negative", "x": "Lower", "ys": ["-12.5", "0", "-12.5"]},
+            {"id": "positive", "x": "Upper", "ys": ["0", "12.5", "12.5"]},
         ],
     )
-    block["x_label"] = "2월 - 1월 수강 시작 비중 (%p)"
+    block["x_label"] = "Change (percentage points)"
 
     drawing = draw(block, 493.104, profile)
     items = _chart_items(drawing)
     labels = [item.text for item in items if isinstance(item, String)]
     positive_label = next(
-        item for item in items if isinstance(item, String) and item.text == "+100.00"
+        item for item in items if isinstance(item, String) and item.text == "+12.50"
     )
     positive_marker = next(
         item
@@ -1278,8 +1314,8 @@ def test_interval_value_label_moves_only_to_avoid_its_actual_marker():
     )
 
     assert drawing.width == pytest.approx(493.104)
-    assert "+100.00" in labels
-    assert "-100.00" in labels
+    assert "+12.50" in labels
+    assert "-12.50" in labels
     assert _boxes_overlap(default_box, marker_box)
     assert not _boxes_overlap(moved_box, marker_box)
     assert positive_label.y != pytest.approx(positive_marker.cy - 3)
