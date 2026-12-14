@@ -200,6 +200,7 @@ def _execute_claimed(runtime, j, before_claim):
 
     deadline = deadlines.start(limits(j)[0] - (monotonic() - before_claim))
     started = False
+    provider_accepted = False
     ai_adapter_selected = j.get("ai_adapter_selected", False)
 
     def on_ai_request_started() -> None:
@@ -261,9 +262,9 @@ def _execute_claimed(runtime, j, before_claim):
             started = True
             with renewal(runtime, j):
                 provider = runtime.support_gmail.send(token, recipient, snapshot.body)
+            provider_accepted = True
             with runtime.engine.begin() as conn:
                 u = UnitOfWork(conn)
-                live_job(u, j)
                 record_external_receipt(u, j["attempt_id"], provider)
             with runtime.engine.begin() as conn:
                 u = UnitOfWork(conn)
@@ -293,9 +294,9 @@ def _execute_claimed(runtime, j, before_claim):
             started = True
             with renewal(runtime, j):
                 provider = runtime.adapters.send(integ, j["target_id"], mime)
+            provider_accepted = True
             with runtime.engine.begin() as conn:
                 u = UnitOfWork(conn)
-                live_job(u, j)
                 record_external_receipt(u, j["attempt_id"], provider)
             with runtime.engine.begin() as conn:
                 u = UnitOfWork(conn)
@@ -503,14 +504,16 @@ def _execute_claimed(runtime, j, before_claim):
                 external_result="not_started",
             )
         return True
-    except AppError as exc:
-        if (
-            j["kind"] == "send_support_email"
-            and started
-            and exc.info["external_result"] == "not_applicable"
-        ):
-            exc = AppError("RESULT_UNKNOWN", 409, external_result="unknown")
-        fail(runtime, j, exc)
+    except AppError as error:
+        failure = error
+        if provider_accepted:
+            failure = AppError(
+                "RESULT_UNKNOWN",
+                409,
+                external_result="unknown",
+                owner="backend",
+            )
+        fail(runtime, j, failure)
         return False
     except Exception as exc:
         import logging

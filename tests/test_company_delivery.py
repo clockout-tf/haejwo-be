@@ -1,5 +1,8 @@
 """Exercise company approval and old sender fencing with the local mail adapter."""
 
+from concurrent.futures import ThreadPoolExecutor
+from datetime import timedelta
+from threading import Event
 from uuid import uuid4
 
 from app.core.exceptions import AppError
@@ -435,3 +438,116 @@ def test_회사_발송자_연결해제와_퇴사는_미실행만_차단하고_�
         for approval in (first, second, replacement):
             retained = store.get("approvals", approval["id"])
             assert retained["snapshot_sha256"] == approval["snapshot_sha256"]
+
+
+def test_접수후_행잠금으로_기한이_만료되면_접수증거를_대조해_같은_작업을_복구한다(
+    company_case, monkeypatch
+):
+    request, users, runtime = company_case
+    company_id = _data(
+        request(
+            "operator",
+            "POST",
+            "/ops/companies",
+            json={
+                "initial_admin_id": users["alice"],
+                "name": "접수 대조",
+                "quota_bytes": 10_000_000,
+            },
+        ),
+        201,
+    )["id"]
+    _change_member(request, users, company_id, "bob", revision=1, admin=True)
+    template, definition = _company_form(request, runtime, company_id)
+    _connect(runtime, users["alice"])
+    address = "accepted-lock@example.test"
+    _, messages = _approve(company_case, company_id, template, definition, [address])
+    message, job = messages[address]
+
+    provider_refs = []
+    provider_accepted = Event()
+    allow_send_return = Event()
+    receipt_write_started = Event()
+    receipt_write_completed = Event()
+    send = runtime.adapters.send
+    from app.workers import engine as worker_engine
+
+    record_receipt = worker_engine.record_external_receipt
+
+    def send_then_wait(*args):
+        provider_ref = send(*args)
+        provider_refs.append(provider_ref)
+        provider_accepted.set()
+        assert allow_send_return.wait(timeout=10)
+        return provider_ref
+
+    def record_receipt_while_locked(*args):
+        receipt_write_started.set()
+        record_receipt(*args)
+        receipt_write_completed.set()
+
+    monkeypatch.setattr(runtime.adapters, "send", send_then_wait)
+    monkeypatch.setattr(
+        worker_engine, "record_external_receipt", record_receipt_while_locked
+    )
+    with ThreadPoolExecutor(max_workers=1) as workers:
+        execution = workers.submit(execute, runtime, job["id"])
+        assert provider_accepted.wait(timeout=10)
+        with runtime.engine.begin() as connection:
+            store = UnitOfWork(connection)
+            current_job = store.get("jobs", job["id"], lock=True)
+            attempt = store.one(
+                "job_attempts",
+                job_id=job["id"],
+                lease_epoch=current_job["lease_epoch"],
+                lock=True,
+            )
+            store.change(
+                "job_attempts",
+                {"id": attempt["id"]},
+                started_at=store.timestamp - timedelta(seconds=91),
+            )
+            allow_send_return.set()
+            assert receipt_write_started.wait(timeout=5)
+            assert not receipt_write_completed.wait(timeout=0.2)
+
+        assert not execution.result(timeout=10)
+        assert receipt_write_completed.is_set()
+
+    assert len(provider_refs) == 1
+    with runtime.engine.begin() as connection:
+        store = UnitOfWork(connection)
+        current_job = store.get("jobs", job["id"])
+        attempt = store.one("job_attempts", job_id=job["id"])
+        delivery = store.get("delivery_messages", message["id"])
+        assert current_job["status"] == "unknown"
+        assert attempt["outcome"] == "unknown"
+        assert attempt["provider_result_ref"] == provider_refs[0]
+        assert delivery["status"] == "unknown"
+        store.change("jobs", {"id": job["id"]}, next_reconcile_at=store.timestamp)
+
+    assert not execute(runtime, job["id"])
+    assert len(provider_refs) == 1
+
+    from app.workers.reconciliation import reconcile_due
+
+    reconcile_due(runtime)
+
+    with runtime.engine.begin() as connection:
+        store = UnitOfWork(connection)
+        current_job = store.get("jobs", job["id"])
+        attempt = store.one("job_attempts", job_id=job["id"])
+        delivery = store.get("delivery_messages", message["id"])
+        assert current_job["status"] == "succeeded", (
+            current_job["reconcile_count"],
+            current_job["next_reconcile_at"],
+            attempt["provider_result_ref"],
+            attempt["recipient_membership_snapshot"],
+            delivery["status"],
+        )
+        assert attempt["outcome"] == "succeeded"
+        assert delivery["status"] == "accepted"
+        assert delivery["provider_message_id"] == provider_refs[0]
+
+    assert len(provider_refs) == 1
+    assert not execute(runtime, job["id"])
