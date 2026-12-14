@@ -10,7 +10,7 @@ from app.core.contracts import SCHEMAS, digest, validate
 from app.core.exceptions import require
 from app.core.template_payload import (
     FLOW_PRINT_LAYOUT,
-    PUBLIC_FLOW_VERIFICATION,
+    FLOW_VERIFICATION_METADATA,
     USER_AUTHORED_SECTIONS,
 )
 from app.modules.document import input_format
@@ -285,7 +285,7 @@ def register_verified(
     )
     registered = {
         **definition,
-        PUBLIC_FLOW_VERIFICATION: {
+        FLOW_VERIFICATION_METADATA: {
             "definition_sha256": digest(public_definition),
             "source_sha256": source_sha,
         },
@@ -350,7 +350,7 @@ def register_verified(
             owner_id=None,
             template_key=key,
             version=version,
-            schema={**registered, PUBLIC_FLOW_VERIFICATION: verification},
+            schema={**registered, FLOW_VERIFICATION_METADATA: verification},
             enabled=True,
         )
         u.add(

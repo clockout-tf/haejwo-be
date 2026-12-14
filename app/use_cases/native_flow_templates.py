@@ -7,7 +7,7 @@ from zoneinfo import ZoneInfo
 
 from app.core.contracts import digest
 from app.core.exceptions import require
-from app.core.template_payload import PUBLIC_FLOW_VERIFICATION, public_template_schema
+from app.core.template_payload import FLOW_VERIFICATION_METADATA, public_template_schema
 from app.modules.report import native_expense
 from app.modules.report.bound_document import bind
 from app.modules.report.calculations import PreparedInput
@@ -172,7 +172,7 @@ def register_native_flow(
                 {
                     k: v
                     for k, v in existing["schema"].items()
-                    if k != PUBLIC_FLOW_VERIFICATION
+                    if k != FLOW_VERIFICATION_METADATA
                 }
                 == definition
                 and original
@@ -196,7 +196,7 @@ def register_native_flow(
                 or {
                     k: v
                     for k, v in predecessor["schema"].items()
-                    if k != PUBLIC_FLOW_VERIFICATION
+                    if k != FLOW_VERIFICATION_METADATA
                 }
                 == convert(legacy_definition, markdown, docx),
                 "INVALID_STATE",
@@ -215,7 +215,7 @@ def register_native_flow(
             ):
                 continue
             previous_schema = previous["schema"]
-            proof = previous_schema.get(PUBLIC_FLOW_VERIFICATION, {})
+            proof = previous_schema.get(FLOW_VERIFICATION_METADATA, {})
             asset = store.one(
                 "report_template_assets",
                 template_id=previous["id"],
@@ -251,7 +251,7 @@ def register_native_flow(
             template_key=key,
             owner_id=None,
             version=target_version,
-            schema={**definition, PUBLIC_FLOW_VERIFICATION: verification},
+            schema={**definition, FLOW_VERIFICATION_METADATA: verification},
             enabled=True,
         )
         store.add(

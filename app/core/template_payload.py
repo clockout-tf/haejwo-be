@@ -4,14 +4,14 @@ DOCX_MAPPING = "x-docx-mapping"
 REPORT_BODY_SCHEMA = "x-report-body-schema"
 REPORT_APPROVAL_SCHEMA = "x-report-approval-schema"
 USER_AUTHORED_SECTIONS = "x-user-authored-sections"
-PUBLIC_FLOW_VERIFICATION = "_flow_poc_verification"
+FLOW_VERIFICATION_METADATA = "x-flow-verification"
 FLOW_PRINT_LAYOUT = "_flow_print_layout"
 _PRIVATE_KEYS = {
     DOCX_MAPPING,
     REPORT_BODY_SCHEMA,
     REPORT_APPROVAL_SCHEMA,
     USER_AUTHORED_SECTIONS,
-    PUBLIC_FLOW_VERIFICATION,
+    FLOW_VERIFICATION_METADATA,
     FLOW_PRINT_LAYOUT,
 }
 

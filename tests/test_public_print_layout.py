@@ -11,7 +11,7 @@ from app.core.contracts import SCHEMAS, digest, validate
 from app.core.exceptions import AppError
 from app.core.template_payload import (
     FLOW_PRINT_LAYOUT,
-    PUBLIC_FLOW_VERIFICATION,
+    FLOW_VERIFICATION_METADATA,
     public_template_schema,
 )
 from app.modules.report import bound_document, public_print_layout
@@ -29,7 +29,7 @@ def _verified_d04_definition():
     source_sha256 = public_print_layout.PUBLIC_LAYOUT_SOURCE_HASHES["D04-02"]
     return {
         **definition,
-        PUBLIC_FLOW_VERIFICATION: {
+        FLOW_VERIFICATION_METADATA: {
             "source_sha256": source_sha256,
             "definition_sha256": digest(public_template_schema(definition)),
         },
@@ -68,7 +68,7 @@ def test_all_registered_sources_load_only_their_verified_layouts():
         )
         verified = {
             **definition,
-            PUBLIC_FLOW_VERIFICATION: {
+            FLOW_VERIFICATION_METADATA: {
                 "source_sha256": source_sha256,
                 "definition_sha256": digest(public_template_schema(definition)),
             },
@@ -82,7 +82,7 @@ def test_all_registered_sources_load_only_their_verified_layouts():
     unregistered = {
         "template_key": "D99-99",
         "owner": {"kind": "public"},
-        PUBLIC_FLOW_VERIFICATION: {"source_sha256": "0" * 64},
+        FLOW_VERIFICATION_METADATA: {"source_sha256": "0" * 64},
     }
     assert public_print_layout.load_profile(unregistered) is None
 
@@ -102,8 +102,8 @@ def test_registered_layout_requires_public_owner_and_verified_definition(monkeyp
         public_print_layout.load_profile(
             {
                 **definition,
-                PUBLIC_FLOW_VERIFICATION: {
-                    **definition[PUBLIC_FLOW_VERIFICATION],
+                FLOW_VERIFICATION_METADATA: {
+                    **definition[FLOW_VERIFICATION_METADATA],
                     "source_sha256": "0" * 64,
                 },
             }
@@ -115,8 +115,8 @@ def test_registered_layout_requires_public_owner_and_verified_definition(monkeyp
         public_print_layout.load_profile(
             {
                 **definition,
-                PUBLIC_FLOW_VERIFICATION: {
-                    **definition[PUBLIC_FLOW_VERIFICATION],
+                FLOW_VERIFICATION_METADATA: {
+                    **definition[FLOW_VERIFICATION_METADATA],
                     "definition_sha256": "0" * 64,
                 },
             }
@@ -160,13 +160,13 @@ def test_binding_adds_a_registered_layout_for_member_documents(monkeypatch):
 
     definition = {
         "document_spec": document_spec,
-        PUBLIC_FLOW_VERIFICATION: {
+        FLOW_VERIFICATION_METADATA: {
             "definition_sha256": "existing-definition-digest",
             "source_sha256": "existing-source-digest",
         },
     }
     legacy_definition = {**definition, FLOW_PRINT_LAYOUT: profile}
-    assert "print_layout_sha256" not in legacy_definition[PUBLIC_FLOW_VERIFICATION]
+    assert "print_layout_sha256" not in legacy_definition[FLOW_VERIFICATION_METADATA]
     document = bound_document.bind(
         legacy_definition,
         body,
@@ -1584,7 +1584,7 @@ def test_verified_profile_loads_internal_reference_and_rejects_bad_binding(
     path = tmp_path / f"{template_key}.json"
     path.write_text(json.dumps(profile_data), encoding="utf-8")
     monkeypatch.setattr(public_print_layout, "_LAYOUT_DIRECTORY", tmp_path)
-    definition[PUBLIC_FLOW_VERIFICATION] = {
+    definition[FLOW_VERIFICATION_METADATA] = {
         "source_sha256": profile_data["source_sha256"],
         "definition_sha256": digest(public_template_schema(definition)),
     }

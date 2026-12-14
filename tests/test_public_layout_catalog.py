@@ -5,7 +5,7 @@ from copy import deepcopy
 from pathlib import Path
 
 from app.core.contracts import digest
-from app.core.template_payload import PUBLIC_FLOW_VERIFICATION, public_template_schema
+from app.core.template_payload import FLOW_VERIFICATION_METADATA, public_template_schema
 from app.modules.report import public_print_layout
 from app.modules.report.domain_calculations import PUBLIC_DOMAINS
 
@@ -26,7 +26,7 @@ def test_all_thirty_source_profiles_resolve_their_actual_declared_blocks():
         definition = json.loads(
             (ROOT / "tests/fixtures/reports" / (key + "-definition.json")).read_text()
         )
-        definition[PUBLIC_FLOW_VERIFICATION] = {
+        definition[FLOW_VERIFICATION_METADATA] = {
             "source_sha256": public_print_layout.PUBLIC_LAYOUT_SOURCE_HASHES[key],
             "definition_sha256": digest(public_template_schema(definition)),
         }
