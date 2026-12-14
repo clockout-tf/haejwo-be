@@ -1,0 +1,3599 @@
+{
+  "definition_format": "flow_v2",
+  "template_key": "D04-04",
+  "title": "산업·기업 비교",
+  "catalog_visibility": "official",
+  "owner": {
+    "kind": "public"
+  },
+  "facts_schema": {
+    "type": "object",
+    "properties": {
+      "industry_context": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 20000
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "unit": {
+            "const": "none"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "available",
+              "not_observed",
+              "missing",
+              "not_applicable",
+              "conflict",
+              "insufficient_sample",
+              "rule_unconfirmed",
+              "unsupported"
+            ]
+          },
+          "verification": {
+            "type": "string",
+            "enum": [
+              "raw_computed",
+              "aggregate_reconciled",
+              "source_quoted",
+              "system_verified",
+              "scenario"
+            ]
+          },
+          "evidence_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$"
+            },
+            "uniqueItems": true,
+            "maxItems": 100
+          }
+        },
+        "required": [
+          "value",
+          "unit",
+          "status",
+          "verification",
+          "evidence_ids"
+        ],
+        "additionalProperties": false,
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "status": {
+                  "const": "available"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "value": {
+                  "type": "string",
+                  "maxLength": 20000
+                },
+                "evidence_ids": {
+                  "minItems": 1
+                }
+              }
+            },
+            "else": {
+              "properties": {
+                "value": {
+                  "type": "null"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "analysis_span": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 20000
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "unit": {
+            "const": "none"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "available",
+              "not_observed",
+              "missing",
+              "not_applicable",
+              "conflict",
+              "insufficient_sample",
+              "rule_unconfirmed",
+              "unsupported"
+            ]
+          },
+          "verification": {
+            "type": "string",
+            "enum": [
+              "raw_computed",
+              "aggregate_reconciled",
+              "source_quoted",
+              "system_verified",
+              "scenario"
+            ]
+          },
+          "evidence_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$"
+            },
+            "uniqueItems": true,
+            "maxItems": 100
+          }
+        },
+        "required": [
+          "value",
+          "unit",
+          "status",
+          "verification",
+          "evidence_ids"
+        ],
+        "additionalProperties": false,
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "status": {
+                  "const": "available"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "value": {
+                  "type": "string",
+                  "maxLength": 20000
+                },
+                "evidence_ids": {
+                  "minItems": 1
+                }
+              }
+            },
+            "else": {
+              "properties": {
+                "value": {
+                  "type": "null"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "selected_docs": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "unit": {
+            "const": "count"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "available",
+              "not_observed",
+              "missing",
+              "not_applicable",
+              "conflict",
+              "insufficient_sample",
+              "rule_unconfirmed",
+              "unsupported"
+            ]
+          },
+          "verification": {
+            "type": "string",
+            "enum": [
+              "raw_computed",
+              "aggregate_reconciled",
+              "source_quoted",
+              "system_verified",
+              "scenario"
+            ]
+          },
+          "evidence_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$"
+            },
+            "uniqueItems": true,
+            "maxItems": 100
+          }
+        },
+        "required": [
+          "value",
+          "unit",
+          "status",
+          "verification",
+          "evidence_ids"
+        ],
+        "additionalProperties": false,
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "status": {
+                  "const": "available"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "value": {
+                  "type": "integer"
+                },
+                "evidence_ids": {
+                  "minItems": 1
+                }
+              }
+            },
+            "else": {
+              "properties": {
+                "value": {
+                  "type": "null"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "company_evidence": {
+        "type": "object",
+        "properties": {
+          "order": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$"
+            },
+            "uniqueItems": true,
+            "maxItems": 500
+          },
+          "rows": {
+            "type": "object",
+            "patternProperties": {
+              "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$": {
+                "type": "object",
+                "properties": {
+                  "company": {
+                    "type": "object",
+                    "properties": {
+                      "value": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "maxLength": 20000
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "unit": {
+                        "const": "none"
+                      },
+                      "status": {
+                        "type": "string",
+                        "enum": [
+                          "available",
+                          "not_observed",
+                          "missing",
+                          "not_applicable",
+                          "conflict",
+                          "insufficient_sample",
+                          "rule_unconfirmed",
+                          "unsupported"
+                        ]
+                      },
+                      "verification": {
+                        "type": "string",
+                        "enum": [
+                          "raw_computed",
+                          "aggregate_reconciled",
+                          "source_quoted",
+                          "system_verified",
+                          "scenario"
+                        ]
+                      },
+                      "evidence_ids": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$"
+                        },
+                        "uniqueItems": true,
+                        "maxItems": 100
+                      }
+                    },
+                    "required": [
+                      "value",
+                      "unit",
+                      "status",
+                      "verification",
+                      "evidence_ids"
+                    ],
+                    "additionalProperties": false,
+                    "allOf": [
+                      {
+                        "if": {
+                          "properties": {
+                            "status": {
+                              "const": "available"
+                            }
+                          }
+                        },
+                        "then": {
+                          "properties": {
+                            "value": {
+                              "type": "string",
+                              "maxLength": 20000
+                            },
+                            "evidence_ids": {
+                              "minItems": 1
+                            }
+                          }
+                        },
+                        "else": {
+                          "properties": {
+                            "value": {
+                              "type": "null"
+                            }
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  "count": {
+                    "type": "object",
+                    "properties": {
+                      "value": {
+                        "anyOf": [
+                          {
+                            "type": "integer"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "unit": {
+                        "const": "count"
+                      },
+                      "status": {
+                        "type": "string",
+                        "enum": [
+                          "available",
+                          "not_observed",
+                          "missing",
+                          "not_applicable",
+                          "conflict",
+                          "insufficient_sample",
+                          "rule_unconfirmed",
+                          "unsupported"
+                        ]
+                      },
+                      "verification": {
+                        "type": "string",
+                        "enum": [
+                          "raw_computed",
+                          "aggregate_reconciled",
+                          "source_quoted",
+                          "system_verified",
+                          "scenario"
+                        ]
+                      },
+                      "evidence_ids": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$"
+                        },
+                        "uniqueItems": true,
+                        "maxItems": 100
+                      }
+                    },
+                    "required": [
+                      "value",
+                      "unit",
+                      "status",
+                      "verification",
+                      "evidence_ids"
+                    ],
+                    "additionalProperties": false,
+                    "allOf": [
+                      {
+                        "if": {
+                          "properties": {
+                            "status": {
+                              "const": "available"
+                            }
+                          }
+                        },
+                        "then": {
+                          "properties": {
+                            "value": {
+                              "type": "integer"
+                            },
+                            "evidence_ids": {
+                              "minItems": 1
+                            }
+                          }
+                        },
+                        "else": {
+                          "properties": {
+                            "value": {
+                              "type": "null"
+                            }
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  "latest": {
+                    "type": "object",
+                    "properties": {
+                      "value": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "maxLength": 20000
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "unit": {
+                        "const": "none"
+                      },
+                      "status": {
+                        "type": "string",
+                        "enum": [
+                          "available",
+                          "not_observed",
+                          "missing",
+                          "not_applicable",
+                          "conflict",
+                          "insufficient_sample",
+                          "rule_unconfirmed",
+                          "unsupported"
+                        ]
+                      },
+                      "verification": {
+                        "type": "string",
+                        "enum": [
+                          "raw_computed",
+                          "aggregate_reconciled",
+                          "source_quoted",
+                          "system_verified",
+                          "scenario"
+                        ]
+                      },
+                      "evidence_ids": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$"
+                        },
+                        "uniqueItems": true,
+                        "maxItems": 100
+                      }
+                    },
+                    "required": [
+                      "value",
+                      "unit",
+                      "status",
+                      "verification",
+                      "evidence_ids"
+                    ],
+                    "additionalProperties": false,
+                    "allOf": [
+                      {
+                        "if": {
+                          "properties": {
+                            "status": {
+                              "const": "available"
+                            }
+                          }
+                        },
+                        "then": {
+                          "properties": {
+                            "value": {
+                              "type": "string",
+                              "maxLength": 20000
+                            },
+                            "evidence_ids": {
+                              "minItems": 1
+                            }
+                          }
+                        },
+                        "else": {
+                          "properties": {
+                            "value": {
+                              "type": "null"
+                            }
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  "judgment": {
+                    "type": "object",
+                    "properties": {
+                      "value": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "maxLength": 20000
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "unit": {
+                        "const": "none"
+                      },
+                      "status": {
+                        "type": "string",
+                        "enum": [
+                          "available",
+                          "not_observed",
+                          "missing",
+                          "not_applicable",
+                          "conflict",
+                          "insufficient_sample",
+                          "rule_unconfirmed",
+                          "unsupported"
+                        ]
+                      },
+                      "verification": {
+                        "type": "string",
+                        "enum": [
+                          "raw_computed",
+                          "aggregate_reconciled",
+                          "source_quoted",
+                          "system_verified",
+                          "scenario"
+                        ]
+                      },
+                      "evidence_ids": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$"
+                        },
+                        "uniqueItems": true,
+                        "maxItems": 100
+                      }
+                    },
+                    "required": [
+                      "value",
+                      "unit",
+                      "status",
+                      "verification",
+                      "evidence_ids"
+                    ],
+                    "additionalProperties": false,
+                    "allOf": [
+                      {
+                        "if": {
+                          "properties": {
+                            "status": {
+                              "const": "available"
+                            }
+                          }
+                        },
+                        "then": {
+                          "properties": {
+                            "value": {
+                              "type": "string",
+                              "maxLength": 20000
+                            },
+                            "evidence_ids": {
+                              "minItems": 1
+                            }
+                          }
+                        },
+                        "else": {
+                          "properties": {
+                            "value": {
+                              "type": "null"
+                            }
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  "themes": {
+                    "type": "object",
+                    "properties": {
+                      "value": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "maxLength": 20000
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "unit": {
+                        "const": "none"
+                      },
+                      "status": {
+                        "type": "string",
+                        "enum": [
+                          "available",
+                          "not_observed",
+                          "missing",
+                          "not_applicable",
+                          "conflict",
+                          "insufficient_sample",
+                          "rule_unconfirmed",
+                          "unsupported"
+                        ]
+                      },
+                      "verification": {
+                        "type": "string",
+                        "enum": [
+                          "raw_computed",
+                          "aggregate_reconciled",
+                          "source_quoted",
+                          "system_verified",
+                          "scenario"
+                        ]
+                      },
+                      "evidence_ids": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$"
+                        },
+                        "uniqueItems": true,
+                        "maxItems": 100
+                      }
+                    },
+                    "required": [
+                      "value",
+                      "unit",
+                      "status",
+                      "verification",
+                      "evidence_ids"
+                    ],
+                    "additionalProperties": false,
+                    "allOf": [
+                      {
+                        "if": {
+                          "properties": {
+                            "status": {
+                              "const": "available"
+                            }
+                          }
+                        },
+                        "then": {
+                          "properties": {
+                            "value": {
+                              "type": "string",
+                              "maxLength": 20000
+                            },
+                            "evidence_ids": {
+                              "minItems": 1
+                            }
+                          }
+                        },
+                        "else": {
+                          "properties": {
+                            "value": {
+                              "type": "null"
+                            }
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  "source_id": {
+                    "type": "object",
+                    "properties": {
+                      "value": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "maxLength": 20000
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "unit": {
+                        "const": "none"
+                      },
+                      "status": {
+                        "type": "string",
+                        "enum": [
+                          "available",
+                          "not_observed",
+                          "missing",
+                          "not_applicable",
+                          "conflict",
+                          "insufficient_sample",
+                          "rule_unconfirmed",
+                          "unsupported"
+                        ]
+                      },
+                      "verification": {
+                        "type": "string",
+                        "enum": [
+                          "raw_computed",
+                          "aggregate_reconciled",
+                          "source_quoted",
+                          "system_verified",
+                          "scenario"
+                        ]
+                      },
+                      "evidence_ids": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$"
+                        },
+                        "uniqueItems": true,
+                        "maxItems": 100
+                      }
+                    },
+                    "required": [
+                      "value",
+                      "unit",
+                      "status",
+                      "verification",
+                      "evidence_ids"
+                    ],
+                    "additionalProperties": false,
+                    "allOf": [
+                      {
+                        "if": {
+                          "properties": {
+                            "status": {
+                              "const": "available"
+                            }
+                          }
+                        },
+                        "then": {
+                          "properties": {
+                            "value": {
+                              "type": "string",
+                              "maxLength": 20000
+                            },
+                            "evidence_ids": {
+                              "minItems": 1
+                            }
+                          }
+                        },
+                        "else": {
+                          "properties": {
+                            "value": {
+                              "type": "null"
+                            }
+                          }
+                        }
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "company",
+                  "count",
+                  "latest",
+                  "judgment",
+                  "themes",
+                  "source_id"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "additionalProperties": false,
+            "maxProperties": 500
+          }
+        },
+        "required": [
+          "order",
+          "rows"
+        ],
+        "additionalProperties": false
+      },
+      "qualitative_axes": {
+        "type": "object",
+        "properties": {
+          "order": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$"
+            },
+            "uniqueItems": true,
+            "maxItems": 500
+          },
+          "rows": {
+            "type": "object",
+            "patternProperties": {
+              "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$": {
+                "type": "object",
+                "properties": {
+                  "attribute": {
+                    "type": "object",
+                    "properties": {
+                      "value": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "maxLength": 20000
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "unit": {
+                        "const": "none"
+                      },
+                      "status": {
+                        "type": "string",
+                        "enum": [
+                          "available",
+                          "not_observed",
+                          "missing",
+                          "not_applicable",
+                          "conflict",
+                          "insufficient_sample",
+                          "rule_unconfirmed",
+                          "unsupported"
+                        ]
+                      },
+                      "verification": {
+                        "type": "string",
+                        "enum": [
+                          "raw_computed",
+                          "aggregate_reconciled",
+                          "source_quoted",
+                          "system_verified",
+                          "scenario"
+                        ]
+                      },
+                      "evidence_ids": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$"
+                        },
+                        "uniqueItems": true,
+                        "maxItems": 100
+                      }
+                    },
+                    "required": [
+                      "value",
+                      "unit",
+                      "status",
+                      "verification",
+                      "evidence_ids"
+                    ],
+                    "additionalProperties": false,
+                    "allOf": [
+                      {
+                        "if": {
+                          "properties": {
+                            "status": {
+                              "const": "available"
+                            }
+                          }
+                        },
+                        "then": {
+                          "properties": {
+                            "value": {
+                              "type": "string",
+                              "maxLength": 20000
+                            },
+                            "evidence_ids": {
+                              "minItems": 1
+                            }
+                          }
+                        },
+                        "else": {
+                          "properties": {
+                            "value": {
+                              "type": "null"
+                            }
+                          }
+                        }
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "attribute"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "additionalProperties": false,
+            "maxProperties": 500
+          }
+        },
+        "required": [
+          "order",
+          "rows"
+        ],
+        "additionalProperties": false
+      },
+      "judgment_counts": {
+        "type": "object",
+        "properties": {
+          "order": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$"
+            },
+            "uniqueItems": true,
+            "maxItems": 500
+          },
+          "rows": {
+            "type": "object",
+            "patternProperties": {
+              "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$": {
+                "type": "object",
+                "properties": {
+                  "label": {
+                    "type": "object",
+                    "properties": {
+                      "value": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "maxLength": 20000
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "unit": {
+                        "const": "none"
+                      },
+                      "status": {
+                        "type": "string",
+                        "enum": [
+                          "available",
+                          "not_observed",
+                          "missing",
+                          "not_applicable",
+                          "conflict",
+                          "insufficient_sample",
+                          "rule_unconfirmed",
+                          "unsupported"
+                        ]
+                      },
+                      "verification": {
+                        "type": "string",
+                        "enum": [
+                          "raw_computed",
+                          "aggregate_reconciled",
+                          "source_quoted",
+                          "system_verified",
+                          "scenario"
+                        ]
+                      },
+                      "evidence_ids": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$"
+                        },
+                        "uniqueItems": true,
+                        "maxItems": 100
+                      }
+                    },
+                    "required": [
+                      "value",
+                      "unit",
+                      "status",
+                      "verification",
+                      "evidence_ids"
+                    ],
+                    "additionalProperties": false,
+                    "allOf": [
+                      {
+                        "if": {
+                          "properties": {
+                            "status": {
+                              "const": "available"
+                            }
+                          }
+                        },
+                        "then": {
+                          "properties": {
+                            "value": {
+                              "type": "string",
+                              "maxLength": 20000
+                            },
+                            "evidence_ids": {
+                              "minItems": 1
+                            }
+                          }
+                        },
+                        "else": {
+                          "properties": {
+                            "value": {
+                              "type": "null"
+                            }
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  "count": {
+                    "type": "object",
+                    "properties": {
+                      "value": {
+                        "anyOf": [
+                          {
+                            "type": "integer"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "unit": {
+                        "const": "count"
+                      },
+                      "status": {
+                        "type": "string",
+                        "enum": [
+                          "available",
+                          "not_observed",
+                          "missing",
+                          "not_applicable",
+                          "conflict",
+                          "insufficient_sample",
+                          "rule_unconfirmed",
+                          "unsupported"
+                        ]
+                      },
+                      "verification": {
+                        "type": "string",
+                        "enum": [
+                          "raw_computed",
+                          "aggregate_reconciled",
+                          "source_quoted",
+                          "system_verified",
+                          "scenario"
+                        ]
+                      },
+                      "evidence_ids": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$"
+                        },
+                        "uniqueItems": true,
+                        "maxItems": 100
+                      }
+                    },
+                    "required": [
+                      "value",
+                      "unit",
+                      "status",
+                      "verification",
+                      "evidence_ids"
+                    ],
+                    "additionalProperties": false,
+                    "allOf": [
+                      {
+                        "if": {
+                          "properties": {
+                            "status": {
+                              "const": "available"
+                            }
+                          }
+                        },
+                        "then": {
+                          "properties": {
+                            "value": {
+                              "type": "integer"
+                            },
+                            "evidence_ids": {
+                              "minItems": 1
+                            }
+                          }
+                        },
+                        "else": {
+                          "properties": {
+                            "value": {
+                              "type": "null"
+                            }
+                          }
+                        }
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "label",
+                  "count"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "additionalProperties": false,
+            "maxProperties": 500
+          }
+        },
+        "required": [
+          "order",
+          "rows"
+        ],
+        "additionalProperties": false
+      },
+      "source_documents": {
+        "type": "object",
+        "properties": {
+          "order": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$"
+            },
+            "uniqueItems": true,
+            "maxItems": 500
+          },
+          "rows": {
+            "type": "object",
+            "patternProperties": {
+              "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$": {
+                "type": "object",
+                "properties": {
+                  "source_id": {
+                    "type": "object",
+                    "properties": {
+                      "value": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "maxLength": 20000
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "unit": {
+                        "const": "none"
+                      },
+                      "status": {
+                        "type": "string",
+                        "enum": [
+                          "available",
+                          "not_observed",
+                          "missing",
+                          "not_applicable",
+                          "conflict",
+                          "insufficient_sample",
+                          "rule_unconfirmed",
+                          "unsupported"
+                        ]
+                      },
+                      "verification": {
+                        "type": "string",
+                        "enum": [
+                          "raw_computed",
+                          "aggregate_reconciled",
+                          "source_quoted",
+                          "system_verified",
+                          "scenario"
+                        ]
+                      },
+                      "evidence_ids": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$"
+                        },
+                        "uniqueItems": true,
+                        "maxItems": 100
+                      }
+                    },
+                    "required": [
+                      "value",
+                      "unit",
+                      "status",
+                      "verification",
+                      "evidence_ids"
+                    ],
+                    "additionalProperties": false,
+                    "allOf": [
+                      {
+                        "if": {
+                          "properties": {
+                            "status": {
+                              "const": "available"
+                            }
+                          }
+                        },
+                        "then": {
+                          "properties": {
+                            "value": {
+                              "type": "string",
+                              "maxLength": 20000
+                            },
+                            "evidence_ids": {
+                              "minItems": 1
+                            }
+                          }
+                        },
+                        "else": {
+                          "properties": {
+                            "value": {
+                              "type": "null"
+                            }
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  "published": {
+                    "type": "object",
+                    "properties": {
+                      "value": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "maxLength": 20000
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "unit": {
+                        "const": "none"
+                      },
+                      "status": {
+                        "type": "string",
+                        "enum": [
+                          "available",
+                          "not_observed",
+                          "missing",
+                          "not_applicable",
+                          "conflict",
+                          "insufficient_sample",
+                          "rule_unconfirmed",
+                          "unsupported"
+                        ]
+                      },
+                      "verification": {
+                        "type": "string",
+                        "enum": [
+                          "raw_computed",
+                          "aggregate_reconciled",
+                          "source_quoted",
+                          "system_verified",
+                          "scenario"
+                        ]
+                      },
+                      "evidence_ids": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$"
+                        },
+                        "uniqueItems": true,
+                        "maxItems": 100
+                      }
+                    },
+                    "required": [
+                      "value",
+                      "unit",
+                      "status",
+                      "verification",
+                      "evidence_ids"
+                    ],
+                    "additionalProperties": false,
+                    "allOf": [
+                      {
+                        "if": {
+                          "properties": {
+                            "status": {
+                              "const": "available"
+                            }
+                          }
+                        },
+                        "then": {
+                          "properties": {
+                            "value": {
+                              "type": "string",
+                              "maxLength": 20000
+                            },
+                            "evidence_ids": {
+                              "minItems": 1
+                            }
+                          }
+                        },
+                        "else": {
+                          "properties": {
+                            "value": {
+                              "type": "null"
+                            }
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  "company": {
+                    "type": "object",
+                    "properties": {
+                      "value": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "maxLength": 20000
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "unit": {
+                        "const": "none"
+                      },
+                      "status": {
+                        "type": "string",
+                        "enum": [
+                          "available",
+                          "not_observed",
+                          "missing",
+                          "not_applicable",
+                          "conflict",
+                          "insufficient_sample",
+                          "rule_unconfirmed",
+                          "unsupported"
+                        ]
+                      },
+                      "verification": {
+                        "type": "string",
+                        "enum": [
+                          "raw_computed",
+                          "aggregate_reconciled",
+                          "source_quoted",
+                          "system_verified",
+                          "scenario"
+                        ]
+                      },
+                      "evidence_ids": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$"
+                        },
+                        "uniqueItems": true,
+                        "maxItems": 100
+                      }
+                    },
+                    "required": [
+                      "value",
+                      "unit",
+                      "status",
+                      "verification",
+                      "evidence_ids"
+                    ],
+                    "additionalProperties": false,
+                    "allOf": [
+                      {
+                        "if": {
+                          "properties": {
+                            "status": {
+                              "const": "available"
+                            }
+                          }
+                        },
+                        "then": {
+                          "properties": {
+                            "value": {
+                              "type": "string",
+                              "maxLength": 20000
+                            },
+                            "evidence_ids": {
+                              "minItems": 1
+                            }
+                          }
+                        },
+                        "else": {
+                          "properties": {
+                            "value": {
+                              "type": "null"
+                            }
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  "theme": {
+                    "type": "object",
+                    "properties": {
+                      "value": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "maxLength": 20000
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "unit": {
+                        "const": "none"
+                      },
+                      "status": {
+                        "type": "string",
+                        "enum": [
+                          "available",
+                          "not_observed",
+                          "missing",
+                          "not_applicable",
+                          "conflict",
+                          "insufficient_sample",
+                          "rule_unconfirmed",
+                          "unsupported"
+                        ]
+                      },
+                      "verification": {
+                        "type": "string",
+                        "enum": [
+                          "raw_computed",
+                          "aggregate_reconciled",
+                          "source_quoted",
+                          "system_verified",
+                          "scenario"
+                        ]
+                      },
+                      "evidence_ids": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$"
+                        },
+                        "uniqueItems": true,
+                        "maxItems": 100
+                      }
+                    },
+                    "required": [
+                      "value",
+                      "unit",
+                      "status",
+                      "verification",
+                      "evidence_ids"
+                    ],
+                    "additionalProperties": false,
+                    "allOf": [
+                      {
+                        "if": {
+                          "properties": {
+                            "status": {
+                              "const": "available"
+                            }
+                          }
+                        },
+                        "then": {
+                          "properties": {
+                            "value": {
+                              "type": "string",
+                              "maxLength": 20000
+                            },
+                            "evidence_ids": {
+                              "minItems": 1
+                            }
+                          }
+                        },
+                        "else": {
+                          "properties": {
+                            "value": {
+                              "type": "null"
+                            }
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  "judgment": {
+                    "type": "object",
+                    "properties": {
+                      "value": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "maxLength": 20000
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "unit": {
+                        "const": "none"
+                      },
+                      "status": {
+                        "type": "string",
+                        "enum": [
+                          "available",
+                          "not_observed",
+                          "missing",
+                          "not_applicable",
+                          "conflict",
+                          "insufficient_sample",
+                          "rule_unconfirmed",
+                          "unsupported"
+                        ]
+                      },
+                      "verification": {
+                        "type": "string",
+                        "enum": [
+                          "raw_computed",
+                          "aggregate_reconciled",
+                          "source_quoted",
+                          "system_verified",
+                          "scenario"
+                        ]
+                      },
+                      "evidence_ids": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$"
+                        },
+                        "uniqueItems": true,
+                        "maxItems": 100
+                      }
+                    },
+                    "required": [
+                      "value",
+                      "unit",
+                      "status",
+                      "verification",
+                      "evidence_ids"
+                    ],
+                    "additionalProperties": false,
+                    "allOf": [
+                      {
+                        "if": {
+                          "properties": {
+                            "status": {
+                              "const": "available"
+                            }
+                          }
+                        },
+                        "then": {
+                          "properties": {
+                            "value": {
+                              "type": "string",
+                              "maxLength": 20000
+                            },
+                            "evidence_ids": {
+                              "minItems": 1
+                            }
+                          }
+                        },
+                        "else": {
+                          "properties": {
+                            "value": {
+                              "type": "null"
+                            }
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  "summary": {
+                    "type": "object",
+                    "properties": {
+                      "value": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "maxLength": 20000
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "unit": {
+                        "const": "none"
+                      },
+                      "status": {
+                        "type": "string",
+                        "enum": [
+                          "available",
+                          "not_observed",
+                          "missing",
+                          "not_applicable",
+                          "conflict",
+                          "insufficient_sample",
+                          "rule_unconfirmed",
+                          "unsupported"
+                        ]
+                      },
+                      "verification": {
+                        "type": "string",
+                        "enum": [
+                          "raw_computed",
+                          "aggregate_reconciled",
+                          "source_quoted",
+                          "system_verified",
+                          "scenario"
+                        ]
+                      },
+                      "evidence_ids": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$"
+                        },
+                        "uniqueItems": true,
+                        "maxItems": 100
+                      }
+                    },
+                    "required": [
+                      "value",
+                      "unit",
+                      "status",
+                      "verification",
+                      "evidence_ids"
+                    ],
+                    "additionalProperties": false,
+                    "allOf": [
+                      {
+                        "if": {
+                          "properties": {
+                            "status": {
+                              "const": "available"
+                            }
+                          }
+                        },
+                        "then": {
+                          "properties": {
+                            "value": {
+                              "type": "string",
+                              "maxLength": 20000
+                            },
+                            "evidence_ids": {
+                              "minItems": 1
+                            }
+                          }
+                        },
+                        "else": {
+                          "properties": {
+                            "value": {
+                              "type": "null"
+                            }
+                          }
+                        }
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "source_id",
+                  "published",
+                  "company",
+                  "theme",
+                  "judgment",
+                  "summary"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "additionalProperties": false,
+            "maxProperties": 500
+          }
+        },
+        "required": [
+          "order",
+          "rows"
+        ],
+        "additionalProperties": false
+      },
+      "source_reference_cards": {
+        "type": "object",
+        "properties": {
+          "order": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$"
+            },
+            "uniqueItems": true,
+            "maxItems": 500
+          },
+          "rows": {
+            "type": "object",
+            "patternProperties": {
+              "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$": {
+                "type": "object",
+                "properties": {
+                  "source_id": {
+                    "type": "object",
+                    "properties": {
+                      "value": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "maxLength": 20000
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "unit": {
+                        "const": "none"
+                      },
+                      "status": {
+                        "type": "string",
+                        "enum": [
+                          "available",
+                          "not_observed",
+                          "missing",
+                          "not_applicable",
+                          "conflict",
+                          "insufficient_sample",
+                          "rule_unconfirmed",
+                          "unsupported"
+                        ]
+                      },
+                      "verification": {
+                        "type": "string",
+                        "enum": [
+                          "raw_computed",
+                          "aggregate_reconciled",
+                          "source_quoted",
+                          "system_verified",
+                          "scenario"
+                        ]
+                      },
+                      "evidence_ids": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$"
+                        },
+                        "uniqueItems": true,
+                        "maxItems": 100
+                      }
+                    },
+                    "required": [
+                      "value",
+                      "unit",
+                      "status",
+                      "verification",
+                      "evidence_ids"
+                    ],
+                    "additionalProperties": false,
+                    "allOf": [
+                      {
+                        "if": {
+                          "properties": {
+                            "status": {
+                              "const": "available"
+                            }
+                          }
+                        },
+                        "then": {
+                          "properties": {
+                            "value": {
+                              "type": "string",
+                              "maxLength": 20000
+                            },
+                            "evidence_ids": {
+                              "minItems": 1
+                            }
+                          }
+                        },
+                        "else": {
+                          "properties": {
+                            "value": {
+                              "type": "null"
+                            }
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  "published": {
+                    "type": "object",
+                    "properties": {
+                      "value": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "maxLength": 20000
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "unit": {
+                        "const": "none"
+                      },
+                      "status": {
+                        "type": "string",
+                        "enum": [
+                          "available",
+                          "not_observed",
+                          "missing",
+                          "not_applicable",
+                          "conflict",
+                          "insufficient_sample",
+                          "rule_unconfirmed",
+                          "unsupported"
+                        ]
+                      },
+                      "verification": {
+                        "type": "string",
+                        "enum": [
+                          "raw_computed",
+                          "aggregate_reconciled",
+                          "source_quoted",
+                          "system_verified",
+                          "scenario"
+                        ]
+                      },
+                      "evidence_ids": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$"
+                        },
+                        "uniqueItems": true,
+                        "maxItems": 100
+                      }
+                    },
+                    "required": [
+                      "value",
+                      "unit",
+                      "status",
+                      "verification",
+                      "evidence_ids"
+                    ],
+                    "additionalProperties": false,
+                    "allOf": [
+                      {
+                        "if": {
+                          "properties": {
+                            "status": {
+                              "const": "available"
+                            }
+                          }
+                        },
+                        "then": {
+                          "properties": {
+                            "value": {
+                              "type": "string",
+                              "maxLength": 20000
+                            },
+                            "evidence_ids": {
+                              "minItems": 1
+                            }
+                          }
+                        },
+                        "else": {
+                          "properties": {
+                            "value": {
+                              "type": "null"
+                            }
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  "company": {
+                    "type": "object",
+                    "properties": {
+                      "value": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "maxLength": 20000
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "unit": {
+                        "const": "none"
+                      },
+                      "status": {
+                        "type": "string",
+                        "enum": [
+                          "available",
+                          "not_observed",
+                          "missing",
+                          "not_applicable",
+                          "conflict",
+                          "insufficient_sample",
+                          "rule_unconfirmed",
+                          "unsupported"
+                        ]
+                      },
+                      "verification": {
+                        "type": "string",
+                        "enum": [
+                          "raw_computed",
+                          "aggregate_reconciled",
+                          "source_quoted",
+                          "system_verified",
+                          "scenario"
+                        ]
+                      },
+                      "evidence_ids": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$"
+                        },
+                        "uniqueItems": true,
+                        "maxItems": 100
+                      }
+                    },
+                    "required": [
+                      "value",
+                      "unit",
+                      "status",
+                      "verification",
+                      "evidence_ids"
+                    ],
+                    "additionalProperties": false,
+                    "allOf": [
+                      {
+                        "if": {
+                          "properties": {
+                            "status": {
+                              "const": "available"
+                            }
+                          }
+                        },
+                        "then": {
+                          "properties": {
+                            "value": {
+                              "type": "string",
+                              "maxLength": 20000
+                            },
+                            "evidence_ids": {
+                              "minItems": 1
+                            }
+                          }
+                        },
+                        "else": {
+                          "properties": {
+                            "value": {
+                              "type": "null"
+                            }
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  "theme": {
+                    "type": "object",
+                    "properties": {
+                      "value": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "maxLength": 20000
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "unit": {
+                        "const": "none"
+                      },
+                      "status": {
+                        "type": "string",
+                        "enum": [
+                          "available",
+                          "not_observed",
+                          "missing",
+                          "not_applicable",
+                          "conflict",
+                          "insufficient_sample",
+                          "rule_unconfirmed",
+                          "unsupported"
+                        ]
+                      },
+                      "verification": {
+                        "type": "string",
+                        "enum": [
+                          "raw_computed",
+                          "aggregate_reconciled",
+                          "source_quoted",
+                          "system_verified",
+                          "scenario"
+                        ]
+                      },
+                      "evidence_ids": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$"
+                        },
+                        "uniqueItems": true,
+                        "maxItems": 100
+                      }
+                    },
+                    "required": [
+                      "value",
+                      "unit",
+                      "status",
+                      "verification",
+                      "evidence_ids"
+                    ],
+                    "additionalProperties": false,
+                    "allOf": [
+                      {
+                        "if": {
+                          "properties": {
+                            "status": {
+                              "const": "available"
+                            }
+                          }
+                        },
+                        "then": {
+                          "properties": {
+                            "value": {
+                              "type": "string",
+                              "maxLength": 20000
+                            },
+                            "evidence_ids": {
+                              "minItems": 1
+                            }
+                          }
+                        },
+                        "else": {
+                          "properties": {
+                            "value": {
+                              "type": "null"
+                            }
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  "judgment": {
+                    "type": "object",
+                    "properties": {
+                      "value": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "maxLength": 20000
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "unit": {
+                        "const": "none"
+                      },
+                      "status": {
+                        "type": "string",
+                        "enum": [
+                          "available",
+                          "not_observed",
+                          "missing",
+                          "not_applicable",
+                          "conflict",
+                          "insufficient_sample",
+                          "rule_unconfirmed",
+                          "unsupported"
+                        ]
+                      },
+                      "verification": {
+                        "type": "string",
+                        "enum": [
+                          "raw_computed",
+                          "aggregate_reconciled",
+                          "source_quoted",
+                          "system_verified",
+                          "scenario"
+                        ]
+                      },
+                      "evidence_ids": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$"
+                        },
+                        "uniqueItems": true,
+                        "maxItems": 100
+                      }
+                    },
+                    "required": [
+                      "value",
+                      "unit",
+                      "status",
+                      "verification",
+                      "evidence_ids"
+                    ],
+                    "additionalProperties": false,
+                    "allOf": [
+                      {
+                        "if": {
+                          "properties": {
+                            "status": {
+                              "const": "available"
+                            }
+                          }
+                        },
+                        "then": {
+                          "properties": {
+                            "value": {
+                              "type": "string",
+                              "maxLength": 20000
+                            },
+                            "evidence_ids": {
+                              "minItems": 1
+                            }
+                          }
+                        },
+                        "else": {
+                          "properties": {
+                            "value": {
+                              "type": "null"
+                            }
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  "summary": {
+                    "type": "object",
+                    "properties": {
+                      "value": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "maxLength": 20000
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "unit": {
+                        "const": "none"
+                      },
+                      "status": {
+                        "type": "string",
+                        "enum": [
+                          "available",
+                          "not_observed",
+                          "missing",
+                          "not_applicable",
+                          "conflict",
+                          "insufficient_sample",
+                          "rule_unconfirmed",
+                          "unsupported"
+                        ]
+                      },
+                      "verification": {
+                        "type": "string",
+                        "enum": [
+                          "raw_computed",
+                          "aggregate_reconciled",
+                          "source_quoted",
+                          "system_verified",
+                          "scenario"
+                        ]
+                      },
+                      "evidence_ids": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$"
+                        },
+                        "uniqueItems": true,
+                        "maxItems": 100
+                      }
+                    },
+                    "required": [
+                      "value",
+                      "unit",
+                      "status",
+                      "verification",
+                      "evidence_ids"
+                    ],
+                    "additionalProperties": false,
+                    "allOf": [
+                      {
+                        "if": {
+                          "properties": {
+                            "status": {
+                              "const": "available"
+                            }
+                          }
+                        },
+                        "then": {
+                          "properties": {
+                            "value": {
+                              "type": "string",
+                              "maxLength": 20000
+                            },
+                            "evidence_ids": {
+                              "minItems": 1
+                            }
+                          }
+                        },
+                        "else": {
+                          "properties": {
+                            "value": {
+                              "type": "null"
+                            }
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  "company_theme": {
+                    "type": "object",
+                    "properties": {
+                      "value": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "maxLength": 20000
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "unit": {
+                        "const": "none"
+                      },
+                      "status": {
+                        "type": "string",
+                        "enum": [
+                          "available",
+                          "not_observed",
+                          "missing",
+                          "not_applicable",
+                          "conflict",
+                          "insufficient_sample",
+                          "rule_unconfirmed",
+                          "unsupported"
+                        ]
+                      },
+                      "verification": {
+                        "type": "string",
+                        "enum": [
+                          "raw_computed",
+                          "aggregate_reconciled",
+                          "source_quoted",
+                          "system_verified",
+                          "scenario"
+                        ]
+                      },
+                      "evidence_ids": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$"
+                        },
+                        "uniqueItems": true,
+                        "maxItems": 100
+                      }
+                    },
+                    "required": [
+                      "value",
+                      "unit",
+                      "status",
+                      "verification",
+                      "evidence_ids"
+                    ],
+                    "additionalProperties": false,
+                    "allOf": [
+                      {
+                        "if": {
+                          "properties": {
+                            "status": {
+                              "const": "available"
+                            }
+                          }
+                        },
+                        "then": {
+                          "properties": {
+                            "value": {
+                              "type": "string",
+                              "maxLength": 20000
+                            },
+                            "evidence_ids": {
+                              "minItems": 1
+                            }
+                          }
+                        },
+                        "else": {
+                          "properties": {
+                            "value": {
+                              "type": "null"
+                            }
+                          }
+                        }
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "source_id",
+                  "published",
+                  "company",
+                  "theme",
+                  "judgment",
+                  "summary",
+                  "company_theme"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "additionalProperties": false,
+            "maxProperties": 500
+          }
+        },
+        "required": [
+          "order",
+          "rows"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "required": [
+      "industry_context",
+      "analysis_span",
+      "selected_docs",
+      "company_evidence",
+      "qualitative_axes",
+      "judgment_counts",
+      "source_documents",
+      "source_reference_cards"
+    ],
+    "additionalProperties": false
+  },
+  "authored_schema": {
+    "type": "object",
+    "properties": {
+      "comparison_selection": {
+        "type": "string",
+        "maxLength": 20000
+      },
+      "industry_interpretation": {
+        "type": "string",
+        "maxLength": 20000
+      },
+      "limits_and_timing": {
+        "type": "string",
+        "maxLength": 20000
+      },
+      "comparison_strategy": {
+        "type": "string",
+        "maxLength": 20000
+      }
+    },
+    "required": [],
+    "additionalProperties": false
+  },
+  "fields": [
+    {
+      "field_id": "industry_context",
+      "origin": "facts",
+      "meaning": "선택 산업·테마",
+      "value_type": "text",
+      "unit": "none",
+      "required_for_completion": false
+    },
+    {
+      "field_id": "analysis_span",
+      "origin": "facts",
+      "meaning": "실제 보고일 및 집계 기간",
+      "value_type": "text",
+      "unit": "none",
+      "required_for_completion": false
+    },
+    {
+      "field_id": "selected_docs",
+      "origin": "facts",
+      "meaning": "선택한 수록 문서 수",
+      "value_type": "integer",
+      "unit": "count",
+      "required_for_completion": false
+    },
+    {
+      "field_id": "comparison_selection",
+      "origin": "authored",
+      "meaning": "비교 대상과 주요 변수",
+      "value_type": "text",
+      "unit": "none",
+      "required_for_completion": false
+    },
+    {
+      "field_id": "industry_interpretation",
+      "origin": "authored",
+      "meaning": "산업 문서의 정성적 관점",
+      "value_type": "text",
+      "unit": "none",
+      "required_for_completion": false
+    },
+    {
+      "field_id": "limits_and_timing",
+      "origin": "authored",
+      "meaning": "비교의 시점 차이 및 제한 해석",
+      "value_type": "text",
+      "unit": "none",
+      "required_for_completion": false
+    },
+    {
+      "field_id": "comparison_strategy",
+      "origin": "authored",
+      "meaning": "비교 분석 및 리서치 방향",
+      "value_type": "text",
+      "unit": "none",
+      "required_for_completion": false
+    },
+    {
+      "field_id": "company_evidence",
+      "origin": "facts",
+      "meaning": "기업별 잠금 원문 근거",
+      "value_type": "rows",
+      "unit": "none",
+      "required_for_completion": false
+    },
+    {
+      "field_id": "qualitative_axes",
+      "origin": "facts",
+      "meaning": "정성 비교 항목",
+      "value_type": "rows",
+      "unit": "none",
+      "required_for_completion": false
+    },
+    {
+      "field_id": "judgment_counts",
+      "origin": "facts",
+      "meaning": "원문 판단 분포",
+      "value_type": "rows",
+      "unit": "none",
+      "required_for_completion": false
+    },
+    {
+      "field_id": "source_documents",
+      "origin": "facts",
+      "meaning": "선택 원문 증거",
+      "value_type": "rows",
+      "unit": "none",
+      "required_for_completion": false
+    },
+    {
+      "field_id": "source_reference_cards",
+      "origin": "facts",
+      "value_type": "rows",
+      "unit": "none",
+      "meaning": "원본 카드의 회사·테마 및 수록 자료",
+      "required_for_completion": false
+    }
+  ],
+  "writing_guide": "비교 대상, 회사 표시 제목, 정성적인 비교 내용, 판단 흐름·비교 한계와 리서치 제안을 편집하세요. 원래 기업명, 원문 시각과 실제 비교 입력은 정성 판단과 별도로 유지됩니다.",
+  "calculation_plan": {
+    "mode": "domain",
+    "module_key": "d04-04",
+    "rule_version": 1,
+    "input_roles": [
+      {
+        "id": "investment_documents_dataset",
+        "formats": [
+          "json",
+          "jsonl",
+          "csv"
+        ],
+        "columns": [
+          {
+            "name": "doc_id",
+            "type": "string",
+            "nullable": false,
+            "unit": "none"
+          },
+          {
+            "name": "publish_time",
+            "type": "datetime",
+            "nullable": false,
+            "unit": "none"
+          },
+          {
+            "name": "title",
+            "type": "string",
+            "nullable": false,
+            "unit": "none"
+          },
+          {
+            "name": "raw_text",
+            "type": "string",
+            "nullable": false,
+            "unit": "none"
+          },
+          {
+            "name": "summary_text",
+            "type": "string",
+            "nullable": false,
+            "unit": "none"
+          },
+          {
+            "name": "pdf_filename",
+            "type": "string",
+            "nullable": false,
+            "unit": "none"
+          }
+        ],
+        "key_columns": [
+          "doc_id"
+        ],
+        "time_column": "publish_time",
+        "timezone": "Asia/Seoul",
+        "duplicate_policy": "reject",
+        "required": true
+      }
+    ],
+    "outputs": [
+      "industry_context",
+      "analysis_span",
+      "selected_docs",
+      "company_evidence",
+      "qualitative_axes",
+      "judgment_counts",
+      "source_documents"
+    ],
+    "parameters": {
+      "scope": "year_to_reporting_cutoff",
+      "publish_cutoff_local": "08:00",
+      "company_count_policy": "selected_with_evidence"
+    },
+    "tests": [
+      {
+        "case_id": "three_companies",
+        "inputs": {
+          "selected_companies": 3
+        },
+        "expected": {
+          "company_columns": 3
+        }
+      }
+    ]
+  },
+  "document_spec": {
+    "page": {
+      "size": "A4",
+      "orientation": "portrait",
+      "margin_pt": 42,
+      "header": "INVESTLENS RESEARCH / INDUSTRY · PEER ANALYSIS",
+      "footer": "내부 검토용 · 원문 인용과 가설 분리",
+      "page_numbers": true
+    },
+    "groups": [
+      {
+        "id": "company_comparison",
+        "title": "산업·기업 비교"
+      }
+    ],
+    "blocks": [
+      {
+        "id": "industry_context",
+        "visibility_group": "company_comparison",
+        "required_display": true,
+        "style": {},
+        "source_anchor": {
+          "page": 1,
+          "element_ids": [
+            "p01_line003"
+          ]
+        },
+        "kind": "field",
+        "binding": {
+          "origin": "facts",
+          "field_id": "industry_context"
+        },
+        "label": "",
+        "level": "paragraph"
+      },
+      {
+        "id": "analysis_span",
+        "visibility_group": "company_comparison",
+        "required_display": true,
+        "style": {},
+        "source_anchor": {
+          "page": 1,
+          "element_ids": [
+            "p01_line005"
+          ]
+        },
+        "kind": "field",
+        "binding": {
+          "origin": "facts",
+          "field_id": "analysis_span"
+        },
+        "label": "",
+        "level": "metric"
+      },
+      {
+        "id": "selected_docs",
+        "visibility_group": "company_comparison",
+        "required_display": true,
+        "style": {},
+        "source_anchor": {
+          "page": 1,
+          "element_ids": [
+            "p01_line007"
+          ]
+        },
+        "kind": "field",
+        "binding": {
+          "origin": "facts",
+          "field_id": "selected_docs"
+        },
+        "label": "",
+        "level": "metric"
+      },
+      {
+        "id": "comparison_selection",
+        "visibility_group": "company_comparison",
+        "required_display": true,
+        "style": {},
+        "source_anchor": {
+          "page": 1,
+          "element_ids": [
+            "p01_line004"
+          ]
+        },
+        "kind": "field",
+        "binding": {
+          "origin": "authored",
+          "field_id": "comparison_selection"
+        },
+        "label": "",
+        "level": "paragraph"
+      },
+      {
+        "id": "industry_interpretation",
+        "visibility_group": "company_comparison",
+        "required_display": true,
+        "style": {},
+        "source_anchor": {
+          "page": 1,
+          "element_ids": [
+            "p01_t0012",
+            "p01_line031"
+          ]
+        },
+        "kind": "field",
+        "binding": {
+          "origin": "authored",
+          "field_id": "industry_interpretation"
+        },
+        "label": "",
+        "level": "paragraph"
+      },
+      {
+        "id": "limits_and_timing",
+        "visibility_group": "company_comparison",
+        "required_display": true,
+        "style": {},
+        "source_anchor": {
+          "page": 1,
+          "element_ids": [
+            "p01_t0009",
+            "p01_line020",
+            "p01_line061"
+          ]
+        },
+        "kind": "field",
+        "binding": {
+          "origin": "authored",
+          "field_id": "limits_and_timing"
+        },
+        "label": "",
+        "level": "paragraph"
+      },
+      {
+        "id": "comparison_strategy",
+        "visibility_group": "company_comparison",
+        "required_display": true,
+        "style": {},
+        "source_anchor": {
+          "page": 1,
+          "element_ids": [
+            "p01_t0021",
+            "p01_line058"
+          ]
+        },
+        "kind": "field",
+        "binding": {
+          "origin": "authored",
+          "field_id": "comparison_strategy"
+        },
+        "label": "",
+        "level": "paragraph"
+      },
+      {
+        "id": "company_evidence",
+        "visibility_group": "company_comparison",
+        "required_display": true,
+        "style": {},
+        "source_anchor": {
+          "page": 1,
+          "element_ids": [
+            "p01-table0",
+            "p01_t0014",
+            "p01_line036",
+            "p01_line037",
+            "p01_t0015",
+            "p01_line039",
+            "p01_line040",
+            "p01_t0016",
+            "p01_line042",
+            "p01_line043",
+            "p01_t0017",
+            "p01_line045",
+            "p01_line046",
+            "p01_t0018",
+            "p01_line048",
+            "p01_line049",
+            "p01_t0019",
+            "p01_line051",
+            "p01_line053",
+            "p01_t0020",
+            "p01_line055",
+            "p01_line056"
+          ]
+        },
+        "kind": "table",
+        "title": "기업별 원문 비교 근거",
+        "row_source": {
+          "origin": "facts",
+          "field_id": "company_evidence"
+        },
+        "columns": [
+          {
+            "id": "company",
+            "title": "실제 기업명",
+            "binding": {
+              "kind": "row",
+              "field_id": "company"
+            },
+            "role": "fact",
+            "style": {
+              "text_align": "left"
+            }
+          },
+          {
+            "id": "count",
+            "title": "문서 수",
+            "binding": {
+              "kind": "row",
+              "field_id": "count"
+            },
+            "role": "fact",
+            "style": {
+              "text_align": "right"
+            }
+          },
+          {
+            "id": "latest",
+            "title": "최종 발행일",
+            "binding": {
+              "kind": "row",
+              "field_id": "latest"
+            },
+            "role": "fact",
+            "style": {
+              "text_align": "left"
+            }
+          },
+          {
+            "id": "judgment",
+            "title": "최종 원문 판단",
+            "binding": {
+              "kind": "row",
+              "field_id": "judgment"
+            },
+            "role": "fact",
+            "style": {
+              "text_align": "left"
+            }
+          },
+          {
+            "id": "themes",
+            "title": "수록 테마",
+            "binding": {
+              "kind": "row",
+              "field_id": "themes"
+            },
+            "role": "fact",
+            "style": {
+              "text_align": "left"
+            }
+          },
+          {
+            "id": "source_id",
+            "title": "최종 근거 ID",
+            "binding": {
+              "kind": "row",
+              "field_id": "source_id"
+            },
+            "role": "fact",
+            "style": {
+              "text_align": "left"
+            }
+          }
+        ],
+        "repeat_header": true,
+        "empty_policy": "empty_message"
+      },
+      {
+        "id": "company_qualitative",
+        "visibility_group": "company_comparison",
+        "required_display": true,
+        "style": {},
+        "source_anchor": {
+          "page": 1,
+          "element_ids": [
+            "p01-table0",
+            "p01_t0014",
+            "p01_line036",
+            "p01_line037",
+            "p01_t0015",
+            "p01_line039",
+            "p01_line040",
+            "p01_t0016",
+            "p01_line042",
+            "p01_line043",
+            "p01_t0017",
+            "p01_line045",
+            "p01_line046",
+            "p01_t0018",
+            "p01_line048",
+            "p01_line049",
+            "p01_t0019",
+            "p01_line051",
+            "p01_line053",
+            "p01_t0020",
+            "p01_line055",
+            "p01_line056"
+          ]
+        },
+        "kind": "table",
+        "title": "기업별 작성 비교",
+        "row_source": {
+          "origin": "facts",
+          "field_id": "qualitative_axes"
+        },
+        "columns": [
+          {
+            "id": "attribute",
+            "title": "비교 항목",
+            "binding": {
+              "kind": "row",
+              "field_id": "attribute"
+            },
+            "role": "fact",
+            "style": {
+              "text_align": "left"
+            }
+          }
+        ],
+        "repeat_header": true,
+        "empty_policy": "empty_message"
+      },
+      {
+        "id": "judgment_counts",
+        "visibility_group": "company_comparison",
+        "required_display": true,
+        "style": {},
+        "source_anchor": {
+          "page": 1,
+          "element_ids": [
+            "p01_t0008",
+            "p01_line014",
+            "p01_line015",
+            "p01_line016",
+            "p01_line017",
+            "p01_line018"
+          ]
+        },
+        "kind": "table",
+        "title": "문서상 판단 분포",
+        "row_source": {
+          "origin": "facts",
+          "field_id": "judgment_counts"
+        },
+        "columns": [
+          {
+            "id": "label",
+            "title": "원문 판단",
+            "binding": {
+              "kind": "row",
+              "field_id": "label"
+            },
+            "role": "fact",
+            "style": {
+              "text_align": "left"
+            }
+          },
+          {
+            "id": "count",
+            "title": "실제 문서 수",
+            "binding": {
+              "kind": "row",
+              "field_id": "count"
+            },
+            "role": "fact",
+            "style": {
+              "text_align": "right"
+            }
+          }
+        ],
+        "repeat_header": true,
+        "empty_policy": "empty_message"
+      },
+      {
+        "id": "source_documents",
+        "visibility_group": "company_comparison",
+        "required_display": true,
+        "style": {},
+        "source_anchor": {
+          "page": 1,
+          "element_ids": [
+            "p01_line023",
+            "p01_line024",
+            "p01_line025",
+            "p01_line026",
+            "p01_line027",
+            "p01_line028"
+          ]
+        },
+        "kind": "repeat",
+        "title": "수록 문서",
+        "row_source": {
+          "origin": "facts",
+          "field_id": "source_reference_cards"
+        },
+        "item_blocks": [
+          {
+            "kind": "field",
+            "id": "company_theme",
+            "binding": {
+              "kind": "row",
+              "field_id": "company_theme"
+            },
+            "role": "fact",
+            "label": "",
+            "level": "heading",
+            "style": {
+              "font_size_pt": 8.5,
+              "bold": true,
+              "foreground": "#007E78",
+              "space_after_pt": 4
+            }
+          },
+          {
+            "kind": "field",
+            "id": "published",
+            "binding": {
+              "kind": "row",
+              "field_id": "published"
+            },
+            "role": "fact",
+            "label": "",
+            "level": "paragraph",
+            "style": {
+              "font_size_pt": 8,
+              "bold": false,
+              "foreground": "#647675",
+              "space_after_pt": 4
+            }
+          },
+          {
+            "kind": "field",
+            "id": "judgment",
+            "binding": {
+              "kind": "row",
+              "field_id": "judgment"
+            },
+            "role": "fact",
+            "label": "",
+            "level": "paragraph",
+            "style": {
+              "font_size_pt": 8,
+              "bold": false,
+              "foreground": "#202C2E",
+              "space_after_pt": 4
+            }
+          }
+        ]
+      },
+      {
+        "id": "citation_convention",
+        "visibility_group": "company_comparison",
+        "required_display": true,
+        "style": {},
+        "source_anchor": {
+          "page": 1,
+          "element_ids": [
+            "p01_t0011"
+          ]
+        },
+        "kind": "fixed",
+        "text": "근거 표기는 JSON 본문의 0부터 시작하는 문장 번호를 따릅니다.",
+        "level": "caption"
+      },
+      {
+        "id": "source_p01_t0012",
+        "kind": "fixed",
+        "visibility_group": "company_comparison",
+        "required_display": true,
+        "text": "산업 문서의 정성적 관점",
+        "level": "caption",
+        "style": {},
+        "source_anchor": {
+          "page": 1,
+          "element_ids": [
+            "p01_t0012"
+          ]
+        }
+      },
+      {
+        "id": "source_p01_t0009",
+        "kind": "fixed",
+        "visibility_group": "company_comparison",
+        "required_display": true,
+        "text": "비교 한계",
+        "level": "caption",
+        "style": {},
+        "source_anchor": {
+          "page": 1,
+          "element_ids": [
+            "p01_t0009"
+          ]
+        }
+      },
+      {
+        "id": "source_p01_t0021",
+        "kind": "fixed",
+        "visibility_group": "company_comparison",
+        "required_display": true,
+        "text": "비교 분석 및 리서치 방향",
+        "level": "caption",
+        "style": {},
+        "source_anchor": {
+          "page": 1,
+          "element_ids": [
+            "p01_t0021"
+          ]
+        }
+      },
+      {
+        "id": "source_p01_t0004",
+        "kind": "fixed",
+        "visibility_group": "company_comparison",
+        "required_display": true,
+        "text": "R-03   /   INDUSTRY / PEER ANALYSIS",
+        "level": "caption",
+        "style": {},
+        "source_anchor": {
+          "page": 1,
+          "element_ids": [
+            "p01_t0004"
+          ]
+        }
+      },
+      {
+        "id": "source_p01_t0005",
+        "kind": "fixed",
+        "visibility_group": "company_comparison",
+        "required_display": true,
+        "text": "THEME COVERAGE",
+        "level": "caption",
+        "style": {},
+        "source_anchor": {
+          "page": 1,
+          "element_ids": [
+            "p01_t0005"
+          ]
+        }
+      },
+      {
+        "id": "source_p01_t0006",
+        "kind": "fixed",
+        "visibility_group": "company_comparison",
+        "required_display": true,
+        "text": "비교 대상",
+        "level": "caption",
+        "style": {},
+        "source_anchor": {
+          "page": 1,
+          "element_ids": [
+            "p01_t0006"
+          ]
+        }
+      },
+      {
+        "id": "source_p01_t0007",
+        "kind": "fixed",
+        "visibility_group": "company_comparison",
+        "required_display": true,
+        "text": "전체 수록 기업",
+        "level": "caption",
+        "style": {},
+        "source_anchor": {
+          "page": 1,
+          "element_ids": [
+            "p01_t0007"
+          ]
+        }
+      },
+      {
+        "id": "source_p01_t0010",
+        "kind": "fixed",
+        "visibility_group": "company_comparison",
+        "required_display": true,
+        "text": "자료 및 기준",
+        "level": "caption",
+        "style": {},
+        "source_anchor": {
+          "page": 1,
+          "element_ids": [
+            "p01_t0010"
+          ]
+        }
+      },
+      {
+        "id": "source_p01_t0013",
+        "kind": "fixed",
+        "visibility_group": "company_comparison",
+        "required_display": true,
+        "text": "기업별 비교",
+        "level": "heading",
+        "style": {},
+        "source_anchor": {
+          "page": 1,
+          "element_ids": [
+            "p01_t0013"
+          ]
+        }
+      }
+    ],
+    "default_style": {
+      "font_size_pt": 9,
+      "line_height": 1.3,
+      "space_after_pt": 6,
+      "text_align": "left"
+    }
+  },
+  "sample_data": {
+    "facts": {
+      "industry_context": {
+        "value": null,
+        "unit": "none",
+        "status": "not_observed",
+        "verification": "scenario",
+        "evidence_ids": []
+      },
+      "analysis_span": {
+        "value": "2026년 선택 테마 문서",
+        "unit": "none",
+        "status": "available",
+        "verification": "scenario",
+        "evidence_ids": [
+          "sample"
+        ]
+      },
+      "selected_docs": {
+        "value": 3,
+        "unit": "count",
+        "status": "available",
+        "verification": "scenario",
+        "evidence_ids": [
+          "sample"
+        ]
+      },
+      "company_evidence": {
+        "order": [
+          "company_a",
+          "company_b",
+          "company_c"
+        ],
+        "rows": {
+          "company_a": {
+            "company": {
+              "value": "합성 기업 A",
+              "unit": "none",
+              "status": "available",
+              "verification": "scenario",
+              "evidence_ids": [
+                "sample"
+              ]
+            },
+            "count": {
+              "value": 2,
+              "unit": "count",
+              "status": "available",
+              "verification": "scenario",
+              "evidence_ids": [
+                "sample"
+              ]
+            },
+            "latest": {
+              "value": "2026-01-15",
+              "unit": "none",
+              "status": "available",
+              "verification": "scenario",
+              "evidence_ids": [
+                "sample"
+              ]
+            },
+            "judgment": {
+              "value": "중립 의견 유지",
+              "unit": "none",
+              "status": "available",
+              "verification": "scenario",
+              "evidence_ids": [
+                "sample"
+              ]
+            },
+            "themes": {
+              "value": "소재",
+              "unit": "none",
+              "status": "available",
+              "verification": "scenario",
+              "evidence_ids": [
+                "sample"
+              ]
+            },
+            "source_id": {
+              "value": "DOC_0001",
+              "unit": "none",
+              "status": "available",
+              "verification": "scenario",
+              "evidence_ids": [
+                "sample"
+              ]
+            }
+          },
+          "company_b": {
+            "company": {
+              "value": "합성 기업 B",
+              "unit": "none",
+              "status": "available",
+              "verification": "scenario",
+              "evidence_ids": [
+                "sample"
+              ]
+            },
+            "count": {
+              "value": 1,
+              "unit": "count",
+              "status": "available",
+              "verification": "scenario",
+              "evidence_ids": [
+                "sample"
+              ]
+            },
+            "latest": {
+              "value": "2026-01-10",
+              "unit": "none",
+              "status": "available",
+              "verification": "scenario",
+              "evidence_ids": [
+                "sample"
+              ]
+            },
+            "judgment": {
+              "value": "관망",
+              "unit": "none",
+              "status": "available",
+              "verification": "scenario",
+              "evidence_ids": [
+                "sample"
+              ]
+            },
+            "themes": {
+              "value": "제조",
+              "unit": "none",
+              "status": "available",
+              "verification": "scenario",
+              "evidence_ids": [
+                "sample"
+              ]
+            },
+            "source_id": {
+              "value": "DOC_0002",
+              "unit": "none",
+              "status": "available",
+              "verification": "scenario",
+              "evidence_ids": [
+                "sample"
+              ]
+            }
+          },
+          "company_c": {
+            "company": {
+              "value": "합성 기업 C",
+              "unit": "none",
+              "status": "available",
+              "verification": "scenario",
+              "evidence_ids": [
+                "sample"
+              ]
+            },
+            "count": {
+              "value": 1,
+              "unit": "count",
+              "status": "available",
+              "verification": "scenario",
+              "evidence_ids": [
+                "sample"
+              ]
+            },
+            "latest": {
+              "value": "2026-01-12",
+              "unit": "none",
+              "status": "available",
+              "verification": "scenario",
+              "evidence_ids": [
+                "sample"
+              ]
+            },
+            "judgment": {
+              "value": "중립",
+              "unit": "none",
+              "status": "available",
+              "verification": "scenario",
+              "evidence_ids": [
+                "sample"
+              ]
+            },
+            "themes": {
+              "value": "소재",
+              "unit": "none",
+              "status": "available",
+              "verification": "scenario",
+              "evidence_ids": [
+                "sample"
+              ]
+            },
+            "source_id": {
+              "value": "DOC_0003",
+              "unit": "none",
+              "status": "available",
+              "verification": "scenario",
+              "evidence_ids": [
+                "sample"
+              ]
+            }
+          }
+        }
+      },
+      "qualitative_axes": {
+        "order": [
+          "conclusion",
+          "variables",
+          "judgment_flow"
+        ],
+        "rows": {
+          "conclusion": {
+            "attribute": {
+              "value": "종합 의견",
+              "unit": "none",
+              "status": "available",
+              "verification": "scenario",
+              "evidence_ids": [
+                "sample"
+              ]
+            }
+          },
+          "variables": {
+            "attribute": {
+              "value": "핵심 변수",
+              "unit": "none",
+              "status": "available",
+              "verification": "scenario",
+              "evidence_ids": [
+                "sample"
+              ]
+            }
+          },
+          "judgment_flow": {
+            "attribute": {
+              "value": "판단 문구 흐름",
+              "unit": "none",
+              "status": "available",
+              "verification": "scenario",
+              "evidence_ids": [
+                "sample"
+              ]
+            }
+          }
+        }
+      },
+      "judgment_counts": {
+        "order": [
+          "neutral"
+        ],
+        "rows": {
+          "neutral": {
+            "label": {
+              "value": "중립 의견 유지",
+              "unit": "none",
+              "status": "available",
+              "verification": "scenario",
+              "evidence_ids": [
+                "sample"
+              ]
+            },
+            "count": {
+              "value": 2,
+              "unit": "count",
+              "status": "available",
+              "verification": "scenario",
+              "evidence_ids": [
+                "sample"
+              ]
+            }
+          }
+        }
+      },
+      "source_documents": {
+        "order": [
+          "DOC_0001"
+        ],
+        "rows": {
+          "DOC_0001": {
+            "source_id": {
+              "value": "DOC_0001",
+              "unit": "none",
+              "status": "available",
+              "verification": "scenario",
+              "evidence_ids": [
+                "sample"
+              ]
+            },
+            "published": {
+              "value": "2026-01-01 08:10",
+              "unit": "none",
+              "status": "available",
+              "verification": "scenario",
+              "evidence_ids": [
+                "sample"
+              ]
+            },
+            "company": {
+              "value": "합성 기업",
+              "unit": "none",
+              "status": "available",
+              "verification": "scenario",
+              "evidence_ids": [
+                "sample"
+              ]
+            },
+            "theme": {
+              "value": "소재",
+              "unit": "none",
+              "status": "available",
+              "verification": "scenario",
+              "evidence_ids": [
+                "sample"
+              ]
+            },
+            "judgment": {
+              "value": "중립 의견 유지",
+              "unit": "none",
+              "status": "available",
+              "verification": "scenario",
+              "evidence_ids": [
+                "sample"
+              ]
+            },
+            "summary": {
+              "value": "합성 원문 요약 예시",
+              "unit": "none",
+              "status": "available",
+              "verification": "scenario",
+              "evidence_ids": [
+                "sample"
+              ]
+            }
+          }
+        }
+      }
+    },
+    "authored": {
+      "comparison_selection": "",
+      "industry_interpretation": "",
+      "limits_and_timing": "",
+      "comparison_strategy": ""
+    },
+    "label": "합성 표시 예시. 실행 값은 선택한 원자료에서 계산합니다."
+  },
+  "asset_keys": [],
+  "render_spec": {
+    "renderer_key": "flow_html_print_v1",
+    "font_manifest_sha256": null,
+    "layout_version": 1
+  },
+  "source_definition_digest": "312dc6c0333d99857d20f6b29c66cac0008dc7e665ed8b1e979cdc91479e81e5",
+  "scope_schema": {
+    "type": "object",
+    "properties": {
+      "report_date": {
+        "type": "string",
+        "format": "date"
+      },
+      "theme": {
+        "type": "string",
+        "maxLength": 120
+      },
+      "peer_companies": {
+        "type": "string",
+        "maxLength": 1000
+      }
+    },
+    "required": [
+      "report_date"
+    ],
+    "additionalProperties": false
+  }
+}

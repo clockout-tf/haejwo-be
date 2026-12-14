@@ -82,60 +82,56 @@ def test_기존_알림_설정은_외래키_인덱스_이관_후에도_유지된�
                 AlembicConfig("alembic.ini"), "0012_document_tracking_success"
             )
         command.upgrade(AlembicConfig("alembic.ini"), "0018_pending_template_choice")
-        ids = seed(engine)
-        with engine.begin() as connection:
-            unit = UnitOfWork(connection)
-            workflow = unit.add(
-                "workflows", owner_id=ids["author"], start_key=str(uuid4())
-            )
-            preference = unit.add(
-                "workflow_notification_preferences",
-                user_id=ids["author"],
-                workflow_id=workflow["id"],
-                interval_min=15,
+
+        def has_workflow_index() -> bool:
+            return any(
+                index["column_names"][:1] == ["workflow_id"]
+                and not index.get("dialect_options", {}).get("postgresql_where")
+                for index in sa.inspect(engine).get_indexes(
+                    "workflow_notification_preferences"
+                )
             )
 
-        assert not any(
-            index["column_names"][:1] == ["workflow_id"]
-            for index in sa.inspect(engine).get_indexes(
-                "workflow_notification_preferences"
+        def read_preference():
+            with engine.begin() as connection:
+                return UnitOfWork(connection).one(
+                    "workflow_notification_preferences", **identity
+                )
+
+        # Test the reversible index migration at 0019 using the actual 0018 tables.
+        # The v3 migrations require a database snapshot for rollback.
+        historical_tables = sa.MetaData()
+        historical_tables.reflect(bind=engine)
+        with monkeypatch.context() as historical:
+            historical.setattr(store, "metadata", historical_tables)
+            ids = seed(engine)
+            with engine.begin() as connection:
+                unit = UnitOfWork(connection)
+                workflow = unit.add(
+                    "workflows", owner_id=ids["author"], start_key=str(uuid4())
+                )
+                identity = {"user_id": ids["author"], "workflow_id": workflow["id"]}
+                preference = unit.add(
+                    "workflow_notification_preferences", **identity, interval_min=15
+                )
+            assert not has_workflow_index()
+            command.upgrade(
+                AlembicConfig("alembic.ini"), "0019_workflow_preference_index"
             )
-        )
+            assert has_workflow_index()
+            assert read_preference() == preference
+            command.downgrade(
+                AlembicConfig("alembic.ini"), "0018_pending_template_choice"
+            )
+            assert not has_workflow_index()
+            assert read_preference() == preference
+
         command.upgrade(AlembicConfig("alembic.ini"), "head")
-        assert any(
-            index["column_names"][:1] == ["workflow_id"]
-            and not index.get("dialect_options", {}).get("postgresql_where")
-            for index in sa.inspect(engine).get_indexes(
-                "workflow_notification_preferences"
-            )
-        )
-        with engine.begin() as connection:
-            saved = UnitOfWork(connection).one(
-                "workflow_notification_preferences",
-                user_id=ids["author"],
-                workflow_id=workflow["id"],
-            )
-            assert saved == preference
-        command.downgrade(AlembicConfig("alembic.ini"), "0018_pending_template_choice")
-        assert not any(
-            index["column_names"][:1] == ["workflow_id"]
-            for index in sa.inspect(engine).get_indexes(
-                "workflow_notification_preferences"
-            )
-        )
-        with engine.begin() as connection:
-            saved = UnitOfWork(connection).one(
-                "workflow_notification_preferences",
-                user_id=ids["author"],
-                workflow_id=workflow["id"],
-            )
-            assert saved == preference
-        command.upgrade(AlembicConfig("alembic.ini"), "head")
-        assert any(
-            index["column_names"][:1] == ["workflow_id"]
-            for index in sa.inspect(engine).get_indexes(
-                "workflow_notification_preferences"
-            )
-        )
+        assert has_workflow_index()
+        assert read_preference() == {
+            **preference,
+            "user_id": str(preference["user_id"]),
+            "workflow_id": str(preference["workflow_id"]),
+        }
     finally:
         engine.dispose()

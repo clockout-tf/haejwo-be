@@ -39,7 +39,7 @@ from app.workers.engine import (
     reserve_dispatch,
 )
 from scripts.seed import seed
-from tests.fixtures.pdf_fonts import nanum_font_paths
+from tests.fixtures.pdf_fonts import pdf_font_paths
 
 
 def _wait_for(path: Path, worker: subprocess.Popen, timeout: float = 15) -> None:
@@ -561,7 +561,7 @@ def celery_runtime(
     control = tmp_path / "celery-control"
     storage_root = tmp_path / "storage"
     control.mkdir()
-    regular, bold = nanum_font_paths()
+    regular, bold = pdf_font_paths()
     runtime_config = Config(
         app_env="test",
         database_url=str(postgres_database_url),

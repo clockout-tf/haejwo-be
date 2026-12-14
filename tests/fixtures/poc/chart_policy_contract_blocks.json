@@ -1,0 +1,111 @@
+{
+  "source_definitions": {
+    "D09-02": {
+      "path": "workspace/haejwo-docs/poc/v3/templates/definitions/D09-02.json",
+      "sha256": "e37760d296ce6270ad53a4a50f9a056d8835167d66a205ab2cea8505211f1ca9"
+    },
+    "D07-02": {
+      "path": "workspace/haejwo-docs/poc/v3/templates/definitions/D07-02.json",
+      "sha256": "c59cdfc2568b39624fa7b5689386f77e592a1dca5bfae43c913b3d37f78c5970"
+    }
+  },
+  "chart_blocks": {
+    "D09-02": {
+      "id": "retention_stack",
+      "visibility_group": "learner_retention",
+      "required_display": true,
+      "style": {},
+      "source_anchor": {
+        "page": 1,
+        "element_ids": [
+          "p01_t0008",
+          "p01_t0009",
+          "retention_stack"
+        ]
+      },
+      "kind": "chart",
+      "title": "1. 학습자 유지 현황",
+      "chart_kind": "composition",
+      "row_source": {
+        "origin": "facts",
+        "field_id": "retention_segments"
+      },
+      "x_field": "display_label",
+      "y_fields": [
+        "count"
+      ],
+      "size_field": null,
+      "series_field": null,
+      "x_label": "인접 달 코호트",
+      "y_label": "기준월 고유 학습자",
+      "empty_policy": "empty_message",
+      "series_labels": [
+        "학습자 수"
+      ]
+    },
+    "D07-02": {
+      "id": "pearson_all",
+      "visibility_group": "bottleneck_evidence",
+      "required_display": true,
+      "style": {},
+      "source_anchor": {
+        "page": 2,
+        "element_ids": [
+          "p02_line015",
+          "p02_line016",
+          "p02_line017",
+          "p02_line018",
+          "p02_line019",
+          "p02_line020",
+          "p02_line022",
+          "p02_line023",
+          "p02_line024",
+          "p02_line025",
+          "p02_line026",
+          "p02_line027",
+          "p02_line029",
+          "p02_line030",
+          "p02_line031",
+          "p02_line032",
+          "p02_line033",
+          "p02_line034",
+          "p02_line036",
+          "p02_line037",
+          "p02_line038",
+          "p02_line039",
+          "p02_line040",
+          "p02_line041",
+          "p02_line043",
+          "p02_line044",
+          "p02_line045",
+          "p02_line046",
+          "p02_line047",
+          "p02_line048",
+          "p02_line050",
+          "p02_line051",
+          "p02_line052",
+          "p02_line053",
+          "p02_line054",
+          "p02_line055",
+          "p02_t0007"
+        ]
+      },
+      "kind": "chart",
+      "title": "전체 요청",
+      "chart_kind": "heatmap",
+      "row_source": {
+        "origin": "facts",
+        "field_id": "pearson_all"
+      },
+      "x_field": "column",
+      "y_fields": [
+        "coefficient"
+      ],
+      "size_field": null,
+      "series_field": "row",
+      "empty_policy": "empty_message",
+      "x_label": "",
+      "y_label": ""
+    }
+  }
+}

@@ -1,0 +1,566 @@
+[
+  {
+    "id": "AX-01",
+    "description": "부스 도달률: 선 상하 1눈금",
+    "input": {
+      "kind": "line",
+      "values": [
+        37,
+        39.5,
+        40.5
+      ],
+      "bounds": [
+        0,
+        100
+      ]
+    },
+    "expected": {
+      "state": "READY",
+      "min": "36",
+      "max": "42",
+      "step": "1",
+      "ticks": [
+        "36",
+        "37",
+        "38",
+        "39",
+        "40",
+        "41",
+        "42"
+      ]
+    }
+  },
+  {
+    "id": "AX-02",
+    "description": "보조 시리즈의 극값도 포함",
+    "input": {
+      "kind": "line",
+      "values": [
+        38,
+        40,
+        35,
+        47
+      ],
+      "bounds": [
+        0,
+        100
+      ]
+    },
+    "expected": {
+      "state": "READY",
+      "min": "30",
+      "max": "55",
+      "step": "5"
+    }
+  },
+  {
+    "id": "AX-03",
+    "description": "최소/최대가 눈금에 일치",
+    "input": {
+      "kind": "line",
+      "values": [
+        10,
+        20
+      ]
+    },
+    "expected": {
+      "state": "READY",
+      "min": "7.5",
+      "max": "22.5",
+      "step": "2.5"
+    }
+  },
+  {
+    "id": "AX-04",
+    "description": "음수 시계열",
+    "input": {
+      "kind": "line",
+      "values": [
+        -8,
+        -2
+      ]
+    },
+    "expected": {
+      "state": "READY",
+      "min": "-10",
+      "max": "0",
+      "step": "2"
+    }
+  },
+  {
+    "id": "AX-05",
+    "description": "단일 조합 18%",
+    "input": {
+      "kind": "scatter",
+      "values": [
+        18
+      ],
+      "bounds": [
+        0,
+        100
+      ]
+    },
+    "expected": {
+      "state": "READY",
+      "min": "17.5",
+      "max": "18.5",
+      "step": "0.5",
+      "ticks": [
+        "17.5",
+        "18",
+        "18.5"
+      ]
+    }
+  },
+  {
+    "id": "AX-06",
+    "description": "동일값 시계열",
+    "input": {
+      "kind": "line",
+      "values": [
+        18,
+        18,
+        18
+      ],
+      "bounds": [
+        0,
+        100
+      ]
+    },
+    "expected": {
+      "state": "READY",
+      "min": "17.5",
+      "max": "18.5",
+      "step": "0.5"
+    }
+  },
+  {
+    "id": "AX-07",
+    "description": "백분율 실제 경계",
+    "input": {
+      "kind": "line",
+      "values": [
+        0,
+        100
+      ],
+      "bounds": [
+        0,
+        100
+      ]
+    },
+    "expected": {
+      "state": "READY",
+      "min": "0",
+      "max": "100",
+      "step": "25"
+    }
+  },
+  {
+    "id": "AX-08",
+    "description": "피크 699회",
+    "input": {
+      "kind": "bar",
+      "values": [
+        178,
+        414,
+        573,
+        699,
+        579,
+        467,
+        253,
+        111,
+        11
+      ],
+      "integral": true,
+      "bounds": [
+        0,
+        null
+      ]
+    },
+    "expected": {
+      "state": "READY",
+      "min": "0",
+      "max": "1000",
+      "step": "200",
+      "ticks": [
+        "0",
+        "200",
+        "400",
+        "600",
+        "800",
+        "1000"
+      ]
+    }
+  },
+  {
+    "id": "AX-09",
+    "description": "최대값 눈금과 일치",
+    "input": {
+      "kind": "bar",
+      "values": [
+        1000
+      ],
+      "integral": true
+    },
+    "expected": {
+      "state": "READY",
+      "min": "0",
+      "max": "1200",
+      "step": "200"
+    }
+  },
+  {
+    "id": "AX-10",
+    "description": "1회",
+    "input": {
+      "kind": "bar",
+      "values": [
+        1
+      ],
+      "integral": true
+    },
+    "expected": {
+      "state": "READY",
+      "min": "0",
+      "max": "2",
+      "step": "1"
+    }
+  },
+  {
+    "id": "AX-11",
+    "description": "모두 0회",
+    "input": {
+      "kind": "bar",
+      "values": [
+        0,
+        0
+      ],
+      "integral": true
+    },
+    "expected": {
+      "state": "READY",
+      "min": "0",
+      "max": "1",
+      "step": "1"
+    }
+  },
+  {
+    "id": "AX-12",
+    "description": "1,234 최대값",
+    "input": {
+      "kind": "bar",
+      "values": [
+        1234
+      ],
+      "integral": true
+    },
+    "expected": {
+      "state": "READY",
+      "min": "0",
+      "max": "1500",
+      "step": "250"
+    }
+  },
+  {
+    "id": "AX-13",
+    "description": "EDA 오류율 가로 막대",
+    "input": {
+      "kind": "bar",
+      "values": [
+        4.04,
+        2.83,
+        2.07,
+        1.92,
+        1.12
+      ],
+      "bounds": [
+        0,
+        100
+      ]
+    },
+    "expected": {
+      "state": "READY",
+      "min": "0",
+      "max": "6",
+      "step": "1"
+    }
+  },
+  {
+    "id": "AX-14",
+    "description": "EDA CPU 코어 중앙값 막대",
+    "input": {
+      "kind": "bar",
+      "values": [
+        2546,
+        3957,
+        5263,
+        7946,
+        10626
+      ],
+      "integral": true
+    },
+    "expected": {
+      "state": "READY",
+      "min": "0",
+      "max": "15000",
+      "step": "2500"
+    }
+  },
+  {
+    "id": "AX-15",
+    "description": "부호 있는 막대",
+    "input": {
+      "kind": "bar",
+      "values": [
+        -3,
+        8
+      ]
+    },
+    "expected": {
+      "state": "READY",
+      "min": "-7.5",
+      "max": "12.5",
+      "step": "2.5"
+    }
+  },
+  {
+    "id": "AX-16",
+    "description": "CI 양끝 + 0선 포함",
+    "input": {
+      "kind": "interval",
+      "values": [
+        -3.12,
+        1.03,
+        -1.72,
+        0.78
+      ],
+      "refs": [
+        0
+      ],
+      "bounds": [
+        -100,
+        100
+      ]
+    },
+    "expected": {
+      "state": "READY",
+      "min": "-6",
+      "max": "4",
+      "step": "2"
+    }
+  },
+  {
+    "id": "AX-17",
+    "description": "산점도의 전체 기준선이 점 범위 밖",
+    "input": {
+      "kind": "scatter",
+      "values": [
+        80,
+        86
+      ],
+      "refs": [
+        93
+      ],
+      "bounds": [
+        0,
+        100
+      ]
+    },
+    "expected": {
+      "state": "READY",
+      "min": "75",
+      "max": "100",
+      "step": "5"
+    }
+  },
+  {
+    "id": "AX-18",
+    "description": "아주 좁은 값 범위",
+    "input": {
+      "kind": "line",
+      "values": [
+        0.0001,
+        0.0002
+      ]
+    },
+    "expected": {
+      "state": "READY",
+      "min": "0.000075",
+      "max": "0.000225",
+      "step": "0.000025"
+    }
+  },
+  {
+    "id": "AX-19",
+    "description": "빈 배열",
+    "input": {
+      "kind": "line",
+      "values": []
+    },
+    "expected": {
+      "state": "EMPTY"
+    }
+  },
+  {
+    "id": "AX-20",
+    "description": "결측만 있고 기준선 있음",
+    "input": {
+      "kind": "scatter",
+      "values": [
+        null,
+        null
+      ],
+      "refs": [
+        90
+      ],
+      "bounds": [
+        0,
+        100
+      ]
+    },
+    "expected": {
+      "state": "EMPTY"
+    }
+  },
+  {
+    "id": "AX-21",
+    "description": "결측 제외한 실제 값",
+    "input": {
+      "kind": "bar",
+      "values": [
+        null,
+        9
+      ],
+      "integral": true
+    },
+    "expected": {
+      "state": "READY",
+      "min": "0",
+      "max": "12",
+      "step": "2"
+    }
+  },
+  {
+    "id": "AX-22",
+    "description": "물리 범위 밖 값",
+    "input": {
+      "kind": "line",
+      "values": [
+        100.01
+      ],
+      "bounds": [
+        0,
+        100
+      ]
+    },
+    "expected": {
+      "state": "INVALID"
+    }
+  },
+  {
+    "id": "AX-23",
+    "description": "위험도 배경축 고정",
+    "input": {
+      "kind": "risk",
+      "values": [
+        44.8,
+        81
+      ]
+    },
+    "expected": {
+      "state": "READY",
+      "min": "0",
+      "max": "100",
+      "step": "25",
+      "ticks": [
+        "0",
+        "25",
+        "50",
+        "75",
+        "100"
+      ]
+    }
+  },
+  {
+    "id": "AX-24",
+    "description": "100% 구성비 고정",
+    "input": {
+      "kind": "composition",
+      "values": [
+        11.4,
+        83,
+        5.6,
+        0
+      ]
+    },
+    "expected": {
+      "state": "READY",
+      "min": "0",
+      "max": "100",
+      "step": "20"
+    }
+  },
+  {
+    "id": "AX-25",
+    "description": "실제 100% 막대 상단",
+    "input": {
+      "kind": "bar",
+      "values": [
+        100
+      ],
+      "bounds": [
+        0,
+        100
+      ]
+    },
+    "expected": {
+      "state": "READY",
+      "min": "0",
+      "max": "100",
+      "step": "20"
+    }
+  },
+  {
+    "id": "AX-26",
+    "description": "비음수 측정값 하한만 적용",
+    "input": {
+      "kind": "line",
+      "values": [
+        0,
+        1
+      ],
+      "bounds": [
+        0,
+        null
+      ],
+      "integral": true
+    },
+    "expected": {
+      "state": "READY",
+      "min": "0",
+      "max": "2",
+      "step": "1"
+    }
+  },
+  {
+    "id": "AX-27",
+    "description": "큰 건수에서 상한 상수 사용 금지",
+    "input": {
+      "kind": "bar",
+      "values": [
+        1000000000000
+      ],
+      "bounds": [
+        0,
+        null
+      ],
+      "integral": true
+    },
+    "expected": {
+      "state": "READY",
+      "min": "0",
+      "max": "1200000000000",
+      "step": "200000000000"
+    }
+  }
+]

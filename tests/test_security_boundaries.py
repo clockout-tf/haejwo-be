@@ -18,12 +18,12 @@ from app.modules.auth.service import csrf, issue_session
 from app.platform.database.schema import metadata
 from app.platform.database.store import UnitOfWork
 from scripts.seed import seed
-from tests.fixtures.pdf_fonts import nanum_font_paths
+from tests.fixtures.pdf_fonts import pdf_font_paths
 
 
 @pytest.fixture
 def clients(tmp_path, postgres_database_url, isolated_redis_url):
-    regular, bold = nanum_font_paths()
+    regular, bold = pdf_font_paths()
     config = Config(
         app_env="test",
         use_test_adapters=True,

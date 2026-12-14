@@ -24,7 +24,7 @@ from app.modules.document.extraction import (
     txt_extract,
 )
 from app.platform.document_extraction import PdfPlumberAdapter
-from tests.fixtures.pdf_fonts import nanum_font_paths
+from tests.fixtures.pdf_fonts import pdf_font_paths
 
 
 def _docx_bytes() -> bytes:
@@ -42,7 +42,7 @@ def _docx_bytes() -> bytes:
 
 
 def _korean_pdf_bytes() -> bytes:
-    font_path, _ = nanum_font_paths()
+    font_path, _ = pdf_font_paths()
     if "extraction-korean" not in pdfmetrics.getRegisteredFontNames():
         pdfmetrics.registerFont(TTFont("extraction-korean", font_path))
     stream = BytesIO()

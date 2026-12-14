@@ -122,9 +122,11 @@ def test_팀_관리자는_활성_팀원과_알림_제외_상태를_조회한다(
     assert set(members_by_id) == {
         ids["admin"],
         ids["author"],
+        ids["flow"],
         ids["recipient"],
         ids["assignee"],
     }
+    assert members_by_id[ids["flow"]]["display_name"] == "Flow 실습 작성자"
     assert members_by_id[ids["recipient"]]["display_name"] == "수신자"
     assert members_by_id[ids["recipient"]]["all_alerts_excluded"] is True
     assert all(

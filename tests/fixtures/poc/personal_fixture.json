@@ -1,0 +1,626 @@
+{
+  "definition_format": "flow_v2",
+  "template_key": "personal_fixture",
+  "title": "개인 월간 업무 현황",
+  "catalog_visibility": "template_only",
+  "owner": {
+    "kind": "user",
+    "user_id": "00000000-0000-4000-8000-000000000001"
+  },
+  "facts_schema": {
+    "type": "object",
+    "properties": {
+      "planned_count": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "unit": {
+            "const": "count"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "available",
+              "not_observed",
+              "missing",
+              "not_applicable",
+              "conflict",
+              "insufficient_sample",
+              "rule_unconfirmed",
+              "unsupported"
+            ]
+          },
+          "verification": {
+            "type": "string",
+            "enum": [
+              "raw_computed",
+              "aggregate_reconciled",
+              "source_quoted",
+              "system_verified",
+              "scenario"
+            ]
+          },
+          "evidence_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$"
+            },
+            "maxItems": 100,
+            "uniqueItems": true
+          }
+        },
+        "required": [
+          "value",
+          "unit",
+          "status",
+          "verification",
+          "evidence_ids"
+        ],
+        "additionalProperties": false,
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "status": {
+                  "const": "available"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "value": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "evidence_ids": {
+                  "minItems": 1
+                }
+              }
+            },
+            "else": {
+              "properties": {
+                "value": {
+                  "type": "null"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "completed_count": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "unit": {
+            "const": "count"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "available",
+              "not_observed",
+              "missing",
+              "not_applicable",
+              "conflict",
+              "insufficient_sample",
+              "rule_unconfirmed",
+              "unsupported"
+            ]
+          },
+          "verification": {
+            "type": "string",
+            "enum": [
+              "raw_computed",
+              "aggregate_reconciled",
+              "source_quoted",
+              "system_verified",
+              "scenario"
+            ]
+          },
+          "evidence_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$"
+            },
+            "maxItems": 100,
+            "uniqueItems": true
+          }
+        },
+        "required": [
+          "value",
+          "unit",
+          "status",
+          "verification",
+          "evidence_ids"
+        ],
+        "additionalProperties": false,
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "status": {
+                  "const": "available"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "value": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "evidence_ids": {
+                  "minItems": 1
+                }
+              }
+            },
+            "else": {
+              "properties": {
+                "value": {
+                  "type": "null"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "completion_rate": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^-?(0|[1-9][0-9]{0,29})(\\.[0-9]{1,18})?$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "unit": {
+            "const": "percent"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "available",
+              "not_observed",
+              "missing",
+              "not_applicable",
+              "conflict",
+              "insufficient_sample",
+              "rule_unconfirmed",
+              "unsupported"
+            ]
+          },
+          "verification": {
+            "type": "string",
+            "enum": [
+              "raw_computed",
+              "aggregate_reconciled",
+              "source_quoted",
+              "system_verified",
+              "scenario"
+            ]
+          },
+          "evidence_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$"
+            },
+            "maxItems": 100,
+            "uniqueItems": true
+          }
+        },
+        "required": [
+          "value",
+          "unit",
+          "status",
+          "verification",
+          "evidence_ids"
+        ],
+        "additionalProperties": false,
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "status": {
+                  "const": "available"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "value": {
+                  "type": "string",
+                  "pattern": "^-?(0|[1-9][0-9]{0,29})(\\.[0-9]{1,18})?$"
+                },
+                "evidence_ids": {
+                  "minItems": 1
+                }
+              }
+            },
+            "else": {
+              "properties": {
+                "value": {
+                  "type": "null"
+                }
+              }
+            }
+          }
+        ]
+      }
+    },
+    "required": [
+      "planned_count",
+      "completed_count",
+      "completion_rate"
+    ],
+    "additionalProperties": false
+  },
+  "authored_schema": {
+    "type": "object",
+    "properties": {
+      "analysis": {
+        "type": "string",
+        "maxLength": 20000
+      },
+      "next_goal": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 9007199254740991
+      }
+    },
+    "required": [
+      "analysis",
+      "next_goal"
+    ],
+    "additionalProperties": false,
+    "patternProperties": {
+      "^custom_[a-zA-Z0-9_.:-]{1,100}$": {
+        "type": "string",
+        "maxLength": 20000
+      }
+    }
+  },
+  "fields": [
+    {
+      "field_id": "planned_count",
+      "origin": "facts",
+      "meaning": "승인 계획 업무 수",
+      "value_type": "integer",
+      "unit": "count",
+      "required_for_completion": true
+    },
+    {
+      "field_id": "completed_count",
+      "origin": "facts",
+      "meaning": "완료 업무 수",
+      "value_type": "integer",
+      "unit": "count",
+      "required_for_completion": true
+    },
+    {
+      "field_id": "completion_rate",
+      "origin": "facts",
+      "meaning": "완료/계획 비율",
+      "value_type": "decimal",
+      "unit": "percent",
+      "required_for_completion": true
+    },
+    {
+      "field_id": "analysis",
+      "origin": "authored",
+      "meaning": "작성자 분석",
+      "value_type": "text",
+      "unit": "none",
+      "required_for_completion": false
+    },
+    {
+      "field_id": "next_goal",
+      "origin": "authored",
+      "meaning": "차월 권고 목표",
+      "value_type": "integer",
+      "unit": "none",
+      "required_for_completion": false
+    }
+  ],
+  "writing_guide": "업무 상태를 자료로 검증한다. 차월 권고 목표는 작성값이다.",
+  "calculation_plan": {
+    "mode": "declarative",
+    "rule_version": 1,
+    "input_roles": [
+      {
+        "id": "tasks",
+        "formats": [
+          "csv"
+        ],
+        "columns": [
+          {
+            "name": "task_id",
+            "type": "string",
+            "nullable": false,
+            "unit": "none"
+          },
+          {
+            "name": "date",
+            "type": "datetime",
+            "nullable": false,
+            "unit": "none"
+          },
+          {
+            "name": "state",
+            "type": "string",
+            "nullable": false,
+            "unit": "none"
+          }
+        ],
+        "key_columns": [
+          "task_id"
+        ],
+        "time_column": "date",
+        "timezone": "Asia/Seoul",
+        "duplicate_policy": "reject",
+        "required": true
+      }
+    ],
+    "steps": [
+      {
+        "id": "all",
+        "op": "select",
+        "role_id": "tasks",
+        "period": "report_period",
+        "filters": [
+          {
+            "column": "state",
+            "operator": "in",
+            "value": [
+              "planned",
+              "completed"
+            ]
+          }
+        ]
+      },
+      {
+        "id": "done",
+        "op": "select",
+        "role_id": "tasks",
+        "period": "report_period",
+        "filters": [
+          {
+            "column": "state",
+            "operator": "eq",
+            "value": "completed"
+          }
+        ]
+      },
+      {
+        "id": "plan_count",
+        "op": "aggregate",
+        "input_id": "all",
+        "function": "count_distinct",
+        "column": "task_id",
+        "group_by": [],
+        "null_policy": "reject",
+        "unit": "count"
+      },
+      {
+        "id": "done_count",
+        "op": "aggregate",
+        "input_id": "done",
+        "function": "count_distinct",
+        "column": "task_id",
+        "group_by": [],
+        "null_policy": "reject",
+        "unit": "count"
+      },
+      {
+        "id": "rate",
+        "op": "ratio_percent",
+        "numerator_id": "done_count",
+        "denominator_id": "plan_count",
+        "unit": "percent"
+      }
+    ],
+    "outputs": {
+      "planned_count": "plan_count",
+      "completed_count": "done_count",
+      "completion_rate": "rate"
+    },
+    "precision": {
+      "scale": 12,
+      "rounding": "half_even"
+    },
+    "tests": [
+      {
+        "case_id": "normal",
+        "inputs": {
+          "planned": 10,
+          "completed": 8
+        },
+        "expected": {
+          "completion_rate": "80"
+        }
+      },
+      {
+        "case_id": "zero",
+        "inputs": {
+          "planned": 0,
+          "completed": 0
+        },
+        "expected": {
+          "completion_rate": null,
+          "status": "not_observed"
+        }
+      }
+    ]
+  },
+  "document_spec": {
+    "page": {
+      "size": "A4",
+      "orientation": "portrait",
+      "margin_pt": 42,
+      "header": "개인 월간 업무 현황",
+      "footer": "내부 검토용 · 원문 근거 별도 확인",
+      "page_numbers": true
+    },
+    "groups": [
+      {
+        "id": "summary",
+        "title": "월간 현황"
+      }
+    ],
+    "blocks": [
+      {
+        "id": "b_planned_count",
+        "kind": "field",
+        "visibility_group": "summary",
+        "required_display": true,
+        "style": {},
+        "binding": {
+          "origin": "facts",
+          "field_id": "planned_count"
+        },
+        "label": "승인 계획 업무 수",
+        "level": "metric"
+      },
+      {
+        "id": "b_completed_count",
+        "kind": "field",
+        "visibility_group": "summary",
+        "required_display": true,
+        "style": {},
+        "binding": {
+          "origin": "facts",
+          "field_id": "completed_count"
+        },
+        "label": "완료 업무 수",
+        "level": "metric"
+      },
+      {
+        "id": "b_completion_rate",
+        "kind": "field",
+        "visibility_group": "summary",
+        "required_display": true,
+        "style": {},
+        "binding": {
+          "origin": "facts",
+          "field_id": "completion_rate"
+        },
+        "label": "완료/계획 비율",
+        "level": "metric",
+        "display_decimals": 1
+      },
+      {
+        "id": "b_analysis",
+        "kind": "field",
+        "visibility_group": "summary",
+        "required_display": false,
+        "style": {},
+        "binding": {
+          "origin": "authored",
+          "field_id": "analysis"
+        },
+        "label": "분석",
+        "level": "paragraph"
+      },
+      {
+        "id": "b_next_goal",
+        "kind": "field",
+        "visibility_group": "summary",
+        "required_display": false,
+        "style": {},
+        "binding": {
+          "origin": "authored",
+          "field_id": "next_goal"
+        },
+        "label": "차월 권고 목표",
+        "level": "paragraph"
+      }
+    ],
+    "default_style": {
+      "font_size_pt": 10,
+      "line_height": 1.45,
+      "space_after_pt": 8,
+      "text_align": "left",
+      "vertical_align": "middle"
+    }
+  },
+  "sample_data": {
+    "facts": {
+      "planned_count": {
+        "value": 10,
+        "unit": "count",
+        "status": "available",
+        "verification": "scenario",
+        "evidence_ids": [
+          "sample"
+        ]
+      },
+      "completed_count": {
+        "value": 8,
+        "unit": "count",
+        "status": "available",
+        "verification": "scenario",
+        "evidence_ids": [
+          "sample"
+        ]
+      },
+      "completion_rate": {
+        "value": "80",
+        "unit": "percent",
+        "status": "available",
+        "verification": "scenario",
+        "evidence_ids": [
+          "sample"
+        ]
+      }
+    },
+    "authored": {
+      "analysis": "8건을 완료했다.",
+      "next_goal": 12
+    },
+    "label": "합성 표시·스키마 fixture (부분 표 포함; 실제 집계 정답이 아님)"
+  },
+  "asset_keys": [],
+  "render_spec": {
+    "renderer_key": "flow_html_print_v1",
+    "font_manifest_sha256": null,
+    "layout_version": 1
+  },
+  "source_definition_digest": null,
+  "scope_schema": {
+    "type": "object",
+    "properties": {},
+    "required": [],
+    "additionalProperties": false
+  }
+}

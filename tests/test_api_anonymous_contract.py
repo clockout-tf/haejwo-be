@@ -19,7 +19,9 @@ from scripts.seed import seed
 
 
 @pytest.fixture
-def anonymous_clients(postgres_database_url, tmp_path, validate_pdf_test_fonts):
+def anonymous_clients(
+    postgres_database_url, tmp_path, validate_pdf_test_fonts
+):
     clients = {}
     runtimes = []
     regular, bold = validate_pdf_test_fonts
@@ -152,6 +154,18 @@ def authenticated_clients(anonymous_clients):
             session,
         )
     return anonymous_clients, sessions
+
+
+def test_인증된_API는_기능게이트_대신_업무_권한을_검사한다(authenticated_clients):
+    clients, _ = authenticated_clients
+    registrations = clients[ApiSurface.MEMBER].get(
+        "/api/v1/template-registrations"
+    )
+    assert registrations.status_code == 200
+
+    companies = clients[ApiSurface.OPERATOR].get("/api/v1/ops/companies")
+    assert companies.status_code == 403
+    assert companies.json()["error"]["code"] == "ACCESS_DENIED"
 
 
 def test_인증된_API_변경은_CSRF_검증_실패시_공통_오류를_반환한다(authenticated_clients):

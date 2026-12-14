@@ -7,6 +7,7 @@ from uuid import uuid4
 
 import pytest
 
+from app.core.config import Config
 from app.core.contracts import SCHEMAS, validate
 from app.core.exceptions import AppError
 from app.modules.document import service as document
@@ -23,6 +24,19 @@ from app.use_cases.pc_flow import perform_read, read_context
 from app.use_cases.pc_flow import result as submit_pc_result
 from app.workers.engine import execute as execute_worker
 from scripts.seed import seed
+
+
+def _test_config() -> Config:
+    return Config(
+        _env_file=None,
+        _secrets_dir=None,
+        app_env="test",
+        use_test_adapters=True,
+    )
+
+
+def _test_app() -> SimpleNamespace:
+    return SimpleNamespace(config=_test_config())
 
 
 @pytest.fixture
@@ -92,10 +106,8 @@ def tracking_race_case(postgres_database_url, tmp_path):
 
 
 def _runtime(case, adapter):
-    config = SimpleNamespace(use_test_adapters=True)
-    telemetry = Telemetry(
-        SimpleNamespace(app_env="test", otel_exporter_otlp_endpoint="")
-    )
+    config = _test_config()
+    telemetry = Telemetry(config)
     return SimpleNamespace(
         engine=case["engine"],
         adapters=adapter,
@@ -110,7 +122,11 @@ def _save_version(case, doc, source, content, modified_at):
         u = UnitOfWork(connection)
         return document.persist_document(
             u,
-            SimpleNamespace(storage=case["storage"], adapters=SimpleNamespace()),
+            SimpleNamespace(
+                config=_test_config(),
+                storage=case["storage"],
+                adapters=SimpleNamespace(),
+            ),
             {"source_id": source["id"], "external_id": doc["external_id"]},
             {"owner_id": case["ids"]["author"]},
             content,
@@ -219,7 +235,7 @@ def test_PC수집기준이후새버전이생기면명령결과를버리고재추
             {"device_id": case["device"]["id"]},
             {"command_id": command["id"]},
             {},
-            None,
+            _test_app(),
         )
         upload = reserve(
             u,
