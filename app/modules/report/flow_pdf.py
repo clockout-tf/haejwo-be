@@ -794,7 +794,7 @@ def _block_content(
                 width="100%",
                 thickness=bottom_width,
                 color=colors.HexColor(block["style"]["border_bottom_color"]),
-                spaceBefore=0,
+                spaceBefore=block["style"].get("border_bottom_space_before_pt", 0),
                 spaceAfter=space_after_rule,
             )
             bottom_rule.keepWithNext = heading

@@ -1789,6 +1789,11 @@ def validate_profile(profile: dict, specification: dict) -> None:
             "INVALID_CONTENT",
             422,
         )
+        require(
+            "legend_inset_pt" not in policy or render_mode == "composition_bar",
+            "INVALID_CONTENT",
+            422,
+        )
         selected_labels = policy.get("value_label_series")
         require(
             selected_labels is None

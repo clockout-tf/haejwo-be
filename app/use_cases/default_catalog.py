@@ -13,7 +13,10 @@ from app.modules.report.public_print_layout import (
 )
 from app.modules.settings.templates import register_template
 from app.platform.database.store import UnitOfWork
-from app.use_cases.catalog_contract import PUBLIC_CATALOG_MANIFEST_SHA256_BY_VERSION
+from app.use_cases.catalog_contract import (
+    CURRENT_PUBLIC_CATALOG_VERSION,
+    PUBLIC_CATALOG_MANIFEST_SHA256_BY_VERSION,
+)
 from app.use_cases.native_definition import APPROVED_VERSIONS
 from app.use_cases.public_flow_templates import register_catalog_default
 
@@ -32,7 +35,9 @@ _NATIVE_FILES = {
     "meeting_minutes": "03_meeting_minutes",
     "expense_approval": "04_expense_approval",
 }
-_PUBLIC_MANIFEST_SHA256 = PUBLIC_CATALOG_MANIFEST_SHA256_BY_VERSION[2]
+_PUBLIC_MANIFEST_SHA256 = PUBLIC_CATALOG_MANIFEST_SHA256_BY_VERSION[
+    CURRENT_PUBLIC_CATALOG_VERSION
+]
 
 
 def _read_public_catalog() -> tuple[str, list[tuple[dict, Path, int, str, str]]]:
@@ -70,7 +75,8 @@ def _read_public_catalog() -> tuple[str, list[tuple[dict, Path, int, str, str]]]
             and row["definition_sha256"]
             == digest(approved_template_definition_payload(definition))
             and row["source_sha256"] == PUBLIC_LAYOUT_SOURCE_HASHES[key]
-            and row["version"] == 2,
+            and type(row["version"]) is int
+            and 0 < row["version"] <= CURRENT_PUBLIC_CATALOG_VERSION,
             "INVALID_STATE",
             500,
         )

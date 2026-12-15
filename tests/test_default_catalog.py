@@ -41,10 +41,27 @@ from app.use_cases.public_flow_templates import _template_asset_key
 
 def test_default_public_catalog_contains_only_the_30_approved_forms():
     manifest_sha256, templates = _read_public_catalog()
+    version_3_keys = {
+        "D03-01",
+        "D04-01",
+        "D04-02",
+        "D04-03",
+        "D04-04",
+        "D04-05",
+        "D06-01",
+        "D08-03",
+        "D11-01",
+    }
 
     assert len(manifest_sha256) == 64
     assert len(templates) == 30
-    assert {version for _, _, version, _, _ in templates} == {2}
+    assert {
+        definition["template_key"]: version
+        for definition, _, version, _, _ in templates
+    } == {
+        definition["template_key"]: 3 if definition["template_key"] in version_3_keys else 2
+        for definition, *_ in templates
+    }
     assert {definition["template_key"] for definition, _, _, _, _ in templates} == set(
         PUBLIC_LAYOUT_SOURCE_HASHES
     )
@@ -108,13 +125,13 @@ def test_default_catalog_installs_34_templates_idempotently_and_preserves_disabl
         with engine.begin() as connection:
             u = UnitOfWork(connection)
             rows = u.rows("report_templates", owner_id=None, owner_company_id=None)
-            assert len(rows) == 34
+            assert len(rows) == 43
             assert Counter(row["catalog_visibility"] for row in rows) == {
                 "official": 33,
                 "template_only": 1,
             }
             assert all(row["enabled"] for row in rows)
-            assert len(u.rows("report_template_assets")) == 38
+            assert len(u.rows("report_template_assets")) == 47
             original_versions = {
                 (row["template_key"], row["version"]): row["id"] for row in rows
             }
@@ -129,7 +146,7 @@ def test_default_catalog_installs_34_templates_idempotently_and_preserves_disabl
             rows = UnitOfWork(connection).rows(
                 "report_templates", owner_id=None, owner_company_id=None
             )
-            assert len(rows) == 34
+            assert len(rows) == 43
             assert {
                 (row["template_key"], row["version"]): row["id"] for row in rows
             } == original_versions
@@ -181,7 +198,11 @@ def test_default_catalog_rejects_corrupted_same_version_definition_or_source(
         ensure_default_catalog(app)
         with engine.begin() as connection:
             u = UnitOfWork(connection)
-            template = u.one("report_templates", template_key=template_key)
+            template = u.one(
+                "report_templates",
+                template_key=template_key,
+                **({"version": 3} if template_key == "D04-04" else {}),
+            )
             assert template is not None
             if corruption == "definition":
                 altered_schema = deepcopy(template["schema"])
@@ -466,7 +487,7 @@ def test_레거시_공용과_네이티브_버전_및_승인본_참조를_보존�
                 next(item for item in options if item["template_key"] == "D04-04")[
                     "version"
                 ]
-                == 2
+                == 3
             )
             assert (
                 next(
@@ -505,7 +526,7 @@ def test_검증된_상위_공용버전은_하위버전을_대체하지않고_비
         source_digest = sha256(source).hexdigest()
         with engine.begin() as connection:
             u = UnitOfWork(connection)
-            current = u.one("report_templates", template_key="D04-04", version=2)
+            current = u.one("report_templates", template_key="D04-04", version=3)
             assert current is not None
             higher_schema = deepcopy(current["schema"])
             layout = higher_schema[FLOW_PRINT_LAYOUT]
@@ -534,11 +555,11 @@ def test_검증된_상위_공용버전은_하위버전을_대체하지않고_비
                 template_key="D04-04",
                 owner_id=None,
                 owner_company_id=None,
-                version=3,
+                version=4,
                 schema=higher_schema,
                 enabled=False,
             )
-            higher_source_key = _template_asset_key("D04-04", 3, "source.pdf")
+            higher_source_key = _template_asset_key("D04-04", 4, "source.pdf")
             storage.put(higher_source_key, source)
             u.add(
                 "report_template_assets",
@@ -556,10 +577,10 @@ def test_검증된_상위_공용버전은_하위버전을_대체하지않고_비
         with engine.begin() as connection:
             u = UnitOfWork(connection)
             preserved = u.get("report_templates", higher["id"])
-            assert preserved["version"] == 3
+            assert preserved["version"] == 4
             assert preserved["schema"] == higher_schema
             assert preserved["enabled"] is False
-            assert u.get("report_templates", current["id"])["version"] == 2
+            assert u.get("report_templates", current["id"])["version"] == 3
             assert not any(
                 row["template_key"] == "D04-04"
                 for row in enabled_templates(u, owner_id=str(uuid4()))
@@ -575,7 +596,7 @@ def test_검증된_상위_공용버전은_하위버전을_대체하지않고_비
             )
             assert (
                 len(u.rows("report_templates", owner_id=None, owner_company_id=None))
-                == 35
+                == 44
             )
     finally:
         engine.dispose()
@@ -721,7 +742,7 @@ def test_마이그레이션후_격리_회원_API_시작이_기본_34종을_등�
                 "report_templates", owner_id=None, owner_company_id=None
             )
 
-    assert len(rows) == 34
+    assert len(rows) == 43
     assert {row["catalog_visibility"] for row in rows} == {"official", "template_only"}
 
 
@@ -784,8 +805,8 @@ def test_두_API_시작과_CLI_등록이_경합해도_버전이_중복되지_않
             rows = UnitOfWork(connection).rows(
                 "report_templates", owner_id=None, owner_company_id=None
             )
-        assert len(rows) == 34
-        assert len({(row["template_key"], row["version"]) for row in rows}) == 34
+        assert len(rows) == 43
+        assert len({(row["template_key"], row["version"]) for row in rows}) == 43
     finally:
         engine.dispose()
 

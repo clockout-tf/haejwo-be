@@ -1791,7 +1791,8 @@
         "label": "",
         "level": "metric",
         "thousands_separator": true,
-        "minimum_integer_digits": 2
+        "minimum_integer_digits": 2,
+        "display_unit_label": "건"
       },
       {
         "id": "b_previous_document_count",

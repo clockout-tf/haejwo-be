@@ -37,6 +37,7 @@ from app.platform.storage.files import MAX_FILE, LocalStorage, lock_object, sha
 from app.use_cases.catalog_contract import (
     CURRENT_PUBLIC_CATALOG_VERSION,
     PUBLIC_CATALOG_MANIFEST_SHA256_BY_VERSION,
+    catalog_manifest_supports_template,
 )
 from app.use_cases.public_flow_source_oracles import observed_source_variant
 
@@ -293,24 +294,23 @@ def _verify_existing_public_flow(app: "Runtime", u: UnitOfWork, row: dict) -> No
     )
 
     if registration_source == "default_catalog":
-        expected_manifest_sha256 = PUBLIC_CATALOG_MANIFEST_SHA256_BY_VERSION.get(
-            row["version"]
-        )
         require(
-            expected_manifest_sha256 is not None
+            catalog_manifest_supports_template(
+                metadata.get("catalog_manifest_sha256"), row["version"]
+            )
             and registration_source == "default_catalog"
             and metadata.get("definition_sha256") == definition_sha256
             and metadata.get("public_definition_sha256") == public_definition_sha256
             and _is_sha256(metadata.get("print_layout_sha256"))
             and metadata.get("print_layout_sha256") == layout_sha256
-            and metadata.get("catalog_manifest_sha256") == expected_manifest_sha256
+            and _is_sha256(metadata.get("catalog_manifest_sha256"))
             and metadata
             == {
                 "definition_sha256": definition_sha256,
                 "public_definition_sha256": public_definition_sha256,
                 "source_sha256": source_sha256,
                 "print_layout_sha256": layout_sha256,
-                "catalog_manifest_sha256": expected_manifest_sha256,
+                "catalog_manifest_sha256": metadata.get("catalog_manifest_sha256"),
                 "registration_source": "default_catalog",
             },
             "IDEMPOTENCY_CONFLICT",
@@ -358,8 +358,7 @@ def _verify_existing_public_flow(app: "Runtime", u: UnitOfWork, row: dict) -> No
         )
         if manifest_sha256 := metadata.get("catalog_manifest_sha256"):
             require(
-                manifest_sha256
-                == PUBLIC_CATALOG_MANIFEST_SHA256_BY_VERSION.get(row["version"]),
+                catalog_manifest_supports_template(manifest_sha256, row["version"]),
                 "IDEMPOTENCY_CONFLICT",
                 409,
             )
@@ -421,8 +420,11 @@ def register_verified(
             and _is_sha256(catalog_manifest_sha256)
             and type(version) is int
             and 0 < version <= 2147483647
+            and version <= CURRENT_PUBLIC_CATALOG_VERSION
             and catalog_manifest_sha256
-            == PUBLIC_CATALOG_MANIFEST_SHA256_BY_VERSION.get(version)
+            == PUBLIC_CATALOG_MANIFEST_SHA256_BY_VERSION.get(
+                CURRENT_PUBLIC_CATALOG_VERSION
+            )
             and cases is None
         ),
         "INVALID_STATE",
@@ -475,7 +477,7 @@ def register_verified(
     if reference_layout:
         from app.modules.report.public_print_layout import load_profile
 
-        profile = load_profile(registered)
+        profile = load_profile(registered, version=version)
         require(profile is not None, "INVALID_CONTENT", 422)
         registered = {**registered, FLOW_PRINT_LAYOUT: profile}
     validate_row_cell_bindings(registered)

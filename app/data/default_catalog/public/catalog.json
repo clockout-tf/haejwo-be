@@ -13,7 +13,7 @@
     },
     {
       "template_key": "D03-01",
-      "version": 2,
+      "version": 3,
       "title": "금융 거래 기간 종합 내부 보고서",
       "catalog_visibility": "official",
       "definition_file": "D03-01.json",
@@ -33,27 +33,27 @@
     },
     {
       "template_key": "D04-01",
-      "version": 2,
+      "version": 3,
       "title": "하루의 투자 Morning Brief",
       "catalog_visibility": "official",
       "definition_file": "D04-01.json",
-      "definition_sha256": "546f7a96cbcd994d1a77e6b648ee8298c9c14976be4c9bb03748edca61003214",
+      "definition_sha256": "e4f67fe1273f02d2588eaf82f768e9c524b561b4f52fa7f97cd8b5bc688c744f",
       "source_file": "D04-01.pdf",
       "source_sha256": "2e8404bb2dd450773c612ef7998e9f28bdae5900e8c2c19a574e799c2532b002"
     },
     {
       "template_key": "D04-02",
-      "version": 2,
+      "version": 3,
       "title": "주간 투자 이슈",
       "catalog_visibility": "official",
       "definition_file": "D04-02.json",
-      "definition_sha256": "8b5f20f11f1458bfa748fe50efdb62aec71afa89afa9538fdd5aa8d1fdbc955b",
+      "definition_sha256": "be13c7a2fc2c2319b117b007010b3d57b3312bd033a2895c0030616c7a12fcc9",
       "source_file": "D04-02.pdf",
       "source_sha256": "2b8002d7661740a56e4a2f0176384f58a46b8d46815a989584026b8bab57fcac"
     },
     {
       "template_key": "D04-03",
-      "version": 2,
+      "version": 3,
       "title": "기업 업데이트",
       "catalog_visibility": "template_only",
       "definition_file": "D04-03.json",
@@ -63,7 +63,7 @@
     },
     {
       "template_key": "D04-04",
-      "version": 2,
+      "version": 3,
       "title": "산업·기업 비교",
       "catalog_visibility": "official",
       "definition_file": "D04-04.json",
@@ -73,7 +73,7 @@
     },
     {
       "template_key": "D04-05",
-      "version": 2,
+      "version": 3,
       "title": "보유 종목 위험 요인",
       "catalog_visibility": "official",
       "definition_file": "D04-05.json",
@@ -133,7 +133,7 @@
     },
     {
       "template_key": "D06-01",
-      "version": 2,
+      "version": 3,
       "title": "전시 부스 방문·체류 행동 분석",
       "catalog_visibility": "official",
       "definition_file": "D06-01.json",
@@ -193,7 +193,7 @@
     },
     {
       "template_key": "D08-03",
-      "version": 2,
+      "version": 3,
       "title": "서버 성능 이상 탐지 보고서",
       "catalog_visibility": "official",
       "definition_file": "D08-03.json",
@@ -263,7 +263,7 @@
     },
     {
       "template_key": "D11-01",
-      "version": 2,
+      "version": 3,
       "title": "비용 개요 보고서",
       "catalog_visibility": "official",
       "definition_file": "D11-01.json",

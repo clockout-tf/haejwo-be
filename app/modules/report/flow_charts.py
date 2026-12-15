@@ -716,6 +716,7 @@ def _composition_bar(
     value_fixed_decimals = policy.get("value_fixed_decimals")
     legend_value_order = policy.get("legend_value_order")
     legend_detail = policy.get("legend_detail")
+    legend_inset = policy.get("legend_inset_pt", 0)
     aligned = legend_detail == "aligned_columns"
     two_line = legend_detail == "two_line" or category_count_share_labels
     label_style = policy.get("label_style", {})
@@ -746,6 +747,8 @@ def _composition_bar(
         else width - 16
     )
     bar_height = min(value_style.get("min_row_height_pt", 12), height - 4)
+    legend_width = width - 2 * legend_inset
+    require(legend_width >= 32, "INVALID_CONTENT", 422)
 
     def fits_segment(text: str, segment: float) -> bool:
         return (
@@ -810,7 +813,7 @@ def _composition_bar(
     columns = min(legend_columns, max(1, len(values)))
     legend_items = []
     if show_legend and not category_count_share_labels:
-        item_width = width / columns - marker_space - 4
+        item_width = legend_width / columns - marker_space - 4
         for index, (point, value) in enumerate(values):
             label = str(point["x"] or "")
             detail = ""
@@ -882,7 +885,7 @@ def _composition_bar(
             legend_items.append((index, lines, details, color))
     elif category_count_share_labels:
         columns = min(legend_columns, max(1, len(fallback_segment_indexes)))
-        item_width = width / columns - marker_space - 4
+        item_width = legend_width / columns - marker_space - 4
         for index, (point, value) in enumerate(values):
             if index not in fallback_segment_indexes:
                 continue
@@ -1038,11 +1041,11 @@ def _composition_bar(
                 aligned=aligned,
                 minimum=label_style.get("min_row_height_pt", 0) if aligned else 0,
             )
-            slots = [width / columns] * len(row)
+            slots = [legend_width / columns] * len(row)
             if centered:
                 slots = [
                     min(
-                        width / columns,
+                        legend_width / columns,
                         marker_space
                         + 10
                         + max(
@@ -1063,9 +1066,9 @@ def _composition_bar(
                     else _color(index, palette)
                 )
                 slot_left = (
-                    (width - sum(slots)) / 2 + sum(slots[:column])
+                    legend_inset + (legend_width - sum(slots)) / 2 + sum(slots[:column])
                     if centered
-                    else column * width / columns
+                    else legend_inset + column * legend_width / columns
                 )
                 baseline = row_top - max(name_size, 9 if two_line else 8)
                 drawing.add(
@@ -1097,7 +1100,7 @@ def _composition_bar(
                 for line_index, line in enumerate(details):
                     drawing.add(
                         String(
-                            slot_left + width / columns - 4
+                            slot_left + legend_width / columns - 4
                             if aligned
                             else slot_left + marker_space,
                             detail_y - line_index * detail_step,

@@ -6006,7 +6006,8 @@
         "label": "",
         "level": "metric",
         "minimum_integer_digits": 2,
-        "thousands_separator": true
+        "thousands_separator": true,
+        "display_unit_label": "건"
       },
       {
         "id": "source_p01_t0016",

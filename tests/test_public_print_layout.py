@@ -3,9 +3,11 @@
 import json
 from copy import deepcopy
 from decimal import Decimal
+from io import BytesIO
 from pathlib import Path
 
 import pytest
+from pypdf import PdfReader
 
 from app.core.contracts import SCHEMAS, digest, validate
 from app.core.exceptions import AppError
@@ -489,6 +491,122 @@ def test_table_can_suppress_its_header_without_dropping_rows(monkeypatch):
     table = flow_pdf._table(object(), block, 300, {"suppress_header": True})
     assert table._cellvalues == [["월간", "7"]]
     assert table.repeatRows == 0
+
+
+def test_paragraph_rule_spacing_keeps_inside_and_outside_gaps_independent(
+    chart_fonts,
+):
+    from app.modules.report.flow_pdf import _block_content
+    from app.modules.report.renderer import PdfRenderer
+
+    fonts = ROOT / "app/fonts"
+    renderer = PdfRenderer(
+        str(fonts / "NotoSansKR-Regular.ttf"), str(fonts / "NotoSansKR-Bold.ttf")
+    )
+    content = list(
+        _block_content(
+            renderer,
+            {
+                "id": "section_title",
+                "kind": "fixed",
+                "text": "기업 및 테마 분석",
+                "level": "heading",
+                "style": {
+                    "space_after_pt": 29,
+                    "border_bottom_color": "#007E78",
+                    "border_bottom_width_pt": 0.85,
+                    "border_bottom_space_before_pt": 6,
+                },
+            },
+            300,
+            {},
+        )
+    )
+
+    assert content[-1].spaceBefore == 6
+    assert content[-1].spaceAfter == 29
+    assert content[0].getSpaceAfter() == 0
+
+
+def test_composition_legend_inset_is_relative_to_chart_content(chart_fonts):
+    from reportlab.graphics.shapes import Rect
+
+    from app.modules.report.flow_charts import draw
+
+    chart = draw(
+        {
+            "chart_kind": "composition",
+            "points": [
+                {"id": "storage", "x": "CloudStorage", "ys": ["1"], "size": None},
+                {"id": "compute", "x": "AmazonEC2", "ys": ["2"], "size": None},
+            ],
+            "style": {},
+            "series_labels": [],
+        },
+        320,
+        {
+            "render_mode": "composition_bar",
+            "show_legend": True,
+            "legend_columns": 1,
+            "legend_detail": "aligned_columns",
+            "legend_inset_pt": 12,
+            "category_colors": {"CloudStorage": "#2365A7", "AmazonEC2": "#138778"},
+            "label_style": {"font_size_pt": 8.6},
+            "value_style": {"font_size_pt": 8.5, "min_row_height_pt": 18},
+        },
+    )
+    rects = [item for item in chart.contents if isinstance(item, Rect)]
+
+    assert rects[2].x == 12
+
+
+def test_d04_05_expanded_authored_content_keeps_the_first_page_body(chart_fonts):
+    from app.core.template_payload import FLOW_PRINT_LAYOUT
+    from app.modules.report import flow_pdf
+    from app.modules.report.renderer import PdfRenderer
+
+    definition = json.loads(
+        (ROOT / "app/data/default_catalog/public/D04-05.json").read_text()
+    )
+    profile_data = json.loads(
+        (LAYOUT_DIRECTORY / "versions/3/D04-05.json").read_text()
+    )
+    definition[FLOW_PRINT_LAYOUT] = profile_data["print_layout"]
+    data = deepcopy(definition["sample_data"])
+    long_text = "편집된 검토 근거와 확인 범위를 원문 사실에 연결하여 기록합니다. " * 180
+    for field_id in ("risk_summary", "scope_narrative", "rule_explanation"):
+        data["authored"][field_id] = long_text
+    for field_id in ("risk_notes_interpretation", "risk_notes_check"):
+        for row_id in data["authored"][field_id]["order"]:
+            key = "interpretation" if field_id.endswith("interpretation") else "check"
+            data["authored"][field_id]["rows"][row_id][key] = long_text
+    data.setdefault("authored_evidence", {})
+    body = {
+        "layout_patch": {
+            "tables": [],
+            "styles": [],
+            "block_order": [],
+            "hidden_block_ids": [],
+        },
+        "data": data,
+    }
+    document = bound_document.bind(
+        definition,
+        body,
+        revision_id="00000000-0000-4000-8000-000000000001",
+        template_id="00000000-0000-4000-8000-000000000002",
+        editable=False,
+    )
+    fonts = ROOT / "app/fonts"
+    renderer = PdfRenderer(
+        str(fonts / "NotoSansKR-Regular.ttf"), str(fonts / "NotoSansKR-Bold.ttf")
+    )
+    output = flow_pdf.render(renderer, "보유 종목 위험 요인", document)
+    pages = PdfReader(BytesIO(output)).pages
+    first_page = pages[0].extract_text() or ""
+
+    assert len(pages) > 1
+    assert "보유 종목 위험 요인" in first_page
 
 
 def test_fact_prefix_flows_before_cell_text_in_both_table_layouts(monkeypatch):

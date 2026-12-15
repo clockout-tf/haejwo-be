@@ -21677,6 +21677,11 @@ components:
           minimum: 0
           maximum: 3
           description: 아래쪽 구분선 굵기(pt). 0이면 선을 표시하지 않는다. 생략 시 기존 출력 유지.
+        border_bottom_space_before_pt:
+          type: number
+          minimum: 0
+          maximum: 36
+          description: 문단 아래쪽 구분선 위에 두는 내부 간격(pt). space_after_pt는 구분선 아래 외부 간격으로 유지한다.
       required: []
       additionalProperties: false
       allOf:
@@ -26514,6 +26519,11 @@ components:
                 - overflow
                 - category_only
                 - aligned_columns
+              legend_inset_pt:
+                type: number
+                minimum: 0
+                maximum: 32
+                description: Composition-bar 범례의 차트 구획 안쪽 좌우 여백(pt). 페이지 좌표가 아닌 차트 내부 기준으로 적용한다.
               legend_value_order:
                 enum:
                 - percent_first
