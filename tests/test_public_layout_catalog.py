@@ -12,7 +12,12 @@ from app.core.template_payload import (
 )
 from app.modules.report import public_print_layout
 from app.modules.report.domain_calculations import PUBLIC_DOMAINS
-from app.use_cases.catalog_contract import PUBLIC_CATALOG_MANIFEST_SHA256_BY_VERSION
+from app.use_cases.catalog_contract import (
+    PUBLIC_CATALOG_MANIFEST_SHA256_BY_VERSION,
+    PUBLIC_CATALOG_TEMPLATE_KEYS,
+    PUBLIC_CATALOG_V3_TEMPLATE_KEYS,
+    catalog_manifest_supports_template,
+)
 from app.use_cases.default_catalog import _read_public_catalog
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -26,6 +31,41 @@ def test_all_thirty_active_forms_have_source_layout_and_form_fingerprints():
     assert set(public_print_layout.PUBLIC_LAYOUT_SOURCE_HASHES) == expected
     assert set(public_print_layout.PUBLIC_LAYOUT_FORM_HASHES) == expected
     assert not expected & EXCLUDED
+
+
+def test_catalog_releases_accept_only_their_approved_template_versions():
+    version_1_manifest = PUBLIC_CATALOG_MANIFEST_SHA256_BY_VERSION[1]
+    version_2_manifest = PUBLIC_CATALOG_MANIFEST_SHA256_BY_VERSION[2]
+    version_3_manifest = PUBLIC_CATALOG_MANIFEST_SHA256_BY_VERSION[3]
+
+    assert len(PUBLIC_CATALOG_TEMPLATE_KEYS) == 30
+    assert len(PUBLIC_CATALOG_V3_TEMPLATE_KEYS) == 9
+    assert PUBLIC_CATALOG_TEMPLATE_KEYS == set(PUBLIC_DOMAINS)
+    for template_key in PUBLIC_CATALOG_TEMPLATE_KEYS:
+        version_3 = 3 if template_key in PUBLIC_CATALOG_V3_TEMPLATE_KEYS else 2
+        assert catalog_manifest_supports_template(
+            version_1_manifest, template_key, 1
+        )
+        assert catalog_manifest_supports_template(
+            version_2_manifest, template_key, 2
+        )
+        assert catalog_manifest_supports_template(
+            version_3_manifest, template_key, version_3
+        )
+        assert not catalog_manifest_supports_template(
+            version_2_manifest, template_key, 3
+        )
+        assert not catalog_manifest_supports_template(
+            version_3_manifest,
+            template_key,
+            2 if version_3 == 3 else 3,
+        )
+
+    assert not catalog_manifest_supports_template("0" * 64, "D04-01", 3)
+    assert not catalog_manifest_supports_template(version_3_manifest, "D99-99", 2)
+    assert not catalog_manifest_supports_template(version_3_manifest, [], 2)
+    assert not catalog_manifest_supports_template(version_3_manifest, "D04-01", True)
+    assert catalog_manifest_supports_template(version_3_manifest, "D04-01", None)
 
 
 def test_all_thirty_source_profiles_resolve_their_actual_declared_blocks():

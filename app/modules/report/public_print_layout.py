@@ -16,7 +16,6 @@ from app.modules.report.flow_print_layout import (
     validate_profile,
 )
 from app.use_cases.catalog_contract import (
-    PUBLIC_CATALOG_MANIFEST_SHA256_BY_VERSION,
     catalog_manifest_supports_template,
 )
 
@@ -100,10 +99,13 @@ def load_profile(definition: dict, *, version: int | None = None) -> dict | None
             and verification.get("public_definition_sha256") == public_definition_sha256
             and verification.get("print_layout_sha256") == layout_sha256
             and (
-                catalog_manifest_supports_template(manifest_sha256, version)
+                catalog_manifest_supports_template(
+                    manifest_sha256, template_key, version
+                )
                 if version is not None
-                else manifest_sha256
-                in PUBLIC_CATALOG_MANIFEST_SHA256_BY_VERSION.values()
+                else catalog_manifest_supports_template(
+                    manifest_sha256, template_key, None
+                )
             ),
             "INVALID_STATE",
             409,

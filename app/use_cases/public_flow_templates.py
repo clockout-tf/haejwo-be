@@ -296,7 +296,9 @@ def _verify_existing_public_flow(app: "Runtime", u: UnitOfWork, row: dict) -> No
     if registration_source == "default_catalog":
         require(
             catalog_manifest_supports_template(
-                metadata.get("catalog_manifest_sha256"), row["version"]
+                metadata.get("catalog_manifest_sha256"),
+                row["template_key"],
+                row["version"],
             )
             and registration_source == "default_catalog"
             and metadata.get("definition_sha256") == definition_sha256
@@ -358,7 +360,9 @@ def _verify_existing_public_flow(app: "Runtime", u: UnitOfWork, row: dict) -> No
         )
         if manifest_sha256 := metadata.get("catalog_manifest_sha256"):
             require(
-                catalog_manifest_supports_template(manifest_sha256, row["version"]),
+                catalog_manifest_supports_template(
+                    manifest_sha256, row["template_key"], row["version"]
+                ),
                 "IDEMPOTENCY_CONFLICT",
                 409,
             )
@@ -421,6 +425,9 @@ def register_verified(
             and type(version) is int
             and 0 < version <= 2147483647
             and version <= CURRENT_PUBLIC_CATALOG_VERSION
+            and catalog_manifest_supports_template(
+                catalog_manifest_sha256, definition.get("template_key"), version
+            )
             and catalog_manifest_sha256
             == PUBLIC_CATALOG_MANIFEST_SHA256_BY_VERSION.get(
                 CURRENT_PUBLIC_CATALOG_VERSION
