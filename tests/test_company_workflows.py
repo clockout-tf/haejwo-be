@@ -997,7 +997,7 @@ def test_이관이전_재개단계가_없는_업무는_추측해_재개하지_�
         assert not u.one("active_slots", owner_id=ids["charlie"])
 
 
-def test_검토대기_회사_업무를_재개한뒤_기존_검토요청을_승인한다(company_case):
+def test_검토요청_취소후_기존_revision으로_재요청해_승인한다(company_case):
     from app.modules.report.service import prepare_job
     from app.use_cases.workflow_flow import schedule_tick
 
@@ -1070,7 +1070,7 @@ def test_검토대기_회사_업무를_재개한뒤_기존_검토요청을_승�
             contributor_ids=[],
         )
         u.change("reports", {"id": report_row["id"]}, latest_revision_id=revision["id"])
-        assignment = u.add(
+        u.add(
             "review_assignments",
             workflow_id=work["workflow"]["id"],
             reviewer_id=ids["alice"],
@@ -1119,76 +1119,73 @@ def test_검토대기_회사_업무를_재개한뒤_기존_검토요청을_승�
     assert queued.json()["data"]["status"] == "waiting_slot"
     assert queued.json()["data"]["slot_held"] is False
 
+    reassigned_reviewer = request(
+        "charlie",
+        "PUT",
+        f"/reports/{report_row['id']}/reviewer",
+        json={
+            "reviewer_id": ids["alice"],
+            "expected_revision_id": revision["id"],
+        },
+    )
+    assert reassigned_reviewer.status_code == 200, reassigned_reviewer.json()
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        assert u.get("review_requests", review_request["id"])["status"] == "cancelled"
+        assert (
+            u.get("reports", report_row["id"])["latest_revision_id"] == revision["id"]
+        )
+
     ended = request(
         "charlie", "POST", f"/runs/{personal.json()['data']['run']['id']}/end", json={}
     )
     assert ended.status_code == 200, ended.json()
     with runtime.engine.begin() as connection:
         u = UnitOfWork(connection)
-        newer_revision = u.add(
-            "report_revisions",
-            owner_id=revision["owner_id"],
-            owner_company_id=revision["owner_company_id"],
-            owner_kind=revision["owner_kind"],
-            workflow_id=revision["workflow_id"],
-            report_id=revision["report_id"],
-            run_id=revision["run_id"],
-            version_no=2,
-            template_id=revision["template_id"],
-            title=revision["title"],
-            body=revision["body"],
-            source_refs=revision["source_refs"],
-            delivery_config=revision["delivery_config"],
-            created_by=ids["charlie"],
-            completion_policy=revision["completion_policy"],
-            contributor_ids=revision["contributor_ids"],
-        )
-        u.change(
-            "reports",
-            {"id": report_row["id"]},
-            latest_revision_id=newer_revision["id"],
-        )
-        schedule_tick(u, runtime)
-        assert u.get("workflow_runs", run_id)["status"] == "waiting_slot"
-        assert not u.one("active_slots", owner_id=ids["charlie"])
-
-        u.change("reports", {"id": report_row["id"]}, latest_revision_id=revision["id"])
-        u.change(
-            "review_assignments",
-            {"workflow_id": work["workflow"]["id"]},
-            reviewer_id=ids["charlie"],
-            assigned_at=u.timestamp,
-        )
-        schedule_tick(u, runtime)
-        assert u.get("workflow_runs", run_id)["status"] == "waiting_slot"
-        assert not u.one("active_slots", owner_id=ids["charlie"])
-
-        u.change(
-            "review_assignments",
-            {"workflow_id": work["workflow"]["id"]},
-            reviewer_id=ids["alice"],
-            assigned_at=assignment["assigned_at"],
-        )
         schedule_tick(u, runtime)
         current = u.get("workflow_runs", run_id)
-        assert current["status"] == "review_pending"
+        assert current["status"] == "editing"
+        assert current["resume_status"] is None
         assert u.one("active_slots", owner_id=ids["charlie"], run_id=run_id)
+        assert (
+            u.get("reports", report_row["id"])["latest_revision_id"] == revision["id"]
+        )
+
+    requested_again = request(
+        "charlie",
+        "POST",
+        f"/reports/{report_row['id']}/review-requests",
+        json={
+            "expected_revision_id": revision["id"],
+            "output_ids": [output["id"] for output in outputs],
+        },
+    )
+    assert requested_again.status_code == 201, requested_again.json()
+    replacement_review = requested_again.json()["data"]
+    assert replacement_review["status"] == "pending"
+    assert replacement_review["id"] != review_request["id"]
 
     approved = request(
         "alice",
         "POST",
-        f"/review-requests/{review_request['id']}/approve",
+        f"/review-requests/{replacement_review['id']}/approve",
         json={
             "expected_revision_id": revision["id"],
-            "expected_config_digest": review_request["config_digest"],
+            "expected_config_digest": replacement_review["config_digest"],
         },
     )
     assert approved.status_code == 201, approved.json()
     with runtime.engine.begin() as connection:
         u = UnitOfWork(connection)
         assert u.get("workflow_runs", run_id)["status"] == "approved"
-        assert u.get("review_requests", review_request["id"])["status"] == "approved"
-        assert u.one("approvals", review_request_id=review_request["id"])
+        assert (
+            u.get("reports", report_row["id"])["latest_revision_id"] == revision["id"]
+        )
+        assert u.get("review_requests", review_request["id"])["status"] == "cancelled"
+        assert (
+            u.get("review_requests", replacement_review["id"])["status"] == "approved"
+        )
+        assert u.one("approvals", review_request_id=replacement_review["id"])
         assert not u.one("active_slots", owner_id=ids["charlie"])
 
 

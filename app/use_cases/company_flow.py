@@ -838,7 +838,12 @@ def activate_waiting_run(u: UnitOfWork, run: dict, app: "Runtime") -> bool:
     if current["resume_status"] == "review_pending" and not (
         _pending_review_request_is_valid(u, current)
     ):
-        return False
+        u.change(
+            "workflow_runs",
+            {"id": current["id"]},
+            resume_status="editing",
+        )
+        current = {**current, "resume_status": "editing"}
     workflow_service.acquire(u, actor, current["id"])
     _restore_resumed_run(u, current, actor, app)
     return True
