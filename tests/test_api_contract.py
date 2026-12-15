@@ -124,6 +124,20 @@ def test_운영_Google_콜백은_303_리다이렉트_응답을_계약한다():
     assert "Set-Cookie" in responses["303"]["headers"]
 
 
+def test_Google_로그인_취소는_검증된_303_리다이렉트로_계약한다():
+    operation = CONTRACT["paths"]["/auth/google/callback"]["get"]
+    response = operation["responses"]["303"]
+
+    assert "error=access_denied" in operation["description"]
+    assert "oauth=cancelled" in operation["description"]
+    assert "OAUTH_STATE_INVALID" in operation["x-error-codes"]["400"]
+    assert "OAUTH_STATE_INVALID" in operation["x-ui-error-action"]
+    assert "oauth=cancelled" in operation["x-ui-error-action"]
+    assert "oauth=cancelled" in response["description"]
+    assert "Location" in response["headers"]
+    assert "세션 쿠키를 발급하지 않는다" in response["description"]
+
+
 def test_sse_입장_429_및_503_응답은_상태_본문_헤더_계약을_노출한다():
     spec = create_app(Config(_env_file=None)).openapi()
     events = spec["paths"]["/api/v1/events"]["get"]

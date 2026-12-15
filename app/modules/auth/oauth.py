@@ -6,11 +6,20 @@ import base64
 import hashlib
 import hmac
 import json
+import re
 import secrets
+import unicodedata
 from collections.abc import Callable
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING
-from urllib.parse import urlencode
+from urllib.parse import (
+    SplitResult,
+    parse_qsl,
+    unquote,
+    urlencode,
+    urlsplit,
+    urlunsplit,
+)
 
 from fastapi.responses import RedirectResponse
 
@@ -82,6 +91,39 @@ def _validated_google_id_token(
     return claims
 
 
+def _split_internal_return_to(
+    target: object, error_code: str, status: int
+) -> SplitResult:
+    if not isinstance(target, str):
+        raise AppError(error_code, status)
+    if (
+        not target.startswith("/")
+        or target.startswith("//")
+        or "\\" in target
+        or any(unicodedata.category(char) == "Cc" for char in target)
+        or re.search(r"%(?![0-9a-fA-F]{2})", target)
+    ):
+        raise AppError(error_code, status)
+    decoded_target = unquote(target)
+    if any(unicodedata.category(char) == "Cc" for char in decoded_target):
+        raise AppError(error_code, status)
+    try:
+        parsed = urlsplit(target)
+    except ValueError:
+        raise AppError(error_code, status) from None
+    path = unquote(parsed.path)
+    if (
+        parsed.scheme
+        or parsed.netloc
+        or not parsed.path.startswith("/")
+        or "//" in path
+        or "\\" in path
+        or any(segment in {".", ".."} for segment in path.split("/"))
+    ):
+        raise AppError(error_code, status)
+    return parsed
+
+
 def start(
     u: UnitOfWork,
     a: str,
@@ -95,11 +137,7 @@ def start(
     c = app.config
     require(c.google_client_id, "INTEGRATION_UNAVAILABLE", 503)
     target = b.get("return_to", "/")
-    require(
-        target.startswith("/") and not target.startswith("//") and "\\" not in target,
-        "VALIDATION_ERROR",
-        422,
-    )
+    _split_internal_return_to(target, "VALIDATION_ERROR", 422)
     operator = c.api_surface is ApiSurface.OPERATOR
     if operator:
         require(
@@ -161,24 +199,25 @@ def start(
     }
 
 
-def exchange_callback(
-    app: Runtime, q: dict, browser_binding: str | None
-) -> tuple[dict, dict, dict]:
-    import httpx2
-
-    c = app.config
-    key = _state_key(c.api_surface, q.get("state", ""))
+def _consume_callback_state(
+    app: Runtime,
+    q: dict,
+    browser_binding: str | None,
+    *,
+    is_user_cancellation: bool = False,
+) -> dict:
+    key = _state_key(app.config.api_surface, q.get("state", ""))
     raw = app.telemetry.call(
         "redis",
         "oauth_state_lookup",
         redis_client(app).get,
         key,
     )
-    require(
-        raw and browser_binding and q.get("code") and not q.get("error"),
-        "OAUTH_STATE_INVALID",
-        400,
-    )
+    if is_user_cancellation:
+        valid_result = q.get("error") == "access_denied" and not q.get("code")
+    else:
+        valid_result = q.get("code") and not q.get("error")
+    require(raw and browser_binding and valid_result, "OAUTH_STATE_INVALID", 400)
     state = json.loads(raw)
     expected = state.get("browser_digest", "")
     require(
@@ -197,6 +236,34 @@ def exchange_callback(
     )
     require(consumed == raw, "OAUTH_STATE_INVALID", 400)
     _authorization_started_at(state)
+    _split_internal_return_to(state.get("target"), "OAUTH_STATE_INVALID", 400)
+    return state
+
+
+def _cancelled_response(config: Config, state: dict) -> RedirectResponse:
+    target = _split_internal_return_to(state.get("target"), "OAUTH_STATE_INVALID", 400)
+    query = [
+        (key, value)
+        for key, value in parse_qsl(target.query, keep_blank_values=True)
+        if key != "oauth"
+    ]
+    query.append(("oauth", "cancelled"))
+    location = urlunsplit(("", "", target.path, urlencode(query), target.fragment))
+    _split_internal_return_to(location, "OAUTH_STATE_INVALID", 400)
+    return RedirectResponse(
+        location,
+        303,
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+def exchange_callback(
+    app: Runtime, q: dict, browser_binding: str | None
+) -> tuple[dict, dict, dict]:
+    import httpx2
+
+    c = app.config
+    state = _consume_callback_state(app, q, browser_binding)
     response = app.telemetry.call(
         "provider",
         "google_oauth_exchange",
@@ -406,6 +473,7 @@ def _callback_locked(
 
 
 def _login_response(config: Config, target: str, token: str) -> RedirectResponse:
+    _split_internal_return_to(target, "OAUTH_STATE_INVALID", 400)
     response = RedirectResponse(target, 303)
     response.set_cookie(
         config.session_cookie_name,
@@ -451,6 +519,21 @@ def callback(
     mark_reauthorized: Callable[[UnitOfWork, str, str], None],
 ) -> RedirectResponse:
     """Hold the shared provider lock for exchange, validation, and final save."""
+    if (
+        app.config.api_surface is ApiSurface.MEMBER
+        and q.get("error") == "access_denied"
+    ):
+        state = _consume_callback_state(
+            app, q, browser_binding, is_user_cancellation=True
+        )
+        require(
+            now()
+            < _authorization_started_at(state)
+            + timedelta(seconds=OAUTH_STATE_TTL_SECONDS),
+            "OAUTH_STATE_INVALID",
+            400,
+        )
+        return _cancelled_response(app.config, state)
     if app.config.api_surface is ApiSurface.OPERATOR:
         return _operator_callback(app, q, old_cookie, browser_binding)
     with oauth_revocation_guard(app.engine, exclusive=False) as connection:
