@@ -1,4 +1,5 @@
 import json
+import re
 from pathlib import Path
 from typing import Literal, Self
 
@@ -67,6 +68,7 @@ class Config(BaseSettings):
     ai_monthly_cost_limit_microusd: int | None = Field(default=None, ge=1)
     stt_model: str = "large-v3-turbo"
     use_test_adapters: bool = False
+    install_default_catalog_in_test: bool = False
     ai_adapter: Literal["auto", "openai"] = "auto"
     test_login_key: str = Field(default="", repr=False)
     test_run_id: str = ""
@@ -114,6 +116,16 @@ class Config(BaseSettings):
         return self
 
     def validate_runtime(self) -> None:
+        if self.install_default_catalog_in_test and (
+            self.app_env != "test"
+            or not self.use_test_adapters
+            or self.database_url.startswith("sqlite")
+            or not self.test_login_key
+            or not re.fullmatch(r"haejwo-e2e-[a-z0-9]{12,32}", self.test_run_id)
+        ):
+            raise RuntimeError(
+                "기본 카탈로그 테스트 초기화는 격리된 E2E 환경에서만 사용할 수 있습니다"
+            )
         if (
             self.api_surface is ApiSurface.MEMBER
             and (

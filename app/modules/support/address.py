@@ -2,7 +2,7 @@
 
 import hashlib
 
-from authlib.jose import JsonWebEncryption
+from joserfc import jwe, jwk
 
 from app.core.config import Config
 from app.core.exceptions import AppError
@@ -23,17 +23,19 @@ def _key(config: Config) -> bytes:
 
 
 def protect_address(config: Config, email: str) -> str:
-    return (
-        JsonWebEncryption(algorithms=["dir", "A256GCM"])
-        .serialize_compact(
-            {"alg": "dir", "enc": "A256GCM"}, email.encode(), _key(config)
-        )
-        .decode("ascii")
+    encrypted = jwe.encrypt_compact(
+        {"alg": "dir", "enc": "A256GCM"},
+        email.encode(),
+        jwk.import_key(_key(config), "oct"),
+        algorithms=["dir", "A256GCM"],
     )
+    return str(encrypted)
 
 
 def reveal_address(config: Config, ciphertext: str) -> str:
-    result = JsonWebEncryption(algorithms=["dir", "A256GCM"]).deserialize_compact(
-        ciphertext, _key(config)
+    result = jwe.decrypt_compact(
+        ciphertext,
+        jwk.import_key(_key(config), "oct"),
+        algorithms=["dir", "A256GCM"],
     )
-    return result["payload"].decode()
+    return result.plaintext.decode()

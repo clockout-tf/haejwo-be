@@ -22,10 +22,10 @@ TEMPLATE_SOURCES = {
     "expense_approval": "04_expense_approval",
 }
 TEMPLATE_VERSIONS = {
-    "weekly_report": 2,
-    "periodic_report": 1,
-    "meeting_minutes": 1,
-    "expense_approval": 1,
+    "weekly_report": 3,
+    "periodic_report": 2,
+    "meeting_minutes": 2,
+    "expense_approval": 2,
 }
 EMPTY_ALLOWED_SECTIONS = {
     "weekly_report": {

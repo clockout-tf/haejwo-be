@@ -28,12 +28,8 @@ jobs:
           persist-credentials: false
 
       # Python 3.14.10 / uv 0.13.10은 Dockerfile, 패키지는 uv.lock을 따른다.
-      - name: 검증 이미지 빌드
-        run: >-
-          docker build --platform linux/amd64
-          --build-arg INSTALL_DEV=1 --build-arg INSTALL_MODELS=0
-          --build-arg INSTALL_OBSERVABILITY=0
-          --tag haejwo-be:ci .
+      - name: 검증 이미지 빌드 및 카탈로그 자산·비밀정보 검사
+        run: python3 scripts/check_docker_context.py
 
       - name: CPU 이미지 의존성 확인
         run: >-

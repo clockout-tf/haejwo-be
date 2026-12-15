@@ -1,6 +1,6 @@
 {
   "template_key": "periodic_report",
-  "version": 1,
+  "version": 2,
   "schema": {
     "title": "정기보고서 (제출)",
     "sections": [

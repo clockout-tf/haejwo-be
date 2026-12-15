@@ -18,3 +18,11 @@ _PRIVATE_KEYS = {
 
 def public_template_schema(schema: dict) -> dict:
     return {key: value for key, value in schema.items() if key not in _PRIVATE_KEYS}
+
+
+def approved_template_definition_payload(schema: dict) -> dict:
+    """Include the direct-authoring policy in the approved definition hash."""
+    payload = public_template_schema(schema)
+    if policy := schema.get(USER_AUTHORED_SECTIONS, []):
+        payload[USER_AUTHORED_SECTIONS] = policy
+    return payload

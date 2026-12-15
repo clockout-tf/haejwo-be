@@ -219,6 +219,7 @@ def template_if_enabled(
     *,
     company_id: str | None = None,
     enforce_catalog: bool = True,
+    require_latest_public_version: bool = False,
 ) -> dict | None:
     """사용자가 선택할 수 있는 활성 공용 또는 본인 양식을 반환한다."""
     template = u.one("report_templates", id=template_id, enabled=True)
@@ -227,12 +228,30 @@ def template_if_enabled(
         and template_in_scope(template, owner_id, company_id)
         and new_template_allowed(template, enforce_catalog=enforce_catalog)
         and (
+            not require_latest_public_version
+            or template["owner_id"] is not None
+            or template["owner_company_id"] is not None
+            or _is_latest_public_template_version(u, template)
+        )
+        and (
             (template["owner_id"] is None and template["owner_company_id"] is None)
             or has_personal_template_originals(u, template)
         )
     ):
         return template
     return None
+
+
+def _is_latest_public_template_version(u: UnitOfWork, template: dict) -> bool:
+    versions = u.rows(
+        "report_templates",
+        template_key=template["template_key"],
+        owner_id=None,
+        owner_company_id=None,
+    )
+    return bool(versions) and template["version"] == max(
+        row["version"] for row in versions
+    )
 
 
 def _template_response(row: dict) -> dict:
@@ -274,6 +293,12 @@ def enabled_templates(
     include_company: bool = False,
     enforce_catalog: bool = True,
 ) -> list[dict]:
+    public_versions = u.rows("report_templates", owner_id=None, owner_company_id=None)
+    latest_public_versions = {}
+    for row in public_versions:
+        latest_public_versions[row["template_key"]] = max(
+            row["version"], latest_public_versions.get(row["template_key"], 0)
+        )
     rows = [
         *u.rows("report_templates", enabled=True, owner_id=None, owner_company_id=None),
         *u.rows("report_templates", enabled=True, owner_id=owner_id),
@@ -287,6 +312,11 @@ def enabled_templates(
         _template_response(row)
         for row in rows
         if new_template_allowed(row, enforce_catalog=enforce_catalog)
+        and (
+            row["owner_id"] is not None
+            or row["owner_company_id"] is not None
+            or row["version"] == latest_public_versions.get(row["template_key"])
+        )
         and (
             (row["owner_id"] is None and row["owner_company_id"] is None)
             or has_personal_template_originals(u, row)

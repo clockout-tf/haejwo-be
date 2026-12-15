@@ -193,15 +193,27 @@ def create_app(config: Config | None = None) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(app):
-        if not hasattr(app.state, "runtime"):
-            app.state.runtime = (
-                ApiRuntime(config)
-                if config.api_surface is ApiSurface.OPERATOR
-                else Runtime(config)
-            )
-        yield
-        app.state.runtime.telemetry.shutdown()
-        app.state.runtime.engine.dispose()
+        try:
+            if not hasattr(app.state, "runtime"):
+                app.state.runtime = (
+                    ApiRuntime(config)
+                    if config.api_surface is ApiSurface.OPERATOR
+                    else Runtime(config)
+                )
+            if config.api_surface is ApiSurface.MEMBER and (
+                config.app_env != "test" or config.install_default_catalog_in_test
+            ):
+                from app.use_cases.default_catalog import ensure_default_catalog
+
+                await run_in_threadpool(ensure_default_catalog, app.state.runtime)
+            yield
+        finally:
+            runtime = getattr(app.state, "runtime", None)
+            if runtime is not None:
+                try:
+                    runtime.telemetry.shutdown()
+                finally:
+                    runtime.engine.dispose()
 
     app = FastAPI(
         title="해줘 backend",

@@ -1,3 +1,5 @@
+from types import SimpleNamespace
+
 import pytest
 from cryptography.exceptions import InvalidTag
 from fastapi.testclient import TestClient
@@ -9,6 +11,7 @@ from app.platform.channel_adapter import ChannelAdapter
 from app.platform.google_adapter import GoogleAdapter
 from app.platform.openai_report import OpenAIReportAdapter
 from app.platform.storage.files import LocalStorage
+from app.use_cases import default_catalog
 from tests.fixtures.adapters import TestAdapters as FixtureTestAdapters
 
 
@@ -75,9 +78,17 @@ def test_개발_키가_바뀌거나_암호문이_손상되면_복호화하지_�
     with pytest.raises(InvalidTag):
         two.credentials({"encrypted_credentials": protected})
 
+    parts = protected["ciphertext"].split(".")
+    parts[4] = ("A" if parts[4][0] != "A" else "B") + parts[4][1:]
+    corrupted = {**protected, "ciphertext": ".".join(parts)}
+    with pytest.raises(InvalidTag):
+        one.credentials({"encrypted_credentials": corrupted})
+
 
 def test_AWS_없이_개발_환경은_실제_연동과_로컬_저장소를_사용한다(tmp_path, monkeypatch):
     monkeypatch.setattr(bootstrap, "PdfRenderer", lambda *_: object())
+    seed_calls = []
+    monkeypatch.setattr(default_catalog, "ensure_default_catalog", seed_calls.append)
     received_index_options = {}
 
     class DocumentIndexProbe:
@@ -97,16 +108,49 @@ def test_AWS_없이_개발_환경은_실제_연동과_로컬_저장소를_사용
         use_test_adapters=False,
     )
     runtime = bootstrap.Runtime(config)
-    try:
+    calls_after_runtime_creation = list(seed_calls)
+    app = create_app(config)
+    app.state.runtime = runtime
+    with TestClient(app):
+        assert seed_calls == [runtime]
+        assert calls_after_runtime_creation == []
         assert isinstance(runtime.adapters.google, GoogleAdapter)
         assert isinstance(runtime.storage, LocalStorage)
         assert received_index_options == {
             "url": config.elasticsearch_url,
             "ca_certs": config.elasticsearch_ca_certs,
         }
-    finally:
-        runtime.engine.dispose()
-        runtime.telemetry.shutdown()
+
+
+def test_카탈로그_초기화_실패에도_Runtime_자원을_정리한다(tmp_path, monkeypatch):
+    calls = []
+
+    def fail_catalog_initialization(_runtime):
+        raise RuntimeError("catalog initialization failed")
+
+    monkeypatch.setattr(
+        default_catalog, "ensure_default_catalog", fail_catalog_initialization
+    )
+    config = Config(
+        _env_file=None,
+        _secrets_dir=None,
+        app_env="development",
+        local_integration_key="d" * 32,
+        session_secret="runtime-cleanup-test-secret-0123456789",
+        storage_dir=tmp_path,
+    )
+    runtime = SimpleNamespace(
+        telemetry=SimpleNamespace(shutdown=lambda: calls.append("telemetry")),
+        engine=SimpleNamespace(dispose=lambda: calls.append("engine")),
+    )
+    app = create_app(config)
+    app.state.runtime = runtime
+
+    with pytest.raises(RuntimeError, match="catalog initialization failed"):
+        with TestClient(app):
+            pytest.fail("failed initialization must prevent API startup")
+
+    assert calls == ["telemetry", "engine"]
 
 
 def test_테스트_로그인을_유지하며_OpenAI_보고서_어댑터만_사용한다(
