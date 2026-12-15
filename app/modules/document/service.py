@@ -202,11 +202,22 @@ def input_dto(r: dict) -> dict:
     return dto("InputItem", r, error=r["error_info"])
 
 
+def require_input_selection_editable(run: dict) -> None:
+    require(
+        not (
+            run["status"] == "blocked"
+            and run["blocked_stage"] == "assignee_unavailable"
+        ),
+        "INVALID_STATE",
+    )
+
+
 def input_access(u: UnitOfWork, id: str, a: str) -> tuple[dict, dict]:
     item = u.get("input_items", id)
     run = run_access(u, item["run_id"], a, True)
     r = u.get("input_items", id, lock=True)
     require(r["run_id"] == run["id"], "RESOURCE_NOT_FOUND", 404)
+    require_input_selection_editable(run)
     require(
         run["generation_input_snapshot"] is None
         and run["status"] in {"collecting", "blocked"}
@@ -225,6 +236,7 @@ def select_input(
     recording: dict | None = None,
 ) -> dict:
     r = run_access(u, p["run_id"], a, True)
+    require_input_selection_editable(r)
     require(
         r["generation_input_snapshot"] is None
         and r["status"] in {"collecting", "blocked"}
@@ -407,6 +419,7 @@ def close_selection(
     u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime
 ) -> str:
     r = run_access(u, p["run_id"], a, True)
+    require_input_selection_editable(r)
     require(
         r["status"] in {"collecting", "blocked"}
         and r["generation_input_snapshot"] is None

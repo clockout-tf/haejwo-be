@@ -4,12 +4,19 @@ import json
 from pathlib import Path
 from uuid import uuid4
 
+import pytest
+
 from app.modules.settings.service import initialize
 from app.modules.settings.templates import register_template
 from app.platform.database.store import UnitOfWork
 from app.platform.storage.files import sha
 from app.workers.engine import execute, recover
-from tests.test_company_workflows import company_case
+from tests.test_company_workflows import (
+    _reassign_company_run,
+    _set_company_member,
+    _start_company_run,
+    company_case,
+)
 
 __all__ = ["company_case"]
 
@@ -90,6 +97,469 @@ def _record(request, runtime, template, device, audio, *, context=None):
         assert transcript and store.get("jobs", job["id"])["status"] == "succeeded"
         chunk = store.one("audio_chunks", recording_id=recording)
     return run, recording, transcript["id"], chunk["file_ref_id"]
+
+
+def _queue_company_recording_job(request, runtime, users):
+    company, template, work = _start_company_run(request, users, runtime)
+    run_id = work["run"]["id"]
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        u.change("companies", {"id": company["id"]}, quota_bytes=50_000_000)
+        run = u.get("workflow_runs", run_id)
+        u.change(
+            "workflow_runs",
+            {"id": run_id},
+            settings_snapshot={
+                **run["settings_snapshot"],
+                "input_modes": ["direct", "recording"],
+            },
+        )
+        device = u.add("devices", user_id=users["bob"], last_seen_at=u.timestamp)["id"]
+
+    recording = _ok(
+        request(
+            "bob",
+            "POST",
+            f"/runs/{run_id}/recordings",
+            json={
+                "device_id": device,
+                "mode": "meeting",
+                "codec": "opus",
+                "container": "webm",
+            },
+        ),
+        201,
+    )
+    audio = AUDIO.read_bytes()
+    uploaded = request(
+        "bob",
+        "PUT",
+        f"/recordings/{recording['id']}/chunks/0",
+        data={
+            "chunk_key": str(uuid4()),
+            "seq": "0",
+            "offset_ms": "0",
+            "duration_ms": str(DURATION_MS),
+            "sha256": sha(audio),
+        },
+        files={"file": ("meeting.webm", audio, "audio/webm")},
+    )
+    _ok(uploaded, 200)
+    _ok(
+        request(
+            "bob",
+            "POST",
+            f"/recordings/{recording['id']}/finish",
+            json={"expected_chunk_count": 1, "duration_ms": DURATION_MS},
+        ),
+        202,
+    )
+    item = _ok(
+        request(
+            "bob",
+            "POST",
+            f"/runs/{run_id}/inputs",
+            json={"source_kind": "direct", "client_filename": "회사자료.txt"},
+        ),
+        201,
+    )
+    document_bytes = "회사 자료".encode()
+    upload = _ok(
+        request(
+            "bob",
+            "POST",
+            "/uploads",
+            json={
+                "purpose": "input",
+                "run_id": run_id,
+                "input_id": item["id"],
+                "filename": "회사자료.txt",
+                "size_bytes": len(document_bytes),
+                "media_type": "text/plain",
+                "owner": {"kind": "company", "company_id": company["id"]},
+            },
+        ),
+        201,
+    )
+    _ok(
+        request(
+            "bob",
+            "PUT",
+            f"/uploads/{upload['id']}/content",
+            content=document_bytes,
+        ),
+        200,
+    )
+    _ok(
+        request(
+            "bob",
+            "POST",
+            f"/inputs/{item['id']}/upload",
+            json={"upload_id": upload["id"]},
+        ),
+        202,
+    )
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        transcription_job = u.one("jobs", kind="transcribe", target_id=recording["id"])
+        extraction_job = u.one("jobs", kind="extract_document", target_id=item["id"])
+        recording_item = u.one(
+            "input_items", run_id=run_id, recording_id=recording["id"]
+        )
+    return (
+        company,
+        work,
+        recording["id"],
+        recording_item,
+        item,
+        transcription_job,
+        extraction_job,
+    )
+
+
+def test_담당자_이탈후_재개시_취소된_입력_Job과_항목을_복구한다(company_case):
+    request, users, runtime = company_case
+    (
+        company,
+        work,
+        recording_id,
+        recording_item,
+        document_item,
+        transcribe_job,
+        extract_job,
+    ) = _queue_company_recording_job(request, runtime, users)
+
+    _set_company_member(request, runtime, company["id"], users["bob"], False)
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        assert u.get("jobs", transcribe_job["id"])["status"] == "cancelled"
+        assert u.get("jobs", extract_job["id"])["status"] == "cancelled"
+
+    _reassign_company_run(request, runtime, company, work, users["charlie"])
+    blocked = request("charlie", "GET", f"/runs/{work['run']['id']}").json()["data"]
+    resumed = request(
+        "charlie",
+        "POST",
+        f"/runs/{work['run']['id']}/resume",
+        json={
+            "expected_state_version": blocked["state_version"],
+            "expected_assignment_epoch": blocked["assignment_epoch"],
+        },
+    )
+    assert resumed.status_code == 200, resumed.json()
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        assert u.get("input_items", recording_item["id"])["status"] == "acquiring"
+        failed_document = u.get("input_items", document_item["id"])
+        assert failed_document["status"] == "failed"
+        assert failed_document["error_code"] == "UPLOAD_FAILED"
+        assert (
+            u.get("upload_reservations", failed_document["upload_id"])["status"]
+            == "released"
+        )
+        assert u.get("jobs", transcribe_job["id"])["status"] == "cancelled"
+        assert u.get("jobs", extract_job["id"])["status"] == "cancelled"
+        retried_transcription = u.one(
+            "jobs",
+            kind="transcribe",
+            target_id=recording_id,
+            status="pending",
+        )
+        assert retried_transcription
+        assert retried_transcription["assignment_epoch"] == blocked["assignment_epoch"]
+        assert (
+            len(u.rows("jobs", kind="extract_document", target_id=document_item["id"]))
+            == 1
+        )
+
+
+def test_불명확한_전사_결과는_재개해도_자동_재실행하지_않는다(
+    company_case, monkeypatch
+):
+    request, users, runtime = company_case
+    company, work, recording_id, recording_item, _, transcribe_job, _ = (
+        _queue_company_recording_job(request, runtime, users)
+    )
+
+    def timeout_after_request(_adapter, _data, _container, _terms):
+        with runtime.engine.begin() as connection:
+            u = UnitOfWork(connection)
+            job = u.get("jobs", transcribe_job["id"])
+            attempt = u.one(
+                "job_attempts", job_id=job["id"], lease_epoch=job["lease_epoch"]
+            )
+            assert attempt["effect_started_at"] is not None
+        _set_company_member(request, runtime, company["id"], users["bob"], False)
+        raise TimeoutError("전사 제공자 응답 시간 초과")
+
+    monkeypatch.setattr(type(runtime.adapters), "transcribe", timeout_after_request)
+    assert execute(runtime, transcribe_job["id"]) is False
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        assert u.get("jobs", transcribe_job["id"])["status"] == "unknown"
+
+    _reassign_company_run(request, runtime, company, work, users["charlie"])
+    blocked = request("charlie", "GET", f"/runs/{work['run']['id']}").json()["data"]
+    resumed = request(
+        "charlie",
+        "POST",
+        f"/runs/{work['run']['id']}/resume",
+        json={
+            "expected_state_version": blocked["state_version"],
+            "expected_assignment_epoch": blocked["assignment_epoch"],
+        },
+    )
+    assert resumed.status_code == 200, resumed.json()
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        item = u.get("input_items", recording_item["id"])
+        assert item["status"] == "failed"
+        assert item["error_code"] == "RESULT_UNKNOWN"
+        assert u.get("jobs", transcribe_job["id"])["status"] == "unknown"
+        assert len(u.rows("jobs", kind="transcribe", target_id=recording_id)) == 1
+
+
+def test_제외한_전사입력의_불명확결과가_보고서_생성_재개를_막지_않는다(
+    company_case, monkeypatch
+):
+    request, users, runtime = company_case
+    (
+        company,
+        work,
+        _recording_id,
+        recording_item,
+        document_item,
+        transcribe_job,
+        extract_job,
+    ) = _queue_company_recording_job(request, runtime, users)
+
+    def timeout_after_request(_adapter, _data, _container, _terms):
+        raise TimeoutError("전사 제공자 응답 시간 초과")
+
+    monkeypatch.setattr(type(runtime.adapters), "transcribe", timeout_after_request)
+    assert execute(runtime, transcribe_job["id"]) is False
+    assert execute(runtime, extract_job["id"]) is True
+
+    excluded = request(
+        "bob",
+        "POST",
+        f"/inputs/{recording_item['id']}/actions",
+        json={"action": "exclude"},
+    )
+    assert excluded.status_code == 200, excluded.json()
+    completed = request(
+        "bob",
+        "POST",
+        f"/runs/{work['run']['id']}/input-selection/complete",
+        json={"input_modes": ["direct"]},
+    )
+    assert completed.status_code == 200, completed.json()
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        generation = u.one("jobs", run_id=work["run"]["id"], kind="generate_report")
+        assert generation and generation["status"] == "pending"
+        assert u.get("jobs", transcribe_job["id"])["status"] == "unknown"
+        assert u.get("input_items", recording_item["id"])["status"] == "excluded"
+        assert u.get("input_items", document_item["id"])["status"] == "valid"
+
+    _set_company_member(request, runtime, company["id"], users["bob"], False)
+    _reassign_company_run(request, runtime, company, work, users["charlie"])
+    blocked = request("charlie", "GET", f"/runs/{work['run']['id']}").json()["data"]
+    resumed = request(
+        "charlie",
+        "POST",
+        f"/runs/{work['run']['id']}/resume",
+        json={
+            "expected_state_version": blocked["state_version"],
+            "expected_assignment_epoch": blocked["assignment_epoch"],
+        },
+    )
+    assert resumed.status_code == 200, resumed.json()
+    assert resumed.json()["data"]["status"] == "generating"
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        jobs = u.rows("jobs", run_id=work["run"]["id"], kind="generate_report")
+        assert len(jobs) == 2
+        assert [job["status"] for job in jobs].count("pending") == 1
+        assert u.get("jobs", generation["id"])["status"] == "cancelled"
+        assert not u.rows("job_attempts", job_id=generation["id"])
+        assert u.get("jobs", transcribe_job["id"])["status"] == "unknown"
+        assert u.get("input_items", recording_item["id"])["status"] == "excluded"
+        assert (
+            u.get("input_items", recording_item["id"])["error_code"] == "RESULT_UNKNOWN"
+        )
+        assert u.get("workflow_runs", work["run"]["id"])["generation_input_snapshot"][
+            "input_ids"
+        ] == [document_item["id"]]
+
+
+@pytest.mark.parametrize("stage", ["generation", "check"])
+def test_현재_생성_또는_검수_job의_불명확결과는_명시재개를_차단한다(
+    company_case, stage
+):
+    from app.modules.workflow import service as workflow_service
+
+    request, users, runtime = company_case
+    company, template, work = _start_company_run(request, users, runtime)
+    run_id = work["run"]["id"]
+
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        if stage == "check":
+            report_row = u.add(
+                "reports",
+                workflow_id=work["workflow"]["id"],
+                owner_id=None,
+                owner_company_id=company["id"],
+                owner_kind="company",
+                work_context={"kind": "company", "company_id": company["id"]},
+                latest_revision_id=None,
+                known_max_version=1,
+                state_version=1,
+            )
+            revision = u.add(
+                "report_revisions",
+                owner_id=None,
+                owner_company_id=company["id"],
+                owner_kind="company",
+                workflow_id=work["workflow"]["id"],
+                report_id=report_row["id"],
+                run_id=run_id,
+                version_no=1,
+                template_id=template["id"],
+                title="검수 재개",
+                body={"sections": [], "followups": []},
+                source_refs=[],
+                delivery_config={
+                    "recipients": [],
+                    "attachment_ref_ids": [],
+                    "output_format": "pdf",
+                    "output_source_ids": [],
+                },
+                created_by=users["bob"],
+                completion_policy="independent_review",
+                contributor_ids=[],
+            )
+            u.change(
+                "reports",
+                {"id": report_row["id"]},
+                latest_revision_id=revision["id"],
+            )
+            target_id = revision["id"]
+            kind = "check_report"
+            run_status = "checking"
+        else:
+            target_id = run_id
+            kind = "generate_report"
+            run_status = "generating"
+            u.change(
+                "workflow_runs",
+                {"id": run_id},
+                generation_input_snapshot={"input_ids": []},
+            )
+        job = workflow_service.register_job(
+            u,
+            kind,
+            target_id,
+            users["bob"],
+            workflow_id=work["workflow"]["id"],
+            run_id=run_id,
+        )
+        u.change(
+            "jobs",
+            {"id": job["id"]},
+            status="unknown",
+            error_code="RESULT_UNKNOWN",
+            error_info={"code": "RESULT_UNKNOWN", "external_result": "unknown"},
+        )
+        u.change("workflow_runs", {"id": run_id}, status=run_status)
+
+    _set_company_member(request, runtime, company["id"], users["bob"], False)
+    _reassign_company_run(request, runtime, company, work, users["charlie"])
+    blocked = request("charlie", "GET", f"/runs/{run_id}").json()["data"]
+    resumed = request(
+        "charlie",
+        "POST",
+        f"/runs/{run_id}/resume",
+        json={
+            "expected_state_version": blocked["state_version"],
+            "expected_assignment_epoch": blocked["assignment_epoch"],
+        },
+    )
+    assert resumed.status_code == 409, resumed.json()
+    assert resumed.json()["error"]["code"] == "INVALID_STATE"
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        assert u.get("jobs", job["id"])["status"] == "unknown"
+        assert not u.one("active_slots", owner_id=users["charlie"])
+
+
+def test_전사응답후_원본유실은_결과불명으로_분류하고_재실행하지_않는다(
+    company_case, monkeypatch
+):
+    request, users, runtime = company_case
+    company, work, recording_id, recording_item, _, transcribe_job, _ = (
+        _queue_company_recording_job(request, runtime, users)
+    )
+    response_received = False
+    transcription_calls = 0
+    original_read = runtime.storage.read
+
+    def transcribe(_adapter, _data, _container, _terms):
+        nonlocal response_received, transcription_calls
+        transcription_calls += 1
+        response_received = True
+        return [
+            {
+                "start_ms": 100,
+                "end_ms": 3000,
+                "raw_text": "응답 수신 후 원본 유실",
+                "corrected_text": "응답 수신 후 원본 유실",
+            }
+        ]
+
+    def read_after_response(key):
+        if response_received:
+            raise FileNotFoundError(key)
+        return original_read(key)
+
+    monkeypatch.setattr(type(runtime.adapters), "transcribe", transcribe)
+    monkeypatch.setattr(runtime.storage, "read", read_after_response)
+    assert execute(runtime, transcribe_job["id"]) is False
+    assert transcription_calls == 1
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        job = u.get("jobs", transcribe_job["id"])
+        assert job["status"] == "unknown"
+        assert job["error_code"] == "RESULT_UNKNOWN"
+        assert job["error_info"]["external_result"] == "unknown"
+        item = u.get("input_items", recording_item["id"])
+        assert item["status"] == "failed"
+        assert item["error_code"] == "RESULT_UNKNOWN"
+        attempt = u.one(
+            "job_attempts", job_id=job["id"], lease_epoch=job["lease_epoch"]
+        )
+        assert attempt["effect_started_at"] is not None
+
+    _set_company_member(request, runtime, company["id"], users["bob"], False)
+    _reassign_company_run(request, runtime, company, work, users["charlie"])
+    blocked = request("charlie", "GET", f"/runs/{work['run']['id']}").json()["data"]
+    resumed = request(
+        "charlie",
+        "POST",
+        f"/runs/{work['run']['id']}/resume",
+        json={
+            "expected_state_version": blocked["state_version"],
+            "expected_assignment_epoch": blocked["assignment_epoch"],
+        },
+    )
+    assert resumed.status_code == 200, resumed.json()
+    assert execute(runtime, transcribe_job["id"]) is False
+    assert transcription_calls == 1
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        assert u.get("jobs", transcribe_job["id"])["status"] == "unknown"
+        assert len(u.rows("jobs", kind="transcribe", target_id=recording_id)) == 1
 
 
 def test_회사_녹음과_전사는_개인_자료와_같은_바이트라도_작성자_계정과_독립이다(
