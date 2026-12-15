@@ -93,6 +93,48 @@ def test_assetless공용버전은_동일정의의_원본쌍을_기존행에_연�
         engine.dispose()
 
 
+def test_요청보다_높은_버전이_있으면_명시적_등록을_실패시킨다(
+    postgres_database_url, tmp_path
+):
+    engine = create_engine(postgres_database_url)
+    metadata.create_all(engine)
+    storage = LocalStorage(tmp_path / "objects")
+    try:
+        with engine.begin() as connection:
+            higher = register_template(
+                UnitOfWork(connection),
+                "versioned_report",
+                3,
+                MAPPED_SCHEMA,
+                markdown_data=MARKDOWN,
+                docx_data=DOCX,
+                storage=storage,
+            )
+
+        with engine.begin() as connection:
+            u = UnitOfWork(connection)
+            with pytest.raises(AppError) as conflict:
+                register_template(
+                    u,
+                    "versioned_report",
+                    2,
+                    MAPPED_SCHEMA,
+                    markdown_data=MARKDOWN,
+                    docx_data=DOCX,
+                    storage=storage,
+                )
+
+            assert conflict.value.info["code"] == "INVALID_STATE"
+            versions = u.rows(
+                "report_templates", template_key="versioned_report", owner_id=None
+            )
+            assert [(row["version"], row["id"]) for row in versions] == [
+                (3, higher["id"])
+            ]
+    finally:
+        engine.dispose()
+
+
 def test_기존자산없는버전은_정의가다르면_원본을_연결하지않는다(
     postgres_database_url, tmp_path
 ):

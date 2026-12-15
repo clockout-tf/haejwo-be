@@ -116,6 +116,7 @@ def ensure_default_catalog(app: "Runtime") -> None:
                 markdown_data=(_NATIVE_DIRECTORY / f"{stem}.md").read_bytes(),
                 docx_data=(_NATIVE_DIRECTORY / f"{stem}.docx").read_bytes(),
                 storage=app.storage,
+                preserve_catalog_newer_version=True,
             )
 
     for (

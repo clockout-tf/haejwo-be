@@ -11,10 +11,12 @@ import pdfplumber
 import pytest
 from pypdf import PdfReader
 
+import scripts.register_template as template_cli
+from app import bootstrap
 from app.modules.report.bound_document import _format
 from app.modules.report.flow_print_layout import repeat_table_instance_id
 from app.modules.report.service import _flow_output_snapshot, render_outputs
-from app.platform.database.store import UnitOfWork
+from app.platform.database.store import UnitOfWork, create_engine
 from app.use_cases.public_flow_templates import register_verified
 from app.workers.engine import execute
 from scripts.register_template import main
@@ -86,6 +88,103 @@ def _fixture_layout_registry(monkeypatch, tmp_path, key, source):
     monkeypatch.setitem(
         public_print_layout.PUBLIC_LAYOUT_SOURCE_HASHES, key, source_hash
     )
+
+
+def test_CLI는_요청한_공용_버전이_없으면_상위_버전을_성공으로_반환하지_않는다(
+    company_case, tmp_path, monkeypatch, capsys
+):
+    _, _, runtime = company_case
+    source = FIXTURES / "blank-weekly.pdf"
+    policy_path = tmp_path / "catalog.json"
+    catalog = {
+        "templates": [
+            {
+                "template_key": "D04-02",
+                "catalog_visibility": "official",
+                "pdf_sha256": hashlib.sha256(source.read_bytes()).hexdigest(),
+            }
+        ]
+    }
+    policy_path.write_text(json.dumps(catalog))
+    definition_path = FIXTURES / "D04-02-definition.json"
+    definition = json.loads(definition_path.read_text())
+    records = json.dumps(_records(), ensure_ascii=False).encode()
+    (tmp_path / "selected.json").write_bytes(records)
+    (tmp_path / "empty.json").write_text("[]")
+    cases_path = tmp_path / "cases.json"
+    cases_path.write_text(
+        json.dumps(
+            [
+                {
+                    "id": "boundary",
+                    "scope_values": SCOPE,
+                    **PERIOD,
+                    "source": "selected.json",
+                    "expected": {
+                        "document_count": 2,
+                        "previous_document_count": 1,
+                        "document_ids": ["DOC_0001", "DOC_0002"],
+                    },
+                },
+                {
+                    "id": "empty",
+                    "scope_values": SCOPE,
+                    **PERIOD,
+                    "source": "empty.json",
+                    "expected": {
+                        "document_count": 0,
+                        "previous_document_count": 0,
+                        "document_ids": [],
+                    },
+                },
+            ]
+        )
+    )
+    _fixture_layout_registry(monkeypatch, tmp_path, "D04-02", source.read_bytes())
+    register_verified(
+        runtime,
+        definition,
+        source.read_bytes(),
+        catalog,
+        cases_path,
+        version=3,
+        reference_layout=True,
+    )
+    monkeypatch.setattr(template_cli, "Config", lambda: runtime.config)
+    monkeypatch.setattr(bootstrap, "Runtime", lambda _config: runtime)
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "register_template",
+            str(definition_path),
+            "--apply-approved",
+            "--flow-pdf",
+            str(source),
+            "--catalog-policy",
+            str(policy_path),
+            "--flow-cases",
+            str(cases_path),
+            "--flow-version",
+            "2",
+            "--reference-layout",
+        ],
+    )
+
+    with pytest.raises(SystemExit) as error:
+        template_cli.main()
+
+    assert error.value.code == 2
+    assert "INVALID_STATE" in capsys.readouterr().err
+    engine = create_engine(runtime.config.database_url)
+    try:
+        with engine.begin() as connection:
+            versions = UnitOfWork(connection).rows(
+                "report_templates", template_key="D04-02", owner_id=None
+            )
+        assert [row["version"] for row in versions] == [3]
+    finally:
+        engine.dispose()
 
 
 @pytest.mark.parametrize("with_layout", [False, True])

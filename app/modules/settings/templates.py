@@ -108,8 +108,9 @@ def register_template(
     markdown_data: bytes | None = None,
     docx_data: bytes | None = None,
     storage: ObjectStorage | None = None,
+    preserve_catalog_newer_version: bool = False,
 ) -> dict:
-    """Register an immutable public version and its verified source assets."""
+    """Register an exact version; only catalog seeding may preserve a newer one."""
     assets_supplied = validate_template_registration(
         template_key,
         version,
@@ -156,6 +157,12 @@ def register_template(
     latest = max(versions, key=lambda row: row["version"]) if versions else None
     if latest and latest["version"] > version:
         _verify_existing_template_version(u, storage, latest)
+        require(
+            preserve_catalog_newer_version,
+            "INVALID_STATE",
+            409,
+            "요청한 버전보다 상위 버전이 이미 등록되어 있습니다.",
+        )
         return _template_response(latest)
     require(
         assets_supplied,
