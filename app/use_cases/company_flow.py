@@ -641,6 +641,11 @@ def _restore_interrupted_input_jobs(u: UnitOfWork, run: dict, actor: str) -> Non
         if job["kind"] == "extract_document":
             upload_id = input_ref.get("upload_id")
             if not upload_id or upload_id != item.get("upload_id"):
+                document.record_input_failure(
+                    u,
+                    item["id"],
+                    AppError("UPLOAD_FAILED", 422, stage="input_collection").info,
+                )
                 continue
             try:
                 upload = upload_reservation(u, upload_id, actor)
