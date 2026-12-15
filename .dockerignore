@@ -191,6 +191,13 @@ test-results/
 **/playwright-report/
 **/test-results/
 
+# Release-approved catalog sources are needed at member API startup.
+!app/data/
+!app/data/default_catalog/
+!app/data/default_catalog/public/
+!app/data/default_catalog/public/**
+!docs/approved_report_templates/
+!docs/approved_report_templates/**
 
 # Additional local cloud and registry authentication
 .kube/
