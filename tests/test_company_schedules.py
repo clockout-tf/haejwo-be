@@ -1,6 +1,6 @@
 """Exercise a due company schedule, departure, and explicit handoff."""
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 
 from app.platform.database.store import UnitOfWork
@@ -263,3 +263,84 @@ def test_기존_대기회사업무와_예약회차는_예약시각순서를_보�
         restored = u.get("workflow_runs", run_id)
         assert restored["status"] == "collecting"
         assert u.get("schedule_occurrences", after["id"])["status"] == "queued"
+
+
+def test_빈_슬롯의_명시_재개는_먼저_예약된_회사_회차_뒤에_대기한다(company_case):
+    from app.modules.workflow import service as workflow_service
+
+    request, users, runtime = company_case
+    company, template, work = _start_company_run(request, users, runtime)
+    _set_company_member(request, runtime, company["id"], users["bob"], False)
+    _reassign_company_run(request, runtime, company, work, users["charlie"])
+
+    config = {
+        "frequency": "daily",
+        "local_time": "23:59",
+        "timezone": "UTC",
+        "period_rule": {},
+        "enabled": True,
+        "defaults": {
+            "work_context": {
+                "kind": "company",
+                "company_id": company["id"],
+                "org_id": None,
+            },
+            "template_id": template["id"],
+            "input_modes": ["direct"],
+            "input_source_ids": [],
+            "output_source_ids": [],
+            "recipients": [],
+        },
+    }
+    created = request("charlie", "POST", "/schedules", json=config)
+    assert created.status_code == 201, created.text
+    schedule_id = created.json()["data"]["id"]
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        scheduled_at = u.timestamp - timedelta(seconds=1)
+        schedule = u.get("schedules", schedule_id)
+        occurrence = u.add(
+            "schedule_occurrences",
+            schedule_id=schedule_id,
+            scheduled_at=scheduled_at,
+            timezone="UTC",
+            period_start=scheduled_at - timedelta(days=1),
+            period_end=scheduled_at,
+            registration_order=workflow_service.queue_sequence(u),
+            status="queued",
+            schedule_version=schedule["schedule_version"],
+            settings_snapshot=schedule["settings_ref"],
+            template_override_id=None,
+            template_override_missing=False,
+        )
+
+    blocked = request("charlie", "GET", f"/runs/{work['run']['id']}").json()["data"]
+    resumed = request(
+        "charlie",
+        "POST",
+        f"/runs/{work['run']['id']}/resume",
+        json={
+            "expected_state_version": blocked["state_version"],
+            "expected_assignment_epoch": blocked["assignment_epoch"],
+        },
+    )
+    assert resumed.status_code == 200, resumed.json()
+    assert resumed.json()["data"]["status"] == "waiting_slot"
+    assert resumed.json()["data"]["slot_held"] is False
+
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        schedule_tick(u, runtime)
+        current = u.get("workflow_runs", work["run"]["id"])
+        assert current["status"] == "waiting_slot"
+        assert u.get("schedule_occurrences", occurrence["id"])["status"] == "started"
+        scheduled_work = u.one("workflows", occurrence_id=occurrence["id"])
+        scheduled_run = u.one("workflow_runs", workflow_id=scheduled_work["id"])
+        assert scheduled_run["status"] == "collecting"
+
+    ended = request("charlie", "POST", f"/runs/{scheduled_run['id']}/end", json={})
+    assert ended.status_code == 200, ended.json()
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        schedule_tick(u, runtime)
+        assert u.get("workflow_runs", work["run"]["id"])["status"] == "collecting"

@@ -4,7 +4,7 @@ from datetime import datetime
 from typing import TYPE_CHECKING
 
 from app.core.contracts import dto, page
-from app.core.exceptions import require
+from app.core.exceptions import AppError, require
 from app.modules import report
 from app.modules.auth import (
     active_user_by_id,
@@ -540,13 +540,16 @@ def _resume_needs_slot(run: dict) -> bool:
     } or (status == "blocked" and bool(run["resume_slot_held"]))
 
 
-def _require_pending_review_request(u: UnitOfWork, run: dict) -> None:
+def _pending_review_request_is_valid(u: UnitOfWork, run: dict) -> bool:
     report_row = report.report_for_workflow(u, run["workflow_id"])
-    revision = (
-        report.revision_by_id(u, report_row["latest_revision_id"])
-        if report_row and report_row["latest_revision_id"]
-        else None
-    )
+    if not report_row or not report_row["latest_revision_id"]:
+        return False
+    try:
+        revision = report.revision_by_id(u, report_row["latest_revision_id"])
+    except AppError as error:
+        if error.status == 404:
+            return False
+        raise
     assignment = u.one("review_assignments", workflow_id=run["workflow_id"])
     pending = (
         u.one(
@@ -558,14 +561,118 @@ def _require_pending_review_request(u: UnitOfWork, run: dict) -> None:
         if revision
         else None
     )
+    if not (revision and revision["run_id"] == run["id"] and pending and assignment):
+        return False
+    reviewer_id = assignment["reviewer_id"]
+    member = companies.membership(u, run["owner_company_id"], reviewer_id)
+    return bool(
+        pending["reviewer_id"] == reviewer_id
+        and pending["assigned_at"] == assignment["assigned_at"]
+        and active_user_by_id(u, reviewer_id)
+        and member
+        and member["active"]
+        and reviewer_id != run["assignee_user_id"]
+        and reviewer_id not in (revision.get("contributor_ids") or [])
+    )
+
+
+def _require_pending_review_request(u: UnitOfWork, run: dict) -> None:
     require(
-        revision
-        and revision["run_id"] == run["id"]
-        and pending
-        and assignment
-        and pending["reviewer_id"] == assignment["reviewer_id"],
+        _pending_review_request_is_valid(u, run),
         "INVALID_STATE",
     )
+
+
+def _resume_queue_position(u: UnitOfWork, run: dict) -> tuple[datetime, int]:
+    return (
+        run["queue_at"] or u.timestamp,
+        run["queue_order"] or workflow_service.queue_sequence(u),
+    )
+
+
+def _resume_has_earlier_waiter(
+    u: UnitOfWork, actor: str, queue_at: datetime, queue_order: int
+) -> bool:
+    queued = workflow_service.waiting_runs(u, actor)
+    if queued and (queued[0]["queue_at"], queued[0]["queue_order"]) < (
+        queue_at,
+        queue_order,
+    ):
+        return True
+    occurrences = workflow_service.eligible_queued_occurrences(
+        u, actor, include_company=True
+    )
+    return bool(
+        occurrences
+        and (occurrences[0]["scheduled_at"], occurrences[0]["registration_order"])
+        < (queue_at, queue_order)
+    )
+
+
+def _restore_interrupted_input_jobs(u: UnitOfWork, run: dict, actor: str) -> None:
+    from app.modules import document
+    from app.platform.storage.files import upload_reservation
+
+    jobs = workflow_service.run_jobs(u, run["id"])
+    for item in document.inputs_for_run(u, run["id"]):
+        if item["status"] != "acquiring":
+            continue
+        matching = [
+            job
+            for job in jobs
+            if job["kind"] in {"extract_document", "transcribe"}
+            and job["target_id"]
+            == (item["recording_id"] if job["kind"] == "transcribe" else item["id"])
+        ]
+        if not matching:
+            continue
+        job = max(matching, key=lambda row: (row["created_at"], row["id"]))
+        if job["status"] == "unknown":
+            error = (
+                job["error_info"]
+                or AppError("RESULT_UNKNOWN", 409, external_result="unknown").info
+            )
+            document.record_input_failure(u, item["id"], error)
+            continue
+        if job["status"] != "cancelled":
+            continue
+        input_ref = job["input_ref"]
+        effect_key = None
+        if job["kind"] == "extract_document":
+            upload_id = input_ref.get("upload_id")
+            if not upload_id or upload_id != item.get("upload_id"):
+                continue
+            try:
+                upload = upload_reservation(u, upload_id, actor)
+            except AppError as error:
+                if error.status not in {403, 404}:
+                    raise
+                upload = None
+            if (
+                not upload
+                or upload["status"] != "staged"
+                or not upload.get("staged_object_key")
+            ):
+                document.record_input_failure(
+                    u,
+                    item["id"],
+                    AppError("UPLOAD_FAILED", 422, stage="input_collection").info,
+                )
+                continue
+            effect_key = (
+                f"extract_document:{item['id']}:{upload_id}:"
+                f"assignee-{run['assignment_epoch']}"
+            )
+        workflow_service.register_job(
+            u,
+            job["kind"],
+            job["target_id"],
+            actor,
+            workflow_id=run["workflow_id"],
+            run_id=run["id"],
+            input_ref=input_ref,
+            effect_key=effect_key,
+        )
 
 
 def _require_resumable_run(u: UnitOfWork, run: dict, body: dict) -> None:
@@ -595,15 +702,20 @@ def _require_resumable_run(u: UnitOfWork, run: dict, body: dict) -> None:
         )
 
 
-def _queue_resumed_run(u: UnitOfWork, run: dict) -> None:
+def _queue_resumed_run(
+    u: UnitOfWork,
+    run: dict,
+    queue_at: datetime,
+    queue_order: int,
+) -> None:
     u.change(
         "workflow_runs",
         {"id": run["id"]},
         status="waiting_slot",
         blocked_stage=None,
         state_version=run["state_version"] + 1,
-        queue_at=run["queue_at"] or u.timestamp,
-        queue_order=run["queue_order"] or workflow_service.queue_sequence(u),
+        queue_at=queue_at,
+        queue_order=queue_order,
     )
 
 
@@ -647,6 +759,7 @@ def _restore_resumed_run(u: UnitOfWork, run: dict, actor: str, app: "Runtime") -
             run_id=run["id"],
         )
     elif status == "collecting":
+        _restore_interrupted_input_jobs(u, run, actor)
         try_generation(u, run["id"], app)
     u.bump(actor)
     return run_dto(u, workflow_service.run_by_id(u, run["id"]), actor=actor)
@@ -667,10 +780,13 @@ def resume_workflow(
     if org_id := (work["work_context"] or {}).get("org_id"):
         companies.require_team_member(u, org_id, actor, company_id=company_id)
     _require_resumable_run(u, run, body)
-    if _resume_needs_slot(run) and workflow_service.active_slot_for_owner(u, actor):
-        _queue_resumed_run(u, run)
-        return _resume_run_dto(u, workflow_service.run_by_id(u, run["id"]), actor)
     if _resume_needs_slot(run):
+        queue_at, queue_order = _resume_queue_position(u, run)
+        if workflow_service.active_slot_for_owner(
+            u, actor
+        ) or _resume_has_earlier_waiter(u, actor, queue_at, queue_order):
+            _queue_resumed_run(u, run, queue_at, queue_order)
+            return _resume_run_dto(u, workflow_service.run_by_id(u, run["id"]), actor)
         workflow_service.acquire(u, actor, run["id"])
     return _restore_resumed_run(u, run, actor, app)
 
@@ -712,6 +828,10 @@ def activate_waiting_run(u: UnitOfWork, run: dict, app: "Runtime") -> bool:
         or current["assignee_user_id"] != actor
         or current["resume_status"] is None
         or workflow_service.active_slot_for_owner(u, actor)
+    ):
+        return False
+    if current["resume_status"] == "review_pending" and not (
+        _pending_review_request_is_valid(u, current)
     ):
         return False
     workflow_service.acquire(u, actor, current["id"])

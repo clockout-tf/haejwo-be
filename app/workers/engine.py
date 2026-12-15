@@ -201,6 +201,7 @@ def _execute_claimed(runtime, j, before_claim):
     deadline = deadlines.start(limits(j)[0] - (monotonic() - before_claim))
     started = False
     provider_accepted = False
+    transcription_result_received = False
     ai_adapter_selected = j.get("ai_adapter_selected", False)
 
     def on_ai_request_started() -> None:
@@ -211,6 +212,14 @@ def _execute_claimed(runtime, j, before_claim):
             u = UnitOfWork(conn)
             live_job(u, j)
             request_started(u, j)
+        started = True
+
+    def on_transcription_request_started() -> None:
+        nonlocal started
+        with runtime.engine.begin() as conn:
+            u = UnitOfWork(conn)
+            live_job(u, j)
+            record_external_effect_start(u, j["attempt_id"])
         started = True
 
     try:
@@ -429,7 +438,14 @@ def _execute_claimed(runtime, j, before_claim):
                     on_request_started=(
                         on_ai_request_started if ai_adapter_selected else None
                     ),
+                    on_external_request_started=(
+                        on_transcription_request_started
+                        if j["kind"] == "transcribe"
+                        else None
+                    ),
                 )
+            if j["kind"] == "transcribe":
+                transcription_result_received = True
             if j["kind"] in {"generate_report", "check_report"} and ai_adapter_selected:
                 from app.modules.workflow.ai_usage import record_usage
 
@@ -506,7 +522,7 @@ def _execute_claimed(runtime, j, before_claim):
         return True
     except AppError as error:
         failure = error
-        if provider_accepted:
+        if provider_accepted or transcription_result_received:
             failure = AppError(
                 "RESULT_UNKNOWN",
                 409,

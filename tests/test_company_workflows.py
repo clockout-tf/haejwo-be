@@ -795,6 +795,109 @@ def test_회사_재개는_선임_슬롯_뒤에_대기하고_권한_회수_후_�
         assert not u.one("active_slots", owner_id=ids["charlie"])
 
 
+def test_빈_슬롯에서도_명시_재개는_먼저_대기한_회사_업무를_앞서지_않는다(
+    company_case,
+):
+    from app.use_cases.workflow_flow import schedule_tick
+
+    request, ids, runtime = company_case
+    company, template, first_work = _start_company_run(request, ids, runtime)
+    personal = request(
+        "charlie",
+        "POST",
+        "/workflows",
+        json={
+            "template_id": template["id"],
+            "source_ids": [],
+            "input_modes": ["direct"],
+            "work_context": {"kind": "personal"},
+            "completion_policy": "private_finalize",
+        },
+    )
+    assert personal.status_code == 201, personal.json()
+
+    _set_company_member(request, runtime, company["id"], ids["bob"], False)
+    _reassign_company_run(request, runtime, company, first_work, ids["charlie"])
+    first_blocked = request(
+        "charlie", "GET", f"/runs/{first_work['run']['id']}"
+    ).json()["data"]
+    first_queued = request(
+        "charlie",
+        "POST",
+        f"/runs/{first_work['run']['id']}/resume",
+        json={
+            "expected_state_version": first_blocked["state_version"],
+            "expected_assignment_epoch": first_blocked["assignment_epoch"],
+        },
+    )
+    assert first_queued.status_code == 200, first_queued.json()
+    assert first_queued.json()["data"]["status"] == "waiting_slot"
+
+    _set_company_member(request, runtime, company["id"], ids["bob"], True)
+    second_started = request(
+        "bob",
+        "POST",
+        "/workflows",
+        json={
+            "template_id": template["id"],
+            "source_ids": [],
+            "input_modes": ["direct"],
+            "work_context": {
+                "kind": "company",
+                "company_id": company["id"],
+                "org_id": None,
+            },
+        },
+    )
+    assert second_started.status_code == 201, second_started.json()
+    second_work = second_started.json()["data"]
+    _set_company_member(request, runtime, company["id"], ids["bob"], False)
+    _reassign_company_run(request, runtime, company, second_work, ids["charlie"])
+
+    ended = request(
+        "charlie", "POST", f"/runs/{personal.json()['data']['run']['id']}/end", json={}
+    )
+    assert ended.status_code == 200, ended.json()
+    second_blocked = request(
+        "charlie", "GET", f"/runs/{second_work['run']['id']}"
+    ).json()["data"]
+    second_queued = request(
+        "charlie",
+        "POST",
+        f"/runs/{second_work['run']['id']}/resume",
+        json={
+            "expected_state_version": second_blocked["state_version"],
+            "expected_assignment_epoch": second_blocked["assignment_epoch"],
+        },
+    )
+    assert second_queued.status_code == 200, second_queued.json()
+    assert second_queued.json()["data"]["status"] == "waiting_slot"
+    assert second_queued.json()["data"]["slot_held"] is False
+
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        first = u.get("workflow_runs", first_work["run"]["id"])
+        second = u.get("workflow_runs", second_work["run"]["id"])
+        assert (first["queue_at"], first["queue_order"]) < (
+            second["queue_at"],
+            second["queue_order"],
+        )
+        schedule_tick(u, runtime)
+        assert u.get("workflow_runs", first["id"])["status"] == "collecting"
+        assert u.get("workflow_runs", second["id"])["status"] == "waiting_slot"
+
+    ended_first = request(
+        "charlie", "POST", f"/runs/{first_work['run']['id']}/end", json={}
+    )
+    assert ended_first.status_code == 200, ended_first.json()
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        schedule_tick(u, runtime)
+        assert (
+            u.get("workflow_runs", second_work["run"]["id"])["status"] == "collecting"
+        )
+
+
 def test_인계_대기중인_회사_업무의_입력변경과_선택종료를_차단한다(company_case):
     request, ids, runtime = company_case
     company, _, work = _start_company_run(request, ids, runtime)
@@ -896,10 +999,24 @@ def test_이관이전_재개단계가_없는_업무는_추측해_재개하지_�
 
 def test_검토대기_회사_업무를_재개한뒤_기존_검토요청을_승인한다(company_case):
     from app.modules.report.service import prepare_job
+    from app.use_cases.workflow_flow import schedule_tick
 
     request, ids, runtime = company_case
     company, template, work = _start_company_run(request, ids, runtime)
     run_id = work["run"]["id"]
+    personal = request(
+        "charlie",
+        "POST",
+        "/workflows",
+        json={
+            "template_id": template["id"],
+            "source_ids": [],
+            "input_modes": ["direct"],
+            "work_context": {"kind": "personal"},
+            "completion_policy": "private_finalize",
+        },
+    )
+    assert personal.status_code == 201, personal.json()
     body = {
         "sections": [
             {
@@ -953,7 +1070,7 @@ def test_검토대기_회사_업무를_재개한뒤_기존_검토요청을_승�
             contributor_ids=[],
         )
         u.change("reports", {"id": report_row["id"]}, latest_revision_id=revision["id"])
-        u.add(
+        assignment = u.add(
             "review_assignments",
             workflow_id=work["workflow"]["id"],
             reviewer_id=ids["alice"],
@@ -992,37 +1109,71 @@ def test_검토대기_회사_업무를_재개한뒤_기존_검토요청을_승�
         paused = u.get("workflow_runs", run_id)
         assert paused["resume_status"] == "review_pending"
         assert paused["resume_slot_held"] is True
-        u.remove("review_assignments", workflow_id=work["workflow"]["id"])
 
     resume_body = {
         "expected_state_version": blocked["state_version"],
         "expected_assignment_epoch": blocked["assignment_epoch"],
     }
-    invalid_request = request(
-        "charlie", "POST", f"/runs/{run_id}/resume", json=resume_body
+    queued = request("charlie", "POST", f"/runs/{run_id}/resume", json=resume_body)
+    assert queued.status_code == 200, queued.json()
+    assert queued.json()["data"]["status"] == "waiting_slot"
+    assert queued.json()["data"]["slot_held"] is False
+
+    ended = request(
+        "charlie", "POST", f"/runs/{personal.json()['data']['run']['id']}/end", json={}
     )
-    assert invalid_request.status_code == 409, invalid_request.json()
-    assert invalid_request.json()["error"]["code"] == "INVALID_STATE"
+    assert ended.status_code == 200, ended.json()
     with runtime.engine.begin() as connection:
         u = UnitOfWork(connection)
+        newer_revision = u.add(
+            "report_revisions",
+            owner_id=revision["owner_id"],
+            owner_company_id=revision["owner_company_id"],
+            owner_kind=revision["owner_kind"],
+            workflow_id=revision["workflow_id"],
+            report_id=revision["report_id"],
+            run_id=revision["run_id"],
+            version_no=2,
+            template_id=revision["template_id"],
+            title=revision["title"],
+            body=revision["body"],
+            source_refs=revision["source_refs"],
+            delivery_config=revision["delivery_config"],
+            created_by=ids["charlie"],
+            completion_policy=revision["completion_policy"],
+            contributor_ids=revision["contributor_ids"],
+        )
+        u.change(
+            "reports",
+            {"id": report_row["id"]},
+            latest_revision_id=newer_revision["id"],
+        )
+        schedule_tick(u, runtime)
+        assert u.get("workflow_runs", run_id)["status"] == "waiting_slot"
         assert not u.one("active_slots", owner_id=ids["charlie"])
-        u.add(
+
+        u.change("reports", {"id": report_row["id"]}, latest_revision_id=revision["id"])
+        u.change(
             "review_assignments",
-            workflow_id=work["workflow"]["id"],
-            reviewer_id=ids["alice"],
-            assigned_by=ids["bob"],
+            {"workflow_id": work["workflow"]["id"]},
+            reviewer_id=ids["charlie"],
             assigned_at=u.timestamp,
         )
+        schedule_tick(u, runtime)
+        assert u.get("workflow_runs", run_id)["status"] == "waiting_slot"
+        assert not u.one("active_slots", owner_id=ids["charlie"])
 
-    resumed = request(
-        "charlie",
-        "POST",
-        f"/runs/{run_id}/resume",
-        json=resume_body,
-    )
-    assert resumed.status_code == 200, resumed.json()
-    assert resumed.json()["data"]["status"] == "review_pending"
-    assert resumed.json()["data"]["slot_held"] is True
+        u.change(
+            "review_assignments",
+            {"workflow_id": work["workflow"]["id"]},
+            reviewer_id=ids["alice"],
+            assigned_at=assignment["assigned_at"],
+        )
+        schedule_tick(u, runtime)
+        current = u.get("workflow_runs", run_id)
+        assert current["status"] == "review_pending"
+        assert u.one("active_slots", owner_id=ids["charlie"], run_id=run_id)
+
     approved = request(
         "alice",
         "POST",
