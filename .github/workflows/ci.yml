@@ -154,9 +154,12 @@ jobs:
 
           git clone --depth 1 git@github.com:clockout-tf/haejwo-infra.git infra
           cd infra
-          for f in apps/haejwo-api/kustomization.yaml apps/haejwo-workers/kustomization.yaml; do
-            sed -i -E "s|^(    newTag: ).*|\1${TAG}|; s|^(    digest: ).*|\1${DIGEST}|" "$f"
-          done
+          IMAGE="ghcr.io/${GITHUB_REPOSITORY,,}"
+          docker run --rm --network none --user "$(id -u):$(id -g)" \
+            -v "$PWD:/infra" \
+            -v "$GITHUB_WORKSPACE/scripts/ci:/scripts:ro" \
+            -w /infra "$IMAGE:$TAG" \
+            python /scripts/update_infra_image_manifests.py "$TAG" "$DIGEST"
           if git diff --quiet; then echo "변경 없음"; exit 0; fi
           git -c user.name="haejwo-be-ci" -c user.email="haejwo-be-ci@users.noreply.github.com" \
             commit -am "chore(deploy): BE 이미지 ${TAG}" \
