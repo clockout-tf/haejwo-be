@@ -630,6 +630,70 @@ def test_검증된_상위_네이티브버전은_정의와_원본을_확인한뒤
         engine.dispose()
 
 
+@pytest.mark.parametrize("damage", ["missing", "corrupt"], ids=["원본누락", "원본손상"])
+def test_기본버전이_있어도_상위_네이티브_원본을_검증한다(
+    postgres_database_url, tmp_path, damage
+):
+    engine = create_engine(postgres_database_url)
+    metadata.create_all(engine)
+    storage = LocalStorage(tmp_path / "storage")
+    app = SimpleNamespace(
+        config=SimpleNamespace(app_env="development"), engine=engine, storage=storage
+    )
+    native = json.loads(
+        (
+            default_catalog._NATIVE_DIRECTORY / "definitions/weekly_report.json"
+        ).read_text(encoding="utf-8")
+    )
+    markdown = (default_catalog._NATIVE_DIRECTORY / "01_weekly_report.md").read_bytes()
+    docx = (default_catalog._NATIVE_DIRECTORY / "01_weekly_report.docx").read_bytes()
+    try:
+        ensure_default_catalog(app)
+        with engine.begin() as connection:
+            u = UnitOfWork(connection)
+            base = u.one(
+                "report_templates",
+                template_key="weekly_report",
+                version=native["version"],
+                owner_id=None,
+            )
+            u.change("report_templates", {"id": base["id"]}, enabled=False)
+            higher = register_template(
+                u,
+                "weekly_report",
+                native["version"] + 1,
+                native["schema"],
+                markdown_data=markdown,
+                docx_data=docx,
+                storage=storage,
+            )
+            higher_assets = {
+                row["asset_role"]: row
+                for row in u.rows("report_template_assets", template_id=higher["id"])
+            }
+
+        markdown_asset = higher_assets["markdown"]
+        if damage == "missing":
+            storage.delete(markdown_asset["object_key"])
+        else:
+            storage.put(markdown_asset["object_key"], b"corrupt markdown source")
+
+        with pytest.raises(AppError) as invalid:
+            ensure_default_catalog(app)
+        assert invalid.value.info["code"] == "INVALID_STATE"
+
+        with engine.begin() as connection:
+            u = UnitOfWork(connection)
+            preserved_base = u.get("report_templates", base["id"])
+            preserved_higher = u.get("report_templates", higher["id"])
+            assert preserved_base["version"] == native["version"]
+            assert preserved_base["enabled"] is False
+            assert preserved_higher["version"] == native["version"] + 1
+            assert preserved_higher["enabled"] is True
+    finally:
+        engine.dispose()
+
+
 def test_마이그레이션후_격리_회원_API_시작이_기본_34종을_등록한다(
     postgres_database_url, tmp_path, monkeypatch
 ):

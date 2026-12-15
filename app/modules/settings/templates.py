@@ -127,6 +127,7 @@ def register_template(
         owner_company_id=None,
         lock=True,
     )
+    latest = max(versions, key=lambda row: row["version"]) if versions else None
     existing = next((row for row in versions if row["version"] == version), None)
     if existing:
         require(
@@ -164,8 +165,9 @@ def register_template(
                     docx_data,
                     storage,
                 )
+        if preserve_catalog_newer_version and latest and latest["version"] > version:
+            _verify_existing_template_version(u, storage, latest)
         return _template_response(existing)
-    latest = max(versions, key=lambda row: row["version"]) if versions else None
     if latest and latest["version"] > version:
         _verify_existing_template_version(u, storage, latest)
         require(

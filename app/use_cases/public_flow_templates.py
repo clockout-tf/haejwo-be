@@ -527,13 +527,14 @@ def register_verified(
         latest = max(versions, key=lambda row: row["version"]) if versions else None
         if latest and latest["version"] > version:
             _verify_existing_public_flow(app, u, latest)
+            if is_default_catalog:
+                return _template_response(latest)
             require(
-                is_default_catalog,
+                existing is not None,
                 "INVALID_STATE",
                 409,
                 "요청한 버전보다 상위 버전이 이미 등록되어 있습니다.",
             )
-            return _template_response(latest)
         if existing:
             assets = u.rows("report_template_assets", template_id=existing["id"])
             require(

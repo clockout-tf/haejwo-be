@@ -90,8 +90,18 @@ def _fixture_layout_registry(monkeypatch, tmp_path, key, source):
     )
 
 
-def test_CLI는_요청한_공용_버전이_없으면_상위_버전을_성공으로_반환하지_않는다(
-    company_case, tmp_path, monkeypatch, capsys
+@pytest.mark.parametrize(
+    ("install_requested_version", "request_succeeds"),
+    [(False, False), (True, True)],
+    ids=("요청버전-없음-거부", "v2-v3존재시-v2재등록-반환"),
+)
+def test_CLI는_요청한_공용_버전만_반환한다(
+    company_case,
+    tmp_path,
+    monkeypatch,
+    capsys,
+    install_requested_version,
+    request_succeeds,
 ):
     _, _, runtime = company_case
     source = FIXTURES / "blank-weekly.pdf"
@@ -141,6 +151,17 @@ def test_CLI는_요청한_공용_버전이_없으면_상위_버전을_성공으�
         )
     )
     _fixture_layout_registry(monkeypatch, tmp_path, "D04-02", source.read_bytes())
+    requested = None
+    if install_requested_version:
+        requested = register_verified(
+            runtime,
+            definition,
+            source.read_bytes(),
+            catalog,
+            cases_path,
+            version=2,
+            reference_layout=True,
+        )
     register_verified(
         runtime,
         definition,
@@ -171,18 +192,26 @@ def test_CLI는_요청한_공용_버전이_없으면_상위_버전을_성공으�
         ],
     )
 
-    with pytest.raises(SystemExit) as error:
+    if request_succeeds:
         template_cli.main()
+        output = json.loads(capsys.readouterr().out)
+        assert output["version"] == 2
+        assert output["id"] == requested["id"]
+    else:
+        with pytest.raises(SystemExit) as error:
+            template_cli.main()
 
-    assert error.value.code == 2
-    assert "INVALID_STATE" in capsys.readouterr().err
+        assert error.value.code == 2
+        assert "INVALID_STATE" in capsys.readouterr().err
     engine = create_engine(runtime.config.database_url)
     try:
         with engine.begin() as connection:
             versions = UnitOfWork(connection).rows(
                 "report_templates", template_key="D04-02", owner_id=None
             )
-        assert [row["version"] for row in versions] == [3]
+        assert sorted(row["version"] for row in versions) == (
+            [2, 3] if install_requested_version else [3]
+        )
     finally:
         engine.dispose()
 
