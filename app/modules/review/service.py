@@ -136,6 +136,17 @@ def withdraw_company_reviewer(
     return cancelled
 
 
+def remove_assignment(u: UnitOfWork, workflow_id: str) -> None:
+    """Remove an invalid current reviewer assignment and its evidence grants."""
+    assignment = u.one("review_assignments", workflow_id=workflow_id)
+    if not assignment:
+        return
+    reviewer_id = assignment["reviewer_id"]
+    revoke_review_grants(u, reviewer_id, workflow_id)
+    u.remove("review_assignments", workflow_id=workflow_id)
+    u.bump(reviewer_id)
+
+
 def workflow_assignment(
     u: UnitOfWork, workflow_id: str, report_id: str, revision_id: str | None
 ) -> dict | None:

@@ -169,6 +169,30 @@ def _reassign_company_run(request, runtime, company, work, successor_id):
     return response.json()["data"]
 
 
+def _set_company_team_member(request, runtime, company_id, org_id, user_id, active):
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        company = u.get("companies", company_id)
+        team = u.get("organizations", org_id)
+        membership = u.one("org_memberships", org_id=org_id, user_id=user_id)
+        body = {
+            "expected_company_revision": company["revision"],
+            "expected_org_revision": team["revision"],
+            "expected_active": bool(membership and membership["active"]),
+            "expected_is_admin": bool(membership and membership["is_admin"]),
+            "active": active,
+            "is_admin": False,
+        }
+    response = request(
+        "alice",
+        "PUT",
+        f"/admin/companies/{company_id}/teams/{org_id}/members/{user_id}",
+        json=body,
+    )
+    assert response.status_code == 200, response.json()
+    return response.json()["data"]
+
+
 def test_회사를_생성하고_같은_멱등키에서_동일_회사만_돌려준다(company_case):
     request, ids, runtime = company_case
     key = str(uuid4())
@@ -789,6 +813,138 @@ def test_회사_재개는_선임_슬롯_뒤에_대기하고_권한_회수_후_�
         "charlie", "POST", f"/runs/{run_id}/resume", key=key, json=body
     )
     assert denied_replay.status_code == 404, denied_replay.json()
+
+
+@pytest.mark.parametrize("change", ["membership", "retire"])
+def test_팀_권한_회수나_종료후_재개_멱등재생을_차단하고_중복작업을_만들지_않는다(
+    company_case, change
+):
+    from app.modules.settings.service import initialize
+    from app.modules.workflow import service as workflow_service
+
+    request, ids, runtime = company_case
+    company = _create(request, ids["alice"], f"팀 권한 재개 {uuid4()}")
+    _set_company_member(request, runtime, company["id"], ids["bob"], True)
+    _set_company_member(request, runtime, company["id"], ids["charlie"], True)
+    created_team = request(
+        "alice",
+        "POST",
+        f"/admin/companies/{company['id']}/teams",
+        json={
+            "expected_company_revision": 3,
+            "initial_admin_id": ids["alice"],
+            "name": "업무 팀",
+        },
+    )
+    assert created_team.status_code == 201, created_team.json()
+    org_id = created_team.json()["data"]["id"]
+    _set_company_team_member(request, runtime, company["id"], org_id, ids["bob"], True)
+    _set_company_team_member(
+        request, runtime, company["id"], org_id, ids["charlie"], True
+    )
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        initialize(u, ids["bob"])
+        initialize(u, ids["charlie"])
+        template = u.add(
+            "report_templates",
+            template_key=f"fixture-team-resume-{uuid4()}",
+            schema={"title": "팀 업무", "sections": ["summary"]},
+            version=1,
+            enabled=True,
+        )
+    started = request(
+        "bob",
+        "POST",
+        "/workflows",
+        json={
+            "template_id": template["id"],
+            "source_ids": [],
+            "input_modes": ["direct"],
+            "work_context": {
+                "kind": "company",
+                "company_id": company["id"],
+                "org_id": org_id,
+            },
+        },
+    )
+    assert started.status_code == 201, started.json()
+    work = started.json()["data"]
+    run_id = work["run"]["id"]
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        u.change(
+            "workflow_runs",
+            {"id": run_id},
+            status="generating",
+            generation_input_snapshot={"input_ids": []},
+        )
+        workflow_service.register_job(
+            u,
+            "generate_report",
+            run_id,
+            ids["bob"],
+            workflow_id=work["workflow"]["id"],
+            run_id=run_id,
+            input_ref={"input_ids": []},
+        )
+
+    _set_company_member(request, runtime, company["id"], ids["bob"], False)
+    _reassign_company_run(request, runtime, company, work, ids["charlie"])
+    blocked = request("charlie", "GET", f"/runs/{run_id}").json()["data"]
+    body = {
+        "expected_state_version": blocked["state_version"],
+        "expected_assignment_epoch": blocked["assignment_epoch"],
+    }
+    key = str(uuid4())
+    first = request("charlie", "POST", f"/runs/{run_id}/resume", key=key, json=body)
+    assert first.status_code == 200, first.json()
+    replayed = request("charlie", "POST", f"/runs/{run_id}/resume", key=key, json=body)
+    assert replayed.status_code == 200, replayed.json()
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        before_job_ids = sorted(job["id"] for job in u.rows("jobs", run_id=run_id))
+        assert len(before_job_ids) == 2
+        slots = u.rows("active_slots", owner_id=ids["charlie"])
+        assert len(slots) == 1 and slots[0]["run_id"] == run_id
+
+    if change == "membership":
+        _set_company_team_member(
+            request, runtime, company["id"], org_id, ids["charlie"], False
+        )
+    else:
+        with runtime.engine.begin() as connection:
+            u = UnitOfWork(connection)
+            current_company = u.get("companies", company["id"])
+            team = u.get("organizations", org_id)
+            body = {
+                "expected_company_revision": current_company["revision"],
+                "expected_org_revision": team["revision"],
+            }
+        retired = request(
+            "alice",
+            "POST",
+            f"/admin/companies/{company['id']}/teams/{org_id}/retire",
+            json=body,
+        )
+        assert retired.status_code == 200, retired.json()
+
+    denied = request(
+        "charlie",
+        "POST",
+        f"/runs/{run_id}/resume",
+        key=key,
+        json={
+            "expected_state_version": blocked["state_version"],
+            "expected_assignment_epoch": blocked["assignment_epoch"],
+        },
+    )
+    assert denied.status_code == 404, denied.json()
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        assert (
+            sorted(job["id"] for job in u.rows("jobs", run_id=run_id)) == before_job_ids
+        )
     with runtime.engine.begin() as connection:
         u = UnitOfWork(connection)
         assert u.get("workflow_runs", run_id)["status"] == "blocked"
@@ -998,11 +1154,16 @@ def test_이관이전_재개단계가_없는_업무는_추측해_재개하지_�
 
 
 @pytest.mark.parametrize(
-    ("slot_occupied", "cancel_before_resume"),
-    [(False, True), (True, True), (True, False)],
+    ("slot_occupied", "cancel_before_resume", "reviewer_is_successor"),
+    [
+        (False, True, False),
+        (True, True, False),
+        (True, False, False),
+        (False, False, True),
+    ],
 )
 def test_검토요청_취소시_기존_revision으로_복구해_재요청_후_승인한다(
-    company_case, slot_occupied, cancel_before_resume
+    company_case, slot_occupied, cancel_before_resume, reviewer_is_successor
 ):
     from app.modules.report.service import prepare_job
     from app.use_cases.workflow_flow import schedule_tick
@@ -1010,6 +1171,7 @@ def test_검토요청_취소시_기존_revision으로_복구해_재요청_후_�
     request, ids, runtime = company_case
     company, template, work = _start_company_run(request, ids, runtime)
     run_id = work["run"]["id"]
+    reviewer_id = ids["charlie"] if reviewer_is_successor else ids["alice"]
     personal = None
     if slot_occupied:
         personal = request(
@@ -1081,7 +1243,7 @@ def test_검토요청_취소시_기존_revision으로_복구해_재요청_후_�
         u.add(
             "review_assignments",
             workflow_id=work["workflow"]["id"],
-            reviewer_id=ids["alice"],
+            reviewer_id=reviewer_id,
             assigned_by=ids["bob"],
             assigned_at=u.timestamp,
         )
@@ -1138,7 +1300,7 @@ def test_검토요청_취소시_기존_revision으로_복구해_재요청_후_�
                 == revision["id"]
             )
 
-    if cancel_before_resume:
+    if cancel_before_resume and not reviewer_is_successor:
         cancel_review_request()
 
     resume_body = {
@@ -1150,8 +1312,21 @@ def test_검토요청_취소시_기존_revision으로_복구해_재요청_후_�
     expected_status = "waiting_slot" if slot_occupied else "editing"
     assert resumed.json()["data"]["status"] == expected_status
     assert resumed.json()["data"]["slot_held"] is (not slot_occupied)
-    if not cancel_before_resume:
+    if not cancel_before_resume and not reviewer_is_successor:
         cancel_review_request()
+    if reviewer_is_successor:
+        with runtime.engine.begin() as connection:
+            u = UnitOfWork(connection)
+            assert (
+                u.get("review_requests", review_request["id"])["status"] == "cancelled"
+            )
+            reminder = u.one("requests", kind="review", subject_id=review_request["id"])
+            assert reminder and reminder["status"] == "closed"
+            assert not u.one("review_assignments", workflow_id=work["workflow"]["id"])
+            assert (
+                u.get("reports", report_row["id"])["latest_revision_id"]
+                == revision["id"]
+            )
     if slot_occupied:
         assert personal is not None
         assert resumed.json()["data"]["slot_held"] is False
@@ -1183,6 +1358,18 @@ def test_검토요청_취소시_기존_revision으로_복구해_재요청_후_�
         assert (
             u.get("reports", report_row["id"])["latest_revision_id"] == revision["id"]
         )
+
+    if reviewer_is_successor:
+        assigned = request(
+            "charlie",
+            "PUT",
+            f"/reports/{report_row['id']}/reviewer",
+            json={
+                "reviewer_id": ids["alice"],
+                "expected_revision_id": revision["id"],
+            },
+        )
+        assert assigned.status_code == 200, assigned.json()
 
     requested_again = request(
         "charlie",

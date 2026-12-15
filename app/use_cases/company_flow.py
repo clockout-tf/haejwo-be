@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING
 
 from app.core.contracts import dto, page
 from app.core.exceptions import AppError, require
-from app.modules import report
+from app.modules import report, review
 from app.modules.auth import (
     active_user_by_id,
     companies,
@@ -51,7 +51,9 @@ def lock_participants(
             "RESOURCE_NOT_FOUND",
             404,
         )
-        return [actor]
+        return sorted(
+            {actor} | review.participant_ids_for_workflow(u, run["workflow_id"])
+        )
     if operation == "reassignCompanySchedule":
         companies.authorize(u, path["company_id"], actor, admin=True)
         schedule = workflow_service.company_schedule(
@@ -521,12 +523,19 @@ def reassign_workflow(
 def _resume_run_dto(u: UnitOfWork, run: dict, actor: str) -> dict:
     from app.use_cases.input_flow import run_dto
 
+    _require_resume_access(u, run, actor)
+    return run_dto(u, run, actor=actor)
+
+
+def _require_resume_access(u: UnitOfWork, run: dict, actor: str) -> None:
     company_id = run.get("owner_company_id")
     require(company_id is not None, "RESOURCE_NOT_FOUND", 404)
     companies.authorize(u, company_id, actor, write=True)
     require(run["assignee_user_id"] == actor, "RESOURCE_NOT_FOUND", 404)
     require(active_user_by_id(u, actor) is not None, "RESOURCE_NOT_FOUND", 404)
-    return run_dto(u, run, actor=actor)
+    work = workflow_service.workflow_by_id(u, run["workflow_id"])
+    if org_id := (work.get("work_context") or {}).get("org_id"):
+        companies.require_team_member(u, org_id, actor, company_id=company_id)
 
 
 def _resume_needs_slot(run: dict) -> bool:
@@ -540,15 +549,21 @@ def _resume_needs_slot(run: dict) -> bool:
     } or (status == "blocked" and bool(run["resume_slot_held"]))
 
 
-def _pending_review_request_is_valid(u: UnitOfWork, run: dict) -> bool:
+def _current_review_context(
+    u: UnitOfWork, run: dict
+) -> tuple[dict | None, dict | None, dict | None]:
     report_row = report.report_for_workflow(u, run["workflow_id"])
     if not report_row or not report_row["latest_revision_id"]:
-        return False
+        return None, u.one("review_assignments", workflow_id=run["workflow_id"]), None
     try:
         revision = report.revision_by_id(u, report_row["latest_revision_id"])
     except AppError as error:
         if error.status == 404:
-            return False
+            return (
+                None,
+                u.one("review_assignments", workflow_id=run["workflow_id"]),
+                None,
+            )
         raise
     assignment = u.one("review_assignments", workflow_id=run["workflow_id"])
     pending = (
@@ -561,18 +576,32 @@ def _pending_review_request_is_valid(u: UnitOfWork, run: dict) -> bool:
         if revision
         else None
     )
-    if not (revision and revision["run_id"] == run["id"] and pending and assignment):
+    return revision, assignment, pending
+
+
+def _review_assignment_is_valid(
+    u: UnitOfWork, run: dict, revision: dict | None, assignment: dict | None
+) -> bool:
+    if not revision or revision["run_id"] != run["id"] or not assignment:
         return False
     reviewer_id = assignment["reviewer_id"]
     member = companies.membership(u, run["owner_company_id"], reviewer_id)
     return bool(
-        pending["reviewer_id"] == reviewer_id
-        and pending["assigned_at"] == assignment["assigned_at"]
-        and active_user_by_id(u, reviewer_id)
+        active_user_by_id(u, reviewer_id)
         and member
         and member["active"]
         and reviewer_id != run["assignee_user_id"]
         and reviewer_id not in (revision.get("contributor_ids") or [])
+    )
+
+
+def _pending_review_request_is_valid(u: UnitOfWork, run: dict) -> bool:
+    revision, assignment, pending = _current_review_context(u, run)
+    if not (pending and _review_assignment_is_valid(u, run, revision, assignment)):
+        return False
+    return bool(
+        pending["reviewer_id"] == assignment["reviewer_id"]
+        and pending["assigned_at"] == assignment["assigned_at"]
     )
 
 
@@ -678,6 +707,12 @@ def _resume_as_editing_if_review_is_invalid(u: UnitOfWork, run: dict) -> dict:
         u, run
     ):
         return run
+    revision, assignment, _ = _current_review_context(u, run)
+    from app.use_cases import review_flow
+
+    review_flow.close_reviews(u, status="cancelled", workflow_id=run["workflow_id"])
+    if assignment and not _review_assignment_is_valid(u, run, revision, assignment):
+        review.remove_assignment(u, run["workflow_id"])
     u.change(
         "workflow_runs",
         {"id": run["id"]},
@@ -698,14 +733,29 @@ def _prepare_resumable_run(u: UnitOfWork, run: dict, body: dict) -> dict:
     )
     require(run["resume_status"] is not None, "INVALID_STATE")
     run = _resume_as_editing_if_review_is_invalid(u, run)
-    if run["resume_status"] in {"generating", "checking"} or run[
-        "resume_blocked_stage"
-    ] in {"generation", "check"}:
+    stage = {
+        "generating": "generation",
+        "checking": "check",
+    }.get(run["resume_status"], run["resume_blocked_stage"])
+    if stage == "generation":
+        target = ("generate_report", run["id"])
+    elif stage == "check":
+        report_row = report.report_for_workflow(u, run["workflow_id"])
+        target = (
+            "check_report",
+            report_row["latest_revision_id"] if report_row else None,
+        )
+    else:
+        target = None
+    if target and target[1]:
+        has_unknown_result = any(
+            job["status"] == "unknown"
+            and job["kind"] == target[0]
+            and job["target_id"] == target[1]
+            for job in workflow_service.run_jobs(u, run["id"])
+        )
         require(
-            not any(
-                job["status"] == "unknown"
-                for job in workflow_service.run_jobs(u, run["id"])
-            ),
+            not has_unknown_result,
             "INVALID_STATE",
             409,
             "이전 외부 작업 결과가 불명확하여 재개할 수 없습니다.",
@@ -787,9 +837,7 @@ def resume_workflow(
     work = _company_workflow(u, company_id, run_ref["workflow_id"], lock=True)
     run = _latest_run(u, work, lock=True)
     require(run and run["id"] == path["run_id"], "RESOURCE_NOT_FOUND", 404)
-    require(run["assignee_user_id"] == actor, "RESOURCE_NOT_FOUND", 404)
-    if org_id := (work["work_context"] or {}).get("org_id"):
-        companies.require_team_member(u, org_id, actor, company_id=company_id)
+    _require_resume_access(u, run, actor)
     run = _prepare_resumable_run(u, run, body)
     if _resume_needs_slot(run):
         queue_at, queue_order = _resume_queue_position(u, run)

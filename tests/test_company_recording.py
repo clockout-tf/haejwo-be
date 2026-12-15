@@ -4,6 +4,8 @@ import json
 from pathlib import Path
 from uuid import uuid4
 
+import pytest
+
 from app.modules.settings.service import initialize
 from app.modules.settings.templates import register_template
 from app.platform.database.store import UnitOfWork
@@ -315,6 +317,181 @@ def test_불명확한_전사_결과는_재개해도_자동_재실행하지_않�
         assert item["error_code"] == "RESULT_UNKNOWN"
         assert u.get("jobs", transcribe_job["id"])["status"] == "unknown"
         assert len(u.rows("jobs", kind="transcribe", target_id=recording_id)) == 1
+
+
+def test_제외한_전사입력의_불명확결과가_보고서_생성_재개를_막지_않는다(
+    company_case, monkeypatch
+):
+    request, users, runtime = company_case
+    (
+        company,
+        work,
+        _recording_id,
+        recording_item,
+        document_item,
+        transcribe_job,
+        extract_job,
+    ) = _queue_company_recording_job(request, runtime, users)
+
+    def timeout_after_request(_adapter, _data, _container, _terms):
+        raise TimeoutError("전사 제공자 응답 시간 초과")
+
+    monkeypatch.setattr(type(runtime.adapters), "transcribe", timeout_after_request)
+    assert execute(runtime, transcribe_job["id"]) is False
+    assert execute(runtime, extract_job["id"]) is True
+
+    excluded = request(
+        "bob",
+        "POST",
+        f"/inputs/{recording_item['id']}/actions",
+        json={"action": "exclude"},
+    )
+    assert excluded.status_code == 200, excluded.json()
+    completed = request(
+        "bob",
+        "POST",
+        f"/runs/{work['run']['id']}/input-selection/complete",
+        json={"input_modes": ["direct"]},
+    )
+    assert completed.status_code == 200, completed.json()
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        generation = u.one("jobs", run_id=work["run"]["id"], kind="generate_report")
+        assert generation and generation["status"] == "pending"
+        assert u.get("jobs", transcribe_job["id"])["status"] == "unknown"
+        assert u.get("input_items", recording_item["id"])["status"] == "excluded"
+        assert u.get("input_items", document_item["id"])["status"] == "valid"
+
+    _set_company_member(request, runtime, company["id"], users["bob"], False)
+    _reassign_company_run(request, runtime, company, work, users["charlie"])
+    blocked = request("charlie", "GET", f"/runs/{work['run']['id']}").json()["data"]
+    resumed = request(
+        "charlie",
+        "POST",
+        f"/runs/{work['run']['id']}/resume",
+        json={
+            "expected_state_version": blocked["state_version"],
+            "expected_assignment_epoch": blocked["assignment_epoch"],
+        },
+    )
+    assert resumed.status_code == 200, resumed.json()
+    assert resumed.json()["data"]["status"] == "generating"
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        jobs = u.rows("jobs", run_id=work["run"]["id"], kind="generate_report")
+        assert len(jobs) == 2
+        assert [job["status"] for job in jobs].count("pending") == 1
+        assert u.get("jobs", generation["id"])["status"] == "cancelled"
+        assert not u.rows("job_attempts", job_id=generation["id"])
+        assert u.get("jobs", transcribe_job["id"])["status"] == "unknown"
+        assert u.get("input_items", recording_item["id"])["status"] == "excluded"
+        assert (
+            u.get("input_items", recording_item["id"])["error_code"] == "RESULT_UNKNOWN"
+        )
+        assert u.get("workflow_runs", work["run"]["id"])["generation_input_snapshot"][
+            "input_ids"
+        ] == [document_item["id"]]
+
+
+@pytest.mark.parametrize("stage", ["generation", "check"])
+def test_현재_생성_또는_검수_job의_불명확결과는_명시재개를_차단한다(
+    company_case, stage
+):
+    from app.modules.workflow import service as workflow_service
+
+    request, users, runtime = company_case
+    company, template, work = _start_company_run(request, users, runtime)
+    run_id = work["run"]["id"]
+
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        if stage == "check":
+            report_row = u.add(
+                "reports",
+                workflow_id=work["workflow"]["id"],
+                owner_id=None,
+                owner_company_id=company["id"],
+                owner_kind="company",
+                work_context={"kind": "company", "company_id": company["id"]},
+                latest_revision_id=None,
+                known_max_version=1,
+                state_version=1,
+            )
+            revision = u.add(
+                "report_revisions",
+                owner_id=None,
+                owner_company_id=company["id"],
+                owner_kind="company",
+                workflow_id=work["workflow"]["id"],
+                report_id=report_row["id"],
+                run_id=run_id,
+                version_no=1,
+                template_id=template["id"],
+                title="검수 재개",
+                body={"sections": [], "followups": []},
+                source_refs=[],
+                delivery_config={
+                    "recipients": [],
+                    "attachment_ref_ids": [],
+                    "output_format": "pdf",
+                    "output_source_ids": [],
+                },
+                created_by=users["bob"],
+                completion_policy="independent_review",
+                contributor_ids=[],
+            )
+            u.change(
+                "reports",
+                {"id": report_row["id"]},
+                latest_revision_id=revision["id"],
+            )
+            target_id = revision["id"]
+            kind = "check_report"
+            run_status = "checking"
+        else:
+            target_id = run_id
+            kind = "generate_report"
+            run_status = "generating"
+            u.change(
+                "workflow_runs",
+                {"id": run_id},
+                generation_input_snapshot={"input_ids": []},
+            )
+        job = workflow_service.register_job(
+            u,
+            kind,
+            target_id,
+            users["bob"],
+            workflow_id=work["workflow"]["id"],
+            run_id=run_id,
+        )
+        u.change(
+            "jobs",
+            {"id": job["id"]},
+            status="unknown",
+            error_code="RESULT_UNKNOWN",
+            error_info={"code": "RESULT_UNKNOWN", "external_result": "unknown"},
+        )
+        u.change("workflow_runs", {"id": run_id}, status=run_status)
+
+    _set_company_member(request, runtime, company["id"], users["bob"], False)
+    _reassign_company_run(request, runtime, company, work, users["charlie"])
+    blocked = request("charlie", "GET", f"/runs/{run_id}").json()["data"]
+    resumed = request(
+        "charlie",
+        "POST",
+        f"/runs/{run_id}/resume",
+        json={
+            "expected_state_version": blocked["state_version"],
+            "expected_assignment_epoch": blocked["assignment_epoch"],
+        },
+    )
+    assert resumed.status_code == 409, resumed.json()
+    assert resumed.json()["error"]["code"] == "INVALID_STATE"
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        assert u.get("jobs", job["id"])["status"] == "unknown"
+        assert not u.one("active_slots", owner_id=users["charlie"])
 
 
 def test_전사응답후_원본유실은_결과불명으로_분류하고_재실행하지_않는다(
