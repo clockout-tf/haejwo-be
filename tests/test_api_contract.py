@@ -74,7 +74,8 @@ def test_최신_api_계약에_팀관리자_구성원_경로를_반영한다():
         for operation in methods.values()
         if isinstance(operation, dict) and "operationId" in operation
     ]
-    assert len(all_operations) == 196
+    assert len(all_operations) == 197
+    assert "resumeCompanyRun" in operation_ids
 
 
 def test_본인_닉네임_조회는_실제로_발생하는_오류만_계약한다():

@@ -4,7 +4,8 @@ from datetime import datetime
 from typing import TYPE_CHECKING
 
 from app.core.contracts import dto, page
-from app.core.exceptions import require
+from app.core.exceptions import AppError, require
+from app.modules import report, review
 from app.modules.auth import (
     active_user_by_id,
     companies,
@@ -42,6 +43,16 @@ def lock_participants(
         work = _company_workflow(u, path["company_id"], path["workflow_id"])
         return sorted(
             {actor, work["assignee_user_id"], body["assignee_user_id"]} - {None}
+        )
+    if operation == "resumeCompanyRun":
+        run = workflow_service.run_by_id(u, path["run_id"])
+        require(
+            run["owner_company_id"] is not None and run["assignee_user_id"] == actor,
+            "RESOURCE_NOT_FOUND",
+            404,
+        )
+        return sorted(
+            {actor} | review.participant_ids_for_workflow(u, run["workflow_id"])
         )
     if operation == "reassignCompanySchedule":
         companies.authorize(u, path["company_id"], actor, admin=True)
@@ -201,6 +212,9 @@ def replay(
     body: dict,
     path: dict,
 ) -> dict:
+    if operation == "resumeCompanyRun":
+        run = workflow_service.run_by_id(u, result_id or path["run_id"])
+        return _resume_run_dto(u, run, actor)
     if operation in {
         "createOpsCompany",
         "setOpsCompanyMembership",
@@ -493,28 +507,392 @@ def reassign_workflow(
             "RESOURCE_NOT_FOUND",
             404,
         )
-    require(
-        not workflow_service.waiting_runs(u, assignee)
-        and not workflow_service.eligible_queued_occurrences(
-            u, assignee, include_company=True, enforce_catalog=True
-        ),
-        "INVALID_STATE",
-    )
-    workflow_service.acquire(u, assignee, run["id"])
     u.change("workflows", {"id": work["id"]}, assignee_user_id=assignee)
     u.change(
         "workflow_runs",
         {"id": run["id"]},
         assignee_user_id=assignee,
-        status="collecting",
-        blocked_stage=None,
-        generation_input_snapshot=None,
         assignment_epoch=run["assignment_epoch"] + 1,
         state_version=run["state_version"] + 1,
     )
     companies.bump_revision(u, company, permissions_changed=True)
     u.bump(assignee)
     return _work_item(u, u.get("workflows", work["id"]))
+
+
+def _resume_run_dto(u: UnitOfWork, run: dict, actor: str) -> dict:
+    from app.use_cases.input_flow import run_dto
+
+    _require_resume_access(u, run, actor)
+    return run_dto(u, run, actor=actor)
+
+
+def _require_resume_access(u: UnitOfWork, run: dict, actor: str) -> None:
+    company_id = run.get("owner_company_id")
+    require(company_id is not None, "RESOURCE_NOT_FOUND", 404)
+    companies.authorize(u, company_id, actor, write=True)
+    require(run["assignee_user_id"] == actor, "RESOURCE_NOT_FOUND", 404)
+    require(active_user_by_id(u, actor) is not None, "RESOURCE_NOT_FOUND", 404)
+    work = workflow_service.workflow_by_id(u, run["workflow_id"])
+    if org_id := (work.get("work_context") or {}).get("org_id"):
+        companies.require_team_member(u, org_id, actor, company_id=company_id)
+
+
+def _resume_needs_slot(run: dict) -> bool:
+    status = run["resume_status"]
+    return status in {
+        "collecting",
+        "generating",
+        "checking",
+        "editing",
+        "review_pending",
+    } or (status == "blocked" and bool(run["resume_slot_held"]))
+
+
+def _current_review_context(
+    u: UnitOfWork, run: dict
+) -> tuple[dict | None, dict | None, dict | None]:
+    report_row = report.report_for_workflow(u, run["workflow_id"])
+    if not report_row or not report_row["latest_revision_id"]:
+        return None, u.one("review_assignments", workflow_id=run["workflow_id"]), None
+    try:
+        revision = report.revision_by_id(u, report_row["latest_revision_id"])
+    except AppError as error:
+        if error.status == 404:
+            return (
+                None,
+                u.one("review_assignments", workflow_id=run["workflow_id"]),
+                None,
+            )
+        raise
+    assignment = u.one("review_assignments", workflow_id=run["workflow_id"])
+    pending = (
+        u.one(
+            "review_requests",
+            revision_id=revision["id"],
+            workflow_id=run["workflow_id"],
+            status="pending",
+        )
+        if revision
+        else None
+    )
+    return revision, assignment, pending
+
+
+def _review_assignment_is_valid(
+    u: UnitOfWork, run: dict, revision: dict | None, assignment: dict | None
+) -> bool:
+    if not revision or revision["run_id"] != run["id"] or not assignment:
+        return False
+    reviewer_id = assignment["reviewer_id"]
+    member = companies.membership(u, run["owner_company_id"], reviewer_id)
+    return bool(
+        active_user_by_id(u, reviewer_id)
+        and member
+        and member["active"]
+        and reviewer_id != run["assignee_user_id"]
+        and reviewer_id not in (revision.get("contributor_ids") or [])
+    )
+
+
+def _pending_review_request_is_valid(u: UnitOfWork, run: dict) -> bool:
+    revision, assignment, pending = _current_review_context(u, run)
+    if not (pending and _review_assignment_is_valid(u, run, revision, assignment)):
+        return False
+    return bool(
+        pending["reviewer_id"] == assignment["reviewer_id"]
+        and pending["assigned_at"] == assignment["assigned_at"]
+    )
+
+
+def _resume_queue_position(u: UnitOfWork, run: dict) -> tuple[datetime, int]:
+    return (
+        run["queue_at"] or u.timestamp,
+        run["queue_order"] or workflow_service.queue_sequence(u),
+    )
+
+
+def _resume_has_earlier_waiter(
+    u: UnitOfWork, actor: str, queue_at: datetime, queue_order: int
+) -> bool:
+    queued = workflow_service.waiting_runs(u, actor)
+    if queued and (queued[0]["queue_at"], queued[0]["queue_order"]) < (
+        queue_at,
+        queue_order,
+    ):
+        return True
+    occurrences = workflow_service.eligible_queued_occurrences(
+        u, actor, include_company=True
+    )
+    return bool(
+        occurrences
+        and (occurrences[0]["scheduled_at"], occurrences[0]["registration_order"])
+        < (queue_at, queue_order)
+    )
+
+
+def _restore_interrupted_input_jobs(u: UnitOfWork, run: dict, actor: str) -> None:
+    from app.modules import document
+    from app.platform.storage.files import upload_reservation
+
+    jobs = workflow_service.run_jobs(u, run["id"])
+    for item in document.inputs_for_run(u, run["id"]):
+        if item["status"] != "acquiring":
+            continue
+        matching = [
+            job
+            for job in jobs
+            if job["kind"] in {"extract_document", "transcribe"}
+            and job["target_id"]
+            == (item["recording_id"] if job["kind"] == "transcribe" else item["id"])
+        ]
+        if not matching:
+            continue
+        job = max(matching, key=lambda row: (row["created_at"], row["id"]))
+        if job["status"] == "unknown":
+            error = (
+                job["error_info"]
+                or AppError("RESULT_UNKNOWN", 409, external_result="unknown").info
+            )
+            document.record_input_failure(u, item["id"], error)
+            continue
+        if job["status"] != "cancelled":
+            continue
+        input_ref = job["input_ref"]
+        effect_key = None
+        if job["kind"] == "extract_document":
+            upload_id = input_ref.get("upload_id")
+            if not upload_id or upload_id != item.get("upload_id"):
+                document.record_input_failure(
+                    u,
+                    item["id"],
+                    AppError("UPLOAD_FAILED", 422, stage="input_collection").info,
+                )
+                continue
+            try:
+                upload = upload_reservation(u, upload_id, actor)
+            except AppError as error:
+                if error.status not in {403, 404}:
+                    raise
+                upload = None
+            if (
+                not upload
+                or upload["status"] != "staged"
+                or not upload.get("staged_object_key")
+            ):
+                document.record_input_failure(
+                    u,
+                    item["id"],
+                    AppError("UPLOAD_FAILED", 422, stage="input_collection").info,
+                )
+                continue
+            effect_key = (
+                f"extract_document:{item['id']}:{upload_id}:"
+                f"assignee-{run['assignment_epoch']}"
+            )
+        workflow_service.register_job(
+            u,
+            job["kind"],
+            job["target_id"],
+            actor,
+            workflow_id=run["workflow_id"],
+            run_id=run["id"],
+            input_ref=input_ref,
+            effect_key=effect_key,
+        )
+
+
+def _resume_as_editing_if_review_is_invalid(u: UnitOfWork, run: dict) -> dict:
+    if run["resume_status"] != "review_pending" or _pending_review_request_is_valid(
+        u, run
+    ):
+        return run
+    revision, assignment, _ = _current_review_context(u, run)
+    from app.use_cases import review_flow
+
+    review_flow.close_reviews(u, status="cancelled", workflow_id=run["workflow_id"])
+    if assignment and not _review_assignment_is_valid(u, run, revision, assignment):
+        review.remove_assignment(u, run["workflow_id"])
+    u.change(
+        "workflow_runs",
+        {"id": run["id"]},
+        resume_status="editing",
+    )
+    return {**run, "resume_status": "editing"}
+
+
+def _prepare_resumable_run(u: UnitOfWork, run: dict, body: dict) -> dict:
+    require(
+        run["state_version"] == body["expected_state_version"]
+        and run["assignment_epoch"] == body["expected_assignment_epoch"],
+        "REVISION_CONFLICT",
+    )
+    require(
+        run["status"] == "blocked" and run["blocked_stage"] == "assignee_unavailable",
+        "INVALID_STATE",
+    )
+    require(run["resume_status"] is not None, "INVALID_STATE")
+    run = _resume_as_editing_if_review_is_invalid(u, run)
+    stage = {
+        "generating": "generation",
+        "checking": "check",
+    }.get(run["resume_status"], run["resume_blocked_stage"])
+    if stage == "generation":
+        target = ("generate_report", run["id"])
+    elif stage == "check":
+        report_row = report.report_for_workflow(u, run["workflow_id"])
+        target = (
+            "check_report",
+            report_row["latest_revision_id"] if report_row else None,
+        )
+    else:
+        target = None
+    if target and target[1]:
+        has_unknown_result = any(
+            job["status"] == "unknown"
+            and job["kind"] == target[0]
+            and job["target_id"] == target[1]
+            for job in workflow_service.run_jobs(u, run["id"])
+        )
+        require(
+            not has_unknown_result,
+            "INVALID_STATE",
+            409,
+            "이전 외부 작업 결과가 불명확하여 재개할 수 없습니다.",
+        )
+    return run
+
+
+def _queue_resumed_run(
+    u: UnitOfWork,
+    run: dict,
+    queue_at: datetime,
+    queue_order: int,
+) -> None:
+    u.change(
+        "workflow_runs",
+        {"id": run["id"]},
+        status="waiting_slot",
+        blocked_stage=None,
+        state_version=run["state_version"] + 1,
+        queue_at=queue_at,
+        queue_order=queue_order,
+    )
+
+
+def _restore_resumed_run(u: UnitOfWork, run: dict, actor: str, app: "Runtime") -> dict:
+    from app.use_cases.input_flow import run_dto, try_generation
+
+    status = run["resume_status"]
+    blocked_stage = run["resume_blocked_stage"] if status == "blocked" else None
+    u.change(
+        "workflow_runs",
+        {"id": run["id"]},
+        status=status,
+        blocked_stage=blocked_stage,
+        state_version=run["state_version"] + 1,
+        queue_at=None,
+        queue_order=None,
+        resume_status=None,
+        resume_blocked_stage=None,
+        resume_slot_held=None,
+    )
+    if status == "generating":
+        require(run["generation_input_snapshot"] is not None, "INVALID_STATE")
+        workflow_service.register_job(
+            u,
+            "generate_report",
+            run["id"],
+            actor,
+            workflow_id=run["workflow_id"],
+            run_id=run["id"],
+            input_ref=run["generation_input_snapshot"],
+        )
+    elif status == "checking":
+        report_row = report.report_for_workflow(u, run["workflow_id"])
+        require(report_row and report_row["latest_revision_id"], "INVALID_STATE")
+        workflow_service.register_job(
+            u,
+            "check_report",
+            report_row["latest_revision_id"],
+            actor,
+            workflow_id=run["workflow_id"],
+            run_id=run["id"],
+        )
+    elif status == "collecting":
+        _restore_interrupted_input_jobs(u, run, actor)
+        try_generation(u, run["id"], app)
+    u.bump(actor)
+    return run_dto(u, workflow_service.run_by_id(u, run["id"]), actor=actor)
+
+
+def resume_workflow(
+    u: UnitOfWork, actor: str, body: dict, path: dict, query: dict, app: "ApiRuntime"
+) -> dict:
+    run_ref = workflow_service.run_by_id(u, path["run_id"])
+    company_id = run_ref.get("owner_company_id")
+    require(company_id is not None, "RESOURCE_NOT_FOUND", 404)
+    companies.authorize(u, company_id, actor, write=True)
+    require(active_user_by_id(u, actor) is not None, "RESOURCE_NOT_FOUND", 404)
+    work = _company_workflow(u, company_id, run_ref["workflow_id"], lock=True)
+    run = _latest_run(u, work, lock=True)
+    require(run and run["id"] == path["run_id"], "RESOURCE_NOT_FOUND", 404)
+    _require_resume_access(u, run, actor)
+    run = _prepare_resumable_run(u, run, body)
+    if _resume_needs_slot(run):
+        queue_at, queue_order = _resume_queue_position(u, run)
+        if workflow_service.active_slot_for_owner(
+            u, actor
+        ) or _resume_has_earlier_waiter(u, actor, queue_at, queue_order):
+            _queue_resumed_run(u, run, queue_at, queue_order)
+            return _resume_run_dto(u, workflow_service.run_by_id(u, run["id"]), actor)
+        workflow_service.acquire(u, actor, run["id"])
+    return _restore_resumed_run(u, run, actor, app)
+
+
+def activate_waiting_run(u: UnitOfWork, run: dict, app: "Runtime") -> bool:
+    actor = run.get("assignee_user_id")
+    company_id = run.get("owner_company_id")
+    if not actor or not company_id:
+        return False
+    user = u.get("users", actor, lock=True)
+    company = u.one("companies", id=company_id, lock=True)
+    member = companies.membership(u, company_id, actor, lock=True)
+    if (
+        user["status"] != "active"
+        or not company
+        or company["status"] != "active"
+        or not member
+        or not member["active"]
+    ):
+        workflow_service.pause_company_assignee_runs(
+            u, company_id, actor, org_id=(run.get("work_context") or {}).get("org_id")
+        )
+        return False
+    org_id = (run.get("work_context") or {}).get("org_id")
+    if org_id and (
+        not u.one("organizations", id=org_id, company_id=company_id, retired_at=None)
+        or not u.one("org_memberships", org_id=org_id, user_id=actor, active=True)
+    ):
+        workflow_service.pause_company_assignee_runs(
+            u, company_id, actor, org_id=org_id
+        )
+        return False
+    work = _company_workflow(u, company_id, run["workflow_id"], lock=True)
+    current = _latest_run(u, work, lock=True)
+    if (
+        not current
+        or current["id"] != run["id"]
+        or current["status"] != "waiting_slot"
+        or current["assignee_user_id"] != actor
+        or current["resume_status"] is None
+        or workflow_service.active_slot_for_owner(u, actor)
+    ):
+        return False
+    current = _resume_as_editing_if_review_is_invalid(u, current)
+    workflow_service.acquire(u, actor, current["id"])
+    _restore_resumed_run(u, current, actor, app)
+    return True
 
 
 def reassign_schedule(
@@ -619,6 +997,7 @@ OPERATIONS = {
     "listCompanyAssets": list_assets,
     "getCompanyUsage": get_usage,
     "getOpsCompanyUsage": get_ops_usage,
+    "resumeCompanyRun": resume_workflow,
     "previewOpsCompanyRetirement": preview_retirement,
     "retireOpsCompany": retire_company,
     "getCompanyPurge": get_company_purge,

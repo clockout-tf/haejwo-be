@@ -411,6 +411,14 @@ def reserve(
         run = run_access(u, body.get("run_id"), actor, True)
         company_id = run["owner_company_id"]
         item = u.get("input_items", body.get("input_id"))
+        if company_id:
+            require(
+                not (
+                    run["status"] == "blocked"
+                    and run["blocked_stage"] == "assignee_unavailable"
+                ),
+                "INVALID_STATE",
+            )
         require(
             item["run_id"] == run["id"] and item["status"] in {"selected", "failed"},
             "INVALID_STATE",
