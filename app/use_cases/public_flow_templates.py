@@ -246,27 +246,46 @@ def register_verified(
     definition: dict,
     original: bytes,
     catalog: dict,
-    cases: Path,
+    cases: Path | None,
     *,
     version: int,
     reference_layout: bool = False,
+    expected_definition_sha256: str | None = None,
+    catalog_manifest_sha256: str | None = None,
 ) -> dict:
+    is_default_catalog = catalog_manifest_sha256 is not None
     require(
-        app.config.app_env in {"test", "development"}
-        and isinstance(app.storage, LocalStorage),
+        (
+            not is_default_catalog
+            and app.config.app_env in {"test", "development"}
+            and isinstance(app.storage, LocalStorage)
+            and cases is not None
+        )
+        or (
+            is_default_catalog
+            and app.config.app_env in {"development", "staging", "production"}
+            and len(catalog_manifest_sha256) == 64
+            and cases is None
+        ),
         "INVALID_STATE",
         409,
+    )
+    key = definition["template_key"]
+    allowed = next(
+        (row for row in catalog["templates"] if row["template_key"] == key), None
+    )
+    require(
+        allowed and allowed["catalog_visibility"] == definition["catalog_visibility"],
+        "INVALID_CONTENT",
+        422,
     )
     public_definition = public_template_schema(definition)
     validate(SCHEMAS["TemplateDefinition"], public_definition)
     user_authored_fields = _validate_user_authored_fields(definition)
     validate_chart_series_labels(definition)
-    key = definition["template_key"]
     plan = definition["calculation_plan"]
-    allowed = next(
-        (row for row in catalog["templates"] if row["template_key"] == key), None
-    )
-    source_sha = sha(original)
+    definition_sha256 = digest(public_definition)
+    source_sha256 = sha(original)
     require(
         type(version) is int
         and 0 < version <= 2147483647
@@ -274,20 +293,23 @@ def register_verified(
         and key in PUBLIC_DOMAINS
         and plan["mode"] == "domain"
         and allowed_public_domain(key, (plan["module_key"], plan["rule_version"]))
-        and allowed
-        and allowed["catalog_visibility"]
-        == definition["catalog_visibility"]
+        and definition["catalog_visibility"]
+        == allowed["catalog_visibility"]
         == ("template_only" if key == "D04-03" else "official")
         and original.startswith(b"%PDF-")
-        and source_sha == allowed["pdf_sha256"],
+        and (
+            expected_definition_sha256 is None
+            or definition_sha256 == expected_definition_sha256
+        )
+        and source_sha256 == allowed["pdf_sha256"],
         "INVALID_CONTENT",
         422,
     )
     registered = {
         **definition,
         FLOW_VERIFICATION_METADATA: {
-            "definition_sha256": digest(public_definition),
-            "source_sha256": source_sha,
+            "definition_sha256": definition_sha256,
+            "source_sha256": source_sha256,
         },
     }
     if reference_layout:
@@ -298,12 +320,20 @@ def register_verified(
         registered = {**registered, FLOW_PRINT_LAYOUT: profile}
     validate_row_cell_bindings(registered)
     verification = {
-        "definition_sha256": digest(public_definition),
-        "source_sha256": source_sha,
-        "cases": verify_cases(app, registered, cases),
+        "definition_sha256": definition_sha256,
+        "source_sha256": source_sha256,
     }
+    if cases is not None:
+        verification["cases"] = verify_cases(app, registered, cases)
     if FLOW_PRINT_LAYOUT in registered:
         verification["print_layout_sha256"] = digest(registered[FLOW_PRINT_LAYOUT])
+    if is_default_catalog:
+        verification.update(
+            catalog_manifest_sha256=catalog_manifest_sha256,
+            registration_source="default_catalog",
+        )
+
+    storage_key = _template_asset_key(key, version, "source.pdf")
     with app.engine.begin() as connection:
         u = UnitOfWork(connection)
         lock_object(u, f"public-flow:{key}")
@@ -312,9 +342,9 @@ def register_verified(
             template_key=key,
             version=version,
             owner_id=None,
+            owner_company_id=None,
             lock=True,
         )
-        storage_key = _template_asset_key(key, version, "source.pdf")
         if existing:
             require(
                 public_template_schema(existing["schema"]) == public_definition
@@ -331,15 +361,23 @@ def register_verified(
             )
             require(
                 asset
-                and asset["sha256"] == source_sha
+                and asset["sha256"] == source_sha256
+                and asset["size_bytes"] == len(original)
                 and asset["object_key"] == storage_key,
                 "IDEMPOTENCY_CONFLICT",
             )
             require(
-                app.storage.read_if_exists(storage_key) == original, "INVALID_STATE"
+                app.storage.read_if_exists(storage_key) == original,
+                "INVALID_STATE",
             )
             return _template_response(existing)
-        versions = u.rows("report_templates", template_key=key, owner_id=None)
+
+        versions = u.rows(
+            "report_templates",
+            template_key=key,
+            owner_id=None,
+            owner_company_id=None,
+        )
         require(
             not versions or version > max(row["version"] for row in versions),
             "INVALID_STATE",
@@ -360,7 +398,40 @@ def register_verified(
             filename="source.pdf",
             media_type="application/pdf",
             object_key=storage_key,
-            sha256=source_sha,
+            sha256=source_sha256,
             size_bytes=len(original),
         )
         return _template_response(template)
+
+
+def register_catalog_default(
+    app: "Runtime",
+    definition: dict,
+    original: bytes,
+    *,
+    version: int,
+    catalog_visibility: str,
+    expected_definition_sha256: str,
+    expected_source_sha256: str,
+    catalog_manifest_sha256: str,
+) -> dict:
+    """Install one release-reviewed public template into the default catalog."""
+    return register_verified(
+        app,
+        definition,
+        original,
+        {
+            "templates": [
+                {
+                    "template_key": definition["template_key"],
+                    "catalog_visibility": catalog_visibility,
+                    "pdf_sha256": expected_source_sha256,
+                }
+            ]
+        },
+        None,
+        version=version,
+        reference_layout=True,
+        expected_definition_sha256=expected_definition_sha256,
+        catalog_manifest_sha256=catalog_manifest_sha256,
+    )

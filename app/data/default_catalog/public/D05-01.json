@@ -1,0 +1,3629 @@
+{
+  "definition_format": "flow_v2",
+  "template_key": "D05-01",
+  "title": "교육 성과 및 운영 현황 보고서",
+  "catalog_visibility": "official",
+  "owner": {
+    "kind": "public"
+  },
+  "facts_schema": {
+    "type": "object",
+    "properties": {
+      "period_start": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "unit": {
+            "const": "date"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "available",
+              "not_observed",
+              "missing",
+              "not_applicable",
+              "conflict",
+              "insufficient_sample",
+              "rule_unconfirmed",
+              "unsupported"
+            ]
+          },
+          "verification": {
+            "type": "string",
+            "enum": [
+              "raw_computed",
+              "aggregate_reconciled",
+              "source_quoted",
+              "system_verified",
+              "scenario"
+            ]
+          },
+          "evidence_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$"
+            },
+            "maxItems": 100,
+            "uniqueItems": true
+          }
+        },
+        "required": [
+          "value",
+          "unit",
+          "status",
+          "verification",
+          "evidence_ids"
+        ],
+        "additionalProperties": false,
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "status": {
+                  "const": "available"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "value": {
+                  "type": "string",
+                  "format": "date"
+                },
+                "evidence_ids": {
+                  "minItems": 1
+                }
+              }
+            },
+            "else": {
+              "properties": {
+                "value": {
+                  "type": "null"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "period_end": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "unit": {
+            "const": "date"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "available",
+              "not_observed",
+              "missing",
+              "not_applicable",
+              "conflict",
+              "insufficient_sample",
+              "rule_unconfirmed",
+              "unsupported"
+            ]
+          },
+          "verification": {
+            "type": "string",
+            "enum": [
+              "raw_computed",
+              "aggregate_reconciled",
+              "source_quoted",
+              "system_verified",
+              "scenario"
+            ]
+          },
+          "evidence_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$"
+            },
+            "maxItems": 100,
+            "uniqueItems": true
+          }
+        },
+        "required": [
+          "value",
+          "unit",
+          "status",
+          "verification",
+          "evidence_ids"
+        ],
+        "additionalProperties": false,
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "status": {
+                  "const": "available"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "value": {
+                  "type": "string",
+                  "format": "date"
+                },
+                "evidence_ids": {
+                  "minItems": 1
+                }
+              }
+            },
+            "else": {
+              "properties": {
+                "value": {
+                  "type": "null"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "active_users": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "unit": {
+            "const": "person"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "available",
+              "not_observed",
+              "missing",
+              "not_applicable",
+              "conflict",
+              "insufficient_sample",
+              "rule_unconfirmed",
+              "unsupported"
+            ]
+          },
+          "verification": {
+            "type": "string",
+            "enum": [
+              "raw_computed",
+              "aggregate_reconciled",
+              "source_quoted",
+              "system_verified",
+              "scenario"
+            ]
+          },
+          "evidence_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$"
+            },
+            "maxItems": 100,
+            "uniqueItems": true
+          }
+        },
+        "required": [
+          "value",
+          "unit",
+          "status",
+          "verification",
+          "evidence_ids"
+        ],
+        "additionalProperties": false,
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "status": {
+                  "const": "available"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "value": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "evidence_ids": {
+                  "minItems": 1
+                }
+              }
+            },
+            "else": {
+              "properties": {
+                "value": {
+                  "type": "null"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "sessions": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "unit": {
+            "const": "session"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "available",
+              "not_observed",
+              "missing",
+              "not_applicable",
+              "conflict",
+              "insufficient_sample",
+              "rule_unconfirmed",
+              "unsupported"
+            ]
+          },
+          "verification": {
+            "type": "string",
+            "enum": [
+              "raw_computed",
+              "aggregate_reconciled",
+              "source_quoted",
+              "system_verified",
+              "scenario"
+            ]
+          },
+          "evidence_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$"
+            },
+            "maxItems": 100,
+            "uniqueItems": true
+          }
+        },
+        "required": [
+          "value",
+          "unit",
+          "status",
+          "verification",
+          "evidence_ids"
+        ],
+        "additionalProperties": false,
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "status": {
+                  "const": "available"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "value": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "evidence_ids": {
+                  "minItems": 1
+                }
+              }
+            },
+            "else": {
+              "properties": {
+                "value": {
+                  "type": "null"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "completed_sessions": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "unit": {
+            "const": "session"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "available",
+              "not_observed",
+              "missing",
+              "not_applicable",
+              "conflict",
+              "insufficient_sample",
+              "rule_unconfirmed",
+              "unsupported"
+            ]
+          },
+          "verification": {
+            "type": "string",
+            "enum": [
+              "raw_computed",
+              "aggregate_reconciled",
+              "source_quoted",
+              "system_verified",
+              "scenario"
+            ]
+          },
+          "evidence_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$"
+            },
+            "maxItems": 100,
+            "uniqueItems": true
+          }
+        },
+        "required": [
+          "value",
+          "unit",
+          "status",
+          "verification",
+          "evidence_ids"
+        ],
+        "additionalProperties": false,
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "status": {
+                  "const": "available"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "value": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "evidence_ids": {
+                  "minItems": 1
+                }
+              }
+            },
+            "else": {
+              "properties": {
+                "value": {
+                  "type": "null"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "completion_rate": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^-?(0|[1-9][0-9]{0,29})(\\.[0-9]{1,18})?$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "unit": {
+            "const": "percent"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "available",
+              "not_observed",
+              "missing",
+              "not_applicable",
+              "conflict",
+              "insufficient_sample",
+              "rule_unconfirmed",
+              "unsupported"
+            ]
+          },
+          "verification": {
+            "type": "string",
+            "enum": [
+              "raw_computed",
+              "aggregate_reconciled",
+              "source_quoted",
+              "system_verified",
+              "scenario"
+            ]
+          },
+          "evidence_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$"
+            },
+            "maxItems": 100,
+            "uniqueItems": true
+          }
+        },
+        "required": [
+          "value",
+          "unit",
+          "status",
+          "verification",
+          "evidence_ids"
+        ],
+        "additionalProperties": false,
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "status": {
+                  "const": "available"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "value": {
+                  "type": "string",
+                  "pattern": "^-?(0|[1-9][0-9]{0,29})(\\.[0-9]{1,18})?$"
+                },
+                "evidence_ids": {
+                  "minItems": 1
+                }
+              }
+            },
+            "else": {
+              "properties": {
+                "value": {
+                  "type": "null"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "event_count": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "unit": {
+            "const": "count"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "available",
+              "not_observed",
+              "missing",
+              "not_applicable",
+              "conflict",
+              "insufficient_sample",
+              "rule_unconfirmed",
+              "unsupported"
+            ]
+          },
+          "verification": {
+            "type": "string",
+            "enum": [
+              "raw_computed",
+              "aggregate_reconciled",
+              "source_quoted",
+              "system_verified",
+              "scenario"
+            ]
+          },
+          "evidence_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$"
+            },
+            "maxItems": 100,
+            "uniqueItems": true
+          }
+        },
+        "required": [
+          "value",
+          "unit",
+          "status",
+          "verification",
+          "evidence_ids"
+        ],
+        "additionalProperties": false,
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "status": {
+                  "const": "available"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "value": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "evidence_ids": {
+                  "minItems": 1
+                }
+              }
+            },
+            "else": {
+              "properties": {
+                "value": {
+                  "type": "null"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "median_dwell_min": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^-?(0|[1-9][0-9]{0,29})(\\.[0-9]{1,18})?$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "unit": {
+            "const": "minute"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "available",
+              "not_observed",
+              "missing",
+              "not_applicable",
+              "conflict",
+              "insufficient_sample",
+              "rule_unconfirmed",
+              "unsupported"
+            ]
+          },
+          "verification": {
+            "type": "string",
+            "enum": [
+              "raw_computed",
+              "aggregate_reconciled",
+              "source_quoted",
+              "system_verified",
+              "scenario"
+            ]
+          },
+          "evidence_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$"
+            },
+            "maxItems": 100,
+            "uniqueItems": true
+          }
+        },
+        "required": [
+          "value",
+          "unit",
+          "status",
+          "verification",
+          "evidence_ids"
+        ],
+        "additionalProperties": false,
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "status": {
+                  "const": "available"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "value": {
+                  "type": "string",
+                  "pattern": "^-?(0|[1-9][0-9]{0,29})(\\.[0-9]{1,18})?$"
+                },
+                "evidence_ids": {
+                  "minItems": 1
+                }
+              }
+            },
+            "else": {
+              "properties": {
+                "value": {
+                  "type": "null"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "weeks": {
+        "type": "object",
+        "properties": {
+          "order": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$"
+            },
+            "maxItems": 500,
+            "uniqueItems": true
+          },
+          "rows": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string",
+              "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$"
+            },
+            "additionalProperties": {
+              "type": "object",
+              "properties": {
+                "period": {
+                  "type": "object",
+                  "properties": {
+                    "value": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "maxLength": 20000
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "unit": {
+                      "const": "none"
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "available",
+                        "not_observed",
+                        "missing",
+                        "not_applicable",
+                        "conflict",
+                        "insufficient_sample",
+                        "rule_unconfirmed",
+                        "unsupported"
+                      ]
+                    },
+                    "verification": {
+                      "type": "string",
+                      "enum": [
+                        "raw_computed",
+                        "aggregate_reconciled",
+                        "source_quoted",
+                        "system_verified",
+                        "scenario"
+                      ]
+                    },
+                    "evidence_ids": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$"
+                      },
+                      "maxItems": 100,
+                      "uniqueItems": true
+                    }
+                  },
+                  "required": [
+                    "value",
+                    "unit",
+                    "status",
+                    "verification",
+                    "evidence_ids"
+                  ],
+                  "additionalProperties": false,
+                  "allOf": [
+                    {
+                      "if": {
+                        "properties": {
+                          "status": {
+                            "const": "available"
+                          }
+                        }
+                      },
+                      "then": {
+                        "properties": {
+                          "value": {
+                            "type": "string",
+                            "maxLength": 20000
+                          },
+                          "evidence_ids": {
+                            "minItems": 1
+                          }
+                        }
+                      },
+                      "else": {
+                        "properties": {
+                          "value": {
+                            "type": "null"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                "events": {
+                  "type": "object",
+                  "properties": {
+                    "value": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "unit": {
+                      "const": "count"
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "available",
+                        "not_observed",
+                        "missing",
+                        "not_applicable",
+                        "conflict",
+                        "insufficient_sample",
+                        "rule_unconfirmed",
+                        "unsupported"
+                      ]
+                    },
+                    "verification": {
+                      "type": "string",
+                      "enum": [
+                        "raw_computed",
+                        "aggregate_reconciled",
+                        "source_quoted",
+                        "system_verified",
+                        "scenario"
+                      ]
+                    },
+                    "evidence_ids": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$"
+                      },
+                      "maxItems": 100,
+                      "uniqueItems": true
+                    }
+                  },
+                  "required": [
+                    "value",
+                    "unit",
+                    "status",
+                    "verification",
+                    "evidence_ids"
+                  ],
+                  "additionalProperties": false,
+                  "allOf": [
+                    {
+                      "if": {
+                        "properties": {
+                          "status": {
+                            "const": "available"
+                          }
+                        }
+                      },
+                      "then": {
+                        "properties": {
+                          "value": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "evidence_ids": {
+                            "minItems": 1
+                          }
+                        }
+                      },
+                      "else": {
+                        "properties": {
+                          "value": {
+                            "type": "null"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                "sessions": {
+                  "type": "object",
+                  "properties": {
+                    "value": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "unit": {
+                      "const": "session"
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "available",
+                        "not_observed",
+                        "missing",
+                        "not_applicable",
+                        "conflict",
+                        "insufficient_sample",
+                        "rule_unconfirmed",
+                        "unsupported"
+                      ]
+                    },
+                    "verification": {
+                      "type": "string",
+                      "enum": [
+                        "raw_computed",
+                        "aggregate_reconciled",
+                        "source_quoted",
+                        "system_verified",
+                        "scenario"
+                      ]
+                    },
+                    "evidence_ids": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$"
+                      },
+                      "maxItems": 100,
+                      "uniqueItems": true
+                    }
+                  },
+                  "required": [
+                    "value",
+                    "unit",
+                    "status",
+                    "verification",
+                    "evidence_ids"
+                  ],
+                  "additionalProperties": false,
+                  "allOf": [
+                    {
+                      "if": {
+                        "properties": {
+                          "status": {
+                            "const": "available"
+                          }
+                        }
+                      },
+                      "then": {
+                        "properties": {
+                          "value": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "evidence_ids": {
+                            "minItems": 1
+                          }
+                        }
+                      },
+                      "else": {
+                        "properties": {
+                          "value": {
+                            "type": "null"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                "users": {
+                  "type": "object",
+                  "properties": {
+                    "value": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "unit": {
+                      "const": "person"
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "available",
+                        "not_observed",
+                        "missing",
+                        "not_applicable",
+                        "conflict",
+                        "insufficient_sample",
+                        "rule_unconfirmed",
+                        "unsupported"
+                      ]
+                    },
+                    "verification": {
+                      "type": "string",
+                      "enum": [
+                        "raw_computed",
+                        "aggregate_reconciled",
+                        "source_quoted",
+                        "system_verified",
+                        "scenario"
+                      ]
+                    },
+                    "evidence_ids": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$"
+                      },
+                      "maxItems": 100,
+                      "uniqueItems": true
+                    }
+                  },
+                  "required": [
+                    "value",
+                    "unit",
+                    "status",
+                    "verification",
+                    "evidence_ids"
+                  ],
+                  "additionalProperties": false,
+                  "allOf": [
+                    {
+                      "if": {
+                        "properties": {
+                          "status": {
+                            "const": "available"
+                          }
+                        }
+                      },
+                      "then": {
+                        "properties": {
+                          "value": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "evidence_ids": {
+                            "minItems": 1
+                          }
+                        }
+                      },
+                      "else": {
+                        "properties": {
+                          "value": {
+                            "type": "null"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                "completed": {
+                  "type": "object",
+                  "properties": {
+                    "value": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "unit": {
+                      "const": "session"
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "available",
+                        "not_observed",
+                        "missing",
+                        "not_applicable",
+                        "conflict",
+                        "insufficient_sample",
+                        "rule_unconfirmed",
+                        "unsupported"
+                      ]
+                    },
+                    "verification": {
+                      "type": "string",
+                      "enum": [
+                        "raw_computed",
+                        "aggregate_reconciled",
+                        "source_quoted",
+                        "system_verified",
+                        "scenario"
+                      ]
+                    },
+                    "evidence_ids": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$"
+                      },
+                      "maxItems": 100,
+                      "uniqueItems": true
+                    }
+                  },
+                  "required": [
+                    "value",
+                    "unit",
+                    "status",
+                    "verification",
+                    "evidence_ids"
+                  ],
+                  "additionalProperties": false,
+                  "allOf": [
+                    {
+                      "if": {
+                        "properties": {
+                          "status": {
+                            "const": "available"
+                          }
+                        }
+                      },
+                      "then": {
+                        "properties": {
+                          "value": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "evidence_ids": {
+                            "minItems": 1
+                          }
+                        }
+                      },
+                      "else": {
+                        "properties": {
+                          "value": {
+                            "type": "null"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                "rate": {
+                  "type": "object",
+                  "properties": {
+                    "value": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "pattern": "^-?(0|[1-9][0-9]{0,29})(\\.[0-9]{1,18})?$"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "unit": {
+                      "const": "percent"
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "available",
+                        "not_observed",
+                        "missing",
+                        "not_applicable",
+                        "conflict",
+                        "insufficient_sample",
+                        "rule_unconfirmed",
+                        "unsupported"
+                      ]
+                    },
+                    "verification": {
+                      "type": "string",
+                      "enum": [
+                        "raw_computed",
+                        "aggregate_reconciled",
+                        "source_quoted",
+                        "system_verified",
+                        "scenario"
+                      ]
+                    },
+                    "evidence_ids": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$"
+                      },
+                      "maxItems": 100,
+                      "uniqueItems": true
+                    }
+                  },
+                  "required": [
+                    "value",
+                    "unit",
+                    "status",
+                    "verification",
+                    "evidence_ids"
+                  ],
+                  "additionalProperties": false,
+                  "allOf": [
+                    {
+                      "if": {
+                        "properties": {
+                          "status": {
+                            "const": "available"
+                          }
+                        }
+                      },
+                      "then": {
+                        "properties": {
+                          "value": {
+                            "type": "string",
+                            "pattern": "^-?(0|[1-9][0-9]{0,29})(\\.[0-9]{1,18})?$"
+                          },
+                          "evidence_ids": {
+                            "minItems": 1
+                          }
+                        }
+                      },
+                      "else": {
+                        "properties": {
+                          "value": {
+                            "type": "null"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "period",
+                "events",
+                "sessions",
+                "users",
+                "completed",
+                "rate"
+              ],
+              "additionalProperties": false
+            },
+            "maxProperties": 500
+          }
+        },
+        "required": [
+          "order",
+          "rows"
+        ],
+        "additionalProperties": false
+      },
+      "month_total": {
+        "type": "object",
+        "properties": {
+          "order": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$"
+            },
+            "maxItems": 500,
+            "uniqueItems": true
+          },
+          "rows": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string",
+              "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$"
+            },
+            "additionalProperties": {
+              "type": "object",
+              "properties": {
+                "period": {
+                  "type": "object",
+                  "properties": {
+                    "value": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "maxLength": 20000
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "unit": {
+                      "const": "none"
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "available",
+                        "not_observed",
+                        "missing",
+                        "not_applicable",
+                        "conflict",
+                        "insufficient_sample",
+                        "rule_unconfirmed",
+                        "unsupported"
+                      ]
+                    },
+                    "verification": {
+                      "type": "string",
+                      "enum": [
+                        "raw_computed",
+                        "aggregate_reconciled",
+                        "source_quoted",
+                        "system_verified",
+                        "scenario"
+                      ]
+                    },
+                    "evidence_ids": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$"
+                      },
+                      "maxItems": 100,
+                      "uniqueItems": true
+                    }
+                  },
+                  "required": [
+                    "value",
+                    "unit",
+                    "status",
+                    "verification",
+                    "evidence_ids"
+                  ],
+                  "additionalProperties": false,
+                  "allOf": [
+                    {
+                      "if": {
+                        "properties": {
+                          "status": {
+                            "const": "available"
+                          }
+                        }
+                      },
+                      "then": {
+                        "properties": {
+                          "value": {
+                            "type": "string",
+                            "maxLength": 20000
+                          },
+                          "evidence_ids": {
+                            "minItems": 1
+                          }
+                        }
+                      },
+                      "else": {
+                        "properties": {
+                          "value": {
+                            "type": "null"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                "events": {
+                  "type": "object",
+                  "properties": {
+                    "value": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "unit": {
+                      "const": "count"
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "available",
+                        "not_observed",
+                        "missing",
+                        "not_applicable",
+                        "conflict",
+                        "insufficient_sample",
+                        "rule_unconfirmed",
+                        "unsupported"
+                      ]
+                    },
+                    "verification": {
+                      "type": "string",
+                      "enum": [
+                        "raw_computed",
+                        "aggregate_reconciled",
+                        "source_quoted",
+                        "system_verified",
+                        "scenario"
+                      ]
+                    },
+                    "evidence_ids": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$"
+                      },
+                      "maxItems": 100,
+                      "uniqueItems": true
+                    }
+                  },
+                  "required": [
+                    "value",
+                    "unit",
+                    "status",
+                    "verification",
+                    "evidence_ids"
+                  ],
+                  "additionalProperties": false,
+                  "allOf": [
+                    {
+                      "if": {
+                        "properties": {
+                          "status": {
+                            "const": "available"
+                          }
+                        }
+                      },
+                      "then": {
+                        "properties": {
+                          "value": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "evidence_ids": {
+                            "minItems": 1
+                          }
+                        }
+                      },
+                      "else": {
+                        "properties": {
+                          "value": {
+                            "type": "null"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                "sessions": {
+                  "type": "object",
+                  "properties": {
+                    "value": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "unit": {
+                      "const": "session"
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "available",
+                        "not_observed",
+                        "missing",
+                        "not_applicable",
+                        "conflict",
+                        "insufficient_sample",
+                        "rule_unconfirmed",
+                        "unsupported"
+                      ]
+                    },
+                    "verification": {
+                      "type": "string",
+                      "enum": [
+                        "raw_computed",
+                        "aggregate_reconciled",
+                        "source_quoted",
+                        "system_verified",
+                        "scenario"
+                      ]
+                    },
+                    "evidence_ids": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$"
+                      },
+                      "maxItems": 100,
+                      "uniqueItems": true
+                    }
+                  },
+                  "required": [
+                    "value",
+                    "unit",
+                    "status",
+                    "verification",
+                    "evidence_ids"
+                  ],
+                  "additionalProperties": false,
+                  "allOf": [
+                    {
+                      "if": {
+                        "properties": {
+                          "status": {
+                            "const": "available"
+                          }
+                        }
+                      },
+                      "then": {
+                        "properties": {
+                          "value": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "evidence_ids": {
+                            "minItems": 1
+                          }
+                        }
+                      },
+                      "else": {
+                        "properties": {
+                          "value": {
+                            "type": "null"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                "users": {
+                  "type": "object",
+                  "properties": {
+                    "value": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "unit": {
+                      "const": "person"
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "available",
+                        "not_observed",
+                        "missing",
+                        "not_applicable",
+                        "conflict",
+                        "insufficient_sample",
+                        "rule_unconfirmed",
+                        "unsupported"
+                      ]
+                    },
+                    "verification": {
+                      "type": "string",
+                      "enum": [
+                        "raw_computed",
+                        "aggregate_reconciled",
+                        "source_quoted",
+                        "system_verified",
+                        "scenario"
+                      ]
+                    },
+                    "evidence_ids": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$"
+                      },
+                      "maxItems": 100,
+                      "uniqueItems": true
+                    }
+                  },
+                  "required": [
+                    "value",
+                    "unit",
+                    "status",
+                    "verification",
+                    "evidence_ids"
+                  ],
+                  "additionalProperties": false,
+                  "allOf": [
+                    {
+                      "if": {
+                        "properties": {
+                          "status": {
+                            "const": "available"
+                          }
+                        }
+                      },
+                      "then": {
+                        "properties": {
+                          "value": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "evidence_ids": {
+                            "minItems": 1
+                          }
+                        }
+                      },
+                      "else": {
+                        "properties": {
+                          "value": {
+                            "type": "null"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                "completed": {
+                  "type": "object",
+                  "properties": {
+                    "value": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "unit": {
+                      "const": "session"
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "available",
+                        "not_observed",
+                        "missing",
+                        "not_applicable",
+                        "conflict",
+                        "insufficient_sample",
+                        "rule_unconfirmed",
+                        "unsupported"
+                      ]
+                    },
+                    "verification": {
+                      "type": "string",
+                      "enum": [
+                        "raw_computed",
+                        "aggregate_reconciled",
+                        "source_quoted",
+                        "system_verified",
+                        "scenario"
+                      ]
+                    },
+                    "evidence_ids": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$"
+                      },
+                      "maxItems": 100,
+                      "uniqueItems": true
+                    }
+                  },
+                  "required": [
+                    "value",
+                    "unit",
+                    "status",
+                    "verification",
+                    "evidence_ids"
+                  ],
+                  "additionalProperties": false,
+                  "allOf": [
+                    {
+                      "if": {
+                        "properties": {
+                          "status": {
+                            "const": "available"
+                          }
+                        }
+                      },
+                      "then": {
+                        "properties": {
+                          "value": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "evidence_ids": {
+                            "minItems": 1
+                          }
+                        }
+                      },
+                      "else": {
+                        "properties": {
+                          "value": {
+                            "type": "null"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                "rate": {
+                  "type": "object",
+                  "properties": {
+                    "value": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "pattern": "^-?(0|[1-9][0-9]{0,29})(\\.[0-9]{1,18})?$"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "unit": {
+                      "const": "percent"
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "available",
+                        "not_observed",
+                        "missing",
+                        "not_applicable",
+                        "conflict",
+                        "insufficient_sample",
+                        "rule_unconfirmed",
+                        "unsupported"
+                      ]
+                    },
+                    "verification": {
+                      "type": "string",
+                      "enum": [
+                        "raw_computed",
+                        "aggregate_reconciled",
+                        "source_quoted",
+                        "system_verified",
+                        "scenario"
+                      ]
+                    },
+                    "evidence_ids": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$"
+                      },
+                      "maxItems": 100,
+                      "uniqueItems": true
+                    }
+                  },
+                  "required": [
+                    "value",
+                    "unit",
+                    "status",
+                    "verification",
+                    "evidence_ids"
+                  ],
+                  "additionalProperties": false,
+                  "allOf": [
+                    {
+                      "if": {
+                        "properties": {
+                          "status": {
+                            "const": "available"
+                          }
+                        }
+                      },
+                      "then": {
+                        "properties": {
+                          "value": {
+                            "type": "string",
+                            "pattern": "^-?(0|[1-9][0-9]{0,29})(\\.[0-9]{1,18})?$"
+                          },
+                          "evidence_ids": {
+                            "minItems": 1
+                          }
+                        }
+                      },
+                      "else": {
+                        "properties": {
+                          "value": {
+                            "type": "null"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "period",
+                "events",
+                "sessions",
+                "users",
+                "completed",
+                "rate"
+              ],
+              "additionalProperties": false
+            },
+            "maxProperties": 500
+          }
+        },
+        "required": [
+          "order",
+          "rows"
+        ],
+        "additionalProperties": false
+      },
+      "period_label": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 20000
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "unit": {
+            "const": "none"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "available",
+              "not_observed",
+              "missing",
+              "not_applicable",
+              "conflict",
+              "insufficient_sample",
+              "rule_unconfirmed",
+              "unsupported"
+            ]
+          },
+          "verification": {
+            "type": "string",
+            "enum": [
+              "raw_computed",
+              "aggregate_reconciled",
+              "source_quoted",
+              "system_verified",
+              "scenario"
+            ]
+          },
+          "evidence_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$"
+            },
+            "maxItems": 100,
+            "uniqueItems": true
+          }
+        },
+        "required": [
+          "value",
+          "unit",
+          "status",
+          "verification",
+          "evidence_ids"
+        ],
+        "additionalProperties": false,
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "status": {
+                  "const": "available"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "value": {
+                  "type": "string",
+                  "maxLength": 20000
+                },
+                "evidence_ids": {
+                  "minItems": 1
+                }
+              }
+            },
+            "else": {
+              "properties": {
+                "value": {
+                  "type": "null"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "coverage": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 20000
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "unit": {
+            "const": "none"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "available",
+              "not_observed",
+              "missing",
+              "not_applicable",
+              "conflict",
+              "insufficient_sample",
+              "rule_unconfirmed",
+              "unsupported"
+            ]
+          },
+          "verification": {
+            "type": "string",
+            "enum": [
+              "raw_computed",
+              "aggregate_reconciled",
+              "source_quoted",
+              "system_verified",
+              "scenario"
+            ]
+          },
+          "evidence_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$"
+            },
+            "maxItems": 100,
+            "uniqueItems": true
+          }
+        },
+        "required": [
+          "value",
+          "unit",
+          "status",
+          "verification",
+          "evidence_ids"
+        ],
+        "additionalProperties": false,
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "status": {
+                  "const": "available"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "value": {
+                  "type": "string",
+                  "maxLength": 20000
+                },
+                "evidence_ids": {
+                  "minItems": 1
+                }
+              }
+            },
+            "else": {
+              "properties": {
+                "value": {
+                  "type": "null"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "org_course_note": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 20000
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "unit": {
+            "const": "none"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "available",
+              "not_observed",
+              "missing",
+              "not_applicable",
+              "conflict",
+              "insufficient_sample",
+              "rule_unconfirmed",
+              "unsupported"
+            ]
+          },
+          "verification": {
+            "type": "string",
+            "enum": [
+              "raw_computed",
+              "aggregate_reconciled",
+              "source_quoted",
+              "system_verified",
+              "scenario"
+            ]
+          },
+          "evidence_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$"
+            },
+            "maxItems": 100,
+            "uniqueItems": true
+          }
+        },
+        "required": [
+          "value",
+          "unit",
+          "status",
+          "verification",
+          "evidence_ids"
+        ],
+        "additionalProperties": false,
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "status": {
+                  "const": "available"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "value": {
+                  "type": "string",
+                  "maxLength": 20000
+                },
+                "evidence_ids": {
+                  "minItems": 1
+                }
+              }
+            },
+            "else": {
+              "properties": {
+                "value": {
+                  "type": "null"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "session_note": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 20000
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "unit": {
+            "const": "none"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "available",
+              "not_observed",
+              "missing",
+              "not_applicable",
+              "conflict",
+              "insufficient_sample",
+              "rule_unconfirmed",
+              "unsupported"
+            ]
+          },
+          "verification": {
+            "type": "string",
+            "enum": [
+              "raw_computed",
+              "aggregate_reconciled",
+              "source_quoted",
+              "system_verified",
+              "scenario"
+            ]
+          },
+          "evidence_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$"
+            },
+            "maxItems": 100,
+            "uniqueItems": true
+          }
+        },
+        "required": [
+          "value",
+          "unit",
+          "status",
+          "verification",
+          "evidence_ids"
+        ],
+        "additionalProperties": false,
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "status": {
+                  "const": "available"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "value": {
+                  "type": "string",
+                  "maxLength": 20000
+                },
+                "evidence_ids": {
+                  "minItems": 1
+                }
+              }
+            },
+            "else": {
+              "properties": {
+                "value": {
+                  "type": "null"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "source_names": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 20000
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "unit": {
+            "const": "none"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "available",
+              "not_observed",
+              "missing",
+              "not_applicable",
+              "conflict",
+              "insufficient_sample",
+              "rule_unconfirmed",
+              "unsupported"
+            ]
+          },
+          "verification": {
+            "type": "string",
+            "enum": [
+              "raw_computed",
+              "aggregate_reconciled",
+              "source_quoted",
+              "system_verified",
+              "scenario"
+            ]
+          },
+          "evidence_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$"
+            },
+            "maxItems": 100,
+            "uniqueItems": true
+          }
+        },
+        "required": [
+          "value",
+          "unit",
+          "status",
+          "verification",
+          "evidence_ids"
+        ],
+        "additionalProperties": false,
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "status": {
+                  "const": "available"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "value": {
+                  "type": "string",
+                  "maxLength": 20000
+                },
+                "evidence_ids": {
+                  "minItems": 1
+                }
+              }
+            },
+            "else": {
+              "properties": {
+                "value": {
+                  "type": "null"
+                }
+              }
+            }
+          }
+        ]
+      }
+    },
+    "required": [
+      "period_start",
+      "period_end",
+      "active_users",
+      "sessions",
+      "completed_sessions",
+      "completion_rate",
+      "event_count",
+      "median_dwell_min",
+      "weeks",
+      "month_total",
+      "period_label",
+      "coverage",
+      "org_course_note",
+      "session_note",
+      "source_names"
+    ],
+    "additionalProperties": false
+  },
+  "authored_schema": {
+    "type": "object",
+    "properties": {
+      "diagnosis": {
+        "type": "string",
+        "maxLength": 20000
+      },
+      "operations": {
+        "type": "string",
+        "maxLength": 20000
+      }
+    },
+    "required": [
+      "diagnosis",
+      "operations"
+    ],
+    "additionalProperties": false,
+    "patternProperties": {
+      "^custom_[a-zA-Z0-9_.:-]{1,100}$": {
+        "type": "string",
+        "maxLength": 20000
+      }
+    }
+  },
+  "fields": [
+    {
+      "field_id": "period_start",
+      "origin": "facts",
+      "meaning": "시작일",
+      "value_type": "date",
+      "unit": "date",
+      "required_for_completion": true
+    },
+    {
+      "field_id": "period_end",
+      "origin": "facts",
+      "meaning": "종료일 미만",
+      "value_type": "date",
+      "unit": "date",
+      "required_for_completion": true
+    },
+    {
+      "field_id": "active_users",
+      "origin": "facts",
+      "meaning": "월간 고유 학습자",
+      "value_type": "integer",
+      "unit": "person",
+      "required_for_completion": true
+    },
+    {
+      "field_id": "sessions",
+      "origin": "facts",
+      "meaning": "월간 학습 세션",
+      "value_type": "integer",
+      "unit": "session",
+      "required_for_completion": true
+    },
+    {
+      "field_id": "completed_sessions",
+      "origin": "facts",
+      "meaning": "수료 발생 세션",
+      "value_type": "integer",
+      "unit": "session",
+      "required_for_completion": true
+    },
+    {
+      "field_id": "completion_rate",
+      "origin": "facts",
+      "meaning": "수료 발생률",
+      "value_type": "decimal",
+      "unit": "percent",
+      "required_for_completion": true
+    },
+    {
+      "field_id": "event_count",
+      "origin": "facts",
+      "meaning": "월간 이벤트",
+      "value_type": "integer",
+      "unit": "count",
+      "required_for_completion": true
+    },
+    {
+      "field_id": "median_dwell_min",
+      "origin": "facts",
+      "meaning": "세션 체류 중앙값",
+      "value_type": "decimal",
+      "unit": "minute",
+      "required_for_completion": true
+    },
+    {
+      "field_id": "weeks",
+      "origin": "facts",
+      "meaning": "KST 월 경계 절단 주간 집계",
+      "value_type": "rows",
+      "unit": "none",
+      "required_for_completion": false
+    },
+    {
+      "field_id": "month_total",
+      "origin": "facts",
+      "meaning": "월간 합계·고유 인원",
+      "value_type": "rows",
+      "unit": "none",
+      "required_for_completion": false
+    },
+    {
+      "field_id": "diagnosis",
+      "origin": "authored",
+      "meaning": "핵심 진단",
+      "value_type": "text",
+      "unit": "none",
+      "required_for_completion": true
+    },
+    {
+      "field_id": "operations",
+      "origin": "authored",
+      "meaning": "운영 활용",
+      "value_type": "text",
+      "unit": "none",
+      "required_for_completion": true
+    },
+    {
+      "field_id": "period_label",
+      "origin": "facts",
+      "meaning": "월간 운영 보고 제목",
+      "value_type": "text",
+      "unit": "none",
+      "required_for_completion": true
+    },
+    {
+      "field_id": "coverage",
+      "origin": "facts",
+      "meaning": "관측 이벤트 기간 설명",
+      "value_type": "text",
+      "unit": "none",
+      "required_for_completion": true
+    },
+    {
+      "field_id": "org_course_note",
+      "origin": "facts",
+      "meaning": "월간 고유 조직과 과정 수",
+      "value_type": "text",
+      "unit": "none",
+      "required_for_completion": true
+    },
+    {
+      "field_id": "session_note",
+      "origin": "facts",
+      "meaning": "세션 경과시간 중앙값과 해석 주의",
+      "value_type": "text",
+      "unit": "none",
+      "required_for_completion": true
+    },
+    {
+      "field_id": "source_names",
+      "origin": "facts",
+      "meaning": "원본 입력 파일명 표시",
+      "value_type": "text",
+      "unit": "none",
+      "required_for_completion": true
+    }
+  ],
+  "writing_guide": "핵심 진단과 운영 활용은 LLM/사람 작성. 이벤트·세션·월간 고유 학습자 및 주차 범위는 서버가 계산. 주차별 행 수 가변. 수료 이벤트와 실제 교육 이수 구분.\ndiagnosis: 핵심 진단\noperations: 운영 활용",
+  "calculation_plan": {
+    "mode": "domain",
+    "input_roles": [
+      {
+        "id": "smartwork_edu_events_clean",
+        "formats": [
+          "csv"
+        ],
+        "columns": [
+          {
+            "name": "event_id",
+            "type": "string",
+            "nullable": false,
+            "unit": "none"
+          },
+          {
+            "name": "event_time",
+            "type": "datetime",
+            "nullable": false,
+            "unit": "none"
+          },
+          {
+            "name": "event_name",
+            "type": "string",
+            "nullable": false,
+            "unit": "none"
+          },
+          {
+            "name": "user_id",
+            "type": "string",
+            "nullable": false,
+            "unit": "none"
+          },
+          {
+            "name": "org_id",
+            "type": "string",
+            "nullable": true,
+            "unit": "none"
+          },
+          {
+            "name": "course_id",
+            "type": "string",
+            "nullable": true,
+            "unit": "none"
+          },
+          {
+            "name": "session_id",
+            "type": "string",
+            "nullable": true,
+            "unit": "none"
+          },
+          {
+            "name": "progress_rate",
+            "type": "decimal",
+            "nullable": true,
+            "unit": "none"
+          }
+        ],
+        "key_columns": [
+          "event_id"
+        ],
+        "time_column": "event_time",
+        "timezone": "Asia/Seoul",
+        "duplicate_policy": "reject",
+        "required": true
+      }
+    ],
+    "outputs": [
+      "period_start",
+      "period_end",
+      "active_users",
+      "sessions",
+      "completed_sessions",
+      "completion_rate",
+      "event_count",
+      "median_dwell_min",
+      "weeks",
+      "month_total"
+    ],
+    "module_key": "d05-01",
+    "rule_version": 1,
+    "parameters": {
+      "timezone": "Asia/Seoul",
+      "week_start": "monday",
+      "clip_month": true,
+      "session_attribution": "first_event"
+    },
+    "tests": [
+      {
+        "case_id": "jan_2025",
+        "inputs": {
+          "month": "2025-01"
+        },
+        "expected": {
+          "week_rows": 5,
+          "events": 89013,
+          "sessions": 12108,
+          "completed_sessions": 733,
+          "active_users": 2421
+        }
+      },
+      {
+        "case_id": "march_calendar",
+        "inputs": {
+          "month": "2025-03"
+        },
+        "expected": {
+          "calendar_week_rows": 6
+        }
+      }
+    ]
+  },
+  "document_spec": {
+    "page": {
+      "size": "A4",
+      "orientation": "portrait",
+      "margin_pt": 42,
+      "header": "교육 성과 및 운영 현황 보고서",
+      "footer": "",
+      "page_numbers": true
+    },
+    "groups": [
+      {
+        "id": "overview",
+        "title": "월간 운영"
+      },
+      {
+        "id": "weeks",
+        "title": "주간 성과"
+      },
+      {
+        "id": "diagnosis",
+        "title": "핵심 진단 및 활용"
+      }
+    ],
+    "blocks": [
+      {
+        "id": "b_period_label",
+        "kind": "field",
+        "visibility_group": "overview",
+        "required_display": false,
+        "style": {},
+        "binding": {
+          "origin": "facts",
+          "field_id": "period_label"
+        },
+        "label": "",
+        "level": "heading",
+        "source_anchor": {
+          "page": 1,
+          "element_ids": [
+            "p01_line002"
+          ]
+        }
+      },
+      {
+        "id": "b_report_title",
+        "visibility_group": "overview",
+        "required_display": true,
+        "style": {
+          "font_size_pt": 23,
+          "foreground": "#163B5C",
+          "bold": true
+        },
+        "source_anchor": {
+          "page": 1,
+          "element_ids": [
+            "p01_t0002"
+          ]
+        },
+        "kind": "fixed",
+        "text": "교육 성과 및 운영 현황 보고서",
+        "level": "heading"
+      },
+      {
+        "id": "b_coverage",
+        "kind": "field",
+        "visibility_group": "overview",
+        "required_display": false,
+        "style": {},
+        "binding": {
+          "origin": "facts",
+          "field_id": "coverage"
+        },
+        "label": "",
+        "level": "metric",
+        "source_anchor": {
+          "page": 1,
+          "element_ids": [
+            "p01_line004"
+          ]
+        }
+      },
+      {
+        "id": "b_active_users",
+        "kind": "field",
+        "visibility_group": "overview",
+        "required_display": true,
+        "style": {},
+        "binding": {
+          "origin": "facts",
+          "field_id": "active_users"
+        },
+        "label": "활성 학습자",
+        "level": "metric",
+        "display_unit_label": " 명",
+        "display_decimals": 0,
+        "thousands_separator": true
+      },
+      {
+        "id": "b_active_users_note",
+        "kind": "fixed",
+        "visibility_group": "overview",
+        "required_display": true,
+        "style": {
+          "font_size_pt": 8,
+          "foreground": "#52657B"
+        },
+        "text": "월간 고유 학습자",
+        "level": "caption",
+        "source_anchor": {
+          "page": 1,
+          "element_ids": [
+            "p01_t0004"
+          ]
+        }
+      },
+      {
+        "id": "b_sessions",
+        "kind": "field",
+        "visibility_group": "overview",
+        "required_display": true,
+        "style": {},
+        "binding": {
+          "origin": "facts",
+          "field_id": "sessions"
+        },
+        "label": "학습 세션",
+        "level": "metric",
+        "display_unit_label": " 건",
+        "display_decimals": 0,
+        "thousands_separator": true
+      },
+      {
+        "id": "b_org_course_note",
+        "visibility_group": "overview",
+        "required_display": true,
+        "style": {
+          "font_size_pt": 8,
+          "foreground": "#52657B"
+        },
+        "source_anchor": {
+          "page": 1,
+          "element_ids": [
+            "p01_line010"
+          ]
+        },
+        "kind": "field",
+        "binding": {
+          "origin": "facts",
+          "field_id": "org_course_note"
+        },
+        "label": "",
+        "level": "caption"
+      },
+      {
+        "id": "b_completed_sessions",
+        "kind": "field",
+        "visibility_group": "overview",
+        "required_display": false,
+        "style": {},
+        "binding": {
+          "origin": "facts",
+          "field_id": "completed_sessions"
+        },
+        "label": "수료 발생 세션",
+        "level": "metric",
+        "display_unit_label": " 건",
+        "display_decimals": 0
+      },
+      {
+        "id": "b_completed_sessions_note",
+        "kind": "fixed",
+        "visibility_group": "overview",
+        "required_display": true,
+        "style": {
+          "font_size_pt": 8,
+          "foreground": "#52657B"
+        },
+        "text": "수료 이벤트 포함",
+        "level": "caption",
+        "source_anchor": {
+          "page": 1,
+          "element_ids": [
+            "p01_t0007"
+          ]
+        }
+      },
+      {
+        "id": "b_completion_rate",
+        "kind": "field",
+        "visibility_group": "overview",
+        "required_display": true,
+        "style": {},
+        "binding": {
+          "origin": "facts",
+          "field_id": "completion_rate"
+        },
+        "label": "수료 발생률",
+        "level": "metric",
+        "fixed_decimals": 2,
+        "display_unit_label": "%"
+      },
+      {
+        "id": "b_completion_rate_note",
+        "kind": "fixed",
+        "visibility_group": "overview",
+        "required_display": true,
+        "style": {
+          "font_size_pt": 8,
+          "foreground": "#52657B"
+        },
+        "text": "전체 세션 기준",
+        "level": "caption",
+        "source_anchor": {
+          "page": 1,
+          "element_ids": [
+            "p01_t0009"
+          ]
+        }
+      },
+      {
+        "id": "weekly_sessions",
+        "kind": "chart",
+        "visibility_group": "weeks",
+        "required_display": true,
+        "style": {},
+        "title": "01  주별 학습 이용량",
+        "chart_kind": "bar",
+        "row_source": {
+          "origin": "facts",
+          "field_id": "weeks"
+        },
+        "x_field": "period",
+        "y_fields": [
+          "sessions"
+        ],
+        "size_field": null,
+        "series_field": null,
+        "x_label": "주간 기간",
+        "y_label": "세션(건)",
+        "empty_policy": "empty_message"
+      },
+      {
+        "id": "week_rule",
+        "kind": "fixed",
+        "visibility_group": "weeks",
+        "required_display": false,
+        "style": {},
+        "text": "월요일~일요일 기준, 월 경계에서 분리. 세션은 최초 이벤트 발생일 기준으로 귀속.",
+        "level": "caption"
+      },
+      {
+        "id": "b_weeks",
+        "kind": "table",
+        "visibility_group": "weeks",
+        "required_display": true,
+        "style": {},
+        "title": "02  주간 성과 세부 현황",
+        "row_source": {
+          "origin": "facts",
+          "field_id": "weeks"
+        },
+        "columns": [
+          {
+            "id": "period",
+            "title": "주간 기간",
+            "binding": {
+              "kind": "row",
+              "field_id": "period"
+            },
+            "role": "fact",
+            "style": {
+              "text_align": "left"
+            }
+          },
+          {
+            "id": "events",
+            "title": "이벤트",
+            "binding": {
+              "kind": "row",
+              "field_id": "events"
+            },
+            "role": "fact",
+            "style": {
+              "text_align": "center",
+              "vertical_align": "middle"
+            },
+            "thousands_separator": true
+          },
+          {
+            "id": "sessions",
+            "title": "세션",
+            "binding": {
+              "kind": "row",
+              "field_id": "sessions"
+            },
+            "role": "fact",
+            "style": {
+              "text_align": "center",
+              "vertical_align": "middle"
+            },
+            "thousands_separator": true
+          },
+          {
+            "id": "users",
+            "title": "활성 학습자",
+            "binding": {
+              "kind": "row",
+              "field_id": "users"
+            },
+            "role": "fact",
+            "style": {
+              "text_align": "center",
+              "vertical_align": "middle"
+            },
+            "thousands_separator": true
+          },
+          {
+            "id": "completed",
+            "title": "수료 세션",
+            "binding": {
+              "kind": "row",
+              "field_id": "completed"
+            },
+            "role": "fact",
+            "style": {
+              "text_align": "center",
+              "vertical_align": "middle"
+            },
+            "thousands_separator": true
+          },
+          {
+            "id": "rate",
+            "title": "수료 발생률",
+            "binding": {
+              "kind": "row",
+              "field_id": "rate"
+            },
+            "role": "fact",
+            "style": {
+              "text_align": "center",
+              "vertical_align": "middle"
+            },
+            "display_decimals": 1,
+            "thousands_separator": true,
+            "fixed_decimals": 2
+          }
+        ],
+        "repeat_header": true,
+        "empty_policy": "empty_message"
+      },
+      {
+        "id": "b_month_total",
+        "kind": "table",
+        "visibility_group": "weeks",
+        "required_display": true,
+        "style": {},
+        "title": "월간 합계/고유",
+        "row_source": {
+          "origin": "facts",
+          "field_id": "month_total"
+        },
+        "columns": [
+          {
+            "id": "period",
+            "title": "주간 기간",
+            "binding": {
+              "kind": "row",
+              "field_id": "period"
+            },
+            "role": "fact",
+            "style": {
+              "text_align": "left"
+            }
+          },
+          {
+            "id": "events",
+            "title": "이벤트",
+            "binding": {
+              "kind": "row",
+              "field_id": "events"
+            },
+            "role": "fact",
+            "style": {
+              "text_align": "center",
+              "vertical_align": "middle"
+            },
+            "thousands_separator": true
+          },
+          {
+            "id": "sessions",
+            "title": "세션",
+            "binding": {
+              "kind": "row",
+              "field_id": "sessions"
+            },
+            "role": "fact",
+            "style": {
+              "text_align": "center",
+              "vertical_align": "middle"
+            },
+            "thousands_separator": true
+          },
+          {
+            "id": "users",
+            "title": "활성 학습자",
+            "binding": {
+              "kind": "row",
+              "field_id": "users"
+            },
+            "role": "fact",
+            "style": {
+              "text_align": "center",
+              "vertical_align": "middle"
+            },
+            "thousands_separator": true
+          },
+          {
+            "id": "completed",
+            "title": "수료 세션",
+            "binding": {
+              "kind": "row",
+              "field_id": "completed"
+            },
+            "role": "fact",
+            "style": {
+              "text_align": "center",
+              "vertical_align": "middle"
+            },
+            "thousands_separator": true
+          },
+          {
+            "id": "rate",
+            "title": "수료 발생률",
+            "binding": {
+              "kind": "row",
+              "field_id": "rate"
+            },
+            "role": "fact",
+            "style": {
+              "text_align": "center",
+              "vertical_align": "middle"
+            },
+            "display_decimals": 1,
+            "thousands_separator": true,
+            "fixed_decimals": 2
+          }
+        ],
+        "repeat_header": true,
+        "empty_policy": "empty_message"
+      },
+      {
+        "id": "b_diagnosis",
+        "kind": "field",
+        "visibility_group": "diagnosis",
+        "required_display": true,
+        "style": {},
+        "binding": {
+          "origin": "authored",
+          "field_id": "diagnosis"
+        },
+        "label": "핵심 진단",
+        "level": "paragraph"
+      },
+      {
+        "id": "b_operations",
+        "kind": "field",
+        "visibility_group": "diagnosis",
+        "required_display": true,
+        "style": {},
+        "binding": {
+          "origin": "authored",
+          "field_id": "operations"
+        },
+        "label": "운영 활용",
+        "level": "paragraph"
+      },
+      {
+        "id": "b_session_note",
+        "kind": "field",
+        "visibility_group": "overview",
+        "required_display": true,
+        "style": {},
+        "binding": {
+          "origin": "facts",
+          "field_id": "session_note"
+        },
+        "label": "",
+        "level": "caption",
+        "source_anchor": {
+          "page": 1,
+          "element_ids": [
+            "p01_line064"
+          ]
+        }
+      },
+      {
+        "id": "b_source_names",
+        "visibility_group": "overview",
+        "required_display": true,
+        "style": {
+          "font_size_pt": 8,
+          "foreground": "#52657B"
+        },
+        "source_anchor": {
+          "page": 1,
+          "element_ids": [
+            "p01_line001"
+          ]
+        },
+        "kind": "field",
+        "binding": {
+          "origin": "facts",
+          "field_id": "source_names"
+        },
+        "label": "",
+        "level": "caption"
+      }
+    ],
+    "default_style": {
+      "font_size_pt": 10,
+      "line_height": 1.45,
+      "space_after_pt": 8,
+      "text_align": "left",
+      "vertical_align": "middle"
+    }
+  },
+  "sample_data": {
+    "facts": {
+      "period_start": {
+        "value": "2025-01-01",
+        "unit": "date",
+        "status": "available",
+        "verification": "scenario",
+        "evidence_ids": [
+          "sample"
+        ]
+      },
+      "period_end": {
+        "value": "2025-02-01",
+        "unit": "date",
+        "status": "available",
+        "verification": "scenario",
+        "evidence_ids": [
+          "sample"
+        ]
+      },
+      "active_users": {
+        "value": 2421,
+        "unit": "person",
+        "status": "available",
+        "verification": "scenario",
+        "evidence_ids": [
+          "sample"
+        ]
+      },
+      "sessions": {
+        "value": 12108,
+        "unit": "session",
+        "status": "available",
+        "verification": "scenario",
+        "evidence_ids": [
+          "sample"
+        ]
+      },
+      "completed_sessions": {
+        "value": 733,
+        "unit": "session",
+        "status": "available",
+        "verification": "scenario",
+        "evidence_ids": [
+          "sample"
+        ]
+      },
+      "completion_rate": {
+        "value": "6.053848695077634621",
+        "unit": "percent",
+        "status": "available",
+        "verification": "scenario",
+        "evidence_ids": [
+          "sample"
+        ]
+      },
+      "event_count": {
+        "value": 89013,
+        "unit": "count",
+        "status": "available",
+        "verification": "scenario",
+        "evidence_ids": [
+          "sample"
+        ]
+      },
+      "median_dwell_min": {
+        "value": "5.0",
+        "unit": "minute",
+        "status": "available",
+        "verification": "scenario",
+        "evidence_ids": [
+          "sample"
+        ]
+      },
+      "weeks": {
+        "order": [
+          "2025-01-01",
+          "2025-01-06",
+          "2025-01-13",
+          "2025-01-20",
+          "2025-01-27"
+        ],
+        "rows": {
+          "2025-01-01": {
+            "period": {
+              "value": "01.01~01.05",
+              "unit": "none",
+              "status": "available",
+              "verification": "scenario",
+              "evidence_ids": [
+                "sample"
+              ]
+            },
+            "events": {
+              "value": 15018,
+              "unit": "count",
+              "status": "available",
+              "verification": "scenario",
+              "evidence_ids": [
+                "sample"
+              ]
+            },
+            "sessions": {
+              "value": 2039,
+              "unit": "session",
+              "status": "available",
+              "verification": "scenario",
+              "evidence_ids": [
+                "sample"
+              ]
+            },
+            "users": {
+              "value": 1275,
+              "unit": "person",
+              "status": "available",
+              "verification": "scenario",
+              "evidence_ids": [
+                "sample"
+              ]
+            },
+            "completed": {
+              "value": 124,
+              "unit": "session",
+              "status": "available",
+              "verification": "scenario",
+              "evidence_ids": [
+                "sample"
+              ]
+            },
+            "rate": {
+              "value": "6.0814",
+              "unit": "percent",
+              "status": "available",
+              "verification": "scenario",
+              "evidence_ids": [
+                "sample"
+              ]
+            }
+          },
+          "2025-01-06": {
+            "period": {
+              "value": "01.06~01.12",
+              "unit": "none",
+              "status": "available",
+              "verification": "scenario",
+              "evidence_ids": [
+                "sample"
+              ]
+            },
+            "events": {
+              "value": 22427,
+              "unit": "count",
+              "status": "available",
+              "verification": "scenario",
+              "evidence_ids": [
+                "sample"
+              ]
+            },
+            "sessions": {
+              "value": 3058,
+              "unit": "session",
+              "status": "available",
+              "verification": "scenario",
+              "evidence_ids": [
+                "sample"
+              ]
+            },
+            "users": {
+              "value": 1587,
+              "unit": "person",
+              "status": "available",
+              "verification": "scenario",
+              "evidence_ids": [
+                "sample"
+              ]
+            },
+            "completed": {
+              "value": 194,
+              "unit": "session",
+              "status": "available",
+              "verification": "scenario",
+              "evidence_ids": [
+                "sample"
+              ]
+            },
+            "rate": {
+              "value": "6.3440",
+              "unit": "percent",
+              "status": "available",
+              "verification": "scenario",
+              "evidence_ids": [
+                "sample"
+              ]
+            }
+          },
+          "2025-01-13": {
+            "period": {
+              "value": "01.13~01.19",
+              "unit": "none",
+              "status": "available",
+              "verification": "scenario",
+              "evidence_ids": [
+                "sample"
+              ]
+            },
+            "events": {
+              "value": 22769,
+              "unit": "count",
+              "status": "available",
+              "verification": "scenario",
+              "evidence_ids": [
+                "sample"
+              ]
+            },
+            "sessions": {
+              "value": 3094,
+              "unit": "session",
+              "status": "available",
+              "verification": "scenario",
+              "evidence_ids": [
+                "sample"
+              ]
+            },
+            "users": {
+              "value": 1550,
+              "unit": "person",
+              "status": "available",
+              "verification": "scenario",
+              "evidence_ids": [
+                "sample"
+              ]
+            },
+            "completed": {
+              "value": 176,
+              "unit": "session",
+              "status": "available",
+              "verification": "scenario",
+              "evidence_ids": [
+                "sample"
+              ]
+            },
+            "rate": {
+              "value": "5.6884",
+              "unit": "percent",
+              "status": "available",
+              "verification": "scenario",
+              "evidence_ids": [
+                "sample"
+              ]
+            }
+          },
+          "2025-01-20": {
+            "period": {
+              "value": "01.20~01.26",
+              "unit": "none",
+              "status": "available",
+              "verification": "scenario",
+              "evidence_ids": [
+                "sample"
+              ]
+            },
+            "events": {
+              "value": 22203,
+              "unit": "count",
+              "status": "available",
+              "verification": "scenario",
+              "evidence_ids": [
+                "sample"
+              ]
+            },
+            "sessions": {
+              "value": 3025,
+              "unit": "session",
+              "status": "available",
+              "verification": "scenario",
+              "evidence_ids": [
+                "sample"
+              ]
+            },
+            "users": {
+              "value": 1535,
+              "unit": "person",
+              "status": "available",
+              "verification": "scenario",
+              "evidence_ids": [
+                "sample"
+              ]
+            },
+            "completed": {
+              "value": 194,
+              "unit": "session",
+              "status": "available",
+              "verification": "scenario",
+              "evidence_ids": [
+                "sample"
+              ]
+            },
+            "rate": {
+              "value": "6.4132",
+              "unit": "percent",
+              "status": "available",
+              "verification": "scenario",
+              "evidence_ids": [
+                "sample"
+              ]
+            }
+          },
+          "2025-01-27": {
+            "period": {
+              "value": "01.27~01.31",
+              "unit": "none",
+              "status": "available",
+              "verification": "scenario",
+              "evidence_ids": [
+                "sample"
+              ]
+            },
+            "events": {
+              "value": 6596,
+              "unit": "count",
+              "status": "available",
+              "verification": "scenario",
+              "evidence_ids": [
+                "sample"
+              ]
+            },
+            "sessions": {
+              "value": 892,
+              "unit": "session",
+              "status": "available",
+              "verification": "scenario",
+              "evidence_ids": [
+                "sample"
+              ]
+            },
+            "users": {
+              "value": 706,
+              "unit": "person",
+              "status": "available",
+              "verification": "scenario",
+              "evidence_ids": [
+                "sample"
+              ]
+            },
+            "completed": {
+              "value": 45,
+              "unit": "session",
+              "status": "available",
+              "verification": "scenario",
+              "evidence_ids": [
+                "sample"
+              ]
+            },
+            "rate": {
+              "value": "5.0448",
+              "unit": "percent",
+              "status": "available",
+              "verification": "scenario",
+              "evidence_ids": [
+                "sample"
+              ]
+            }
+          }
+        }
+      },
+      "month_total": {
+        "order": [
+          "month"
+        ],
+        "rows": {
+          "month": {
+            "period": {
+              "value": "월간 합계/고유",
+              "unit": "none",
+              "status": "available",
+              "verification": "scenario",
+              "evidence_ids": [
+                "sample"
+              ]
+            },
+            "events": {
+              "value": 89013,
+              "unit": "count",
+              "status": "available",
+              "verification": "scenario",
+              "evidence_ids": [
+                "sample"
+              ]
+            },
+            "sessions": {
+              "value": 12108,
+              "unit": "session",
+              "status": "available",
+              "verification": "scenario",
+              "evidence_ids": [
+                "sample"
+              ]
+            },
+            "users": {
+              "value": 2421,
+              "unit": "person",
+              "status": "available",
+              "verification": "scenario",
+              "evidence_ids": [
+                "sample"
+              ]
+            },
+            "completed": {
+              "value": 733,
+              "unit": "session",
+              "status": "available",
+              "verification": "scenario",
+              "evidence_ids": [
+                "sample"
+              ]
+            },
+            "rate": {
+              "value": "6.053848695077634621",
+              "unit": "percent",
+              "status": "available",
+              "verification": "scenario",
+              "evidence_ids": [
+                "sample"
+              ]
+            }
+          }
+        }
+      },
+      "period_label": {
+        "value": null,
+        "unit": "none",
+        "status": "not_observed",
+        "verification": "scenario",
+        "evidence_ids": []
+      },
+      "coverage": {
+        "value": null,
+        "unit": "none",
+        "status": "not_observed",
+        "verification": "scenario",
+        "evidence_ids": []
+      },
+      "org_course_note": {
+        "value": null,
+        "unit": "none",
+        "status": "not_observed",
+        "verification": "scenario",
+        "evidence_ids": []
+      },
+      "session_note": {
+        "value": null,
+        "unit": "none",
+        "status": "not_observed",
+        "verification": "scenario",
+        "evidence_ids": []
+      },
+      "source_names": {
+        "value": null,
+        "unit": "none",
+        "status": "not_observed",
+        "verification": "scenario",
+        "evidence_ids": []
+      }
+    },
+    "authored": {
+      "diagnosis": "월간 수료 발생률은 6.05%다.",
+      "operations": "수료 이벤트 기록을 확인한다."
+    },
+    "label": "합성 표시·스키마 fixture (부분 표 포함; 실제 집계 정답이 아님)"
+  },
+  "asset_keys": [],
+  "render_spec": {
+    "renderer_key": "flow_html_print_v1",
+    "font_manifest_sha256": null,
+    "layout_version": 1
+  },
+  "source_definition_digest": "fbbf0ebe8060c697ff6ab7ff6892b16bb9e92aceab1129f342951e68e3e3b389",
+  "scope_schema": {
+    "type": "object",
+    "properties": {
+      "month": {
+        "type": "string",
+        "pattern": "^\\d{4}-(0[1-9]|1[0-2])$"
+      }
+    },
+    "required": [
+      "month"
+    ],
+    "additionalProperties": false
+  }
+}

@@ -1,0 +1,4782 @@
+{
+  "definition_format": "flow_v2",
+  "template_key": "D10-02",
+  "title": "일일 접근 위험도 보고서",
+  "catalog_visibility": "official",
+  "owner": {
+    "kind": "public"
+  },
+  "facts_schema": {
+    "type": "object",
+    "properties": {
+      "range": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 20000
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "unit": {
+            "const": "none"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "available",
+              "not_observed",
+              "missing",
+              "not_applicable",
+              "conflict",
+              "insufficient_sample",
+              "rule_unconfirmed",
+              "unsupported"
+            ]
+          },
+          "verification": {
+            "type": "string",
+            "enum": [
+              "raw_computed",
+              "aggregate_reconciled",
+              "source_quoted",
+              "system_verified",
+              "scenario"
+            ]
+          },
+          "evidence_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$"
+            },
+            "uniqueItems": true,
+            "maxItems": 100
+          }
+        },
+        "required": [
+          "value",
+          "unit",
+          "status",
+          "verification",
+          "evidence_ids"
+        ],
+        "additionalProperties": false,
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "status": {
+                  "const": "available"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "value": {
+                  "type": "string",
+                  "maxLength": 20000
+                },
+                "evidence_ids": {
+                  "minItems": 1
+                }
+              }
+            },
+            "else": {
+              "properties": {
+                "value": {
+                  "type": "null"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "risk": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^-?\\d+(\\.\\d+)?$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "unit": {
+            "const": "score"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "available",
+              "not_observed",
+              "missing",
+              "not_applicable",
+              "conflict",
+              "insufficient_sample",
+              "rule_unconfirmed",
+              "unsupported"
+            ]
+          },
+          "verification": {
+            "type": "string",
+            "enum": [
+              "raw_computed",
+              "aggregate_reconciled",
+              "source_quoted",
+              "system_verified",
+              "scenario"
+            ]
+          },
+          "evidence_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$"
+            },
+            "uniqueItems": true,
+            "maxItems": 100
+          }
+        },
+        "required": [
+          "value",
+          "unit",
+          "status",
+          "verification",
+          "evidence_ids"
+        ],
+        "additionalProperties": false,
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "status": {
+                  "const": "available"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "value": {
+                  "type": "string",
+                  "pattern": "^-?\\d+(\\.\\d+)?$"
+                },
+                "evidence_ids": {
+                  "minItems": 1
+                }
+              }
+            },
+            "else": {
+              "properties": {
+                "value": {
+                  "type": "null"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "count": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "unit": {
+            "const": "count"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "available",
+              "not_observed",
+              "missing",
+              "not_applicable",
+              "conflict",
+              "insufficient_sample",
+              "rule_unconfirmed",
+              "unsupported"
+            ]
+          },
+          "verification": {
+            "type": "string",
+            "enum": [
+              "raw_computed",
+              "aggregate_reconciled",
+              "source_quoted",
+              "system_verified",
+              "scenario"
+            ]
+          },
+          "evidence_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$"
+            },
+            "uniqueItems": true,
+            "maxItems": 100
+          }
+        },
+        "required": [
+          "value",
+          "unit",
+          "status",
+          "verification",
+          "evidence_ids"
+        ],
+        "additionalProperties": false,
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "status": {
+                  "const": "available"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "value": {
+                  "type": "integer"
+                },
+                "evidence_ids": {
+                  "minItems": 1
+                }
+              }
+            },
+            "else": {
+              "properties": {
+                "value": {
+                  "type": "null"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "anomalies": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "unit": {
+            "const": "count"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "available",
+              "not_observed",
+              "missing",
+              "not_applicable",
+              "conflict",
+              "insufficient_sample",
+              "rule_unconfirmed",
+              "unsupported"
+            ]
+          },
+          "verification": {
+            "type": "string",
+            "enum": [
+              "raw_computed",
+              "aggregate_reconciled",
+              "source_quoted",
+              "system_verified",
+              "scenario"
+            ]
+          },
+          "evidence_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$"
+            },
+            "uniqueItems": true,
+            "maxItems": 100
+          }
+        },
+        "required": [
+          "value",
+          "unit",
+          "status",
+          "verification",
+          "evidence_ids"
+        ],
+        "additionalProperties": false,
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "status": {
+                  "const": "available"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "value": {
+                  "type": "integer"
+                },
+                "evidence_ids": {
+                  "minItems": 1
+                }
+              }
+            },
+            "else": {
+              "properties": {
+                "value": {
+                  "type": "null"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "important": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "unit": {
+            "const": "count"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "available",
+              "not_observed",
+              "missing",
+              "not_applicable",
+              "conflict",
+              "insufficient_sample",
+              "rule_unconfirmed",
+              "unsupported"
+            ]
+          },
+          "verification": {
+            "type": "string",
+            "enum": [
+              "raw_computed",
+              "aggregate_reconciled",
+              "source_quoted",
+              "system_verified",
+              "scenario"
+            ]
+          },
+          "evidence_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$"
+            },
+            "uniqueItems": true,
+            "maxItems": 100
+          }
+        },
+        "required": [
+          "value",
+          "unit",
+          "status",
+          "verification",
+          "evidence_ids"
+        ],
+        "additionalProperties": false,
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "status": {
+                  "const": "available"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "value": {
+                  "type": "integer"
+                },
+                "evidence_ids": {
+                  "minItems": 1
+                }
+              }
+            },
+            "else": {
+              "properties": {
+                "value": {
+                  "type": "null"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "day_coverage": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 20000
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "unit": {
+            "const": "none"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "available",
+              "not_observed",
+              "missing",
+              "not_applicable",
+              "conflict",
+              "insufficient_sample",
+              "rule_unconfirmed",
+              "unsupported"
+            ]
+          },
+          "verification": {
+            "type": "string",
+            "enum": [
+              "raw_computed",
+              "aggregate_reconciled",
+              "source_quoted",
+              "system_verified",
+              "scenario"
+            ]
+          },
+          "evidence_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$"
+            },
+            "uniqueItems": true,
+            "maxItems": 100
+          }
+        },
+        "required": [
+          "value",
+          "unit",
+          "status",
+          "verification",
+          "evidence_ids"
+        ],
+        "additionalProperties": false,
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "status": {
+                  "const": "available"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "value": {
+                  "type": "string",
+                  "maxLength": 20000
+                },
+                "evidence_ids": {
+                  "minItems": 1
+                }
+              }
+            },
+            "else": {
+              "properties": {
+                "value": {
+                  "type": "null"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "learners": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 20000
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "unit": {
+            "const": "none"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "available",
+              "not_observed",
+              "missing",
+              "not_applicable",
+              "conflict",
+              "insufficient_sample",
+              "rule_unconfirmed",
+              "unsupported"
+            ]
+          },
+          "verification": {
+            "type": "string",
+            "enum": [
+              "raw_computed",
+              "aggregate_reconciled",
+              "source_quoted",
+              "system_verified",
+              "scenario"
+            ]
+          },
+          "evidence_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$"
+            },
+            "uniqueItems": true,
+            "maxItems": 100
+          }
+        },
+        "required": [
+          "value",
+          "unit",
+          "status",
+          "verification",
+          "evidence_ids"
+        ],
+        "additionalProperties": false,
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "status": {
+                  "const": "available"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "value": {
+                  "type": "string",
+                  "maxLength": 20000
+                },
+                "evidence_ids": {
+                  "minItems": 1
+                }
+              }
+            },
+            "else": {
+              "properties": {
+                "value": {
+                  "type": "null"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "abnormal_share": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 20000
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "unit": {
+            "const": "none"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "available",
+              "not_observed",
+              "missing",
+              "not_applicable",
+              "conflict",
+              "insufficient_sample",
+              "rule_unconfirmed",
+              "unsupported"
+            ]
+          },
+          "verification": {
+            "type": "string",
+            "enum": [
+              "raw_computed",
+              "aggregate_reconciled",
+              "source_quoted",
+              "system_verified",
+              "scenario"
+            ]
+          },
+          "evidence_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$"
+            },
+            "uniqueItems": true,
+            "maxItems": 100
+          }
+        },
+        "required": [
+          "value",
+          "unit",
+          "status",
+          "verification",
+          "evidence_ids"
+        ],
+        "additionalProperties": false,
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "status": {
+                  "const": "available"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "value": {
+                  "type": "string",
+                  "maxLength": 20000
+                },
+                "evidence_ids": {
+                  "minItems": 1
+                }
+              }
+            },
+            "else": {
+              "properties": {
+                "value": {
+                  "type": "null"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "privilege_count": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 20000
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "unit": {
+            "const": "none"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "available",
+              "not_observed",
+              "missing",
+              "not_applicable",
+              "conflict",
+              "insufficient_sample",
+              "rule_unconfirmed",
+              "unsupported"
+            ]
+          },
+          "verification": {
+            "type": "string",
+            "enum": [
+              "raw_computed",
+              "aggregate_reconciled",
+              "source_quoted",
+              "system_verified",
+              "scenario"
+            ]
+          },
+          "evidence_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$"
+            },
+            "uniqueItems": true,
+            "maxItems": 100
+          }
+        },
+        "required": [
+          "value",
+          "unit",
+          "status",
+          "verification",
+          "evidence_ids"
+        ],
+        "additionalProperties": false,
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "status": {
+                  "const": "available"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "value": {
+                  "type": "string",
+                  "maxLength": 20000
+                },
+                "evidence_ids": {
+                  "minItems": 1
+                }
+              }
+            },
+            "else": {
+              "properties": {
+                "value": {
+                  "type": "null"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "hourly": {
+        "type": "object",
+        "properties": {
+          "order": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$"
+            },
+            "uniqueItems": true,
+            "maxItems": 500
+          },
+          "rows": {
+            "type": "object",
+            "patternProperties": {
+              "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$": {
+                "type": "object",
+                "properties": {
+                  "hour": {
+                    "type": "object",
+                    "properties": {
+                      "value": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "maxLength": 20000
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "unit": {
+                        "const": "none"
+                      },
+                      "status": {
+                        "type": "string",
+                        "enum": [
+                          "available",
+                          "not_observed",
+                          "missing",
+                          "not_applicable",
+                          "conflict",
+                          "insufficient_sample",
+                          "rule_unconfirmed",
+                          "unsupported"
+                        ]
+                      },
+                      "verification": {
+                        "type": "string",
+                        "enum": [
+                          "raw_computed",
+                          "aggregate_reconciled",
+                          "source_quoted",
+                          "system_verified",
+                          "scenario"
+                        ]
+                      },
+                      "evidence_ids": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$"
+                        },
+                        "uniqueItems": true,
+                        "maxItems": 100
+                      }
+                    },
+                    "required": [
+                      "value",
+                      "unit",
+                      "status",
+                      "verification",
+                      "evidence_ids"
+                    ],
+                    "additionalProperties": false,
+                    "allOf": [
+                      {
+                        "if": {
+                          "properties": {
+                            "status": {
+                              "const": "available"
+                            }
+                          }
+                        },
+                        "then": {
+                          "properties": {
+                            "value": {
+                              "type": "string",
+                              "maxLength": 20000
+                            },
+                            "evidence_ids": {
+                              "minItems": 1
+                            }
+                          }
+                        },
+                        "else": {
+                          "properties": {
+                            "value": {
+                              "type": "null"
+                            }
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  "burst": {
+                    "type": "object",
+                    "properties": {
+                      "value": {
+                        "anyOf": [
+                          {
+                            "type": "integer"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "unit": {
+                        "const": "count"
+                      },
+                      "status": {
+                        "type": "string",
+                        "enum": [
+                          "available",
+                          "not_observed",
+                          "missing",
+                          "not_applicable",
+                          "conflict",
+                          "insufficient_sample",
+                          "rule_unconfirmed",
+                          "unsupported"
+                        ]
+                      },
+                      "verification": {
+                        "type": "string",
+                        "enum": [
+                          "raw_computed",
+                          "aggregate_reconciled",
+                          "source_quoted",
+                          "system_verified",
+                          "scenario"
+                        ]
+                      },
+                      "evidence_ids": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$"
+                        },
+                        "uniqueItems": true,
+                        "maxItems": 100
+                      }
+                    },
+                    "required": [
+                      "value",
+                      "unit",
+                      "status",
+                      "verification",
+                      "evidence_ids"
+                    ],
+                    "additionalProperties": false,
+                    "allOf": [
+                      {
+                        "if": {
+                          "properties": {
+                            "status": {
+                              "const": "available"
+                            }
+                          }
+                        },
+                        "then": {
+                          "properties": {
+                            "value": {
+                              "type": "integer"
+                            },
+                            "evidence_ids": {
+                              "minItems": 1
+                            }
+                          }
+                        },
+                        "else": {
+                          "properties": {
+                            "value": {
+                              "type": "null"
+                            }
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  "after_hours": {
+                    "type": "object",
+                    "properties": {
+                      "value": {
+                        "anyOf": [
+                          {
+                            "type": "integer"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "unit": {
+                        "const": "count"
+                      },
+                      "status": {
+                        "type": "string",
+                        "enum": [
+                          "available",
+                          "not_observed",
+                          "missing",
+                          "not_applicable",
+                          "conflict",
+                          "insufficient_sample",
+                          "rule_unconfirmed",
+                          "unsupported"
+                        ]
+                      },
+                      "verification": {
+                        "type": "string",
+                        "enum": [
+                          "raw_computed",
+                          "aggregate_reconciled",
+                          "source_quoted",
+                          "system_verified",
+                          "scenario"
+                        ]
+                      },
+                      "evidence_ids": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$"
+                        },
+                        "uniqueItems": true,
+                        "maxItems": 100
+                      }
+                    },
+                    "required": [
+                      "value",
+                      "unit",
+                      "status",
+                      "verification",
+                      "evidence_ids"
+                    ],
+                    "additionalProperties": false,
+                    "allOf": [
+                      {
+                        "if": {
+                          "properties": {
+                            "status": {
+                              "const": "available"
+                            }
+                          }
+                        },
+                        "then": {
+                          "properties": {
+                            "value": {
+                              "type": "integer"
+                            },
+                            "evidence_ids": {
+                              "minItems": 1
+                            }
+                          }
+                        },
+                        "else": {
+                          "properties": {
+                            "value": {
+                              "type": "null"
+                            }
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  "privilege": {
+                    "type": "object",
+                    "properties": {
+                      "value": {
+                        "anyOf": [
+                          {
+                            "type": "integer"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "unit": {
+                        "const": "count"
+                      },
+                      "status": {
+                        "type": "string",
+                        "enum": [
+                          "available",
+                          "not_observed",
+                          "missing",
+                          "not_applicable",
+                          "conflict",
+                          "insufficient_sample",
+                          "rule_unconfirmed",
+                          "unsupported"
+                        ]
+                      },
+                      "verification": {
+                        "type": "string",
+                        "enum": [
+                          "raw_computed",
+                          "aggregate_reconciled",
+                          "source_quoted",
+                          "system_verified",
+                          "scenario"
+                        ]
+                      },
+                      "evidence_ids": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$"
+                        },
+                        "uniqueItems": true,
+                        "maxItems": 100
+                      }
+                    },
+                    "required": [
+                      "value",
+                      "unit",
+                      "status",
+                      "verification",
+                      "evidence_ids"
+                    ],
+                    "additionalProperties": false,
+                    "allOf": [
+                      {
+                        "if": {
+                          "properties": {
+                            "status": {
+                              "const": "available"
+                            }
+                          }
+                        },
+                        "then": {
+                          "properties": {
+                            "value": {
+                              "type": "integer"
+                            },
+                            "evidence_ids": {
+                              "minItems": 1
+                            }
+                          }
+                        },
+                        "else": {
+                          "properties": {
+                            "value": {
+                              "type": "null"
+                            }
+                          }
+                        }
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "hour",
+                  "burst",
+                  "after_hours",
+                  "privilege"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "additionalProperties": false,
+            "maxProperties": 500
+          }
+        },
+        "required": [
+          "order",
+          "rows"
+        ],
+        "additionalProperties": false
+      },
+      "hour_basis": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 20000
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "unit": {
+            "const": "none"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "available",
+              "not_observed",
+              "missing",
+              "not_applicable",
+              "conflict",
+              "insufficient_sample",
+              "rule_unconfirmed",
+              "unsupported"
+            ]
+          },
+          "verification": {
+            "type": "string",
+            "enum": [
+              "raw_computed",
+              "aggregate_reconciled",
+              "source_quoted",
+              "system_verified",
+              "scenario"
+            ]
+          },
+          "evidence_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$"
+            },
+            "uniqueItems": true,
+            "maxItems": 100
+          }
+        },
+        "required": [
+          "value",
+          "unit",
+          "status",
+          "verification",
+          "evidence_ids"
+        ],
+        "additionalProperties": false,
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "status": {
+                  "const": "available"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "value": {
+                  "type": "string",
+                  "maxLength": 20000
+                },
+                "evidence_ids": {
+                  "minItems": 1
+                }
+              }
+            },
+            "else": {
+              "properties": {
+                "value": {
+                  "type": "null"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "type_risk": {
+        "type": "object",
+        "properties": {
+          "order": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$"
+            },
+            "uniqueItems": true,
+            "maxItems": 500
+          },
+          "rows": {
+            "type": "object",
+            "patternProperties": {
+              "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$": {
+                "type": "object",
+                "properties": {
+                  "label": {
+                    "type": "object",
+                    "properties": {
+                      "value": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "maxLength": 20000
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "unit": {
+                        "const": "none"
+                      },
+                      "status": {
+                        "type": "string",
+                        "enum": [
+                          "available",
+                          "not_observed",
+                          "missing",
+                          "not_applicable",
+                          "conflict",
+                          "insufficient_sample",
+                          "rule_unconfirmed",
+                          "unsupported"
+                        ]
+                      },
+                      "verification": {
+                        "type": "string",
+                        "enum": [
+                          "raw_computed",
+                          "aggregate_reconciled",
+                          "source_quoted",
+                          "system_verified",
+                          "scenario"
+                        ]
+                      },
+                      "evidence_ids": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$"
+                        },
+                        "uniqueItems": true,
+                        "maxItems": 100
+                      }
+                    },
+                    "required": [
+                      "value",
+                      "unit",
+                      "status",
+                      "verification",
+                      "evidence_ids"
+                    ],
+                    "additionalProperties": false,
+                    "allOf": [
+                      {
+                        "if": {
+                          "properties": {
+                            "status": {
+                              "const": "available"
+                            }
+                          }
+                        },
+                        "then": {
+                          "properties": {
+                            "value": {
+                              "type": "string",
+                              "maxLength": 20000
+                            },
+                            "evidence_ids": {
+                              "minItems": 1
+                            }
+                          }
+                        },
+                        "else": {
+                          "properties": {
+                            "value": {
+                              "type": "null"
+                            }
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  "count": {
+                    "type": "object",
+                    "properties": {
+                      "value": {
+                        "anyOf": [
+                          {
+                            "type": "integer"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "unit": {
+                        "const": "count"
+                      },
+                      "status": {
+                        "type": "string",
+                        "enum": [
+                          "available",
+                          "not_observed",
+                          "missing",
+                          "not_applicable",
+                          "conflict",
+                          "insufficient_sample",
+                          "rule_unconfirmed",
+                          "unsupported"
+                        ]
+                      },
+                      "verification": {
+                        "type": "string",
+                        "enum": [
+                          "raw_computed",
+                          "aggregate_reconciled",
+                          "source_quoted",
+                          "system_verified",
+                          "scenario"
+                        ]
+                      },
+                      "evidence_ids": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$"
+                        },
+                        "uniqueItems": true,
+                        "maxItems": 100
+                      }
+                    },
+                    "required": [
+                      "value",
+                      "unit",
+                      "status",
+                      "verification",
+                      "evidence_ids"
+                    ],
+                    "additionalProperties": false,
+                    "allOf": [
+                      {
+                        "if": {
+                          "properties": {
+                            "status": {
+                              "const": "available"
+                            }
+                          }
+                        },
+                        "then": {
+                          "properties": {
+                            "value": {
+                              "type": "integer"
+                            },
+                            "evidence_ids": {
+                              "minItems": 1
+                            }
+                          }
+                        },
+                        "else": {
+                          "properties": {
+                            "value": {
+                              "type": "null"
+                            }
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  "success": {
+                    "type": "object",
+                    "properties": {
+                      "value": {
+                        "anyOf": [
+                          {
+                            "type": "integer"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "unit": {
+                        "const": "count"
+                      },
+                      "status": {
+                        "type": "string",
+                        "enum": [
+                          "available",
+                          "not_observed",
+                          "missing",
+                          "not_applicable",
+                          "conflict",
+                          "insufficient_sample",
+                          "rule_unconfirmed",
+                          "unsupported"
+                        ]
+                      },
+                      "verification": {
+                        "type": "string",
+                        "enum": [
+                          "raw_computed",
+                          "aggregate_reconciled",
+                          "source_quoted",
+                          "system_verified",
+                          "scenario"
+                        ]
+                      },
+                      "evidence_ids": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$"
+                        },
+                        "uniqueItems": true,
+                        "maxItems": 100
+                      }
+                    },
+                    "required": [
+                      "value",
+                      "unit",
+                      "status",
+                      "verification",
+                      "evidence_ids"
+                    ],
+                    "additionalProperties": false,
+                    "allOf": [
+                      {
+                        "if": {
+                          "properties": {
+                            "status": {
+                              "const": "available"
+                            }
+                          }
+                        },
+                        "then": {
+                          "properties": {
+                            "value": {
+                              "type": "integer"
+                            },
+                            "evidence_ids": {
+                              "minItems": 1
+                            }
+                          }
+                        },
+                        "else": {
+                          "properties": {
+                            "value": {
+                              "type": "null"
+                            }
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  "important": {
+                    "type": "object",
+                    "properties": {
+                      "value": {
+                        "anyOf": [
+                          {
+                            "type": "integer"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "unit": {
+                        "const": "count"
+                      },
+                      "status": {
+                        "type": "string",
+                        "enum": [
+                          "available",
+                          "not_observed",
+                          "missing",
+                          "not_applicable",
+                          "conflict",
+                          "insufficient_sample",
+                          "rule_unconfirmed",
+                          "unsupported"
+                        ]
+                      },
+                      "verification": {
+                        "type": "string",
+                        "enum": [
+                          "raw_computed",
+                          "aggregate_reconciled",
+                          "source_quoted",
+                          "system_verified",
+                          "scenario"
+                        ]
+                      },
+                      "evidence_ids": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$"
+                        },
+                        "uniqueItems": true,
+                        "maxItems": 100
+                      }
+                    },
+                    "required": [
+                      "value",
+                      "unit",
+                      "status",
+                      "verification",
+                      "evidence_ids"
+                    ],
+                    "additionalProperties": false,
+                    "allOf": [
+                      {
+                        "if": {
+                          "properties": {
+                            "status": {
+                              "const": "available"
+                            }
+                          }
+                        },
+                        "then": {
+                          "properties": {
+                            "value": {
+                              "type": "integer"
+                            },
+                            "evidence_ids": {
+                              "minItems": 1
+                            }
+                          }
+                        },
+                        "else": {
+                          "properties": {
+                            "value": {
+                              "type": "null"
+                            }
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  "events": {
+                    "type": "object",
+                    "properties": {
+                      "value": {
+                        "anyOf": [
+                          {
+                            "type": "integer"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "unit": {
+                        "const": "count"
+                      },
+                      "status": {
+                        "type": "string",
+                        "enum": [
+                          "available",
+                          "not_observed",
+                          "missing",
+                          "not_applicable",
+                          "conflict",
+                          "insufficient_sample",
+                          "rule_unconfirmed",
+                          "unsupported"
+                        ]
+                      },
+                      "verification": {
+                        "type": "string",
+                        "enum": [
+                          "raw_computed",
+                          "aggregate_reconciled",
+                          "source_quoted",
+                          "system_verified",
+                          "scenario"
+                        ]
+                      },
+                      "evidence_ids": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$"
+                        },
+                        "uniqueItems": true,
+                        "maxItems": 100
+                      }
+                    },
+                    "required": [
+                      "value",
+                      "unit",
+                      "status",
+                      "verification",
+                      "evidence_ids"
+                    ],
+                    "additionalProperties": false,
+                    "allOf": [
+                      {
+                        "if": {
+                          "properties": {
+                            "status": {
+                              "const": "available"
+                            }
+                          }
+                        },
+                        "then": {
+                          "properties": {
+                            "value": {
+                              "type": "integer"
+                            },
+                            "evidence_ids": {
+                              "minItems": 1
+                            }
+                          }
+                        },
+                        "else": {
+                          "properties": {
+                            "value": {
+                              "type": "null"
+                            }
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  "risk": {
+                    "type": "object",
+                    "properties": {
+                      "value": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "pattern": "^-?\\d+(\\.\\d+)?$"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "unit": {
+                        "const": "score"
+                      },
+                      "status": {
+                        "type": "string",
+                        "enum": [
+                          "available",
+                          "not_observed",
+                          "missing",
+                          "not_applicable",
+                          "conflict",
+                          "insufficient_sample",
+                          "rule_unconfirmed",
+                          "unsupported"
+                        ]
+                      },
+                      "verification": {
+                        "type": "string",
+                        "enum": [
+                          "raw_computed",
+                          "aggregate_reconciled",
+                          "source_quoted",
+                          "system_verified",
+                          "scenario"
+                        ]
+                      },
+                      "evidence_ids": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$"
+                        },
+                        "uniqueItems": true,
+                        "maxItems": 100
+                      }
+                    },
+                    "required": [
+                      "value",
+                      "unit",
+                      "status",
+                      "verification",
+                      "evidence_ids"
+                    ],
+                    "additionalProperties": false,
+                    "allOf": [
+                      {
+                        "if": {
+                          "properties": {
+                            "status": {
+                              "const": "available"
+                            }
+                          }
+                        },
+                        "then": {
+                          "properties": {
+                            "value": {
+                              "type": "string",
+                              "pattern": "^-?\\d+(\\.\\d+)?$"
+                            },
+                            "evidence_ids": {
+                              "minItems": 1
+                            }
+                          }
+                        },
+                        "else": {
+                          "properties": {
+                            "value": {
+                              "type": "null"
+                            }
+                          }
+                        }
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "label",
+                  "count",
+                  "success",
+                  "important",
+                  "events",
+                  "risk"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "additionalProperties": false,
+            "maxProperties": 500
+          }
+        },
+        "required": [
+          "order",
+          "rows"
+        ],
+        "additionalProperties": false
+      },
+      "scores": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 20000
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "unit": {
+            "const": "none"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "available",
+              "not_observed",
+              "missing",
+              "not_applicable",
+              "conflict",
+              "insufficient_sample",
+              "rule_unconfirmed",
+              "unsupported"
+            ]
+          },
+          "verification": {
+            "type": "string",
+            "enum": [
+              "raw_computed",
+              "aggregate_reconciled",
+              "source_quoted",
+              "system_verified",
+              "scenario"
+            ]
+          },
+          "evidence_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$"
+            },
+            "uniqueItems": true,
+            "maxItems": 100
+          }
+        },
+        "required": [
+          "value",
+          "unit",
+          "status",
+          "verification",
+          "evidence_ids"
+        ],
+        "additionalProperties": false,
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "status": {
+                  "const": "available"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "value": {
+                  "type": "string",
+                  "maxLength": 20000
+                },
+                "evidence_ids": {
+                  "minItems": 1
+                }
+              }
+            },
+            "else": {
+              "properties": {
+                "value": {
+                  "type": "null"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "weighting": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 20000
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "unit": {
+            "const": "none"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "available",
+              "not_observed",
+              "missing",
+              "not_applicable",
+              "conflict",
+              "insufficient_sample",
+              "rule_unconfirmed",
+              "unsupported"
+            ]
+          },
+          "verification": {
+            "type": "string",
+            "enum": [
+              "raw_computed",
+              "aggregate_reconciled",
+              "source_quoted",
+              "system_verified",
+              "scenario"
+            ]
+          },
+          "evidence_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$"
+            },
+            "uniqueItems": true,
+            "maxItems": 100
+          }
+        },
+        "required": [
+          "value",
+          "unit",
+          "status",
+          "verification",
+          "evidence_ids"
+        ],
+        "additionalProperties": false,
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "status": {
+                  "const": "available"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "value": {
+                  "type": "string",
+                  "maxLength": 20000
+                },
+                "evidence_ids": {
+                  "minItems": 1
+                }
+              }
+            },
+            "else": {
+              "properties": {
+                "value": {
+                  "type": "null"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "audit_evidence": {
+        "type": "object",
+        "properties": {
+          "order": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$"
+            },
+            "uniqueItems": true,
+            "maxItems": 500
+          },
+          "rows": {
+            "type": "object",
+            "patternProperties": {
+              "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$": {
+                "type": "object",
+                "properties": {
+                  "time": {
+                    "type": "object",
+                    "properties": {
+                      "value": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "maxLength": 20000
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "unit": {
+                        "const": "none"
+                      },
+                      "status": {
+                        "type": "string",
+                        "enum": [
+                          "available",
+                          "not_observed",
+                          "missing",
+                          "not_applicable",
+                          "conflict",
+                          "insufficient_sample",
+                          "rule_unconfirmed",
+                          "unsupported"
+                        ]
+                      },
+                      "verification": {
+                        "type": "string",
+                        "enum": [
+                          "raw_computed",
+                          "aggregate_reconciled",
+                          "source_quoted",
+                          "system_verified",
+                          "scenario"
+                        ]
+                      },
+                      "evidence_ids": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$"
+                        },
+                        "uniqueItems": true,
+                        "maxItems": 100
+                      }
+                    },
+                    "required": [
+                      "value",
+                      "unit",
+                      "status",
+                      "verification",
+                      "evidence_ids"
+                    ],
+                    "additionalProperties": false,
+                    "allOf": [
+                      {
+                        "if": {
+                          "properties": {
+                            "status": {
+                              "const": "available"
+                            }
+                          }
+                        },
+                        "then": {
+                          "properties": {
+                            "value": {
+                              "type": "string",
+                              "maxLength": 20000
+                            },
+                            "evidence_ids": {
+                              "minItems": 1
+                            }
+                          }
+                        },
+                        "else": {
+                          "properties": {
+                            "value": {
+                              "type": "null"
+                            }
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  "type": {
+                    "type": "object",
+                    "properties": {
+                      "value": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "maxLength": 20000
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "unit": {
+                        "const": "none"
+                      },
+                      "status": {
+                        "type": "string",
+                        "enum": [
+                          "available",
+                          "not_observed",
+                          "missing",
+                          "not_applicable",
+                          "conflict",
+                          "insufficient_sample",
+                          "rule_unconfirmed",
+                          "unsupported"
+                        ]
+                      },
+                      "verification": {
+                        "type": "string",
+                        "enum": [
+                          "raw_computed",
+                          "aggregate_reconciled",
+                          "source_quoted",
+                          "system_verified",
+                          "scenario"
+                        ]
+                      },
+                      "evidence_ids": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$"
+                        },
+                        "uniqueItems": true,
+                        "maxItems": 100
+                      }
+                    },
+                    "required": [
+                      "value",
+                      "unit",
+                      "status",
+                      "verification",
+                      "evidence_ids"
+                    ],
+                    "additionalProperties": false,
+                    "allOf": [
+                      {
+                        "if": {
+                          "properties": {
+                            "status": {
+                              "const": "available"
+                            }
+                          }
+                        },
+                        "then": {
+                          "properties": {
+                            "value": {
+                              "type": "string",
+                              "maxLength": 20000
+                            },
+                            "evidence_ids": {
+                              "minItems": 1
+                            }
+                          }
+                        },
+                        "else": {
+                          "properties": {
+                            "value": {
+                              "type": "null"
+                            }
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  "user": {
+                    "type": "object",
+                    "properties": {
+                      "value": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "maxLength": 20000
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "unit": {
+                        "const": "none"
+                      },
+                      "status": {
+                        "type": "string",
+                        "enum": [
+                          "available",
+                          "not_observed",
+                          "missing",
+                          "not_applicable",
+                          "conflict",
+                          "insufficient_sample",
+                          "rule_unconfirmed",
+                          "unsupported"
+                        ]
+                      },
+                      "verification": {
+                        "type": "string",
+                        "enum": [
+                          "raw_computed",
+                          "aggregate_reconciled",
+                          "source_quoted",
+                          "system_verified",
+                          "scenario"
+                        ]
+                      },
+                      "evidence_ids": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$"
+                        },
+                        "uniqueItems": true,
+                        "maxItems": 100
+                      }
+                    },
+                    "required": [
+                      "value",
+                      "unit",
+                      "status",
+                      "verification",
+                      "evidence_ids"
+                    ],
+                    "additionalProperties": false,
+                    "allOf": [
+                      {
+                        "if": {
+                          "properties": {
+                            "status": {
+                              "const": "available"
+                            }
+                          }
+                        },
+                        "then": {
+                          "properties": {
+                            "value": {
+                              "type": "string",
+                              "maxLength": 20000
+                            },
+                            "evidence_ids": {
+                              "minItems": 1
+                            }
+                          }
+                        },
+                        "else": {
+                          "properties": {
+                            "value": {
+                              "type": "null"
+                            }
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  "resource": {
+                    "type": "object",
+                    "properties": {
+                      "value": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "maxLength": 20000
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "unit": {
+                        "const": "none"
+                      },
+                      "status": {
+                        "type": "string",
+                        "enum": [
+                          "available",
+                          "not_observed",
+                          "missing",
+                          "not_applicable",
+                          "conflict",
+                          "insufficient_sample",
+                          "rule_unconfirmed",
+                          "unsupported"
+                        ]
+                      },
+                      "verification": {
+                        "type": "string",
+                        "enum": [
+                          "raw_computed",
+                          "aggregate_reconciled",
+                          "source_quoted",
+                          "system_verified",
+                          "scenario"
+                        ]
+                      },
+                      "evidence_ids": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$"
+                        },
+                        "uniqueItems": true,
+                        "maxItems": 100
+                      }
+                    },
+                    "required": [
+                      "value",
+                      "unit",
+                      "status",
+                      "verification",
+                      "evidence_ids"
+                    ],
+                    "additionalProperties": false,
+                    "allOf": [
+                      {
+                        "if": {
+                          "properties": {
+                            "status": {
+                              "const": "available"
+                            }
+                          }
+                        },
+                        "then": {
+                          "properties": {
+                            "value": {
+                              "type": "string",
+                              "maxLength": 20000
+                            },
+                            "evidence_ids": {
+                              "minItems": 1
+                            }
+                          }
+                        },
+                        "else": {
+                          "properties": {
+                            "value": {
+                              "type": "null"
+                            }
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  "result": {
+                    "type": "object",
+                    "properties": {
+                      "value": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "maxLength": 20000
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "unit": {
+                        "const": "none"
+                      },
+                      "status": {
+                        "type": "string",
+                        "enum": [
+                          "available",
+                          "not_observed",
+                          "missing",
+                          "not_applicable",
+                          "conflict",
+                          "insufficient_sample",
+                          "rule_unconfirmed",
+                          "unsupported"
+                        ]
+                      },
+                      "verification": {
+                        "type": "string",
+                        "enum": [
+                          "raw_computed",
+                          "aggregate_reconciled",
+                          "source_quoted",
+                          "system_verified",
+                          "scenario"
+                        ]
+                      },
+                      "evidence_ids": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$"
+                        },
+                        "uniqueItems": true,
+                        "maxItems": 100
+                      }
+                    },
+                    "required": [
+                      "value",
+                      "unit",
+                      "status",
+                      "verification",
+                      "evidence_ids"
+                    ],
+                    "additionalProperties": false,
+                    "allOf": [
+                      {
+                        "if": {
+                          "properties": {
+                            "status": {
+                              "const": "available"
+                            }
+                          }
+                        },
+                        "then": {
+                          "properties": {
+                            "value": {
+                              "type": "string",
+                              "maxLength": 20000
+                            },
+                            "evidence_ids": {
+                              "minItems": 1
+                            }
+                          }
+                        },
+                        "else": {
+                          "properties": {
+                            "value": {
+                              "type": "null"
+                            }
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  "owner": {
+                    "type": "object",
+                    "properties": {
+                      "value": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "maxLength": 20000
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "unit": {
+                        "const": "none"
+                      },
+                      "status": {
+                        "type": "string",
+                        "enum": [
+                          "available",
+                          "not_observed",
+                          "missing",
+                          "not_applicable",
+                          "conflict",
+                          "insufficient_sample",
+                          "rule_unconfirmed",
+                          "unsupported"
+                        ]
+                      },
+                      "verification": {
+                        "type": "string",
+                        "enum": [
+                          "raw_computed",
+                          "aggregate_reconciled",
+                          "source_quoted",
+                          "system_verified",
+                          "scenario"
+                        ]
+                      },
+                      "evidence_ids": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$"
+                        },
+                        "uniqueItems": true,
+                        "maxItems": 100
+                      }
+                    },
+                    "required": [
+                      "value",
+                      "unit",
+                      "status",
+                      "verification",
+                      "evidence_ids"
+                    ],
+                    "additionalProperties": false,
+                    "allOf": [
+                      {
+                        "if": {
+                          "properties": {
+                            "status": {
+                              "const": "available"
+                            }
+                          }
+                        },
+                        "then": {
+                          "properties": {
+                            "value": {
+                              "type": "string",
+                              "maxLength": 20000
+                            },
+                            "evidence_ids": {
+                              "minItems": 1
+                            }
+                          }
+                        },
+                        "else": {
+                          "properties": {
+                            "value": {
+                              "type": "null"
+                            }
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  "request": {
+                    "type": "object",
+                    "properties": {
+                      "value": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "maxLength": 20000
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "unit": {
+                        "const": "none"
+                      },
+                      "status": {
+                        "type": "string",
+                        "enum": [
+                          "available",
+                          "not_observed",
+                          "missing",
+                          "not_applicable",
+                          "conflict",
+                          "insufficient_sample",
+                          "rule_unconfirmed",
+                          "unsupported"
+                        ]
+                      },
+                      "verification": {
+                        "type": "string",
+                        "enum": [
+                          "raw_computed",
+                          "aggregate_reconciled",
+                          "source_quoted",
+                          "system_verified",
+                          "scenario"
+                        ]
+                      },
+                      "evidence_ids": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$"
+                        },
+                        "uniqueItems": true,
+                        "maxItems": 100
+                      }
+                    },
+                    "required": [
+                      "value",
+                      "unit",
+                      "status",
+                      "verification",
+                      "evidence_ids"
+                    ],
+                    "additionalProperties": false,
+                    "allOf": [
+                      {
+                        "if": {
+                          "properties": {
+                            "status": {
+                              "const": "available"
+                            }
+                          }
+                        },
+                        "then": {
+                          "properties": {
+                            "value": {
+                              "type": "string",
+                              "maxLength": 20000
+                            },
+                            "evidence_ids": {
+                              "minItems": 1
+                            }
+                          }
+                        },
+                        "else": {
+                          "properties": {
+                            "value": {
+                              "type": "null"
+                            }
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  "request_id_short": {
+                    "type": "object",
+                    "properties": {
+                      "value": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "maxLength": 20000
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "unit": {
+                        "const": "none"
+                      },
+                      "status": {
+                        "type": "string",
+                        "enum": [
+                          "available",
+                          "not_observed",
+                          "missing",
+                          "not_applicable",
+                          "conflict",
+                          "insufficient_sample",
+                          "rule_unconfirmed",
+                          "unsupported"
+                        ]
+                      },
+                      "verification": {
+                        "type": "string",
+                        "enum": [
+                          "raw_computed",
+                          "aggregate_reconciled",
+                          "source_quoted",
+                          "system_verified",
+                          "scenario"
+                        ]
+                      },
+                      "evidence_ids": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$"
+                        },
+                        "uniqueItems": true,
+                        "maxItems": 100
+                      }
+                    },
+                    "required": [
+                      "value",
+                      "unit",
+                      "status",
+                      "verification",
+                      "evidence_ids"
+                    ],
+                    "additionalProperties": false,
+                    "allOf": [
+                      {
+                        "if": {
+                          "properties": {
+                            "status": {
+                              "const": "available"
+                            }
+                          }
+                        },
+                        "then": {
+                          "properties": {
+                            "value": {
+                              "type": "string",
+                              "maxLength": 20000
+                            },
+                            "evidence_ids": {
+                              "minItems": 1
+                            }
+                          }
+                        },
+                        "else": {
+                          "properties": {
+                            "value": {
+                              "type": "null"
+                            }
+                          }
+                        }
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "time",
+                  "type",
+                  "user",
+                  "resource",
+                  "result",
+                  "owner",
+                  "request",
+                  "request_id_short"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "additionalProperties": false,
+            "maxProperties": 500
+          }
+        },
+        "required": [
+          "order",
+          "rows"
+        ],
+        "additionalProperties": false
+      },
+      "evidence_order": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 20000
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "unit": {
+            "const": "none"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "available",
+              "not_observed",
+              "missing",
+              "not_applicable",
+              "conflict",
+              "insufficient_sample",
+              "rule_unconfirmed",
+              "unsupported"
+            ]
+          },
+          "verification": {
+            "type": "string",
+            "enum": [
+              "raw_computed",
+              "aggregate_reconciled",
+              "source_quoted",
+              "system_verified",
+              "scenario"
+            ]
+          },
+          "evidence_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$"
+            },
+            "uniqueItems": true,
+            "maxItems": 100
+          }
+        },
+        "required": [
+          "value",
+          "unit",
+          "status",
+          "verification",
+          "evidence_ids"
+        ],
+        "additionalProperties": false,
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "status": {
+                  "const": "available"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "value": {
+                  "type": "string",
+                  "maxLength": 20000
+                },
+                "evidence_ids": {
+                  "minItems": 1
+                }
+              }
+            },
+            "else": {
+              "properties": {
+                "value": {
+                  "type": "null"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "action_limit": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 20000
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "unit": {
+            "const": "none"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "available",
+              "not_observed",
+              "missing",
+              "not_applicable",
+              "conflict",
+              "insufficient_sample",
+              "rule_unconfirmed",
+              "unsupported"
+            ]
+          },
+          "verification": {
+            "type": "string",
+            "enum": [
+              "raw_computed",
+              "aggregate_reconciled",
+              "source_quoted",
+              "system_verified",
+              "scenario"
+            ]
+          },
+          "evidence_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$"
+            },
+            "uniqueItems": true,
+            "maxItems": 100
+          }
+        },
+        "required": [
+          "value",
+          "unit",
+          "status",
+          "verification",
+          "evidence_ids"
+        ],
+        "additionalProperties": false,
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "status": {
+                  "const": "available"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "value": {
+                  "type": "string",
+                  "maxLength": 20000
+                },
+                "evidence_ids": {
+                  "minItems": 1
+                }
+              }
+            },
+            "else": {
+              "properties": {
+                "value": {
+                  "type": "null"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "inputs": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 20000
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "unit": {
+            "const": "none"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "available",
+              "not_observed",
+              "missing",
+              "not_applicable",
+              "conflict",
+              "insufficient_sample",
+              "rule_unconfirmed",
+              "unsupported"
+            ]
+          },
+          "verification": {
+            "type": "string",
+            "enum": [
+              "raw_computed",
+              "aggregate_reconciled",
+              "source_quoted",
+              "system_verified",
+              "scenario"
+            ]
+          },
+          "evidence_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$"
+            },
+            "uniqueItems": true,
+            "maxItems": 100
+          }
+        },
+        "required": [
+          "value",
+          "unit",
+          "status",
+          "verification",
+          "evidence_ids"
+        ],
+        "additionalProperties": false,
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "status": {
+                  "const": "available"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "value": {
+                  "type": "string",
+                  "maxLength": 20000
+                },
+                "evidence_ids": {
+                  "minItems": 1
+                }
+              }
+            },
+            "else": {
+              "properties": {
+                "value": {
+                  "type": "null"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "daily_prior_risk": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^-?\\d+(\\.\\d+)?$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "unit": {
+            "const": "score"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "available",
+              "not_observed",
+              "missing",
+              "not_applicable",
+              "conflict",
+              "insufficient_sample",
+              "rule_unconfirmed",
+              "unsupported"
+            ]
+          },
+          "verification": {
+            "type": "string",
+            "enum": [
+              "raw_computed",
+              "aggregate_reconciled",
+              "source_quoted",
+              "system_verified",
+              "scenario"
+            ]
+          },
+          "evidence_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$"
+            },
+            "uniqueItems": true,
+            "maxItems": 100
+          }
+        },
+        "required": [
+          "value",
+          "unit",
+          "status",
+          "verification",
+          "evidence_ids"
+        ],
+        "additionalProperties": false,
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "status": {
+                  "const": "available"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "value": {
+                  "type": "string",
+                  "pattern": "^-?\\d+(\\.\\d+)?$"
+                },
+                "evidence_ids": {
+                  "minItems": 1
+                }
+              }
+            },
+            "else": {
+              "properties": {
+                "value": {
+                  "type": "null"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "risk_delta_previous": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^-?\\d+(\\.\\d+)?$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "unit": {
+            "const": "score"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "available",
+              "not_observed",
+              "missing",
+              "not_applicable",
+              "conflict",
+              "insufficient_sample",
+              "rule_unconfirmed",
+              "unsupported"
+            ]
+          },
+          "verification": {
+            "type": "string",
+            "enum": [
+              "raw_computed",
+              "aggregate_reconciled",
+              "source_quoted",
+              "system_verified",
+              "scenario"
+            ]
+          },
+          "evidence_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$"
+            },
+            "uniqueItems": true,
+            "maxItems": 100
+          }
+        },
+        "required": [
+          "value",
+          "unit",
+          "status",
+          "verification",
+          "evidence_ids"
+        ],
+        "additionalProperties": false,
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "status": {
+                  "const": "available"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "value": {
+                  "type": "string",
+                  "pattern": "^-?\\d+(\\.\\d+)?$"
+                },
+                "evidence_ids": {
+                  "minItems": 1
+                }
+              }
+            },
+            "else": {
+              "properties": {
+                "value": {
+                  "type": "null"
+                }
+              }
+            }
+          }
+        ]
+      }
+    },
+    "required": [
+      "range",
+      "risk",
+      "count",
+      "anomalies",
+      "important",
+      "day_coverage",
+      "learners",
+      "abnormal_share",
+      "privilege_count",
+      "hourly",
+      "hour_basis",
+      "type_risk",
+      "scores",
+      "weighting",
+      "audit_evidence",
+      "evidence_order",
+      "action_limit",
+      "inputs"
+    ],
+    "additionalProperties": false
+  },
+  "authored_schema": {
+    "type": "object",
+    "properties": {
+      "judgment": {
+        "type": "string",
+        "maxLength": 20000
+      },
+      "resource_actions": {
+        "type": "string",
+        "maxLength": 20000
+      },
+      "user_actions": {
+        "type": "string",
+        "maxLength": 20000
+      }
+    },
+    "required": [],
+    "additionalProperties": false
+  },
+  "fields": [
+    {
+      "field_id": "range",
+      "origin": "facts",
+      "meaning": "KST 보고 기간",
+      "value_type": "text",
+      "unit": "none",
+      "required_for_completion": false
+    },
+    {
+      "field_id": "risk",
+      "origin": "facts",
+      "meaning": "일일 위험도",
+      "value_type": "decimal",
+      "unit": "score",
+      "required_for_completion": false
+    },
+    {
+      "field_id": "risk_delta_previous",
+      "origin": "facts",
+      "meaning": "당일과 직전 달력일의 위험도 점수 차이",
+      "value_type": "decimal",
+      "unit": "score",
+      "required_for_completion": false
+    },
+    {
+      "field_id": "daily_prior_risk",
+      "origin": "facts",
+      "meaning": "직전 달력일 일일 위험도 점수",
+      "value_type": "decimal",
+      "unit": "score",
+      "required_for_completion": false
+    },
+    {
+      "field_id": "count",
+      "origin": "facts",
+      "meaning": "전체 접근 로그",
+      "value_type": "integer",
+      "unit": "count",
+      "required_for_completion": false
+    },
+    {
+      "field_id": "anomalies",
+      "origin": "facts",
+      "meaning": "이상 라벨 로그",
+      "value_type": "integer",
+      "unit": "count",
+      "required_for_completion": false
+    },
+    {
+      "field_id": "important",
+      "origin": "facts",
+      "meaning": "중요 자원의 이상 성공",
+      "value_type": "integer",
+      "unit": "count",
+      "required_for_completion": false
+    },
+    {
+      "field_id": "day_coverage",
+      "origin": "facts",
+      "meaning": "등급 또는 관측일 범위",
+      "value_type": "text",
+      "unit": "none",
+      "required_for_completion": false
+    },
+    {
+      "field_id": "learners",
+      "origin": "facts",
+      "meaning": "고유 사용자 수",
+      "value_type": "text",
+      "unit": "none",
+      "required_for_completion": false
+    },
+    {
+      "field_id": "abnormal_share",
+      "origin": "facts",
+      "meaning": "이상 라벨 전체 비중",
+      "value_type": "text",
+      "unit": "none",
+      "required_for_completion": false
+    },
+    {
+      "field_id": "privilege_count",
+      "origin": "facts",
+      "meaning": "중요 자원 권한 상승 성공 건수",
+      "value_type": "text",
+      "unit": "none",
+      "required_for_completion": false
+    },
+    {
+      "field_id": "judgment",
+      "origin": "authored",
+      "meaning": "핵심 판단",
+      "value_type": "text",
+      "unit": "none",
+      "required_for_completion": true
+    },
+    {
+      "field_id": "hourly",
+      "origin": "facts",
+      "meaning": "0~23시 이상 접근 로그",
+      "value_type": "rows",
+      "unit": "none",
+      "required_for_completion": false
+    },
+    {
+      "field_id": "hour_basis",
+      "origin": "facts",
+      "meaning": "시간대별 집계 기준",
+      "value_type": "text",
+      "unit": "none",
+      "required_for_completion": false
+    },
+    {
+      "field_id": "type_risk",
+      "origin": "facts",
+      "meaning": "이상 유형별 위험 기여",
+      "value_type": "rows",
+      "unit": "none",
+      "required_for_completion": false
+    },
+    {
+      "field_id": "scores",
+      "origin": "facts",
+      "meaning": "일일 상한 적용 전 점수",
+      "value_type": "text",
+      "unit": "none",
+      "required_for_completion": false
+    },
+    {
+      "field_id": "weighting",
+      "origin": "facts",
+      "meaning": "중요 자원과 일일 상한 기준",
+      "value_type": "text",
+      "unit": "none",
+      "required_for_completion": false
+    },
+    {
+      "field_id": "audit_evidence",
+      "origin": "facts",
+      "meaning": "우선 검토 증적",
+      "value_type": "rows",
+      "unit": "none",
+      "required_for_completion": false
+    },
+    {
+      "field_id": "evidence_order",
+      "origin": "facts",
+      "meaning": "증적 정렬 및 확인 범위",
+      "value_type": "text",
+      "unit": "none",
+      "required_for_completion": false
+    },
+    {
+      "field_id": "resource_actions",
+      "origin": "authored",
+      "meaning": "당일 조치 권고 · 자원",
+      "value_type": "text",
+      "unit": "none",
+      "required_for_completion": true
+    },
+    {
+      "field_id": "user_actions",
+      "origin": "authored",
+      "meaning": "당일 조치 권고 · 사용자",
+      "value_type": "text",
+      "unit": "none",
+      "required_for_completion": true
+    },
+    {
+      "field_id": "action_limit",
+      "origin": "facts",
+      "meaning": "조치의 실행 여부 및 증적 범위",
+      "value_type": "text",
+      "unit": "none",
+      "required_for_completion": false
+    },
+    {
+      "field_id": "inputs",
+      "origin": "facts",
+      "meaning": "선택한 감사 원본",
+      "value_type": "text",
+      "unit": "none",
+      "required_for_completion": false
+    }
+  ],
+  "writing_guide": "핵심 판단과 당일 조치 권고를 작성합니다. 관측일·위험 등급·증적은 감사 기록에 고정됩니다.\njudgment: 당일 위험 점수·이상 유형·우선 증적을 근거로 한 판단\nresource_actions: 중요 자원별 확인 주체와 승인 이력 검토\nuser_actions: 사용자·권한·반복 실패의 확인 조치",
+  "calculation_plan": {
+    "mode": "domain",
+    "module_key": "d10-02",
+    "rule_version": 1,
+    "input_roles": [
+      {
+        "id": "audit_access_logs",
+        "formats": [
+          "csv"
+        ],
+        "columns": [
+          {
+            "name": "request_id",
+            "type": "string",
+            "nullable": false,
+            "unit": "none"
+          },
+          {
+            "name": "timestamp",
+            "type": "datetime",
+            "nullable": false,
+            "unit": "none"
+          },
+          {
+            "name": "user_id",
+            "type": "string",
+            "nullable": false,
+            "unit": "none"
+          },
+          {
+            "name": "resource_id",
+            "type": "string",
+            "nullable": false,
+            "unit": "none"
+          },
+          {
+            "name": "action",
+            "type": "string",
+            "nullable": false,
+            "unit": "none"
+          },
+          {
+            "name": "result",
+            "type": "string",
+            "nullable": false,
+            "unit": "none"
+          },
+          {
+            "name": "ip_address",
+            "type": "string",
+            "nullable": false,
+            "unit": "none"
+          },
+          {
+            "name": "role_after",
+            "type": "string",
+            "nullable": true,
+            "unit": "none"
+          }
+        ],
+        "key_columns": [
+          "request_id"
+        ],
+        "time_column": "timestamp",
+        "timezone": "Asia/Seoul",
+        "duplicate_policy": "reject",
+        "required": true
+      },
+      {
+        "id": "audit_log_labels",
+        "formats": [
+          "csv"
+        ],
+        "columns": [
+          {
+            "name": "request_id",
+            "type": "string",
+            "nullable": false,
+            "unit": "none"
+          },
+          {
+            "name": "scenario_type",
+            "type": "string",
+            "nullable": false,
+            "unit": "none"
+          }
+        ],
+        "key_columns": [
+          "request_id"
+        ],
+        "time_column": null,
+        "timezone": "Asia/Seoul",
+        "duplicate_policy": "reject",
+        "required": true
+      },
+      {
+        "id": "audit_users",
+        "formats": [
+          "csv"
+        ],
+        "columns": [
+          {
+            "name": "user_id",
+            "type": "string",
+            "nullable": false,
+            "unit": "none"
+          },
+          {
+            "name": "base_role",
+            "type": "string",
+            "nullable": false,
+            "unit": "none"
+          },
+          {
+            "name": "department",
+            "type": "string",
+            "nullable": false,
+            "unit": "none"
+          }
+        ],
+        "key_columns": [
+          "user_id"
+        ],
+        "time_column": null,
+        "timezone": "Asia/Seoul",
+        "duplicate_policy": "reject",
+        "required": true
+      },
+      {
+        "id": "audit_resources",
+        "formats": [
+          "csv"
+        ],
+        "columns": [
+          {
+            "name": "resource_id",
+            "type": "string",
+            "nullable": false,
+            "unit": "none"
+          },
+          {
+            "name": "resource_type",
+            "type": "string",
+            "nullable": false,
+            "unit": "none"
+          },
+          {
+            "name": "criticality",
+            "type": "string",
+            "nullable": false,
+            "unit": "none"
+          },
+          {
+            "name": "owner_team",
+            "type": "string",
+            "nullable": false,
+            "unit": "none"
+          }
+        ],
+        "key_columns": [
+          "resource_id"
+        ],
+        "time_column": null,
+        "timezone": "Asia/Seoul",
+        "duplicate_policy": "reject",
+        "required": true
+      }
+    ],
+    "outputs": [
+      "range",
+      "risk",
+      "daily_prior_risk",
+      "risk_delta_previous",
+      "count",
+      "anomalies",
+      "important",
+      "day_coverage",
+      "learners",
+      "abnormal_share",
+      "privilege_count",
+      "hourly",
+      "hour_basis",
+      "type_risk",
+      "scores",
+      "weighting",
+      "audit_evidence",
+      "evidence_order",
+      "action_limit",
+      "inputs"
+    ],
+    "parameters": {
+      "timezone": "Asia/Seoul",
+      "mode": "day",
+      "evidence_limit": 4
+    },
+    "tests": [
+      {
+        "case_id": "zero_evidence",
+        "inputs": {
+          "anomalies": 0
+        },
+        "expected": {
+          "evidence_rows": 0
+        }
+      },
+      {
+        "case_id": "daily_bound",
+        "inputs": {
+          "raw_score": 160
+        },
+        "expected": {
+          "risk": "100"
+        }
+      }
+    ]
+  },
+  "document_spec": {
+    "page": {
+      "size": "A4",
+      "orientation": "portrait",
+      "margin_pt": 42,
+      "header": "ACCESSGUARD / 접근 감사 분석",
+      "footer": "라벨 기반 사후 감사 · KST",
+      "page_numbers": true
+    },
+    "groups": [
+      {
+        "id": "summary",
+        "title": "일일 접근 위험도 보고서"
+      }
+    ],
+    "blocks": [
+      {
+        "id": "range",
+        "visibility_group": "summary",
+        "required_display": true,
+        "style": {},
+        "source_anchor": {
+          "page": 1,
+          "element_ids": [
+            "p01_line002",
+            "p01_line004"
+          ]
+        },
+        "kind": "field",
+        "binding": {
+          "origin": "facts",
+          "field_id": "range"
+        },
+        "label": "",
+        "level": "caption"
+      },
+      {
+        "id": "source_p01_t0003",
+        "kind": "fixed",
+        "visibility_group": "summary",
+        "required_display": true,
+        "text": "일일 접근 위험도 보고서",
+        "level": "heading",
+        "style": {},
+        "source_anchor": {
+          "page": 1,
+          "element_ids": [
+            "p01_t0003"
+          ]
+        }
+      },
+      {
+        "id": "source_p01_t0004",
+        "kind": "fixed",
+        "visibility_group": "summary",
+        "required_display": true,
+        "text": "일일 위험도",
+        "level": "caption",
+        "style": {},
+        "source_anchor": {
+          "page": 1,
+          "element_ids": [
+            "p01_t0004"
+          ]
+        }
+      },
+      {
+        "id": "risk",
+        "visibility_group": "summary",
+        "required_display": true,
+        "style": {},
+        "source_anchor": {
+          "page": 1,
+          "element_ids": [
+            "p01_t0004",
+            "p01_line006"
+          ]
+        },
+        "kind": "field",
+        "binding": {
+          "origin": "facts",
+          "field_id": "risk"
+        },
+        "label": "",
+        "level": "metric",
+        "display_unit_label": " / 100",
+        "fixed_decimals": 0
+      },
+      {
+        "id": "day_coverage",
+        "visibility_group": "summary",
+        "required_display": true,
+        "style": {},
+        "source_anchor": {
+          "page": 1,
+          "element_ids": [
+            "p01_line007"
+          ]
+        },
+        "kind": "field",
+        "binding": {
+          "origin": "facts",
+          "field_id": "day_coverage"
+        },
+        "label": "",
+        "level": "caption"
+      },
+      {
+        "id": "source_p01_t0005",
+        "kind": "fixed",
+        "visibility_group": "summary",
+        "required_display": true,
+        "text": "전체 접근",
+        "level": "caption",
+        "style": {},
+        "source_anchor": {
+          "page": 1,
+          "element_ids": [
+            "p01_t0005"
+          ]
+        }
+      },
+      {
+        "id": "count",
+        "visibility_group": "summary",
+        "required_display": true,
+        "style": {},
+        "source_anchor": {
+          "page": 1,
+          "element_ids": [
+            "p01_t0005",
+            "p01_line009"
+          ]
+        },
+        "kind": "field",
+        "binding": {
+          "origin": "facts",
+          "field_id": "count"
+        },
+        "label": "",
+        "level": "metric",
+        "display_unit_label": "건",
+        "thousands_separator": true
+      },
+      {
+        "id": "learners",
+        "visibility_group": "summary",
+        "required_display": true,
+        "style": {},
+        "source_anchor": {
+          "page": 1,
+          "element_ids": [
+            "p01_line010"
+          ]
+        },
+        "kind": "field",
+        "binding": {
+          "origin": "facts",
+          "field_id": "learners"
+        },
+        "label": "",
+        "level": "caption"
+      },
+      {
+        "id": "source_p01_t0006",
+        "kind": "fixed",
+        "visibility_group": "summary",
+        "required_display": true,
+        "text": "이상 라벨",
+        "level": "caption",
+        "style": {},
+        "source_anchor": {
+          "page": 1,
+          "element_ids": [
+            "p01_t0006"
+          ]
+        }
+      },
+      {
+        "id": "anomalies",
+        "visibility_group": "summary",
+        "required_display": true,
+        "style": {},
+        "source_anchor": {
+          "page": 1,
+          "element_ids": [
+            "p01_t0006",
+            "p01_line012"
+          ]
+        },
+        "kind": "field",
+        "binding": {
+          "origin": "facts",
+          "field_id": "anomalies"
+        },
+        "label": "",
+        "level": "metric",
+        "display_unit_label": "건",
+        "thousands_separator": true
+      },
+      {
+        "id": "abnormal_share",
+        "visibility_group": "summary",
+        "required_display": true,
+        "style": {},
+        "source_anchor": {
+          "page": 1,
+          "element_ids": [
+            "p01_line013"
+          ]
+        },
+        "kind": "field",
+        "binding": {
+          "origin": "facts",
+          "field_id": "abnormal_share"
+        },
+        "label": "",
+        "level": "caption"
+      },
+      {
+        "id": "source_p01_t0007",
+        "kind": "fixed",
+        "visibility_group": "summary",
+        "required_display": true,
+        "text": "중요 자원 성공",
+        "level": "caption",
+        "style": {},
+        "source_anchor": {
+          "page": 1,
+          "element_ids": [
+            "p01_t0007"
+          ]
+        }
+      },
+      {
+        "id": "important",
+        "visibility_group": "summary",
+        "required_display": true,
+        "style": {},
+        "source_anchor": {
+          "page": 1,
+          "element_ids": [
+            "p01_t0007",
+            "p01_line015"
+          ]
+        },
+        "kind": "field",
+        "binding": {
+          "origin": "facts",
+          "field_id": "important"
+        },
+        "label": "",
+        "level": "metric",
+        "display_unit_label": "건",
+        "thousands_separator": true
+      },
+      {
+        "id": "privilege_count",
+        "visibility_group": "summary",
+        "required_display": true,
+        "style": {},
+        "source_anchor": {
+          "page": 1,
+          "element_ids": [
+            "p01_line016"
+          ]
+        },
+        "kind": "field",
+        "binding": {
+          "origin": "facts",
+          "field_id": "privilege_count"
+        },
+        "label": "",
+        "level": "caption"
+      },
+      {
+        "id": "source_p01_t0008",
+        "kind": "fixed",
+        "visibility_group": "summary",
+        "required_display": true,
+        "text": "핵심 판단",
+        "level": "caption",
+        "style": {},
+        "source_anchor": {
+          "page": 1,
+          "element_ids": [
+            "p01_t0008"
+          ]
+        }
+      },
+      {
+        "id": "judgment",
+        "visibility_group": "summary",
+        "required_display": true,
+        "style": {},
+        "source_anchor": {
+          "page": 1,
+          "element_ids": [
+            "p01_t0008",
+            "p01_line018"
+          ]
+        },
+        "kind": "field",
+        "binding": {
+          "origin": "authored",
+          "field_id": "judgment"
+        },
+        "label": "",
+        "level": "paragraph"
+      },
+      {
+        "id": "hour_basis",
+        "visibility_group": "summary",
+        "required_display": true,
+        "style": {},
+        "source_anchor": {
+          "page": 1,
+          "element_ids": [
+            "p01_line021"
+          ]
+        },
+        "kind": "field",
+        "binding": {
+          "origin": "facts",
+          "field_id": "hour_basis"
+        },
+        "label": "",
+        "level": "caption"
+      },
+      {
+        "id": "hour_chart",
+        "visibility_group": "summary",
+        "required_display": true,
+        "style": {},
+        "source_anchor": {
+          "page": 1,
+          "element_ids": [
+            "p01_t0009",
+            "chart_1_1"
+          ]
+        },
+        "kind": "chart",
+        "title": "01  시간대별 이상 접근 로그",
+        "chart_kind": "stacked_bar",
+        "row_source": {
+          "origin": "facts",
+          "field_id": "hourly"
+        },
+        "x_field": "hour",
+        "y_fields": [
+          "burst",
+          "after_hours",
+          "privilege"
+        ],
+        "size_field": null,
+        "series_field": null,
+        "x_label": "KST",
+        "y_label": "로그 건수",
+        "empty_policy": "empty_message",
+        "series_labels": [
+          "반복 실패",
+          "시간외 접근",
+          "권한 상승"
+        ]
+      },
+      {
+        "id": "scores",
+        "visibility_group": "summary",
+        "required_display": true,
+        "style": {},
+        "source_anchor": {
+          "page": 1,
+          "element_ids": [
+            "p01_line043"
+          ]
+        },
+        "kind": "field",
+        "binding": {
+          "origin": "facts",
+          "field_id": "scores"
+        },
+        "label": "",
+        "level": "caption"
+      },
+      {
+        "id": "type_risk",
+        "visibility_group": "summary",
+        "required_display": true,
+        "style": {},
+        "source_anchor": {
+          "page": 1,
+          "element_ids": [
+            "p01_t0010",
+            "p01-table0",
+            "p01_t0011",
+            "p01_t0012",
+            "p01_t0013",
+            "p01_t0014",
+            "p01_t0015",
+            "p01_t0016",
+            "p01_t0017",
+            "g1_0_0_1",
+            "g1_0_0_2",
+            "g1_0_0_3",
+            "g1_0_0_4",
+            "g1_0_0_5",
+            "p01_t0018",
+            "g1_0_1_1",
+            "g1_0_1_2",
+            "g1_0_1_3",
+            "g1_0_1_4",
+            "g1_0_1_5",
+            "p01_t0019",
+            "g1_0_2_1",
+            "g1_0_2_2",
+            "g1_0_2_3",
+            "g1_0_2_4",
+            "g1_0_2_5"
+          ]
+        },
+        "kind": "table",
+        "title": "02  이상 유형 및 위험도 기여",
+        "row_source": {
+          "origin": "facts",
+          "field_id": "type_risk"
+        },
+        "columns": [
+          {
+            "id": "label",
+            "title": "유형",
+            "binding": {
+              "kind": "row",
+              "field_id": "label"
+            },
+            "role": "fact",
+            "style": {
+              "text_align": "left"
+            }
+          },
+          {
+            "id": "count",
+            "title": "로그",
+            "binding": {
+              "kind": "row",
+              "field_id": "count"
+            },
+            "role": "fact",
+            "style": {
+              "text_align": "center",
+              "vertical_align": "middle"
+            },
+            "thousands_separator": true
+          },
+          {
+            "id": "success",
+            "title": "성공",
+            "binding": {
+              "kind": "row",
+              "field_id": "success"
+            },
+            "role": "fact",
+            "style": {
+              "text_align": "center",
+              "vertical_align": "middle"
+            },
+            "thousands_separator": true
+          },
+          {
+            "id": "important",
+            "title": "중요 성공",
+            "binding": {
+              "kind": "row",
+              "field_id": "important"
+            },
+            "role": "fact",
+            "style": {
+              "text_align": "center",
+              "vertical_align": "middle"
+            },
+            "thousands_separator": true
+          },
+          {
+            "id": "events",
+            "title": "반복 사건",
+            "binding": {
+              "kind": "row",
+              "field_id": "events"
+            },
+            "role": "fact",
+            "style": {
+              "text_align": "center",
+              "vertical_align": "middle"
+            },
+            "thousands_separator": true
+          },
+          {
+            "id": "risk",
+            "title": "상한 적용 전 위험점",
+            "binding": {
+              "kind": "row",
+              "field_id": "risk"
+            },
+            "role": "fact",
+            "style": {
+              "text_align": "right"
+            }
+          }
+        ],
+        "repeat_header": true,
+        "empty_policy": "empty_message"
+      },
+      {
+        "id": "weighting",
+        "visibility_group": "summary",
+        "required_display": true,
+        "style": {},
+        "source_anchor": {
+          "page": 1,
+          "element_ids": [
+            "p01_line068"
+          ]
+        },
+        "kind": "field",
+        "binding": {
+          "origin": "facts",
+          "field_id": "weighting"
+        },
+        "label": "",
+        "level": "caption"
+      },
+      {
+        "id": "evidence_order",
+        "visibility_group": "summary",
+        "required_display": true,
+        "style": {},
+        "source_anchor": {
+          "page": 1,
+          "element_ids": [
+            "p01_line070"
+          ]
+        },
+        "kind": "field",
+        "binding": {
+          "origin": "facts",
+          "field_id": "evidence_order"
+        },
+        "label": "",
+        "level": "caption"
+      },
+      {
+        "id": "audit_evidence",
+        "visibility_group": "summary",
+        "required_display": true,
+        "style": {},
+        "source_anchor": {
+          "page": 1,
+          "element_ids": [
+            "p01_t0020",
+            "p01-table1",
+            "p01_t0021",
+            "p01_t0022",
+            "p01_t0023",
+            "p01_t0024",
+            "p01_t0025",
+            "p01_t0026",
+            "p01_t0027",
+            "g1_1_0_0",
+            "g1_1_0_1",
+            "g1_1_0_2",
+            "g1_1_0_3",
+            "g1_1_0_4",
+            "g1_1_0_5",
+            "g1_1_0_6",
+            "g1_1_1_0",
+            "g1_1_1_1",
+            "g1_1_1_2",
+            "g1_1_1_3",
+            "g1_1_1_4",
+            "g1_1_1_5",
+            "g1_1_1_6",
+            "g1_1_2_0",
+            "g1_1_2_1",
+            "g1_1_2_2",
+            "g1_1_2_3",
+            "g1_1_2_4",
+            "g1_1_2_5",
+            "g1_1_2_6",
+            "g1_1_3_0",
+            "g1_1_3_1",
+            "g1_1_3_2",
+            "g1_1_3_3",
+            "g1_1_3_4",
+            "g1_1_3_5",
+            "g1_1_3_6",
+            "p01_t0028",
+            "p01_line108",
+            "p01_line109"
+          ]
+        },
+        "kind": "table",
+        "title": "03  우선 검토 증적",
+        "row_source": {
+          "origin": "facts",
+          "field_id": "audit_evidence"
+        },
+        "columns": [
+          {
+            "id": "time",
+            "title": "KST 시각",
+            "binding": {
+              "kind": "row",
+              "field_id": "time"
+            },
+            "role": "fact",
+            "style": {
+              "text_align": "left"
+            }
+          },
+          {
+            "id": "type",
+            "title": "유형",
+            "binding": {
+              "kind": "row",
+              "field_id": "type"
+            },
+            "role": "fact",
+            "style": {
+              "text_align": "left"
+            }
+          },
+          {
+            "id": "user",
+            "title": "사용자",
+            "binding": {
+              "kind": "row",
+              "field_id": "user"
+            },
+            "role": "fact",
+            "style": {
+              "text_align": "left"
+            }
+          },
+          {
+            "id": "resource",
+            "title": "자원",
+            "binding": {
+              "kind": "row",
+              "field_id": "resource"
+            },
+            "role": "fact",
+            "style": {
+              "text_align": "left"
+            }
+          },
+          {
+            "id": "result",
+            "title": "결과·역할",
+            "binding": {
+              "kind": "row",
+              "field_id": "result"
+            },
+            "role": "fact",
+            "style": {
+              "text_align": "left"
+            }
+          },
+          {
+            "id": "owner",
+            "title": "담당팀",
+            "binding": {
+              "kind": "row",
+              "field_id": "owner"
+            },
+            "role": "fact",
+            "style": {
+              "text_align": "left"
+            }
+          },
+          {
+            "id": "request",
+            "title": "요청 ID",
+            "binding": {
+              "kind": "row",
+              "field_id": "request_id_short"
+            },
+            "role": "fact",
+            "style": {
+              "text_align": "left"
+            }
+          }
+        ],
+        "repeat_header": true,
+        "empty_policy": "empty_message"
+      },
+      {
+        "id": "source_p01_t0028",
+        "kind": "fixed",
+        "visibility_group": "summary",
+        "required_display": true,
+        "text": "04  당일 조치 권고 (실행 여부 미확인)",
+        "level": "heading",
+        "style": {},
+        "source_anchor": {
+          "page": 1,
+          "element_ids": [
+            "p01_t0028"
+          ]
+        }
+      },
+      {
+        "id": "resource_actions",
+        "visibility_group": "summary",
+        "required_display": true,
+        "style": {},
+        "source_anchor": {
+          "page": 1,
+          "element_ids": [
+            "p01_line108"
+          ]
+        },
+        "kind": "field",
+        "binding": {
+          "origin": "authored",
+          "field_id": "resource_actions"
+        },
+        "label": "",
+        "level": "paragraph"
+      },
+      {
+        "id": "user_actions",
+        "visibility_group": "summary",
+        "required_display": true,
+        "style": {},
+        "source_anchor": {
+          "page": 1,
+          "element_ids": [
+            "p01_line109"
+          ]
+        },
+        "kind": "field",
+        "binding": {
+          "origin": "authored",
+          "field_id": "user_actions"
+        },
+        "label": "",
+        "level": "paragraph"
+      },
+      {
+        "id": "action_limit",
+        "visibility_group": "summary",
+        "required_display": true,
+        "style": {},
+        "source_anchor": {
+          "page": 1,
+          "element_ids": [
+            "p01_line110"
+          ]
+        },
+        "kind": "field",
+        "binding": {
+          "origin": "facts",
+          "field_id": "action_limit"
+        },
+        "label": "",
+        "level": "caption"
+      },
+      {
+        "id": "inputs",
+        "visibility_group": "summary",
+        "required_display": true,
+        "style": {},
+        "source_anchor": {
+          "page": 1,
+          "element_ids": [
+            "p01_t0029",
+            "p01_line111"
+          ]
+        },
+        "kind": "field",
+        "binding": {
+          "origin": "facts",
+          "field_id": "inputs"
+        },
+        "label": "",
+        "level": "caption"
+      },
+      {
+        "id": "source_p01_t0029",
+        "kind": "fixed",
+        "visibility_group": "summary",
+        "required_display": true,
+        "text": " · 출처: 제공 CSV 4종 | KST(UTC+9) | 라벨 기반 사후 분석 · 내부 검토용 · ",
+        "level": "caption",
+        "style": {},
+        "source_anchor": {
+          "page": 1,
+          "element_ids": [
+            "p01_t0029"
+          ]
+        }
+      }
+    ],
+    "default_style": {
+      "font_size_pt": 9,
+      "line_height": 1.3,
+      "space_after_pt": 6,
+      "text_align": "left"
+    }
+  },
+  "sample_data": {
+    "facts": {
+      "range": {
+        "value": "2026-01-01 KST",
+        "unit": "none",
+        "status": "available",
+        "verification": "scenario",
+        "evidence_ids": [
+          "sample"
+        ]
+      },
+      "risk": {
+        "value": "20.5",
+        "unit": "score",
+        "status": "available",
+        "verification": "scenario",
+        "evidence_ids": [
+          "sample"
+        ]
+      },
+      "count": {
+        "value": 12,
+        "unit": "count",
+        "status": "available",
+        "verification": "scenario",
+        "evidence_ids": [
+          "sample"
+        ]
+      },
+      "anomalies": {
+        "value": 3,
+        "unit": "count",
+        "status": "available",
+        "verification": "scenario",
+        "evidence_ids": [
+          "sample"
+        ]
+      },
+      "important": {
+        "value": 2,
+        "unit": "count",
+        "status": "available",
+        "verification": "scenario",
+        "evidence_ids": [
+          "sample"
+        ]
+      },
+      "day_coverage": {
+        "value": null,
+        "unit": "none",
+        "status": "not_observed",
+        "verification": "scenario",
+        "evidence_ids": []
+      },
+      "learners": {
+        "value": null,
+        "unit": "none",
+        "status": "not_observed",
+        "verification": "scenario",
+        "evidence_ids": []
+      },
+      "abnormal_share": {
+        "value": null,
+        "unit": "none",
+        "status": "not_observed",
+        "verification": "scenario",
+        "evidence_ids": []
+      },
+      "privilege_count": {
+        "value": null,
+        "unit": "none",
+        "status": "not_observed",
+        "verification": "scenario",
+        "evidence_ids": []
+      },
+      "hourly": {
+        "order": [
+          "07"
+        ],
+        "rows": {
+          "07": {
+            "hour": {
+              "value": "07:00",
+              "unit": "none",
+              "status": "available",
+              "verification": "scenario",
+              "evidence_ids": [
+                "sample"
+              ]
+            },
+            "burst": {
+              "value": 3,
+              "unit": "count",
+              "status": "available",
+              "verification": "scenario",
+              "evidence_ids": [
+                "sample"
+              ]
+            },
+            "after_hours": {
+              "value": 2,
+              "unit": "count",
+              "status": "available",
+              "verification": "scenario",
+              "evidence_ids": [
+                "sample"
+              ]
+            },
+            "privilege": {
+              "value": 0,
+              "unit": "count",
+              "status": "available",
+              "verification": "scenario",
+              "evidence_ids": [
+                "sample"
+              ]
+            }
+          }
+        }
+      },
+      "hour_basis": {
+        "value": null,
+        "unit": "none",
+        "status": "not_observed",
+        "verification": "scenario",
+        "evidence_ids": []
+      },
+      "type_risk": {
+        "order": [
+          "example"
+        ],
+        "rows": {
+          "example": {
+            "label": {
+              "value": "반복 로그인 실패",
+              "unit": "none",
+              "status": "available",
+              "verification": "scenario",
+              "evidence_ids": [
+                "sample"
+              ]
+            },
+            "count": {
+              "value": 4,
+              "unit": "count",
+              "status": "available",
+              "verification": "scenario",
+              "evidence_ids": [
+                "sample"
+              ]
+            },
+            "success": {
+              "value": 0,
+              "unit": "count",
+              "status": "available",
+              "verification": "scenario",
+              "evidence_ids": [
+                "sample"
+              ]
+            },
+            "important": {
+              "value": 0,
+              "unit": "count",
+              "status": "available",
+              "verification": "scenario",
+              "evidence_ids": [
+                "sample"
+              ]
+            },
+            "events": {
+              "value": 1,
+              "unit": "count",
+              "status": "available",
+              "verification": "scenario",
+              "evidence_ids": [
+                "sample"
+              ]
+            },
+            "risk": {
+              "value": "8",
+              "unit": "score",
+              "status": "available",
+              "verification": "scenario",
+              "evidence_ids": [
+                "sample"
+              ]
+            }
+          }
+        }
+      },
+      "scores": {
+        "value": null,
+        "unit": "none",
+        "status": "not_observed",
+        "verification": "scenario",
+        "evidence_ids": []
+      },
+      "weighting": {
+        "value": null,
+        "unit": "none",
+        "status": "not_observed",
+        "verification": "scenario",
+        "evidence_ids": []
+      },
+      "audit_evidence": {
+        "order": [
+          "request-example"
+        ],
+        "rows": {
+          "request-example": {
+            "time": {
+              "value": "07:00:00",
+              "unit": "none",
+              "status": "available",
+              "verification": "scenario",
+              "evidence_ids": [
+                "sample"
+              ]
+            },
+            "type": {
+              "value": "반복 로그인 실패",
+              "unit": "none",
+              "status": "available",
+              "verification": "scenario",
+              "evidence_ids": [
+                "sample"
+              ]
+            },
+            "user": {
+              "value": "합성 사용자",
+              "unit": "none",
+              "status": "available",
+              "verification": "scenario",
+              "evidence_ids": [
+                "sample"
+              ]
+            },
+            "resource": {
+              "value": "합성 자원",
+              "unit": "none",
+              "status": "available",
+              "verification": "scenario",
+              "evidence_ids": [
+                "sample"
+              ]
+            },
+            "result": {
+              "value": "실패",
+              "unit": "none",
+              "status": "available",
+              "verification": "scenario",
+              "evidence_ids": [
+                "sample"
+              ]
+            },
+            "owner": {
+              "value": "합성 팀",
+              "unit": "none",
+              "status": "available",
+              "verification": "scenario",
+              "evidence_ids": [
+                "sample"
+              ]
+            },
+            "request": {
+              "value": "1234abcd",
+              "unit": "none",
+              "status": "available",
+              "verification": "scenario",
+              "evidence_ids": [
+                "sample"
+              ]
+            },
+            "request_id_short": {
+              "value": "1234abcd",
+              "unit": "none",
+              "status": "available",
+              "verification": "scenario",
+              "evidence_ids": [
+                "sample"
+              ]
+            }
+          }
+        }
+      },
+      "evidence_order": {
+        "value": null,
+        "unit": "none",
+        "status": "not_observed",
+        "verification": "scenario",
+        "evidence_ids": []
+      },
+      "action_limit": {
+        "value": null,
+        "unit": "none",
+        "status": "not_observed",
+        "verification": "scenario",
+        "evidence_ids": []
+      },
+      "inputs": {
+        "value": "합성 접근 기록.csv",
+        "unit": "none",
+        "status": "available",
+        "verification": "scenario",
+        "evidence_ids": [
+          "sample"
+        ]
+      }
+    },
+    "authored": {
+      "judgment": "",
+      "resource_actions": "",
+      "user_actions": ""
+    },
+    "label": "합성 표시 예시. 실행 값은 선택한 원자료에서 계산합니다."
+  },
+  "asset_keys": [],
+  "render_spec": {
+    "renderer_key": "flow_html_print_v1",
+    "font_manifest_sha256": null,
+    "layout_version": 1
+  },
+  "source_definition_digest": "e5af8925fc2995e63a8244a02ea447719bfa8156857b5a78227c9062970e6e65",
+  "scope_schema": {
+    "type": "object",
+    "properties": {
+      "day": {
+        "type": "string",
+        "format": "date"
+      }
+    },
+    "required": [
+      "day"
+    ],
+    "additionalProperties": false
+  }
+}

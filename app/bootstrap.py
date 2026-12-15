@@ -83,3 +83,7 @@ class Runtime(ApiRuntime):
                 ca_certs=config.elasticsearch_ca_certs,
             )
         self.renderer = PdfRenderer(config.pdf_font_regular, config.pdf_font_bold)
+        if config.app_env != "test":
+            from app.use_cases.default_catalog import ensure_default_catalog
+
+            ensure_default_catalog(self)

@@ -9,6 +9,7 @@ from app.platform.channel_adapter import ChannelAdapter
 from app.platform.google_adapter import GoogleAdapter
 from app.platform.openai_report import OpenAIReportAdapter
 from app.platform.storage.files import LocalStorage
+from app.use_cases import default_catalog
 from tests.fixtures.adapters import TestAdapters as FixtureTestAdapters
 
 
@@ -78,6 +79,8 @@ def test_개발_키가_바뀌거나_암호문이_손상되면_복호화하지_�
 
 def test_AWS_없이_개발_환경은_실제_연동과_로컬_저장소를_사용한다(tmp_path, monkeypatch):
     monkeypatch.setattr(bootstrap, "PdfRenderer", lambda *_: object())
+    seed_calls = []
+    monkeypatch.setattr(default_catalog, "ensure_default_catalog", seed_calls.append)
     received_index_options = {}
 
     class DocumentIndexProbe:
@@ -98,6 +101,7 @@ def test_AWS_없이_개발_환경은_실제_연동과_로컬_저장소를_사용
     )
     runtime = bootstrap.Runtime(config)
     try:
+        assert seed_calls == [runtime]
         assert isinstance(runtime.adapters.google, GoogleAdapter)
         assert isinstance(runtime.storage, LocalStorage)
         assert received_index_options == {
