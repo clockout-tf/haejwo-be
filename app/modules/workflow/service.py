@@ -258,7 +258,25 @@ def record_external_effect_start(u: UnitOfWork, attempt_id: str) -> None:
 
 
 def record_external_receipt(u: UnitOfWork, attempt_id: str, provider_ref: str) -> None:
+    attempt_ref = u.get("job_attempts", attempt_id)
+    job = u.one("jobs", id=attempt_ref["job_id"], lock=True)
+    attempt = u.one("job_attempts", id=attempt_id, lock=True)
+    receipt_was_missing = not attempt["provider_result_ref"]
     u.change("job_attempts", {"id": attempt_id}, provider_result_ref=provider_ref)
+    if (
+        not job
+        or job["status"] != "unknown"
+        or job["lease_epoch"] != attempt["lease_epoch"]
+        or job["next_reconcile_at"] is not None
+        or not receipt_was_missing
+    ):
+        return
+    u.change(
+        "jobs",
+        {"id": job["id"]},
+        next_reconcile_at=u.timestamp,
+        reconcile_count=0,
+    )
 
 
 def record_storage_outcome(
