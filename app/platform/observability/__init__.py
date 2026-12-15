@@ -14,6 +14,7 @@ from collections.abc import Callable, Iterator, Mapping
 from contextlib import AbstractContextManager, contextmanager, nullcontext
 from contextvars import ContextVar
 from datetime import datetime, timezone
+from functools import cache
 from time import monotonic
 from typing import TYPE_CHECKING
 from uuid import UUID, uuid4
@@ -62,6 +63,13 @@ def current_traceparent() -> str | None:
         return traceparent(carrier.get("traceparent"))
     except ImportError:
         return None
+
+
+@cache
+def _allowed_error_codes() -> frozenset[str]:
+    from app.core.contracts import CONTRACT
+
+    return frozenset(CONTRACT["x-error-catalog"]) | {"INTERNAL_ERROR"}
 
 
 def job_context() -> dict[str, str | None]:
@@ -296,7 +304,7 @@ class Telemetry:
                 "job.execute",
                 "job.dispatch",
             },
-            "error_code": set(CONTRACT["x-error-catalog"]) | {"INTERNAL_ERROR"},
+            "error_code": _allowed_error_codes(),
             "external_result": {
                 "not_applicable",
                 "not_started",
@@ -540,6 +548,13 @@ class AccessTelemetry:
                     "duration_ms": elapsed,
                     "error_code": scope.get("haejwo_error_code"),
                 }
+                error_code = scope.get("haejwo_error_code")
+                metric_error_code = (
+                    error_code
+                    if isinstance(error_code, str)
+                    and error_code in _allowed_error_codes()
+                    else "none"
+                )
                 if span:
                     span.set_attributes(
                         {
@@ -552,7 +567,12 @@ class AccessTelemetry:
                 telemetry.measure(
                     "http",
                     elapsed,
-                    {"operation": op, "status": status, "outcome": outcome},
+                    {
+                        "operation": op,
+                        "status": status,
+                        "outcome": outcome,
+                        "error_code": metric_error_code,
+                    },
                 )
                 telemetry.event("access", "http.request", outcome, **fields)
                 if status in {401, 403, 404, 413, 422}:

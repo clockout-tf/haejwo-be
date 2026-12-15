@@ -10,10 +10,12 @@ import sqlalchemy as sa
 from fastapi.testclient import TestClient
 from redis.exceptions import RedisError
 from starlette.applications import Starlette
+from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
 from app.bootstrap import Runtime
 from app.core.config import Config
+from app.core.exceptions import AppError
 from app.main import create_app
 from app.modules.auth.service import csrf, issue_session
 from app.platform.database.schema import metadata
@@ -157,6 +159,73 @@ def test_응답_완료_후_내부_오류는_실패로_집계한다(telemetry, ca
     }
     points = measurements["haejwo.http.count"].data.data_points
     assert points[0].attributes["outcome"] == "failed"
+
+
+def test_http_메트릭에_고정오류코드만포함하고_request_id는제외한다(telemetry, caplog):
+    instance, _, metrics = telemetry
+
+    async def successful(request):
+        return Response("ok")
+
+    async def denied(request):
+        raise AppError("ACCESS_DENIED", 403)
+
+    async def unknown_error_code(request):
+        request.scope["haejwo_error_code"] = "private-error-value"
+        return Response("failed", status_code=500)
+
+    async def handle_app_error(request, error):
+        request.scope["haejwo_error_code"] = error.info["code"]
+        return JSONResponse({"error": error.info}, status_code=error.status)
+
+    app = Starlette(
+        routes=[
+            Route("/ok", successful),
+            Route("/denied", denied),
+            Route("/unknown", unknown_error_code),
+        ],
+        exception_handlers={AppError: handle_app_error},
+    )
+    wrapped = AccessTelemetry(app, runtime=lambda: SimpleNamespace(telemetry=instance))
+    client = TestClient(wrapped)
+    caplog.set_level(logging.INFO, logger="haejwo.telemetry")
+
+    assert client.get("/ok").status_code == 200
+    assert client.get("/denied").status_code == 403
+    assert client.get("/unknown").status_code == 500
+
+    http_metrics = {
+        metric.name: metric
+        for resource in metrics.get_metrics_data().resource_metrics
+        for scope in resource.scope_metrics
+        for metric in scope.metrics
+        if metric.name in {"haejwo.http.count", "haejwo.http.duration"}
+    }
+    assert set(http_metrics) == {"haejwo.http.count", "haejwo.http.duration"}
+    for metric in http_metrics.values():
+        points = metric.data.data_points
+        assert {point.attributes["error_code"] for point in points} == {
+            "none",
+            "ACCESS_DENIED",
+        }
+        assert {
+            (
+                point.attributes["status"],
+                point.attributes["outcome"],
+                point.attributes["error_code"],
+            )
+            for point in points
+        } == {
+            (200, "completed", "none"),
+            (403, "failed", "ACCESS_DENIED"),
+            (500, "failed", "none"),
+        }
+        assert all(
+            set(point.attributes) == {"operation", "status", "outcome", "error_code"}
+            for point in points
+        )
+    assert "private-error-value" not in repr(metrics.get_metrics_data())
+    assert "private-error-value" not in caplog.text
 
 
 def test_요청에서_작업으로_식별자와_추적_정보가_이어진다(telemetry):
@@ -314,6 +383,10 @@ def test_api에서_등록한_작업의_추적이_실제_워커까지_이어진�
     runtime.telemetry = instance
     metadata.create_all(runtime.engine)
     seeded = seed(runtime.engine)
+
+    async def fail_for_observability():
+        raise RuntimeError("internal test failure")
+
     owner = seeded["author"]
     document_body = "내부 문서 내용 비밀값 DOC-BODY-741"
     sql_parameter = "실제 SQL 바인드 비밀값 SQL-BIND-852"
@@ -398,6 +471,12 @@ def test_api에서_등록한_작업의_추적이_실제_워커까지_이어진�
         session = issue_session(u, owner)
 
     app = create_app(config)
+    app.add_api_route(
+        "/api/v1/test-observability-failure",
+        fail_for_observability,
+        methods=["GET"],
+    )
+    app.router.routes.insert(0, app.router.routes.pop())
     app.state.runtime = runtime
     client = TestClient(app)
     client.cookies.set("haejwo_session", session)
@@ -417,12 +496,26 @@ def test_api에서_등록한_작업의_추적이_실제_워커까지_이어진�
         job = UnitOfWork(connection).get("jobs", job_id)
     assert job["request_id"] == response.headers["x-request-id"]
     assert execute(runtime, job_id)
+    assert client.get("/api/v1/test-observability-failure").status_code == 500
     finished = spans.get_finished_spans()
     request = next(span for span in finished if span.name == "http.request")
     worker = next(span for span in finished if span.name == "job.execute")
     assert request.context.trace_id == worker.context.trace_id
     assert worker.parent.span_id == request.context.span_id
     assert worker.attributes["request.id"] == response.headers["x-request-id"]
+    http_metrics = {
+        metric.name: metric
+        for resource in metrics.get_metrics_data().resource_metrics
+        for scope in resource.scope_metrics
+        for metric in scope.metrics
+        if metric.name == "haejwo.http.count"
+    }
+    assert any(
+        point.attributes["error_code"] == "INTERNAL_ERROR"
+        and "request_id" not in point.attributes
+        for metric in http_metrics.values()
+        for point in metric.data.data_points
+    )
     exported = "\n".join(
         [
             caplog.text,
