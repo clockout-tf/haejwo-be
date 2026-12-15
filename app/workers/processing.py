@@ -341,6 +341,7 @@ def perform_call(
     generation_sources: list[dict] | None = None,
     on_request_started: Callable[[], None] | None = None,
     on_external_request_started: Callable[[], None] | None = None,
+    on_external_result_received: Callable[[], None] | None = None,
 ) -> Any:
     kind = j["kind"]
     p = prepared
@@ -372,6 +373,8 @@ def perform_call(
         require(on_external_request_started is not None, "INVALID_STATE")
         on_external_request_started()
         segments = app.adapters.transcribe(data, container, p["terms"])
+        if on_external_result_received is not None:
+            on_external_result_received()
         # Byte loss during the provider call must still block final acceptance.
         for chunk in p["chunks"]:
             read_snapshot(app.storage, chunk["file_snapshot"])

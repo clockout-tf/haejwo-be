@@ -997,26 +997,34 @@ def test_이관이전_재개단계가_없는_업무는_추측해_재개하지_�
         assert not u.one("active_slots", owner_id=ids["charlie"])
 
 
-def test_검토요청_취소후_기존_revision으로_재요청해_승인한다(company_case):
+@pytest.mark.parametrize(
+    ("slot_occupied", "cancel_before_resume"),
+    [(False, True), (True, True), (True, False)],
+)
+def test_검토요청_취소시_기존_revision으로_복구해_재요청_후_승인한다(
+    company_case, slot_occupied, cancel_before_resume
+):
     from app.modules.report.service import prepare_job
     from app.use_cases.workflow_flow import schedule_tick
 
     request, ids, runtime = company_case
     company, template, work = _start_company_run(request, ids, runtime)
     run_id = work["run"]["id"]
-    personal = request(
-        "charlie",
-        "POST",
-        "/workflows",
-        json={
-            "template_id": template["id"],
-            "source_ids": [],
-            "input_modes": ["direct"],
-            "work_context": {"kind": "personal"},
-            "completion_policy": "private_finalize",
-        },
-    )
-    assert personal.status_code == 201, personal.json()
+    personal = None
+    if slot_occupied:
+        personal = request(
+            "charlie",
+            "POST",
+            "/workflows",
+            json={
+                "template_id": template["id"],
+                "source_ids": [],
+                "input_modes": ["direct"],
+                "work_context": {"kind": "personal"},
+                "completion_policy": "private_finalize",
+            },
+        )
+        assert personal.status_code == 201, personal.json()
     body = {
         "sections": [
             {
@@ -1110,39 +1118,64 @@ def test_검토요청_취소후_기존_revision으로_재요청해_승인한다(
         assert paused["resume_status"] == "review_pending"
         assert paused["resume_slot_held"] is True
 
+    def cancel_review_request():
+        reassigned_reviewer = request(
+            "charlie",
+            "PUT",
+            f"/reports/{report_row['id']}/reviewer",
+            json={
+                "reviewer_id": ids["alice"],
+                "expected_revision_id": revision["id"],
+            },
+        )
+        assert reassigned_reviewer.status_code == 200, reassigned_reviewer.json()
+        with runtime.engine.begin() as connection:
+            u = UnitOfWork(connection)
+            cancelled = u.get("review_requests", review_request["id"])["status"]
+            assert cancelled == "cancelled"
+            assert (
+                u.get("reports", report_row["id"])["latest_revision_id"]
+                == revision["id"]
+            )
+
+    if cancel_before_resume:
+        cancel_review_request()
+
     resume_body = {
         "expected_state_version": blocked["state_version"],
         "expected_assignment_epoch": blocked["assignment_epoch"],
     }
-    queued = request("charlie", "POST", f"/runs/{run_id}/resume", json=resume_body)
-    assert queued.status_code == 200, queued.json()
-    assert queued.json()["data"]["status"] == "waiting_slot"
-    assert queued.json()["data"]["slot_held"] is False
+    resumed = request("charlie", "POST", f"/runs/{run_id}/resume", json=resume_body)
+    assert resumed.status_code == 200, resumed.json()
+    expected_status = "waiting_slot" if slot_occupied else "editing"
+    assert resumed.json()["data"]["status"] == expected_status
+    assert resumed.json()["data"]["slot_held"] is (not slot_occupied)
+    if not cancel_before_resume:
+        cancel_review_request()
+    if slot_occupied:
+        assert personal is not None
+        assert resumed.json()["data"]["slot_held"] is False
+        with runtime.engine.begin() as connection:
+            u = UnitOfWork(connection)
+            queued_run = u.get("workflow_runs", run_id)
+            expected_resume_status = (
+                "editing" if cancel_before_resume else "review_pending"
+            )
+            assert queued_run["resume_status"] == expected_resume_status
 
-    reassigned_reviewer = request(
-        "charlie",
-        "PUT",
-        f"/reports/{report_row['id']}/reviewer",
-        json={
-            "reviewer_id": ids["alice"],
-            "expected_revision_id": revision["id"],
-        },
-    )
-    assert reassigned_reviewer.status_code == 200, reassigned_reviewer.json()
-    with runtime.engine.begin() as connection:
-        u = UnitOfWork(connection)
-        assert u.get("review_requests", review_request["id"])["status"] == "cancelled"
-        assert (
-            u.get("reports", report_row["id"])["latest_revision_id"] == revision["id"]
+        ended = request(
+            "charlie",
+            "POST",
+            f"/runs/{personal.json()['data']['run']['id']}/end",
+            json={},
         )
+        assert ended.status_code == 200, ended.json()
+        with runtime.engine.begin() as connection:
+            u = UnitOfWork(connection)
+            schedule_tick(u, runtime)
 
-    ended = request(
-        "charlie", "POST", f"/runs/{personal.json()['data']['run']['id']}/end", json={}
-    )
-    assert ended.status_code == 200, ended.json()
     with runtime.engine.begin() as connection:
         u = UnitOfWork(connection)
-        schedule_tick(u, runtime)
         current = u.get("workflow_runs", run_id)
         assert current["status"] == "editing"
         assert current["resume_status"] is None

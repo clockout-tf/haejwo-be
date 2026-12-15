@@ -222,6 +222,10 @@ def _execute_claimed(runtime, j, before_claim):
             record_external_effect_start(u, j["attempt_id"])
         started = True
 
+    def on_transcription_result_received() -> None:
+        nonlocal transcription_result_received
+        transcription_result_received = True
+
     try:
         if j["kind"] == "index_document":
             from app.modules.document.search import execute_index
@@ -443,9 +447,12 @@ def _execute_claimed(runtime, j, before_claim):
                         if j["kind"] == "transcribe"
                         else None
                     ),
+                    on_external_result_received=(
+                        on_transcription_result_received
+                        if j["kind"] == "transcribe"
+                        else None
+                    ),
                 )
-            if j["kind"] == "transcribe":
-                transcription_result_received = True
             if j["kind"] in {"generate_report", "check_report"} and ai_adapter_selected:
                 from app.modules.workflow.ai_usage import record_usage
 

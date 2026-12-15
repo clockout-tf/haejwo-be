@@ -576,13 +576,6 @@ def _pending_review_request_is_valid(u: UnitOfWork, run: dict) -> bool:
     )
 
 
-def _require_pending_review_request(u: UnitOfWork, run: dict) -> None:
-    require(
-        _pending_review_request_is_valid(u, run),
-        "INVALID_STATE",
-    )
-
-
 def _resume_queue_position(u: UnitOfWork, run: dict) -> tuple[datetime, int]:
     return (
         run["queue_at"] or u.timestamp,
@@ -680,7 +673,20 @@ def _restore_interrupted_input_jobs(u: UnitOfWork, run: dict, actor: str) -> Non
         )
 
 
-def _require_resumable_run(u: UnitOfWork, run: dict, body: dict) -> None:
+def _resume_as_editing_if_review_is_invalid(u: UnitOfWork, run: dict) -> dict:
+    if run["resume_status"] != "review_pending" or _pending_review_request_is_valid(
+        u, run
+    ):
+        return run
+    u.change(
+        "workflow_runs",
+        {"id": run["id"]},
+        resume_status="editing",
+    )
+    return {**run, "resume_status": "editing"}
+
+
+def _prepare_resumable_run(u: UnitOfWork, run: dict, body: dict) -> dict:
     require(
         run["state_version"] == body["expected_state_version"]
         and run["assignment_epoch"] == body["expected_assignment_epoch"],
@@ -691,8 +697,7 @@ def _require_resumable_run(u: UnitOfWork, run: dict, body: dict) -> None:
         "INVALID_STATE",
     )
     require(run["resume_status"] is not None, "INVALID_STATE")
-    if run["resume_status"] == "review_pending":
-        _require_pending_review_request(u, run)
+    run = _resume_as_editing_if_review_is_invalid(u, run)
     if run["resume_status"] in {"generating", "checking"} or run[
         "resume_blocked_stage"
     ] in {"generation", "check"}:
@@ -705,6 +710,7 @@ def _require_resumable_run(u: UnitOfWork, run: dict, body: dict) -> None:
             409,
             "이전 외부 작업 결과가 불명확하여 재개할 수 없습니다.",
         )
+    return run
 
 
 def _queue_resumed_run(
@@ -784,7 +790,7 @@ def resume_workflow(
     require(run["assignee_user_id"] == actor, "RESOURCE_NOT_FOUND", 404)
     if org_id := (work["work_context"] or {}).get("org_id"):
         companies.require_team_member(u, org_id, actor, company_id=company_id)
-    _require_resumable_run(u, run, body)
+    run = _prepare_resumable_run(u, run, body)
     if _resume_needs_slot(run):
         queue_at, queue_order = _resume_queue_position(u, run)
         if workflow_service.active_slot_for_owner(
@@ -835,15 +841,7 @@ def activate_waiting_run(u: UnitOfWork, run: dict, app: "Runtime") -> bool:
         or workflow_service.active_slot_for_owner(u, actor)
     ):
         return False
-    if current["resume_status"] == "review_pending" and not (
-        _pending_review_request_is_valid(u, current)
-    ):
-        u.change(
-            "workflow_runs",
-            {"id": current["id"]},
-            resume_status="editing",
-        )
-        current = {**current, "resume_status": "editing"}
+    current = _resume_as_editing_if_review_is_invalid(u, current)
     workflow_service.acquire(u, actor, current["id"])
     _restore_resumed_run(u, current, actor, app)
     return True

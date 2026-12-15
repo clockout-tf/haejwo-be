@@ -317,6 +317,74 @@ def test_불명확한_전사_결과는_재개해도_자동_재실행하지_않�
         assert len(u.rows("jobs", kind="transcribe", target_id=recording_id)) == 1
 
 
+def test_전사응답후_원본유실은_결과불명으로_분류하고_재실행하지_않는다(
+    company_case, monkeypatch
+):
+    request, users, runtime = company_case
+    company, work, recording_id, recording_item, _, transcribe_job, _ = (
+        _queue_company_recording_job(request, runtime, users)
+    )
+    response_received = False
+    transcription_calls = 0
+    original_read = runtime.storage.read
+
+    def transcribe(_adapter, _data, _container, _terms):
+        nonlocal response_received, transcription_calls
+        transcription_calls += 1
+        response_received = True
+        return [
+            {
+                "start_ms": 100,
+                "end_ms": 3000,
+                "raw_text": "응답 수신 후 원본 유실",
+                "corrected_text": "응답 수신 후 원본 유실",
+            }
+        ]
+
+    def read_after_response(key):
+        if response_received:
+            raise FileNotFoundError(key)
+        return original_read(key)
+
+    monkeypatch.setattr(type(runtime.adapters), "transcribe", transcribe)
+    monkeypatch.setattr(runtime.storage, "read", read_after_response)
+    assert execute(runtime, transcribe_job["id"]) is False
+    assert transcription_calls == 1
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        job = u.get("jobs", transcribe_job["id"])
+        assert job["status"] == "unknown"
+        assert job["error_code"] == "RESULT_UNKNOWN"
+        assert job["error_info"]["external_result"] == "unknown"
+        item = u.get("input_items", recording_item["id"])
+        assert item["status"] == "failed"
+        assert item["error_code"] == "RESULT_UNKNOWN"
+        attempt = u.one(
+            "job_attempts", job_id=job["id"], lease_epoch=job["lease_epoch"]
+        )
+        assert attempt["effect_started_at"] is not None
+
+    _set_company_member(request, runtime, company["id"], users["bob"], False)
+    _reassign_company_run(request, runtime, company, work, users["charlie"])
+    blocked = request("charlie", "GET", f"/runs/{work['run']['id']}").json()["data"]
+    resumed = request(
+        "charlie",
+        "POST",
+        f"/runs/{work['run']['id']}/resume",
+        json={
+            "expected_state_version": blocked["state_version"],
+            "expected_assignment_epoch": blocked["assignment_epoch"],
+        },
+    )
+    assert resumed.status_code == 200, resumed.json()
+    assert execute(runtime, transcribe_job["id"]) is False
+    assert transcription_calls == 1
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        assert u.get("jobs", transcribe_job["id"])["status"] == "unknown"
+        assert len(u.rows("jobs", kind="transcribe", target_id=recording_id)) == 1
+
+
 def test_회사_녹음과_전사는_개인_자료와_같은_바이트라도_작성자_계정과_독립이다(
     company_case, monkeypatch
 ):
