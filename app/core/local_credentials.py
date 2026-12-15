@@ -3,7 +3,9 @@
 import hashlib
 import json
 
+from cryptography.exceptions import InvalidTag
 from joserfc import jwe, jwk
+from joserfc.errors import DecodeError
 
 from app.core.config import Config
 
@@ -28,11 +30,16 @@ def encrypt(config: Config, values: dict) -> dict[str, str]:
 
 
 def decrypt(config: Config, protected: dict) -> dict:
-    result = jwe.decrypt_compact(
-        protected["ciphertext"],
-        jwk.import_key(_key(config), "oct"),
-        algorithms=["dir", "A256GCM"],
-    )
+    try:
+        result = jwe.decrypt_compact(
+            protected["ciphertext"],
+            jwk.import_key(_key(config), "oct"),
+            algorithms=["dir", "A256GCM"],
+        )
+    except DecodeError as error:
+        if not isinstance(error.__cause__, InvalidTag):
+            raise
+        raise InvalidTag from error
     if result.protected != {"alg": "dir", "enc": "A256GCM"}:
         raise ValueError("잘못된 로컬 자격증명 형식")
     return json.loads(result.plaintext)

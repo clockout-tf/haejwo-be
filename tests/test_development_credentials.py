@@ -1,8 +1,8 @@
 from types import SimpleNamespace
 
 import pytest
+from cryptography.exceptions import InvalidTag
 from fastapi.testclient import TestClient
-from joserfc.errors import DecodeError
 
 from app import bootstrap
 from app.core.config import Config
@@ -75,8 +75,14 @@ def test_개발_키가_바뀌거나_암호문이_손상되면_복호화하지_�
         )
     )
     protected = one.protect_credentials({"access_token": "synthetic-provider-token"})
-    with pytest.raises(DecodeError):
+    with pytest.raises(InvalidTag):
         two.credentials({"encrypted_credentials": protected})
+
+    parts = protected["ciphertext"].split(".")
+    parts[4] = ("A" if parts[4][0] != "A" else "B") + parts[4][1:]
+    corrupted = {**protected, "ciphertext": ".".join(parts)}
+    with pytest.raises(InvalidTag):
+        one.credentials({"encrypted_credentials": corrupted})
 
 
 def test_AWS_없이_개발_환경은_실제_연동과_로컬_저장소를_사용한다(tmp_path, monkeypatch):
