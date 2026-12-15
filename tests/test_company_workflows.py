@@ -12,6 +12,7 @@ from app.main import create_app
 from app.modules.auth.service import csrf, issue_session
 from app.platform.database.schema import metadata
 from app.platform.database.store import UnitOfWork
+from tests.fixtures.template_assets import seed_template_assets
 
 
 @pytest.fixture
@@ -728,7 +729,49 @@ def test_회사_재개는_선임_슬롯_뒤에_대기하고_권한_회수_후_�
         queued = u.get("workflow_runs", run_id)
         assert queued["queue_at"] is not None
         assert queued["queue_order"] is not None
+        assert queued["resume_status"] == "collecting"
+        first_queue_position = (queued["queue_at"], queued["queue_order"])
         assert not u.one("active_slots", owner_id=ids["charlie"], run_id=run_id)
+
+    _set_company_member(request, runtime, company["id"], ids["charlie"], False)
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        paused = u.get("workflow_runs", run_id)
+        assert paused["status"] == "blocked"
+        assert paused["resume_status"] == "collecting"
+        assert (paused["queue_at"], paused["queue_order"]) == first_queue_position
+
+    _set_company_member(request, runtime, company["id"], ids["bob"], True)
+    _reassign_company_run(request, runtime, company, work, ids["bob"])
+    _set_company_member(request, runtime, company["id"], ids["bob"], False)
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        paused_again = u.get("workflow_runs", run_id)
+        assert paused_again["status"] == "blocked"
+        assert paused_again["blocked_stage"] == "assignee_unavailable"
+        assert paused_again["resume_status"] == "collecting"
+        assert (paused_again["queue_at"], paused_again["queue_order"]) == (
+            first_queue_position
+        )
+
+    _set_company_member(request, runtime, company["id"], ids["charlie"], True)
+    _reassign_company_run(request, runtime, company, work, ids["charlie"])
+    blocked_again = request("charlie", "GET", f"/runs/{run_id}").json()["data"]
+    resumed_wait = request(
+        "charlie",
+        "POST",
+        f"/runs/{run_id}/resume",
+        json={
+            "expected_state_version": blocked_again["state_version"],
+            "expected_assignment_epoch": blocked_again["assignment_epoch"],
+        },
+    )
+    assert resumed_wait.status_code == 200, resumed_wait.json()
+    assert resumed_wait.json()["data"]["status"] == "waiting_slot"
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        requeued = u.get("workflow_runs", run_id)
+        assert (requeued["queue_at"], requeued["queue_order"]) == first_queue_position
 
     ended = request("charlie", "POST", f"/runs/{personal_run_id}/end", json={})
     assert ended.status_code == 200, ended.json()
@@ -749,6 +792,252 @@ def test_회사_재개는_선임_슬롯_뒤에_대기하고_권한_회수_후_�
     with runtime.engine.begin() as connection:
         u = UnitOfWork(connection)
         assert u.get("workflow_runs", run_id)["status"] == "blocked"
+        assert not u.one("active_slots", owner_id=ids["charlie"])
+
+
+def test_인계_대기중인_회사_업무의_입력변경과_선택종료를_차단한다(company_case):
+    request, ids, runtime = company_case
+    company, _, work = _start_company_run(request, ids, runtime)
+    run_id = work["run"]["id"]
+    selected = request(
+        "bob",
+        "POST",
+        f"/runs/{run_id}/inputs",
+        json={"source_kind": "direct", "client_filename": "handoff.txt"},
+    )
+    assert selected.status_code == 201, selected.json()
+    input_id = selected.json()["data"]["id"]
+
+    _set_company_member(request, runtime, company["id"], ids["bob"], False)
+    _reassign_company_run(request, runtime, company, work, ids["charlie"])
+
+    attempts = (
+        request(
+            "charlie",
+            "POST",
+            f"/runs/{run_id}/inputs",
+            json={"source_kind": "direct", "client_filename": "new.txt"},
+        ),
+        request(
+            "charlie",
+            "POST",
+            f"/runs/{run_id}/input-selection/complete",
+            json={"input_modes": ["direct"]},
+        ),
+        request(
+            "charlie",
+            "POST",
+            "/uploads",
+            json={
+                "purpose": "input",
+                "run_id": run_id,
+                "input_id": input_id,
+                "filename": "blocked.txt",
+                "size_bytes": 5,
+                "media_type": "text/plain",
+                "owner": {"kind": "company", "company_id": company["id"]},
+            },
+        ),
+        request(
+            "charlie",
+            "POST",
+            f"/inputs/{input_id}/actions",
+            json={"action": "exclude"},
+        ),
+    )
+    assert [
+        (response.status_code, response.json()["error"]["code"])
+        for response in attempts
+    ] == [
+        (409, "INVALID_STATE"),
+        (409, "INVALID_STATE"),
+        (409, "INVALID_STATE"),
+        (409, "INVALID_STATE"),
+    ]
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        assert u.get("input_items", input_id)["status"] == "selected"
+        run = u.get("workflow_runs", run_id)
+        assert run["status"] == "blocked"
+        assert run["generation_input_snapshot"] is None
+        assert not u.rows("jobs", run_id=run_id)
+        assert not u.one("active_slots", owner_id=ids["charlie"])
+
+
+def test_이관이전_재개단계가_없는_업무는_추측해_재개하지_않는다(company_case):
+    request, ids, runtime = company_case
+    company, _, work = _start_company_run(request, ids, runtime)
+    run_id = work["run"]["id"]
+    _set_company_member(request, runtime, company["id"], ids["bob"], False)
+    _reassign_company_run(request, runtime, company, work, ids["charlie"])
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        u.change("workflow_runs", {"id": run_id}, resume_status=None)
+
+    blocked = request("charlie", "GET", f"/runs/{run_id}").json()["data"]
+    response = request(
+        "charlie",
+        "POST",
+        f"/runs/{run_id}/resume",
+        json={
+            "expected_state_version": blocked["state_version"],
+            "expected_assignment_epoch": blocked["assignment_epoch"],
+        },
+    )
+    assert response.status_code == 409, response.json()
+    assert response.json()["error"]["code"] == "INVALID_STATE"
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        current = u.get("workflow_runs", run_id)
+        assert current["status"] == "blocked"
+        assert current["blocked_stage"] == "assignee_unavailable"
+        assert not u.one("active_slots", owner_id=ids["charlie"])
+
+
+def test_검토대기_회사_업무를_재개한뒤_기존_검토요청을_승인한다(company_case):
+    from app.modules.report.service import prepare_job
+
+    request, ids, runtime = company_case
+    company, template, work = _start_company_run(request, ids, runtime)
+    run_id = work["run"]["id"]
+    body = {
+        "sections": [
+            {
+                "id": "summary",
+                "order": 1,
+                "title": "요약",
+                "text": "인계 전 확정한 내용",
+                "source_refs": [],
+                "tables": [],
+            }
+        ],
+        "followups": [],
+    }
+    config = {
+        "recipients": [],
+        "attachment_ref_ids": [],
+        "output_format": "pdf",
+        "output_source_ids": [],
+    }
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        u.change("companies", {"id": company["id"]}, quota_bytes=50_000_000)
+        seed_template_assets(u, runtime.storage, template["id"])
+        report_row = u.add(
+            "reports",
+            workflow_id=work["workflow"]["id"],
+            owner_id=None,
+            owner_company_id=company["id"],
+            owner_kind="company",
+            work_context={"kind": "company", "company_id": company["id"]},
+            latest_revision_id=None,
+            known_max_version=1,
+            state_version=1,
+        )
+        revision = u.add(
+            "report_revisions",
+            owner_id=None,
+            owner_company_id=company["id"],
+            owner_kind="company",
+            workflow_id=work["workflow"]["id"],
+            report_id=report_row["id"],
+            run_id=run_id,
+            version_no=1,
+            template_id=template["id"],
+            title="인계 검토 보고서",
+            body=body,
+            source_refs=[],
+            delivery_config=config,
+            created_by=ids["bob"],
+            completion_policy="independent_review",
+            contributor_ids=[],
+        )
+        u.change("reports", {"id": report_row["id"]}, latest_revision_id=revision["id"])
+        u.add(
+            "review_assignments",
+            workflow_id=work["workflow"]["id"],
+            reviewer_id=ids["alice"],
+            assigned_by=ids["bob"],
+            assigned_at=u.timestamp,
+        )
+        prepare_job(
+            u,
+            {
+                "target_id": revision["id"],
+                "owner_company_id": company["id"],
+                "actor_user_id": ids["bob"],
+            },
+            runtime,
+        )
+        outputs = u.rows("report_outputs", revision_id=revision["id"])
+
+    requested = request(
+        "bob",
+        "POST",
+        f"/reports/{report_row['id']}/review-requests",
+        json={
+            "expected_revision_id": revision["id"],
+            "output_ids": [output["id"] for output in outputs],
+        },
+    )
+    assert requested.status_code == 201, requested.json()
+    review_request = requested.json()["data"]
+    assert review_request["status"] == "pending"
+    _set_company_member(request, runtime, company["id"], ids["bob"], False)
+    _reassign_company_run(request, runtime, company, work, ids["charlie"])
+    blocked = request("charlie", "GET", f"/runs/{run_id}").json()["data"]
+    assert blocked["status"] == "blocked"
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        paused = u.get("workflow_runs", run_id)
+        assert paused["resume_status"] == "review_pending"
+        assert paused["resume_slot_held"] is True
+        u.remove("review_assignments", workflow_id=work["workflow"]["id"])
+
+    resume_body = {
+        "expected_state_version": blocked["state_version"],
+        "expected_assignment_epoch": blocked["assignment_epoch"],
+    }
+    invalid_request = request(
+        "charlie", "POST", f"/runs/{run_id}/resume", json=resume_body
+    )
+    assert invalid_request.status_code == 409, invalid_request.json()
+    assert invalid_request.json()["error"]["code"] == "INVALID_STATE"
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        assert not u.one("active_slots", owner_id=ids["charlie"])
+        u.add(
+            "review_assignments",
+            workflow_id=work["workflow"]["id"],
+            reviewer_id=ids["alice"],
+            assigned_by=ids["bob"],
+            assigned_at=u.timestamp,
+        )
+
+    resumed = request(
+        "charlie",
+        "POST",
+        f"/runs/{run_id}/resume",
+        json=resume_body,
+    )
+    assert resumed.status_code == 200, resumed.json()
+    assert resumed.json()["data"]["status"] == "review_pending"
+    assert resumed.json()["data"]["slot_held"] is True
+    approved = request(
+        "alice",
+        "POST",
+        f"/review-requests/{review_request['id']}/approve",
+        json={
+            "expected_revision_id": revision["id"],
+            "expected_config_digest": review_request["config_digest"],
+        },
+    )
+    assert approved.status_code == 201, approved.json()
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        assert u.get("workflow_runs", run_id)["status"] == "approved"
+        assert u.get("review_requests", review_request["id"])["status"] == "approved"
+        assert u.one("approvals", review_request_id=review_request["id"])
         assert not u.one("active_slots", owner_id=ids["charlie"])
 
 

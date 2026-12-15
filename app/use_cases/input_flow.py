@@ -25,6 +25,17 @@ def input_ready(run: dict, inputs: list[dict]) -> bool:
     return set(run["settings_snapshot"].get("input_modes") or ["direct"]) <= kinds
 
 
+def _require_company_run_resumed(run: dict) -> None:
+    require(
+        not (
+            run["owner_company_id"]
+            and run["status"] == "blocked"
+            and run["blocked_stage"] == "assignee_unavailable"
+        ),
+        "INVALID_STATE",
+    )
+
+
 def run_dto(u: UnitOfWork, run: dict, *, actor: str | None = None) -> dict:
     assignee = run.get("assignee_user_id") or run["owner_id"]
     roles = None
@@ -46,6 +57,7 @@ def try_generation(u: UnitOfWork, run_id: str, app: Runtime) -> None:
     run = workflow.run_by_id(u, run_id, lock=True)
     if (
         run["status"] not in {"collecting", "blocked"}
+        or run["blocked_stage"] == "assignee_unavailable"
         or run["generation_input_snapshot"] is not None
     ):
         return
@@ -96,6 +108,7 @@ def close_selection(
     u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime
 ) -> dict:
     run = workflow.run_access(u, p["run_id"], a, True)
+    _require_company_run_resumed(run)
     plan = _plan(u, run)
     if plan["mode"] in {"declarative", "domain"}:
         present = {
@@ -181,6 +194,7 @@ def _company_version(u: UnitOfWork, run: dict, version_id: str, actor: str) -> d
 def _select_company_library(
     u: UnitOfWork, run: dict, actor: str, body: dict, app: Runtime
 ) -> dict:
+    _require_company_run_resumed(run)
     require(
         run["generation_input_snapshot"] is None
         and run["status"] in {"collecting", "blocked"}

@@ -531,8 +531,40 @@ def _resume_run_dto(u: UnitOfWork, run: dict, actor: str) -> dict:
 
 def _resume_needs_slot(run: dict) -> bool:
     status = run["resume_status"]
-    return status in {"collecting", "generating", "checking", "editing"} or (
-        status == "blocked" and bool(run["resume_slot_held"])
+    return status in {
+        "collecting",
+        "generating",
+        "checking",
+        "editing",
+        "review_pending",
+    } or (status == "blocked" and bool(run["resume_slot_held"]))
+
+
+def _require_pending_review_request(u: UnitOfWork, run: dict) -> None:
+    report_row = report.report_for_workflow(u, run["workflow_id"])
+    revision = (
+        report.revision_by_id(u, report_row["latest_revision_id"])
+        if report_row and report_row["latest_revision_id"]
+        else None
+    )
+    assignment = u.one("review_assignments", workflow_id=run["workflow_id"])
+    pending = (
+        u.one(
+            "review_requests",
+            revision_id=revision["id"],
+            workflow_id=run["workflow_id"],
+            status="pending",
+        )
+        if revision
+        else None
+    )
+    require(
+        revision
+        and revision["run_id"] == run["id"]
+        and pending
+        and assignment
+        and pending["reviewer_id"] == assignment["reviewer_id"],
+        "INVALID_STATE",
     )
 
 
@@ -547,6 +579,8 @@ def _require_resumable_run(u: UnitOfWork, run: dict, body: dict) -> None:
         "INVALID_STATE",
     )
     require(run["resume_status"] is not None, "INVALID_STATE")
+    if run["resume_status"] == "review_pending":
+        _require_pending_review_request(u, run)
     if run["resume_status"] in {"generating", "checking"} or run[
         "resume_blocked_stage"
     ] in {"generation", "check"}:

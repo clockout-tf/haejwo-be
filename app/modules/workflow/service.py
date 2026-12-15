@@ -381,8 +381,19 @@ def pause_company_assignee_runs(
             continue
         if run["status"] in {"approved", "ended", "finalized"}:
             continue
-        resume_status = "editing" if run["status"] == "waiting_slot" else run["status"]
+        already_handoff_blocked = (
+            run["status"] == "blocked"
+            and run["blocked_stage"] == "assignee_unavailable"
+        )
         has_slot = active_slot_for_run(u, actor, run["id"]) is not None
+        if already_handoff_blocked or run["status"] == "waiting_slot":
+            resume_status = run["resume_status"]
+            resume_blocked_stage = run["resume_blocked_stage"]
+            resume_slot_held = run["resume_slot_held"]
+        else:
+            resume_status = run["status"]
+            resume_blocked_stage = run["blocked_stage"]
+            resume_slot_held = has_slot
         u.change(
             "workflow_runs",
             {"id": run["id"]},
@@ -391,8 +402,8 @@ def pause_company_assignee_runs(
             state_version=run["state_version"] + 1,
             assignment_epoch=run["assignment_epoch"] + 1,
             resume_status=resume_status,
-            resume_blocked_stage=run["blocked_stage"],
-            resume_slot_held=has_slot,
+            resume_blocked_stage=resume_blocked_stage,
+            resume_slot_held=resume_slot_held,
         )
         release_run_slot(u, run["id"])
         for job in u.rows("jobs", run_id=run["id"], lock=True):
