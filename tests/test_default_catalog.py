@@ -12,6 +12,7 @@ from app.core.config import Config
 from app.core.contracts import digest
 from app.core.exceptions import AppError
 from app.core.template_payload import (
+    FLOW_VERIFICATION_METADATA,
     USER_AUTHORED_SECTIONS,
     approved_template_definition_payload,
     public_template_schema,
@@ -66,6 +67,16 @@ def test_default_public_catalog_contains_only_the_30_approved_forms():
     assert digest(approved_template_definition_payload(changed_policy)) != expected_hash
 
 
+def test_hashed_catalog_and_native_markdown_sources_use_lf():
+    sources = [default_catalog._PUBLIC_DIRECTORY / "catalog.json"]
+    sources.extend(
+        default_catalog._NATIVE_DIRECTORY / f"{stem}.md"
+        for stem in default_catalog._NATIVE_FILES.values()
+    )
+
+    assert all(b"\r" not in source.read_bytes() for source in sources)
+
+
 def test_default_catalog_does_not_touch_test_runtime():
     ensure_default_catalog(SimpleNamespace(config=SimpleNamespace(app_env="test")))
 
@@ -95,6 +106,14 @@ def test_default_catalog_installs_34_templates_idempotently_and_preserves_disabl
             original_versions = {
                 (row["template_key"], row["version"]): row["id"] for row in rows
             }
+            legacy = next(row for row in rows if row["template_key"] == "D04-04")
+            legacy_schema = deepcopy(legacy["schema"])
+            legacy_verification = legacy_schema[FLOW_VERIFICATION_METADATA]
+            legacy_verification["definition_sha256"] = digest(
+                public_template_schema(legacy_schema)
+            )
+            legacy_verification.pop("public_definition_sha256")
+            u.change("report_templates", {"id": legacy["id"]}, schema=legacy_schema)
             disabled = next(row for row in rows if row["template_key"] == "D04-01")
             u.change("report_templates", {"id": disabled["id"]}, enabled=False)
             native = next(row for row in rows if row["template_key"] == "weekly_report")
@@ -125,6 +144,10 @@ def test_default_catalog_installs_34_templates_idempotently_and_preserves_disabl
     [
         ("D04-04", "definition"),
         ("D04-04", "author_policy"),
+        ("D04-04", "verification_definition"),
+        ("D04-04", "verification_public_definition"),
+        ("D04-04", "verification_source"),
+        ("D04-04", "verification_print_layout"),
         ("D04-04", "source"),
         ("weekly_report", "definition"),
         ("weekly_report", "source"),
@@ -156,6 +179,22 @@ def test_default_catalog_rejects_corrupted_same_version_definition_or_source(
             elif corruption == "author_policy":
                 altered_schema = deepcopy(template["schema"])
                 altered_schema[USER_AUTHORED_SECTIONS] = []
+                u.change(
+                    "report_templates", {"id": template["id"]}, schema=altered_schema
+                )
+            elif corruption.startswith("verification_"):
+                verification_key = {
+                    "verification_definition": "definition_sha256",
+                    "verification_public_definition": "public_definition_sha256",
+                    "verification_source": "source_sha256",
+                    "verification_print_layout": "print_layout_sha256",
+                }[corruption]
+                altered_schema = deepcopy(template["schema"])
+                altered_verification = deepcopy(
+                    altered_schema[FLOW_VERIFICATION_METADATA]
+                )
+                altered_verification[verification_key] = "0" * 64
+                altered_schema[FLOW_VERIFICATION_METADATA] = altered_verification
                 u.change(
                     "report_templates", {"id": template["id"]}, schema=altered_schema
                 )

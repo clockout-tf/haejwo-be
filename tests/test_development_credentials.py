@@ -1,3 +1,5 @@
+from types import SimpleNamespace
+
 import pytest
 from cryptography.exceptions import InvalidTag
 from fastapi.testclient import TestClient
@@ -112,6 +114,37 @@ def test_AWS_없이_개발_환경은_실제_연동과_로컬_저장소를_사용
             "url": config.elasticsearch_url,
             "ca_certs": config.elasticsearch_ca_certs,
         }
+
+
+def test_카탈로그_초기화_실패에도_Runtime_자원을_정리한다(tmp_path, monkeypatch):
+    calls = []
+
+    def fail_catalog_initialization(_runtime):
+        raise RuntimeError("catalog initialization failed")
+
+    monkeypatch.setattr(
+        default_catalog, "ensure_default_catalog", fail_catalog_initialization
+    )
+    config = Config(
+        _env_file=None,
+        _secrets_dir=None,
+        app_env="development",
+        local_integration_key="d" * 32,
+        session_secret="runtime-cleanup-test-secret-0123456789",
+        storage_dir=tmp_path,
+    )
+    runtime = SimpleNamespace(
+        telemetry=SimpleNamespace(shutdown=lambda: calls.append("telemetry")),
+        engine=SimpleNamespace(dispose=lambda: calls.append("engine")),
+    )
+    app = create_app(config)
+    app.state.runtime = runtime
+
+    with pytest.raises(RuntimeError, match="catalog initialization failed"):
+        with TestClient(app):
+            pytest.fail("failed initialization must prevent API startup")
+
+    assert calls == ["telemetry", "engine"]
 
 
 def test_테스트_로그인을_유지하며_OpenAI_보고서_어댑터만_사용한다(

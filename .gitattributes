@@ -1,1 +1,3 @@
 app/data/default_catalog/public/*.pdf binary
+app/data/default_catalog/public/catalog.json text eol=lf
+docs/approved_report_templates/*.md text eol=lf

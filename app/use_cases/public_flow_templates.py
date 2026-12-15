@@ -353,8 +353,23 @@ def register_verified(
             existing_definition_sha256 = digest(
                 approved_template_definition_payload(existing["schema"])
             )
+            existing_verification = existing["schema"].get(FLOW_VERIFICATION_METADATA)
+            expected_verification_hashes = {
+                "public_definition_sha256": public_definition_sha256,
+                "print_layout_sha256": verification.get("print_layout_sha256"),
+            }
             require(
                 existing_definition_sha256 == definition_sha256
+                and isinstance(existing_verification, dict)
+                # Older catalog rows hashed only the public schema; compare policy separately above.
+                and existing_verification.get("definition_sha256")
+                in (definition_sha256, public_definition_sha256)
+                and existing_verification.get("source_sha256") == source_sha256
+                and all(
+                    key not in existing_verification
+                    or existing_verification[key] == expected
+                    for key, expected in expected_verification_hashes.items()
+                )
                 and public_template_schema(existing["schema"]) == public_definition
                 and existing["schema"].get(USER_AUTHORED_SECTIONS, [])
                 == user_authored_fields

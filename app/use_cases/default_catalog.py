@@ -1,4 +1,4 @@
-"""Install release-approved templates when a database has no catalog rows."""
+"""Install missing approved templates and verify existing catalog versions."""
 
 import json
 from hashlib import sha256
