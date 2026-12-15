@@ -13,6 +13,7 @@ x-app: &app
     REDIS_URL: redis://redis:6379/0
     ELASTICSEARCH_URL: http://elasticsearch:9200
     USE_TEST_ADAPTERS: "true"
+    INSTALL_DEFAULT_CATALOG_IN_TEST: ${INSTALL_DEFAULT_CATALOG_IN_TEST:-false}
     AI_ADAPTER: ${AI_ADAPTER:-auto}
     GENERATION_MODEL: ${GENERATION_MODEL:-gpt-5.4-mini}
     REVIEW_MODEL: ${REVIEW_MODEL:-gpt-5.4-mini}

@@ -17,6 +17,7 @@ from app.modules.settings.template_definition import (
     template_writing_guide,
     validate_template_definition,
 )
+from app.platform.database.scope_metadata import template_fields
 from app.platform.database.store import UnitOfWork
 from app.platform.docx_output import DOCX_MAPPING, open_docx, parse_mapping
 from app.platform.storage.files import MAX_FILE, ObjectStorage, lock_object
@@ -127,14 +128,8 @@ def register_template(
     )
     existing = next((row for row in versions if row["version"] == version), None)
     if existing:
-        current_schema = existing["schema"]
         require(
-            public_template_schema(current_schema) == public_template_schema(schema)
-            and (
-                DOCX_MAPPING not in current_schema
-                or not assets_supplied
-                or current_schema == schema
-            ),
+            existing["schema"] == schema,
             "IDEMPOTENCY_CONFLICT",
             409,
         )
@@ -143,40 +138,25 @@ def register_template(
                 row["asset_role"]: row
                 for row in u.rows("report_template_assets", template_id=existing["id"])
             }
-            if existing_assets:
-                require(
-                    set(existing_assets) == set(TEMPLATE_ASSETS),
-                    "IDEMPOTENCY_CONFLICT",
-                    409,
-                    "원본 연결이 불완전한 양식 버전은 다시 등록할 수 없습니다.",
-                )
-                _verify_attached_template_assets(
-                    existing_assets,
-                    template_key,
-                    version,
-                    markdown_data,
-                    docx_data,
-                    storage,
-                )
-            else:
-                asset_values = _verified_template_asset_values(
-                    u,
-                    storage,
-                    template_key,
-                    version,
-                    markdown_data,
-                    docx_data,
-                )
-                _insert_template_assets(u, existing["id"], asset_values)
-            if not existing_assets or DOCX_MAPPING not in current_schema:
-                u.change(
-                    "report_templates",
-                    {"id": existing["id"]},
-                    schema=schema,
-                    enabled=True if not existing_assets else existing["enabled"],
-                )
-                existing = u.get("report_templates", existing["id"])
+            require(
+                set(existing_assets) == set(TEMPLATE_ASSETS),
+                "IDEMPOTENCY_CONFLICT",
+                409,
+                "같은 버전의 원본이 없거나 불완전합니다. 새 버전을 등록하세요.",
+            )
+            _verify_attached_template_assets(
+                existing_assets,
+                template_key,
+                version,
+                markdown_data,
+                docx_data,
+                storage,
+            )
         return _template_response(existing)
+    latest = max(versions, key=lambda row: row["version"]) if versions else None
+    if latest and latest["version"] > version:
+        _verify_existing_template_version(u, storage, latest)
+        return _template_response(latest)
     require(
         assets_supplied,
         "VALIDATION_ERROR",
@@ -203,6 +183,55 @@ def register_template(
     )
     _insert_template_assets(u, row["id"], asset_values)
     return _template_response(row)
+
+
+def _verify_existing_template_version(
+    u: UnitOfWork, storage: ObjectStorage | None, template: dict
+) -> None:
+    fields = template_fields(template["schema"])
+    require(
+        template["definition_format"] == fields["definition_format"]
+        and template["catalog_visibility"] == fields["catalog_visibility"]
+        and template["definition_digest"] == fields["definition_digest"]
+        and storage is not None,
+        "IDEMPOTENCY_CONFLICT",
+        409,
+    )
+    assets = {
+        row["asset_role"]: row
+        for row in u.rows("report_template_assets", template_id=template["id"])
+    }
+    require(
+        set(assets) == set(TEMPLATE_ASSETS),
+        "IDEMPOTENCY_CONFLICT",
+        409,
+        "상위 버전에 승인된 MD와 DOCX 원본이 없습니다.",
+    )
+    content = {}
+    for role, (filename, media_type) in TEMPLATE_ASSETS.items():
+        asset = assets[role]
+        require(
+            asset["filename"] == filename
+            and asset["media_type"] == media_type
+            and asset["object_key"]
+            == _template_asset_key(
+                template["template_key"], template["version"], filename
+            ),
+            "IDEMPOTENCY_CONFLICT",
+            409,
+        )
+        data = _read_verified_template_asset(
+            storage, asset["object_key"], asset["sha256"], asset["size_bytes"]
+        )
+        content[role] = data
+    validate_template_registration(
+        template["template_key"],
+        template["version"],
+        template["schema"],
+        markdown_data=content["markdown"],
+        docx_data=content["docx"],
+        storage=storage,
+    )
 
 
 def _verified_template_asset_values(

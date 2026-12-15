@@ -1,6 +1,7 @@
 """Validate and register a locally approved public flow template."""
 
 import json
+import re
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -30,8 +31,13 @@ from app.modules.report.flow_print_layout import (
 )
 from app.modules.settings.service import _template_response, public_template_schema
 from app.modules.settings.templates import _ensure_template_asset, _template_asset_key
+from app.platform.database.scope_metadata import template_fields
 from app.platform.database.store import UnitOfWork, uid
 from app.platform.storage.files import MAX_FILE, LocalStorage, lock_object, sha
+from app.use_cases.catalog_contract import (
+    CURRENT_PUBLIC_CATALOG_VERSION,
+    PUBLIC_CATALOG_MANIFEST_SHA256_BY_VERSION,
+)
 from app.use_cases.public_flow_source_oracles import observed_source_variant
 
 if TYPE_CHECKING:
@@ -242,6 +248,144 @@ def verify_cases(app: "Runtime", definition: dict, cases_file: Path) -> list[dic
     return reports
 
 
+def _is_sha256(value: object) -> bool:
+    return isinstance(value, str) and re.fullmatch(r"[0-9a-f]{64}", value) is not None
+
+
+def _verify_existing_public_flow(app: "Runtime", u: UnitOfWork, row: dict) -> None:
+    schema = row["schema"]
+    require(isinstance(schema, dict), "IDEMPOTENCY_CONFLICT", 409)
+    public_definition = public_template_schema(schema)
+    validate(SCHEMAS["TemplateDefinition"], public_definition)
+    validate_chart_series_labels(schema)
+    validate_row_cell_bindings(schema)
+    metadata = schema.get(FLOW_VERIFICATION_METADATA)
+    layout = schema.get(FLOW_PRINT_LAYOUT)
+    definition_sha256 = digest(approved_template_definition_payload(schema))
+    public_definition_sha256 = digest(public_definition)
+    layout_sha256 = digest(layout) if isinstance(layout, dict) else None
+    source_sha256 = (
+        metadata.get("source_sha256") if isinstance(metadata, dict) else None
+    )
+    registration_source = (
+        metadata.get("registration_source") if isinstance(metadata, dict) else None
+    )
+    persisted_fields = template_fields(schema)
+
+    require(
+        isinstance(metadata, dict)
+        and public_definition.get("definition_format") == "flow_v2"
+        and public_definition.get("owner") == {"kind": "public"}
+        and row["definition_format"] == persisted_fields["definition_format"]
+        and row["catalog_visibility"] == persisted_fields["catalog_visibility"]
+        and row["definition_digest"] == persisted_fields["definition_digest"]
+        and _is_sha256(source_sha256)
+        and metadata.get("definition_sha256")
+        in (definition_sha256, public_definition_sha256)
+        and metadata.get("public_definition_sha256", public_definition_sha256)
+        == public_definition_sha256
+        and (
+            (layout_sha256 is None and "print_layout_sha256" not in metadata)
+            or metadata.get("print_layout_sha256", layout_sha256) == layout_sha256
+        ),
+        "IDEMPOTENCY_CONFLICT",
+        409,
+    )
+
+    if registration_source == "default_catalog":
+        expected_manifest_sha256 = PUBLIC_CATALOG_MANIFEST_SHA256_BY_VERSION.get(
+            row["version"]
+        )
+        require(
+            expected_manifest_sha256 is not None
+            and registration_source == "default_catalog"
+            and metadata.get("definition_sha256") == definition_sha256
+            and metadata.get("public_definition_sha256") == public_definition_sha256
+            and _is_sha256(metadata.get("print_layout_sha256"))
+            and metadata.get("print_layout_sha256") == layout_sha256
+            and metadata.get("catalog_manifest_sha256") == expected_manifest_sha256
+            and metadata
+            == {
+                "definition_sha256": definition_sha256,
+                "public_definition_sha256": public_definition_sha256,
+                "source_sha256": source_sha256,
+                "print_layout_sha256": layout_sha256,
+                "catalog_manifest_sha256": expected_manifest_sha256,
+                "registration_source": "default_catalog",
+            },
+            "IDEMPOTENCY_CONFLICT",
+            409,
+        )
+    elif registration_source == "cli":
+        cases = metadata.get("cases")
+        require(
+            metadata.get("definition_sha256") == definition_sha256
+            and metadata.get("public_definition_sha256") == public_definition_sha256
+            and (
+                (layout_sha256 is None and "print_layout_sha256" not in metadata)
+                or (
+                    _is_sha256(metadata.get("print_layout_sha256"))
+                    and metadata.get("print_layout_sha256") == layout_sha256
+                )
+            )
+            and "catalog_manifest_sha256" not in metadata,
+            "IDEMPOTENCY_CONFLICT",
+            409,
+        )
+        require(
+            isinstance(cases, list)
+            and 2 <= len(cases) <= 20
+            and all(
+                isinstance(case, dict)
+                and isinstance(case.get("id"), str)
+                and _is_sha256(case.get("preview_sha256"))
+                and type(case.get("preview_bytes")) is int
+                and case["preview_bytes"] > 0
+                and isinstance(case.get("source_sha256"), dict)
+                and bool(case["source_sha256"])
+                and all(_is_sha256(value) for value in case["source_sha256"].values())
+                for case in cases
+            ),
+            "IDEMPOTENCY_CONFLICT",
+            409,
+        )
+    else:
+        require(
+            registration_source is None
+            and row["version"] < CURRENT_PUBLIC_CATALOG_VERSION,
+            "IDEMPOTENCY_CONFLICT",
+            409,
+        )
+        if manifest_sha256 := metadata.get("catalog_manifest_sha256"):
+            require(
+                manifest_sha256
+                == PUBLIC_CATALOG_MANIFEST_SHA256_BY_VERSION.get(row["version"]),
+                "IDEMPOTENCY_CONFLICT",
+                409,
+            )
+
+    assets = u.rows("report_template_assets", template_id=row["id"], live=False)
+    require(
+        len(assets) == 1
+        and assets[0]["asset_role"] == "source"
+        and assets[0]["filename"] == "source.pdf"
+        and assets[0]["media_type"] == "application/pdf"
+        and assets[0]["object_key"]
+        == _template_asset_key(row["template_key"], row["version"], "source.pdf")
+        and assets[0]["sha256"] == source_sha256,
+        "IDEMPOTENCY_CONFLICT",
+        409,
+    )
+    source = app.storage.read_if_exists(assets[0]["object_key"])
+    require(
+        source is not None
+        and len(source) == assets[0]["size_bytes"]
+        and sha(source) == source_sha256,
+        "IDEMPOTENCY_CONFLICT",
+        409,
+    )
+
+
 def register_verified(
     app: "Runtime",
     definition: dict,
@@ -255,6 +399,12 @@ def register_verified(
     catalog_manifest_sha256: str | None = None,
 ) -> dict:
     is_default_catalog = catalog_manifest_sha256 is not None
+    test_catalog_enabled = bool(
+        app.config.app_env == "test"
+        and getattr(app.config, "install_default_catalog_in_test", False)
+        and app.config.use_test_adapters
+        and isinstance(app.storage, LocalStorage)
+    )
     require(
         (
             not is_default_catalog
@@ -264,8 +414,15 @@ def register_verified(
         )
         or (
             is_default_catalog
-            and app.config.app_env in {"development", "staging", "production"}
-            and len(catalog_manifest_sha256) == 64
+            and (
+                app.config.app_env in {"development", "staging", "production"}
+                or test_catalog_enabled
+            )
+            and _is_sha256(catalog_manifest_sha256)
+            and type(version) is int
+            and 0 < version <= 2147483647
+            and catalog_manifest_sha256
+            == PUBLIC_CATALOG_MANIFEST_SHA256_BY_VERSION.get(version)
             and cases is None
         ),
         "INVALID_STATE",
@@ -336,40 +493,30 @@ def register_verified(
             catalog_manifest_sha256=catalog_manifest_sha256,
             registration_source="default_catalog",
         )
+    else:
+        verification["registration_source"] = "cli"
 
     storage_key = _template_asset_key(key, version, "source.pdf")
     with app.engine.begin() as connection:
         u = UnitOfWork(connection)
-        lock_object(u, f"public-flow:{key}")
-        existing = u.one(
+        lock_object(u, "template:" + key)
+        versions = u.rows(
             "report_templates",
             template_key=key,
-            version=version,
             owner_id=None,
             owner_company_id=None,
             lock=True,
         )
+        for prior in versions:
+            if prior["schema"].get("definition_format") == "flow_v2":
+                _verify_existing_public_flow(app, u, prior)
+
+        existing = next((row for row in versions if row["version"] == version), None)
         if existing:
-            existing_definition_sha256 = digest(
-                approved_template_definition_payload(existing["schema"])
-            )
-            existing_verification = existing["schema"].get(FLOW_VERIFICATION_METADATA)
-            expected_verification_hashes = {
-                "public_definition_sha256": public_definition_sha256,
-                "print_layout_sha256": verification.get("print_layout_sha256"),
-            }
+            _verify_existing_public_flow(app, u, existing)
+            existing_verification = existing["schema"][FLOW_VERIFICATION_METADATA]
             require(
-                existing_definition_sha256 == definition_sha256
-                and isinstance(existing_verification, dict)
-                # Older catalog rows hashed only the public schema; compare policy separately above.
-                and existing_verification.get("definition_sha256")
-                in (definition_sha256, public_definition_sha256)
-                and existing_verification.get("source_sha256") == source_sha256
-                and all(
-                    key not in existing_verification
-                    or existing_verification[key] == expected
-                    for key, expected in expected_verification_hashes.items()
-                )
+                existing_verification.get("source_sha256") == source_sha256
                 and public_template_schema(existing["schema"]) == public_definition
                 and existing["schema"].get(USER_AUTHORED_SECTIONS, [])
                 == user_authored_fields
@@ -377,6 +524,11 @@ def register_verified(
                 == registered.get(FLOW_PRINT_LAYOUT),
                 "IDEMPOTENCY_CONFLICT",
             )
+        latest = max(versions, key=lambda row: row["version"]) if versions else None
+        if latest and latest["version"] > version:
+            _verify_existing_public_flow(app, u, latest)
+            return _template_response(latest)
+        if existing:
             assets = u.rows("report_template_assets", template_id=existing["id"])
             require(
                 len(assets) == 1
@@ -393,13 +545,19 @@ def register_verified(
                 "INVALID_STATE",
             )
             return _template_response(existing)
+        if not is_default_catalog:
+            from app.modules.report.public_print_layout import (
+                PUBLIC_LAYOUT_SOURCE_HASHES,
+            )
 
-        versions = u.rows(
-            "report_templates",
-            template_key=key,
-            owner_id=None,
-            owner_company_id=None,
-        )
+            require(
+                not versions
+                or key not in PUBLIC_LAYOUT_SOURCE_HASHES
+                or reference_layout,
+                "VALIDATION_ERROR",
+                422,
+                "등록된 원본 profile이 있는 양식의 신규 버전에는 --reference-layout이 필요합니다.",
+            )
         require(
             not versions or version > max(row["version"] for row in versions),
             "INVALID_STATE",

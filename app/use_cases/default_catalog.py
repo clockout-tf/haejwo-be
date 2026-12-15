@@ -7,12 +7,13 @@ from typing import TYPE_CHECKING
 
 from app.core.contracts import digest
 from app.core.exceptions import require
-from app.core.template_payload import DOCX_MAPPING, approved_template_definition_payload
+from app.core.template_payload import approved_template_definition_payload
 from app.modules.report.public_print_layout import (
     PUBLIC_LAYOUT_SOURCE_HASHES,
 )
 from app.modules.settings.templates import register_template
 from app.platform.database.store import UnitOfWork
+from app.use_cases.catalog_contract import PUBLIC_CATALOG_MANIFEST_SHA256_BY_VERSION
 from app.use_cases.native_definition import APPROVED_VERSIONS
 from app.use_cases.public_flow_templates import register_catalog_default
 
@@ -31,9 +32,7 @@ _NATIVE_FILES = {
     "meeting_minutes": "03_meeting_minutes",
     "expense_approval": "04_expense_approval",
 }
-_PUBLIC_MANIFEST_SHA256 = (
-    "b02cdb515af2d5884bf4e285b83c63ecfdcb88915453987c8dd85fa79c60ea31"
-)
+_PUBLIC_MANIFEST_SHA256 = PUBLIC_CATALOG_MANIFEST_SHA256_BY_VERSION[2]
 
 
 def _read_public_catalog() -> tuple[str, list[tuple[dict, Path, int, str, str]]]:
@@ -71,7 +70,7 @@ def _read_public_catalog() -> tuple[str, list[tuple[dict, Path, int, str, str]]]
             and row["definition_sha256"]
             == digest(approved_template_definition_payload(definition))
             and row["source_sha256"] == PUBLIC_LAYOUT_SOURCE_HASHES[key]
-            and row["version"] == 1,
+            and row["version"] == 2,
             "INVALID_STATE",
             500,
         )
@@ -89,7 +88,9 @@ def _read_public_catalog() -> tuple[str, list[tuple[dict, Path, int, str, str]]]
 
 def ensure_default_catalog(app: "Runtime") -> None:
     """Seed the four native and 30 approved public templates outside tests."""
-    if app.config.app_env == "test":
+    if app.config.app_env == "test" and not getattr(
+        app.config, "install_default_catalog_in_test", False
+    ):
         return
 
     manifest_sha256, public_templates = _read_public_catalog()
@@ -107,28 +108,6 @@ def ensure_default_catalog(app: "Runtime") -> None:
         )
         with app.engine.begin() as connection:
             u = UnitOfWork(connection)
-            versions = u.rows(
-                "report_templates",
-                template_key=key,
-                owner_id=None,
-                owner_company_id=None,
-            )
-            if any(row["version"] > version for row in versions):
-                continue
-            existing = next(
-                (row for row in versions if row["version"] == version), None
-            )
-            if existing:
-                assets = u.rows("report_template_assets", template_id=existing["id"])
-                require(
-                    existing["schema"] == definition["schema"]
-                    and DOCX_MAPPING in definition["schema"]
-                    and {asset["asset_role"] for asset in assets}
-                    == {"markdown", "docx"}
-                    and len(assets) == 2,
-                    "IDEMPOTENCY_CONFLICT",
-                    409,
-                )
             register_template(
                 u,
                 key,
@@ -147,16 +126,6 @@ def ensure_default_catalog(app: "Runtime") -> None:
         source_sha256,
     ) in public_templates:
         key = definition["template_key"]
-        with app.engine.begin() as connection:
-            u = UnitOfWork(connection)
-            versions = u.rows(
-                "report_templates",
-                template_key=key,
-                owner_id=None,
-                owner_company_id=None,
-            )
-        if any(row["version"] > version for row in versions):
-            continue
         register_catalog_default(
             app,
             definition,

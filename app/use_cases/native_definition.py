@@ -12,10 +12,10 @@ from app.platform.docx_output import RepeatedRows, open_docx, parse_mapping
 from app.platform.storage.files import sha
 
 APPROVED_VERSIONS = {
-    "weekly_report": 2,
-    "periodic_report": 1,
-    "meeting_minutes": 1,
-    "expense_approval": 1,
+    "weekly_report": 3,
+    "periodic_report": 2,
+    "meeting_minutes": 2,
+    "expense_approval": 2,
 }
 GROUP = "report"
 STRING = {"type": "string", "maxLength": 20000}

@@ -1131,7 +1131,12 @@ def start(
     )
     company_id = owner.get("owner_company_id")
     template = template_if_enabled(
-        u, b["template_id"], a, company_id=company_id, enforce_catalog=True
+        u,
+        b["template_id"],
+        a,
+        company_id=company_id,
+        enforce_catalog=True,
+        require_latest_public_version=True,
     )
     require(template is not None, "RESOURCE_NOT_FOUND", 404)
     if owner.get("owner_kind") == "company":

@@ -8,12 +8,14 @@ from app.core.exceptions import AppError, require
 from app.core.template_payload import (
     FLOW_PRINT_LAYOUT,
     FLOW_VERIFICATION_METADATA,
+    approved_template_definition_payload,
     public_template_schema,
 )
 from app.modules.report.flow_print_layout import (
     validate_chart_reference_bindings,
     validate_profile,
 )
+from app.use_cases.catalog_contract import PUBLIC_CATALOG_MANIFEST_SHA256_BY_VERSION
 
 _LAYOUT_DIRECTORY = Path(__file__).resolve().parents[2] / "use_cases" / "print_layouts"
 _SOURCES = json.loads((_LAYOUT_DIRECTORY / "sources.json").read_text(encoding="utf-8"))
@@ -43,9 +45,12 @@ def load_profile(definition: dict) -> dict | None:
         or verification.get("source_sha256") != source_sha256
     ):
         return None
-    public_definition_sha256 = verification.get(
-        "public_definition_sha256", verification.get("definition_sha256")
-    )
+    registration_source = verification.get("registration_source")
+    public_definition_sha256 = verification.get("public_definition_sha256")
+    if registration_source is None:
+        public_definition_sha256 = public_definition_sha256 or verification.get(
+            "definition_sha256"
+        )
     require(
         public_definition_sha256 == digest(public_template_schema(definition)),
         "INVALID_STATE",
@@ -74,6 +79,37 @@ def load_profile(definition: dict) -> dict | None:
         409,
         "검증된 원본과 공용 인쇄 profile이 일치하지 않습니다.",
     )
+    layout_sha256 = digest(data["print_layout"])
+    if registration_source == "default_catalog":
+        manifest_sha256 = verification.get("catalog_manifest_sha256")
+        require(
+            verification.get("definition_sha256")
+            == digest(approved_template_definition_payload(definition))
+            and verification.get("public_definition_sha256") == public_definition_sha256
+            and verification.get("print_layout_sha256") == layout_sha256
+            and manifest_sha256 in PUBLIC_CATALOG_MANIFEST_SHA256_BY_VERSION.values(),
+            "INVALID_STATE",
+            409,
+            "공용 인쇄 profile의 등록 검증 정보가 누락되었거나 변경되었습니다.",
+        )
+    elif registration_source == "cli":
+        require(
+            verification.get("definition_sha256")
+            == digest(approved_template_definition_payload(definition))
+            and verification.get("print_layout_sha256") == layout_sha256
+            and isinstance(verification.get("cases"), list)
+            and 2 <= len(verification["cases"]) <= 20,
+            "INVALID_STATE",
+            409,
+            "공용 인쇄 profile의 등록 검증 정보가 누락되었거나 변경되었습니다.",
+        )
+    elif verification.get("print_layout_sha256") is not None:
+        require(
+            verification["print_layout_sha256"] == layout_sha256,
+            "INVALID_STATE",
+            409,
+            "공용 인쇄 profile의 등록 검증 정보가 변경되었습니다.",
+        )
     specification = definition.get("document_spec")
     require(
         isinstance(specification, dict),

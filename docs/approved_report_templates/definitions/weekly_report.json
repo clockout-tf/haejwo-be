@@ -1,6 +1,6 @@
 {
   "template_key": "weekly_report",
-  "version": 2,
+  "version": 3,
   "schema": {
     "title": "주간보고서 (개인)",
     "sections": [

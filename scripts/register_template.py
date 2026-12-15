@@ -72,7 +72,7 @@ def main():
         "--flow-version",
         type=int,
         default=1,
-        help="Published version of a verified public flow",
+        help="Published version of a verified public flow (legacy default: v1)",
     )
     parser.add_argument(
         "--reference-layout",

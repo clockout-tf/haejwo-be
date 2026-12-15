@@ -3,7 +3,7 @@
   "templates": [
     {
       "template_key": "D01-02",
-      "version": 1,
+      "version": 2,
       "title": "밀크T 원픽짤강 질문형 시리즈 기획안",
       "catalog_visibility": "official",
       "definition_file": "D01-02.json",
@@ -13,7 +13,7 @@
     },
     {
       "template_key": "D03-01",
-      "version": 1,
+      "version": 2,
       "title": "금융 거래 기간 종합 내부 보고서",
       "catalog_visibility": "official",
       "definition_file": "D03-01.json",
@@ -23,7 +23,7 @@
     },
     {
       "template_key": "D03-02",
-      "version": 1,
+      "version": 2,
       "title": "금융 거래 월간 내부 보고서",
       "catalog_visibility": "official",
       "definition_file": "D03-02.json",
@@ -33,7 +33,7 @@
     },
     {
       "template_key": "D04-01",
-      "version": 1,
+      "version": 2,
       "title": "하루의 투자 Morning Brief",
       "catalog_visibility": "official",
       "definition_file": "D04-01.json",
@@ -43,7 +43,7 @@
     },
     {
       "template_key": "D04-02",
-      "version": 1,
+      "version": 2,
       "title": "주간 투자 이슈",
       "catalog_visibility": "official",
       "definition_file": "D04-02.json",
@@ -53,7 +53,7 @@
     },
     {
       "template_key": "D04-03",
-      "version": 1,
+      "version": 2,
       "title": "기업 업데이트",
       "catalog_visibility": "template_only",
       "definition_file": "D04-03.json",
@@ -63,7 +63,7 @@
     },
     {
       "template_key": "D04-04",
-      "version": 1,
+      "version": 2,
       "title": "산업·기업 비교",
       "catalog_visibility": "official",
       "definition_file": "D04-04.json",
@@ -73,7 +73,7 @@
     },
     {
       "template_key": "D04-05",
-      "version": 1,
+      "version": 2,
       "title": "보유 종목 위험 요인",
       "catalog_visibility": "official",
       "definition_file": "D04-05.json",
@@ -83,7 +83,7 @@
     },
     {
       "template_key": "D05-01",
-      "version": 1,
+      "version": 2,
       "title": "교육 성과 및 운영 현황 보고서",
       "catalog_visibility": "official",
       "definition_file": "D05-01.json",
@@ -93,7 +93,7 @@
     },
     {
       "template_key": "D05-02",
-      "version": 1,
+      "version": 2,
       "title": "교육 과정별 성과 분석 보고서",
       "catalog_visibility": "official",
       "definition_file": "D05-02.json",
@@ -103,7 +103,7 @@
     },
     {
       "template_key": "D05-03",
-      "version": 1,
+      "version": 2,
       "title": "조직별 교육 성과 분석 보고서",
       "catalog_visibility": "official",
       "definition_file": "D05-03.json",
@@ -113,7 +113,7 @@
     },
     {
       "template_key": "D05-04",
-      "version": 1,
+      "version": 2,
       "title": "학습 정체 및 위험군 관리 보고서",
       "catalog_visibility": "official",
       "definition_file": "D05-04.json",
@@ -123,7 +123,7 @@
     },
     {
       "template_key": "D05-05",
-      "version": 1,
+      "version": 2,
       "title": "데이터 수집 이상 및 운영 안정성 보고서",
       "catalog_visibility": "official",
       "definition_file": "D05-05.json",
@@ -133,7 +133,7 @@
     },
     {
       "template_key": "D06-01",
-      "version": 1,
+      "version": 2,
       "title": "전시 부스 방문·체류 행동 분석",
       "catalog_visibility": "official",
       "definition_file": "D06-01.json",
@@ -143,7 +143,7 @@
     },
     {
       "template_key": "D06-02",
-      "version": 1,
+      "version": 2,
       "title": "참가기업용 부스 성과 리포트",
       "catalog_visibility": "official",
       "definition_file": "D06-02.json",
@@ -153,7 +153,7 @@
     },
     {
       "template_key": "D07-01",
-      "version": 1,
+      "version": 2,
       "title": "12시간 장애 관리 보고서",
       "catalog_visibility": "official",
       "definition_file": "D07-01.json",
@@ -163,7 +163,7 @@
     },
     {
       "template_key": "D07-02",
-      "version": 1,
+      "version": 2,
       "title": "GPU 용량 및 증설 판단 보고서",
       "catalog_visibility": "official",
       "definition_file": "D07-02.json",
@@ -173,7 +173,7 @@
     },
     {
       "template_key": "D08-01",
-      "version": 1,
+      "version": 2,
       "title": "서버 벤치마크 EDA 보고서",
       "catalog_visibility": "official",
       "definition_file": "D08-01.json",
@@ -183,7 +183,7 @@
     },
     {
       "template_key": "D08-02",
-      "version": 1,
+      "version": 2,
       "title": "소프트웨어 배포 성능 보고서",
       "catalog_visibility": "official",
       "definition_file": "D08-02.json",
@@ -193,7 +193,7 @@
     },
     {
       "template_key": "D08-03",
-      "version": 1,
+      "version": 2,
       "title": "서버 성능 이상 탐지 보고서",
       "catalog_visibility": "official",
       "definition_file": "D08-03.json",
@@ -203,7 +203,7 @@
     },
     {
       "template_key": "D09-01",
-      "version": 1,
+      "version": 2,
       "title": "강의 수요 및 콘텐츠 편성 전략",
       "catalog_visibility": "official",
       "definition_file": "D09-01.json",
@@ -213,7 +213,7 @@
     },
     {
       "template_key": "D09-02",
-      "version": 1,
+      "version": 2,
       "title": "학습자 이탈 및 재참여 전략",
       "catalog_visibility": "official",
       "definition_file": "D09-02.json",
@@ -223,7 +223,7 @@
     },
     {
       "template_key": "D10-01",
-      "version": 1,
+      "version": 2,
       "title": "접근 감사 로그 EDA 보고서",
       "catalog_visibility": "official",
       "definition_file": "D10-01.json",
@@ -233,7 +233,7 @@
     },
     {
       "template_key": "D10-02",
-      "version": 1,
+      "version": 2,
       "title": "일일 접근 위험도 보고서",
       "catalog_visibility": "official",
       "definition_file": "D10-02.json",
@@ -243,7 +243,7 @@
     },
     {
       "template_key": "D10-03",
-      "version": 1,
+      "version": 2,
       "title": "월간 접근 위험도 보고서",
       "catalog_visibility": "official",
       "definition_file": "D10-03.json",
@@ -253,7 +253,7 @@
     },
     {
       "template_key": "D10-04",
-      "version": 1,
+      "version": 2,
       "title": "분기 접근 위험도 보고서",
       "catalog_visibility": "official",
       "definition_file": "D10-04.json",
@@ -263,7 +263,7 @@
     },
     {
       "template_key": "D11-01",
-      "version": 1,
+      "version": 2,
       "title": "비용 개요 보고서",
       "catalog_visibility": "official",
       "definition_file": "D11-01.json",
@@ -273,7 +273,7 @@
     },
     {
       "template_key": "D11-02",
-      "version": 1,
+      "version": 2,
       "title": "이상 비용 분석 보고서",
       "catalog_visibility": "official",
       "definition_file": "D11-02.json",
@@ -283,7 +283,7 @@
     },
     {
       "template_key": "D11-03",
-      "version": 1,
+      "version": 2,
       "title": "비용 최적화 보고서",
       "catalog_visibility": "official",
       "definition_file": "D11-03.json",
@@ -293,7 +293,7 @@
     },
     {
       "template_key": "D13-01",
-      "version": 1,
+      "version": 2,
       "title": "일일 LLM 리소스 사용량 및 성능 보고서",
       "catalog_visibility": "official",
       "definition_file": "D13-01.json",
