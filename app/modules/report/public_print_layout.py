@@ -43,9 +43,11 @@ def load_profile(definition: dict) -> dict | None:
         or verification.get("source_sha256") != source_sha256
     ):
         return None
+    public_definition_sha256 = verification.get(
+        "public_definition_sha256", verification.get("definition_sha256")
+    )
     require(
-        verification.get("definition_sha256")
-        == digest(public_template_schema(definition)),
+        public_definition_sha256 == digest(public_template_schema(definition)),
         "INVALID_STATE",
         409,
         "검증된 공용 양식 정의가 변경되었습니다.",
@@ -56,7 +58,7 @@ def load_profile(definition: dict) -> dict | None:
         restored = path.parent / "restored" / path.name
         if restored.is_file():
             candidate = json.loads(restored.read_text(encoding="utf-8"))
-            if candidate.get("definition_sha256") == verification["definition_sha256"]:
+            if candidate.get("definition_sha256") == public_definition_sha256:
                 path = restored
         data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError) as error:

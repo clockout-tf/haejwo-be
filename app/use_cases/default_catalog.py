@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 
 from app.core.contracts import digest
 from app.core.exceptions import require
-from app.core.template_payload import public_template_schema
+from app.core.template_payload import DOCX_MAPPING, approved_template_definition_payload
 from app.modules.report.public_print_layout import (
     PUBLIC_LAYOUT_SOURCE_HASHES,
 )
@@ -32,7 +32,7 @@ _NATIVE_FILES = {
     "expense_approval": "04_expense_approval",
 }
 _PUBLIC_MANIFEST_SHA256 = (
-    "8c240eb31321cdfe85fafc4dabab199b662dd94c7e8195e9e9cc18263986559a"
+    "b02cdb515af2d5884bf4e285b83c63ecfdcb88915453987c8dd85fa79c60ea31"
 )
 
 
@@ -68,7 +68,8 @@ def _read_public_catalog() -> tuple[str, list[tuple[dict, Path, int, str, str]]]
             and definition["catalog_visibility"] == row["catalog_visibility"]
             and definition["catalog_visibility"]
             == ("template_only" if key == "D04-03" else "official")
-            and row["definition_sha256"] == digest(public_template_schema(definition))
+            and row["definition_sha256"]
+            == digest(approved_template_definition_payload(definition))
             and row["source_sha256"] == PUBLIC_LAYOUT_SOURCE_HASHES[key]
             and row["version"] == 1,
             "INVALID_STATE",
@@ -112,8 +113,22 @@ def ensure_default_catalog(app: "Runtime") -> None:
                 owner_id=None,
                 owner_company_id=None,
             )
-            if any(row["version"] >= version for row in versions):
+            if any(row["version"] > version for row in versions):
                 continue
+            existing = next(
+                (row for row in versions if row["version"] == version), None
+            )
+            if existing:
+                assets = u.rows("report_template_assets", template_id=existing["id"])
+                require(
+                    existing["schema"] == definition["schema"]
+                    and DOCX_MAPPING in definition["schema"]
+                    and {asset["asset_role"] for asset in assets}
+                    == {"markdown", "docx"}
+                    and len(assets) == 2,
+                    "IDEMPOTENCY_CONFLICT",
+                    409,
+                )
             register_template(
                 u,
                 key,
@@ -140,7 +155,7 @@ def ensure_default_catalog(app: "Runtime") -> None:
                 owner_id=None,
                 owner_company_id=None,
             )
-        if any(row["version"] >= version for row in versions):
+        if any(row["version"] > version for row in versions):
             continue
         register_catalog_default(
             app,

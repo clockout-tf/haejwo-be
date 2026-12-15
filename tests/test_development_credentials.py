@@ -100,17 +100,18 @@ def test_AWS_없이_개발_환경은_실제_연동과_로컬_저장소를_사용
         use_test_adapters=False,
     )
     runtime = bootstrap.Runtime(config)
-    try:
+    calls_after_runtime_creation = list(seed_calls)
+    app = create_app(config)
+    app.state.runtime = runtime
+    with TestClient(app):
         assert seed_calls == [runtime]
+        assert calls_after_runtime_creation == []
         assert isinstance(runtime.adapters.google, GoogleAdapter)
         assert isinstance(runtime.storage, LocalStorage)
         assert received_index_options == {
             "url": config.elasticsearch_url,
             "ca_certs": config.elasticsearch_ca_certs,
         }
-    finally:
-        runtime.engine.dispose()
-        runtime.telemetry.shutdown()
 
 
 def test_테스트_로그인을_유지하며_OpenAI_보고서_어댑터만_사용한다(

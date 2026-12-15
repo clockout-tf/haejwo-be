@@ -12,6 +12,7 @@ from app.core.template_payload import (
     FLOW_PRINT_LAYOUT,
     FLOW_VERIFICATION_METADATA,
     USER_AUTHORED_SECTIONS,
+    approved_template_definition_payload,
 )
 from app.modules.document import input_format
 from app.modules.report.bound_document import bind
@@ -284,7 +285,8 @@ def register_verified(
     user_authored_fields = _validate_user_authored_fields(definition)
     validate_chart_series_labels(definition)
     plan = definition["calculation_plan"]
-    definition_sha256 = digest(public_definition)
+    definition_sha256 = digest(approved_template_definition_payload(definition))
+    public_definition_sha256 = digest(public_definition)
     source_sha256 = sha(original)
     require(
         type(version) is int
@@ -309,6 +311,7 @@ def register_verified(
         **definition,
         FLOW_VERIFICATION_METADATA: {
             "definition_sha256": definition_sha256,
+            "public_definition_sha256": public_definition_sha256,
             "source_sha256": source_sha256,
         },
     }
@@ -321,6 +324,7 @@ def register_verified(
     validate_row_cell_bindings(registered)
     verification = {
         "definition_sha256": definition_sha256,
+        "public_definition_sha256": public_definition_sha256,
         "source_sha256": source_sha256,
     }
     if cases is not None:
@@ -346,24 +350,27 @@ def register_verified(
             lock=True,
         )
         if existing:
+            existing_definition_sha256 = digest(
+                approved_template_definition_payload(existing["schema"])
+            )
             require(
-                public_template_schema(existing["schema"]) == public_definition
+                existing_definition_sha256 == definition_sha256
+                and public_template_schema(existing["schema"]) == public_definition
                 and existing["schema"].get(USER_AUTHORED_SECTIONS, [])
                 == user_authored_fields
                 and existing["schema"].get(FLOW_PRINT_LAYOUT)
                 == registered.get(FLOW_PRINT_LAYOUT),
                 "IDEMPOTENCY_CONFLICT",
             )
-            asset = u.one(
-                "report_template_assets",
-                template_id=existing["id"],
-                asset_role="source",
-            )
+            assets = u.rows("report_template_assets", template_id=existing["id"])
             require(
-                asset
-                and asset["sha256"] == source_sha256
-                and asset["size_bytes"] == len(original)
-                and asset["object_key"] == storage_key,
+                len(assets) == 1
+                and assets[0]["asset_role"] == "source"
+                and assets[0]["filename"] == "source.pdf"
+                and assets[0]["media_type"] == "application/pdf"
+                and assets[0]["object_key"] == storage_key
+                and assets[0]["sha256"] == source_sha256
+                and assets[0]["size_bytes"] == len(original),
                 "IDEMPOTENCY_CONFLICT",
             )
             require(

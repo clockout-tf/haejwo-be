@@ -199,6 +199,10 @@ def create_app(config: Config | None = None) -> FastAPI:
                 if config.api_surface is ApiSurface.OPERATOR
                 else Runtime(config)
             )
+        if config.api_surface is ApiSurface.MEMBER and config.app_env != "test":
+            from app.use_cases.default_catalog import ensure_default_catalog
+
+            await run_in_threadpool(ensure_default_catalog, app.state.runtime)
         yield
         app.state.runtime.telemetry.shutdown()
         app.state.runtime.engine.dispose()
