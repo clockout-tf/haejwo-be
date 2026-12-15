@@ -1,5 +1,6 @@
 """Security boundary tests using isolated PostgreSQL and provider stubs."""
 
+import json
 from urllib.parse import parse_qs, urlsplit
 from uuid import uuid4
 
@@ -111,6 +112,34 @@ def test_public_json_is_stream_limited(clients, monkeypatch):
     validate(SCHEMAS["ErrorResponse"], response.json())
 
 
+def test_google_login_rejects_external_and_malformed_return_to(clients):
+    app, _, _ = clients
+    client = TestClient(app)
+    invalid_targets = (
+        "/\t///example.com",
+        "/line\nbreak",
+        "/del\x7f",
+        "/encoded%0acontrol",
+        "https://example.com",
+        "//example.com",
+        "/path//child",
+        "/\\example.com",
+        "/%2f%2fevil.example",
+        "/%5cevil.example",
+        "/bad%escape",
+        "/../login",
+    )
+
+    for target in invalid_targets:
+        response = client.post(
+            "/api/v1/auth/google/start",
+            json={"requested_scopes": [], "return_to": target},
+        )
+
+        assert response.status_code == 422
+        assert response.json()["error"]["code"] == "VALIDATION_ERROR"
+
+
 def test_authenticated_multipart_is_stream_limited(clients, monkeypatch):
     from app.api import request_body
 
@@ -199,12 +228,106 @@ def test_google_state_is_bound_to_initiating_browser(clients, monkeypatch):
     )
     first = TestClient(app)
     other = TestClient(app)
-    result = first.post("/api/v1/auth/google/start", json={"requested_scopes": []})
+
+    result = first.post(
+        "/api/v1/auth/google/start",
+        json={"requested_scopes": [], "return_to": "/"},
+    )
     assert result.status_code == 200
     state = parse_qs(urlsplit(result.json()["data"]["authorization_url"]).query)[
         "state"
     ][0]
     assert first.cookies.get("haejwo_test_oauth")
+
+    wrong_browser_cancel = other.get(
+        "/api/v1/auth/google/callback",
+        params={"state": state, "error": "access_denied"},
+        follow_redirects=False,
+    )
+    assert wrong_browser_cancel.status_code == 400
+    assert wrong_browser_cancel.json()["error"]["code"] == "OAUTH_STATE_INVALID"
+    assert cache.get("oauth:" + state)
+    assert calls == []
+
+    other_provider_error = first.get(
+        "/api/v1/auth/google/callback",
+        params={"state": state, "error": "server_error"},
+        follow_redirects=False,
+    )
+    assert other_provider_error.status_code == 400
+    assert other_provider_error.json()["error"]["code"] == "OAUTH_STATE_INVALID"
+    assert cache.get("oauth:" + state)
+    assert calls == []
+
+    cancelled_login = first.get(
+        "/api/v1/auth/google/callback",
+        params={"state": state, "error": "access_denied"},
+        follow_redirects=False,
+    )
+    assert cancelled_login.status_code == 303
+    assert cancelled_login.headers["location"] == "/?oauth=cancelled"
+    assert cancelled_login.headers["cache-control"] == "no-store"
+    assert "haejwo_session" not in first.cookies
+    assert cache.get("oauth:" + state) is None
+    assert calls == []
+
+    replay_cancel = first.get(
+        "/api/v1/auth/google/callback",
+        params={"state": state, "error": "access_denied"},
+        follow_redirects=False,
+    )
+    assert replay_cancel.status_code == 400
+    assert replay_cancel.json()["error"]["code"] == "OAUTH_STATE_INVALID"
+
+    result = first.post(
+        "/api/v1/auth/google/start",
+        json={"requested_scopes": [], "return_to": "/"},
+    )
+    assert result.status_code == 200
+    state = parse_qs(urlsplit(result.json()["data"]["authorization_url"]).query)[
+        "state"
+    ][0]
+    state_value = json.loads(cache.get("oauth:" + state))
+    state_value["target"] = "/\t///example.com"
+    cache.data["oauth:" + state] = json.dumps(state_value)
+    invalid_target_login = first.get(
+        "/api/v1/auth/google/callback",
+        params={"state": state, "code": "fixture"},
+        follow_redirects=False,
+    )
+    assert invalid_target_login.status_code == 400
+    assert invalid_target_login.json()["error"]["code"] == "OAUTH_STATE_INVALID"
+    assert cache.get("oauth:" + state) is None
+    assert calls == []
+    assert "haejwo_session" not in first.cookies
+
+    result = first.post(
+        "/api/v1/auth/google/start",
+        json={"requested_scopes": [], "return_to": "/"},
+    )
+    assert result.status_code == 200
+    state = parse_qs(urlsplit(result.json()["data"]["authorization_url"]).query)[
+        "state"
+    ][0]
+    state_value = json.loads(cache.get("oauth:" + state))
+    state_value["target"] = "/\t///example.com"
+    cache.data["oauth:" + state] = json.dumps(state_value)
+    invalid_target_cancel = first.get(
+        "/api/v1/auth/google/callback",
+        params={"state": state, "error": "access_denied"},
+        follow_redirects=False,
+    )
+    assert invalid_target_cancel.status_code == 400
+    assert invalid_target_cancel.json()["error"]["code"] == "OAUTH_STATE_INVALID"
+    assert cache.get("oauth:" + state) is None
+    assert calls == []
+    assert "haejwo_session" not in first.cookies
+
+    result = first.post("/api/v1/auth/google/start", json={"requested_scopes": []})
+    assert result.status_code == 200
+    state = parse_qs(urlsplit(result.json()["data"]["authorization_url"]).query)[
+        "state"
+    ][0]
     bad = other.get(
         "/api/v1/auth/google/callback",
         params={"state": state, "code": "fixture"},
@@ -219,6 +342,7 @@ def test_google_state_is_bound_to_initiating_browser(clients, monkeypatch):
         follow_redirects=False,
     )
     assert valid.status_code == 303
+    assert valid.headers["location"] == "/"
     assert first.cookies.get("haejwo_session")
     assert calls == ["exchange"] and cache.get("oauth:" + state) is None
     replay = first.get(
@@ -228,6 +352,53 @@ def test_google_state_is_bound_to_initiating_browser(clients, monkeypatch):
     )
     assert replay.status_code == 400
     assert replay.json()["error"]["code"] == "OAUTH_STATE_INVALID"
+
+    result = first.post(
+        "/api/v1/auth/google/start",
+        json={
+            "requested_scopes": ["drive_read"],
+            "return_to": (
+                "/mypage?section=sources&oauth=stale&next=reports%2Fweek#source-picker"
+            ),
+        },
+    )
+    assert result.status_code == 200
+    state = parse_qs(urlsplit(result.json()["data"]["authorization_url"]).query)[
+        "state"
+    ][0]
+    session = first.cookies.get("haejwo_session")
+    cancelled_consent = first.get(
+        "/api/v1/auth/google/callback",
+        params={"state": state, "error": "access_denied"},
+        follow_redirects=False,
+    )
+    assert cancelled_consent.status_code == 303
+    assert cancelled_consent.headers["location"] == (
+        "/mypage?section=sources&next=reports%2Fweek&oauth=cancelled#source-picker"
+    )
+    assert cancelled_consent.headers["cache-control"] == "no-store"
+    assert first.cookies.get("haejwo_session") == session
+    assert cache.get("oauth:" + state) is None
+    assert calls == ["exchange"]
+
+    result = first.post(
+        "/api/v1/auth/google/start",
+        json={"requested_scopes": ["drive_read"], "return_to": "/mypage"},
+    )
+    assert result.status_code == 200
+    state = parse_qs(urlsplit(result.json()["data"]["authorization_url"]).query)[
+        "state"
+    ][0]
+    monkeypatch.setattr(oauth, "OAUTH_STATE_TTL_SECONDS", 0)
+    expired_cancel = first.get(
+        "/api/v1/auth/google/callback",
+        params={"state": state, "error": "access_denied"},
+        follow_redirects=False,
+    )
+    assert expired_cancel.status_code == 400
+    assert expired_cancel.json()["error"]["code"] == "OAUTH_STATE_INVALID"
+    assert cache.get("oauth:" + state) is None
+    assert calls == ["exchange"]
 
 
 def production_config(**overrides):
