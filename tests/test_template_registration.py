@@ -25,13 +25,20 @@ DOCX = template_docx()
 MAPPED_SCHEMA = mapped_schema(SCHEMA)
 
 
-def _version(u: UnitOfWork, key: str, version: int, *, enabled: bool = False):
+def _version(
+    u: UnitOfWork,
+    key: str,
+    version: int,
+    *,
+    enabled: bool = False,
+    schema: dict | None = None,
+):
     return u.add(
         "report_templates",
         template_key=key,
         owner_id=None,
         version=version,
-        schema=SCHEMA,
+        schema=schema or SCHEMA,
         enabled=enabled,
     )
 
@@ -45,7 +52,7 @@ def test_assetless공용버전은_동일정의의_원본쌍을_기존행에_연�
     try:
         with engine.begin() as connection:
             u = UnitOfWork(connection)
-            legacy = _version(u, "legacy_report", 3)
+            legacy = _version(u, "legacy_report", 3, schema=MAPPED_SCHEMA)
             template_id = legacy["id"]
             created_at = legacy["created_at"]
 
@@ -68,7 +75,7 @@ def test_assetless공용버전은_동일정의의_원본쌍을_기존행에_연�
             assert current["version"] == 3
             assert current["created_at"] == created_at
             assert current["schema"] == MAPPED_SCHEMA
-            assert current["enabled"] is True
+            assert current["enabled"] is False
             assert set(assets) == {"markdown", "docx"}
             assert assets["markdown"]["object_key"] == (
                 "system/templates/legacy_report/v3/template.md"
@@ -231,7 +238,9 @@ def test_자산행쌍추가가_실패하면_기존행을_활성화하지않고_�
     docx_key = "system/templates/atomic_report/v1/template.docx"
     try:
         with engine.begin() as connection:
-            legacy = _version(UnitOfWork(connection), "atomic_report", 1)
+            legacy = _version(
+                UnitOfWork(connection), "atomic_report", 1, schema=MAPPED_SCHEMA
+            )
             template_id = legacy["id"]
             created_at = legacy["created_at"]
 
@@ -268,7 +277,7 @@ def test_자산행쌍추가가_실패하면_기존행을_활성화하지않고_�
             )
             assert result["id"] == template_id
             assert len(u.rows("report_template_assets", template_id=template_id)) == 2
-            assert u.get("report_templates", template_id)["enabled"] is True
+            assert u.get("report_templates", template_id)["enabled"] is False
     finally:
         engine.dispose()
 
@@ -290,7 +299,9 @@ def test_부분업로드는_동일바이트재시도로_마무리한다(postgres
     docx_key = "system/templates/resume_report/v1/template.docx"
     try:
         with engine.begin() as connection:
-            legacy = _version(UnitOfWork(connection), "resume_report", 1)
+            legacy = _version(
+                UnitOfWork(connection), "resume_report", 1, schema=MAPPED_SCHEMA
+            )
             template_id = legacy["id"]
             created_at = legacy["created_at"]
         with pytest.raises(OSError):
@@ -323,7 +334,7 @@ def test_부분업로드는_동일바이트재시도로_마무리한다(postgres
                 storage=storage,
             )
             assert result["id"] == template_id
-            assert u.get("report_templates", template_id)["enabled"] is True
+            assert u.get("report_templates", template_id)["enabled"] is False
             assert len(u.rows("report_template_assets", template_id=template_id)) == 2
         assert storage.read(markdown_key) == MARKDOWN
         assert storage.read(docx_key) == DOCX

@@ -139,20 +139,31 @@ def register_template(
                 row["asset_role"]: row
                 for row in u.rows("report_template_assets", template_id=existing["id"])
             }
-            require(
-                set(existing_assets) == set(TEMPLATE_ASSETS),
-                "IDEMPOTENCY_CONFLICT",
-                409,
-                "같은 버전의 원본이 없거나 불완전합니다. 새 버전을 등록하세요.",
-            )
-            _verify_attached_template_assets(
-                existing_assets,
-                template_key,
-                version,
-                markdown_data,
-                docx_data,
-                storage,
-            )
+            if not existing_assets:
+                asset_values = _verified_template_asset_values(
+                    u,
+                    storage,
+                    template_key,
+                    version,
+                    markdown_data,
+                    docx_data,
+                )
+                _insert_template_assets(u, existing["id"], asset_values)
+            else:
+                require(
+                    set(existing_assets) == set(TEMPLATE_ASSETS),
+                    "IDEMPOTENCY_CONFLICT",
+                    409,
+                    "원본 연결이 불완전한 양식 버전은 다시 등록할 수 없습니다.",
+                )
+                _verify_attached_template_assets(
+                    existing_assets,
+                    template_key,
+                    version,
+                    markdown_data,
+                    docx_data,
+                    storage,
+                )
         return _template_response(existing)
     latest = max(versions, key=lambda row: row["version"]) if versions else None
     if latest and latest["version"] > version:
