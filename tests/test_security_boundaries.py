@@ -119,6 +119,7 @@ def test_google_login_rejects_external_and_malformed_return_to(clients):
         "/\t///example.com",
         "/line\nbreak",
         "/del\x7f",
+        "/encoded%0acontrol",
         "https://example.com",
         "//example.com",
         "/path//child",

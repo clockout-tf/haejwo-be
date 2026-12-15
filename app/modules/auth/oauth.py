@@ -80,6 +80,9 @@ def _split_internal_return_to(
         or re.search(r"%(?![0-9a-fA-F]{2})", target)
     ):
         raise AppError(error_code, status)
+    decoded_target = unquote(target)
+    if any(unicodedata.category(char) == "Cc" for char in decoded_target):
+        raise AppError(error_code, status)
     try:
         parsed = urlsplit(target)
     except ValueError:
