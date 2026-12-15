@@ -10,7 +10,7 @@ import secrets
 from collections.abc import Callable
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING
-from urllib.parse import urlencode
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from fastapi.responses import RedirectResponse
 
@@ -137,25 +137,25 @@ def start(
     }
 
 
-def exchange_callback(
-    app: Runtime, q: dict, browser_binding: str | None
-) -> tuple[dict, dict, dict]:
-    import httpx2
-    from authlib.jose import jwt
-
-    c = app.config
-    key = _state_key(c.api_surface, q.get("state", ""))
+def _consume_callback_state(
+    app: Runtime,
+    q: dict,
+    browser_binding: str | None,
+    *,
+    is_user_cancellation: bool = False,
+) -> dict:
+    key = _state_key(app.config.api_surface, q.get("state", ""))
     raw = app.telemetry.call(
         "redis",
         "oauth_state_lookup",
         redis_client(app).get,
         key,
     )
-    require(
-        raw and browser_binding and q.get("code") and not q.get("error"),
-        "OAUTH_STATE_INVALID",
-        400,
-    )
+    if is_user_cancellation:
+        valid_result = q.get("error") == "access_denied" and not q.get("code")
+    else:
+        valid_result = q.get("code") and not q.get("error")
+    require(raw and browser_binding and valid_result, "OAUTH_STATE_INVALID", 400)
     state = json.loads(raw)
     expected = state.get("browser_digest", "")
     require(
@@ -174,6 +174,33 @@ def exchange_callback(
     )
     require(consumed == raw, "OAUTH_STATE_INVALID", 400)
     _authorization_started_at(state)
+    return state
+
+
+def _cancelled_response(config: Config, state: dict) -> RedirectResponse:
+    target = urlsplit(state["target"])
+    query = [
+        (key, value)
+        for key, value in parse_qsl(target.query, keep_blank_values=True)
+        if key != "oauth"
+    ]
+    query.append(("oauth", "cancelled"))
+    location = urlunsplit(("", "", target.path, urlencode(query), target.fragment))
+    return RedirectResponse(
+        location,
+        303,
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+def exchange_callback(
+    app: Runtime, q: dict, browser_binding: str | None
+) -> tuple[dict, dict, dict]:
+    import httpx2
+    from authlib.jose import jwt
+
+    c = app.config
+    state = _consume_callback_state(app, q, browser_binding)
     response = app.telemetry.call(
         "provider",
         "google_oauth_exchange",
@@ -439,6 +466,21 @@ def callback(
     mark_reauthorized: Callable[[UnitOfWork, str, str], None],
 ) -> RedirectResponse:
     """Hold the shared provider lock for exchange, validation, and final save."""
+    if (
+        app.config.api_surface is ApiSurface.MEMBER
+        and q.get("error") == "access_denied"
+    ):
+        state = _consume_callback_state(
+            app, q, browser_binding, is_user_cancellation=True
+        )
+        require(
+            now()
+            < _authorization_started_at(state)
+            + timedelta(seconds=OAUTH_STATE_TTL_SECONDS),
+            "OAUTH_STATE_INVALID",
+            400,
+        )
+        return _cancelled_response(app.config, state)
     if app.config.api_surface is ApiSurface.OPERATOR:
         return _operator_callback(app, q, old_cookie, browser_binding)
     with oauth_revocation_guard(app.engine, exclusive=False) as connection:

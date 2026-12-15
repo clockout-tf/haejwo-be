@@ -932,7 +932,10 @@ paths:
         처리: state/code 검증, 서버 토큰 교환, HttpOnly 세션 쿠키 설정 후 허용 페이지 이동.
 
 
-        오류: x-error-codes의 HTTP 상태별 원인 코드. 실패 화면: 인증 요청을 새로 시작하고 필요한 동의 범위만 확인한다.
+        Google이 error=access_denied를 반환하면 state와 최초 브라우저 바인딩을 확인하고 state를 한 번 소비한 뒤, 저장된 허용 화면에 oauth=cancelled를 붙여 303 이동한다. 이 응답은 세션 쿠키를 발급하지 않는다. state 또는 브라우저 바인딩이 유효하지 않으면 기존 OAUTH_STATE_INVALID 오류를 반환한다. 최초 로그인과 추가 권한 동의에 같은 규칙을 적용한다.
+
+
+        오류: x-error-codes의 HTTP 상태별 원인 코드. oauth=cancelled 리다이렉트에는 취소 안내를 표시하고 OAUTH_STATE_INVALID이면 새 인증 요청을 시작한다.
 
 
         state와 요청 브라우저 쿠키 해시 일치 후 Redis GETDEL로 일회 소비한다. 불일치·만료·재사용은 OAUTH_STATE_INVALID.
@@ -960,13 +963,14 @@ paths:
         description: 외부 인증 실패 코드
       responses:
         '303':
-          description: OAuth 완료 후 허용 페이지로 이동
+          description: OAuth 성공 또는 검증된 사용자 취소 후 허용 페이지로 이동. 취소 시 Location에 oauth=cancelled를 포함하고 세션 쿠키를 발급하지 않는다.
           headers:
             Location:
               required: true
               schema:
                 type: string
             Set-Cookie:
+              description: 인증 성공 시 발급되는 세션 쿠키. 사용자 취소 응답에는 포함되지 않는다.
               schema:
                 type: string
         '400':
@@ -999,7 +1003,7 @@ paths:
         - INTEGRATION_UNAVAILABLE
         '504':
         - INTEGRATION_UNAVAILABLE
-      x-ui-error-action: 인증 요청을 새로 시작하고 필요한 동의 범위만 확인한다.
+      x-ui-error-action: oauth=cancelled 리다이렉트에는 취소 안내를 표시하고 OAUTH_STATE_INVALID이면 새 인증 요청을 시작한다.
   /auth/logout:
     post:
       tags:

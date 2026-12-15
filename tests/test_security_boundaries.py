@@ -199,12 +199,62 @@ def test_google_state_is_bound_to_initiating_browser(clients, monkeypatch):
     )
     first = TestClient(app)
     other = TestClient(app)
-    result = first.post("/api/v1/auth/google/start", json={"requested_scopes": []})
+
+    result = first.post(
+        "/api/v1/auth/google/start",
+        json={"requested_scopes": [], "return_to": "/"},
+    )
     assert result.status_code == 200
     state = parse_qs(urlsplit(result.json()["data"]["authorization_url"]).query)[
         "state"
     ][0]
     assert first.cookies.get("haejwo_test_oauth")
+
+    wrong_browser_cancel = other.get(
+        "/api/v1/auth/google/callback",
+        params={"state": state, "error": "access_denied"},
+        follow_redirects=False,
+    )
+    assert wrong_browser_cancel.status_code == 400
+    assert wrong_browser_cancel.json()["error"]["code"] == "OAUTH_STATE_INVALID"
+    assert cache.get("oauth:" + state)
+    assert calls == []
+
+    other_provider_error = first.get(
+        "/api/v1/auth/google/callback",
+        params={"state": state, "error": "server_error"},
+        follow_redirects=False,
+    )
+    assert other_provider_error.status_code == 400
+    assert other_provider_error.json()["error"]["code"] == "OAUTH_STATE_INVALID"
+    assert cache.get("oauth:" + state)
+    assert calls == []
+
+    cancelled_login = first.get(
+        "/api/v1/auth/google/callback",
+        params={"state": state, "error": "access_denied"},
+        follow_redirects=False,
+    )
+    assert cancelled_login.status_code == 303
+    assert cancelled_login.headers["location"] == "/?oauth=cancelled"
+    assert cancelled_login.headers["cache-control"] == "no-store"
+    assert "haejwo_session" not in first.cookies
+    assert cache.get("oauth:" + state) is None
+    assert calls == []
+
+    replay_cancel = first.get(
+        "/api/v1/auth/google/callback",
+        params={"state": state, "error": "access_denied"},
+        follow_redirects=False,
+    )
+    assert replay_cancel.status_code == 400
+    assert replay_cancel.json()["error"]["code"] == "OAUTH_STATE_INVALID"
+
+    result = first.post("/api/v1/auth/google/start", json={"requested_scopes": []})
+    assert result.status_code == 200
+    state = parse_qs(urlsplit(result.json()["data"]["authorization_url"]).query)[
+        "state"
+    ][0]
     bad = other.get(
         "/api/v1/auth/google/callback",
         params={"state": state, "code": "fixture"},
@@ -228,6 +278,51 @@ def test_google_state_is_bound_to_initiating_browser(clients, monkeypatch):
     )
     assert replay.status_code == 400
     assert replay.json()["error"]["code"] == "OAUTH_STATE_INVALID"
+
+    result = first.post(
+        "/api/v1/auth/google/start",
+        json={
+            "requested_scopes": ["drive_read"],
+            "return_to": "/mypage?section=sources&oauth=stale",
+        },
+    )
+    assert result.status_code == 200
+    state = parse_qs(urlsplit(result.json()["data"]["authorization_url"]).query)[
+        "state"
+    ][0]
+    session = first.cookies.get("haejwo_session")
+    cancelled_consent = first.get(
+        "/api/v1/auth/google/callback",
+        params={"state": state, "error": "access_denied"},
+        follow_redirects=False,
+    )
+    assert cancelled_consent.status_code == 303
+    assert cancelled_consent.headers["location"] == (
+        "/mypage?section=sources&oauth=cancelled"
+    )
+    assert cancelled_consent.headers["cache-control"] == "no-store"
+    assert first.cookies.get("haejwo_session") == session
+    assert cache.get("oauth:" + state) is None
+    assert calls == ["exchange"]
+
+    result = first.post(
+        "/api/v1/auth/google/start",
+        json={"requested_scopes": ["drive_read"], "return_to": "/mypage"},
+    )
+    assert result.status_code == 200
+    state = parse_qs(urlsplit(result.json()["data"]["authorization_url"]).query)[
+        "state"
+    ][0]
+    monkeypatch.setattr(oauth, "OAUTH_STATE_TTL_SECONDS", 0)
+    expired_cancel = first.get(
+        "/api/v1/auth/google/callback",
+        params={"state": state, "error": "access_denied"},
+        follow_redirects=False,
+    )
+    assert expired_cancel.status_code == 400
+    assert expired_cancel.json()["error"]["code"] == "OAUTH_STATE_INVALID"
+    assert cache.get("oauth:" + state) is None
+    assert calls == ["exchange"]
 
 
 def production_config(**overrides):
