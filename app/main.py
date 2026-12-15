@@ -295,6 +295,7 @@ def create_app(config: Config | None = None) -> FastAPI:
             "request failed exception=%s", type(exc).__name__
         )
         e = AppError("INTERNAL_ERROR", 500, owner="backend")
+        request.scope["haejwo_error_code"] = e.info["code"]
         try:
             await run_in_threadpool(audit_backup_failure, audit_engine, request, 500)
             await run_in_threadpool(audit_ops_failure, audit_engine, request, 500)
