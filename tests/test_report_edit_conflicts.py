@@ -937,7 +937,6 @@ def test_승인_http는_고정_pdf를_한_번만_자동_전달한다(review_http
 
 def test_미가입_수신자는_가입후_새로운_전달본만_조회한다(review_http_case, monkeypatch):
     import httpx2
-    from authlib.jose import jwt
 
     runtime, seeded, outputs, _, post = review_http_case
     email = seeded["config"]["recipients"][0]["email"]
@@ -1007,8 +1006,7 @@ def test_미가입_수신자는_가입후_새로운_전달본만_조회한다(re
             return {"fixture": True}
 
     class Claims(dict):
-        def validate(self):
-            pass
+        pass
 
     class OAuthResponse:
         status_code = 200
@@ -1039,10 +1037,10 @@ def test_미가입_수신자는_가입후_새로운_전달본만_조회한다(re
             httpx2, "get", lambda *args, **kwargs: OAuthResponse({"keys": []})
         )
         oauth_stubs.setattr(
-            jwt,
-            "decode",
-            lambda *args, **kwargs: Claims(
-                sub=str(uuid4()), email=email, email_verified=True
+            oauth,
+            "_validated_google_id_token",
+            lambda _token, _keys, _client_id, nonce: Claims(
+                sub=str(uuid4()), email=email, email_verified=True, nonce=nonce
             ),
         )
         with TestClient(signup_app) as signup_client:

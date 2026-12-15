@@ -3,7 +3,7 @@
 import hashlib
 import json
 
-from authlib.jose import JsonWebEncryption
+from joserfc import jwe, jwk
 
 from app.core.config import Config
 
@@ -18,16 +18,21 @@ def _key(config: Config) -> bytes:
 
 
 def encrypt(config: Config, values: dict) -> dict[str, str]:
-    encrypted = JsonWebEncryption(algorithms=["dir", "A256GCM"]).serialize_compact(
-        {"alg": "dir", "enc": "A256GCM"}, json.dumps(values).encode(), _key(config)
+    encrypted = jwe.encrypt_compact(
+        {"alg": "dir", "enc": "A256GCM"},
+        json.dumps(values).encode(),
+        jwk.import_key(_key(config), "oct"),
+        algorithms=["dir", "A256GCM"],
     )
-    return {"ciphertext": encrypted.decode("ascii")}
+    return {"ciphertext": str(encrypted)}
 
 
 def decrypt(config: Config, protected: dict) -> dict:
-    result = JsonWebEncryption(algorithms=["dir", "A256GCM"]).deserialize_compact(
-        protected["ciphertext"], _key(config)
+    result = jwe.decrypt_compact(
+        protected["ciphertext"],
+        jwk.import_key(_key(config), "oct"),
+        algorithms=["dir", "A256GCM"],
     )
-    if result["header"] != {"alg": "dir", "enc": "A256GCM"}:
+    if result.protected != {"alg": "dir", "enc": "A256GCM"}:
         raise ValueError("잘못된 로컬 자격증명 형식")
-    return json.loads(result["payload"])
+    return json.loads(result.plaintext)

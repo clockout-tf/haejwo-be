@@ -138,7 +138,6 @@ def test_authenticated_multipart_is_stream_limited(clients, monkeypatch):
 
 def test_google_state_is_bound_to_initiating_browser(clients, monkeypatch):
     import httpx2
-    from authlib.jose import jwt
 
     app, runtime, _ = clients
 
@@ -161,8 +160,7 @@ def test_google_state_is_bound_to_initiating_browser(clients, monkeypatch):
             return {"fixture": True}
 
     class Claims(dict):
-        def validate(self):
-            pass
+        pass
 
     class Response:
         status_code = 200
@@ -191,10 +189,13 @@ def test_google_state_is_bound_to_initiating_browser(clients, monkeypatch):
     monkeypatch.setattr(httpx2, "post", post)
     monkeypatch.setattr(httpx2, "get", lambda *a, **k: Response({"keys": []}))
     monkeypatch.setattr(
-        jwt,
-        "decode",
-        lambda *a, **k: Claims(
-            sub="fixture-sub", email="fixture@example.test", email_verified=True
+        oauth,
+        "_validated_google_id_token",
+        lambda _token, _keys, _client_id, nonce: Claims(
+            sub="fixture-sub",
+            email="fixture@example.test",
+            email_verified=True,
+            nonce=nonce,
         ),
     )
     first = TestClient(app)

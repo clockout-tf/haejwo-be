@@ -58,6 +58,30 @@ def _callback_uri(config: Config) -> str:
     return config.origin + "/api/v1" + route
 
 
+def _validated_google_id_token(
+    token: str, keys: dict, client_id: str, nonce: str
+) -> dict:
+    from joserfc import jwk, jwt
+
+    decoded = jwt.decode(
+        token,
+        jwk.KeySet.import_key_set(keys),
+        algorithms=["RS256"],
+    )
+    claims = decoded.claims
+    jwt.JWTClaimsRegistry(
+        iss={
+            "essential": True,
+            "values": ["https://accounts.google.com", "accounts.google.com"],
+        },
+        aud={"essential": True, "value": client_id},
+        exp={"essential": True},
+    ).validate(claims)
+    if claims.get("nonce") != nonce:
+        raise ValueError("Invalid OIDC nonce")
+    return claims
+
+
 def start(
     u: UnitOfWork,
     a: str,
@@ -141,7 +165,6 @@ def exchange_callback(
     app: Runtime, q: dict, browser_binding: str | None
 ) -> tuple[dict, dict, dict]:
     import httpx2
-    from authlib.jose import jwt
 
     c = app.config
     key = _state_key(c.api_surface, q.get("state", ""))
@@ -199,20 +222,9 @@ def exchange_callback(
         timeout=10,
     ).json()
     try:
-        claims = jwt.decode(
-            tokens["id_token"],
-            keys,
-            claims_options={
-                "iss": {
-                    "essential": True,
-                    "values": ["https://accounts.google.com", "accounts.google.com"],
-                },
-                "aud": {"essential": True, "value": c.google_client_id},
-                "exp": {"essential": True},
-                "nonce": {"essential": True, "value": state["nonce"]},
-            },
+        claims = _validated_google_id_token(
+            tokens["id_token"], keys, c.google_client_id, state["nonce"]
         )
-        claims.validate()
     except Exception:
         raise AppError("OAUTH_STATE_INVALID", 400) from None
     require(
