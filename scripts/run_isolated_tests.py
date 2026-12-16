@@ -18,7 +18,11 @@ def _pytest_reported_test_count(report: Path) -> int | None:
                 return None
             count += int(suite.get("tests", "0"))
         return count
-    except OSError, ET.ParseError, ValueError:
+    except OSError:
+        return None
+    except ET.ParseError:
+        return None
+    except ValueError:
         return None
 
 
@@ -33,20 +37,35 @@ def main(
         raise ValueError(
             "testmon 선택 실행과 전체 기록 실행은 함께 사용할 수 없습니다."
         )
-    if (search_only or test_paths) and (testmon or record_testmon):
-        raise ValueError("선택 테스트 실행에는 testmon 전체 수집을 적용할 수 없습니다.")
+    if search_only and (test_paths or testmon or record_testmon):
+        raise ValueError(
+            "문서 검색 단독 실행에는 다른 테스트 옵션을 적용할 수 없습니다."
+        )
+    if test_paths and record_testmon:
+        raise ValueError("전체 기록 실행에는 개별 테스트 경로를 지정할 수 없습니다.")
 
     root = Path(__file__).resolve().parent.parent
-    testmon_report = root / ".testmon" / "pytest-results.xml"
+    testmon_dir = root / ".testmon"
+    testmon_data = testmon_dir / ".testmondata"
+    testmon_files = (
+        testmon_data,
+        Path(f"{testmon_data}-wal"),
+        Path(f"{testmon_data}-shm"),
+    )
+    testmon_report = testmon_dir / "pytest-results.xml"
     if testmon or record_testmon:
-        testmon_dir = root / ".testmon"
-        testmon_dir.mkdir(exist_ok=True)
-        testmon_dir.chmod(0o777)
-        testmon_data = testmon_dir / ".testmondata"
-        if testmon_data.exists():
-            testmon_data.chmod(0o666)
+        testmon_dir.mkdir(mode=0o700, exist_ok=True)
+        if testmon_dir.is_symlink():
+            raise ValueError("testmon 디렉터리는 심볼릭 링크일 수 없습니다.")
+        testmon_dir.chmod(0o700)
+        for cache_file in testmon_files:
+            if cache_file.is_symlink():
+                raise ValueError("testmon 데이터는 심볼릭 링크일 수 없습니다.")
+            if cache_file.exists():
+                cache_file.chmod(0o600)
     if testmon:
         testmon_report.unlink(missing_ok=True)
+
     allowed = (
         "PATH",
         "HOME",
@@ -57,10 +76,14 @@ def main(
         "DOCKER_CONFIG",
     )
     env = {key: os.environ[key] for key in allowed if key in os.environ}
+    if hasattr(os, "getuid") and hasattr(os, "getgid"):
+        env["HAEJWO_TEST_UID"] = str(os.getuid())
+        env["HAEJWO_TEST_GID"] = str(os.getgid())
+
     project = "haejwo-test-" + secrets.token_hex(6)
     search_test = "tests/test_document_search_regression.py"
-    split_search = not search_only and not test_paths
-    command = [
+    compose_search = str(root / "compose.search-tests.yaml")
+    base_command = [
         "docker",
         "compose",
         "--project-name",
@@ -70,24 +93,29 @@ def main(
         "-f",
         str(root / "compose.tests.yaml"),
     ]
+    command = base_command.copy()
+    split_search = not search_only and not test_paths
     if search_only or (test_paths and search_test in test_paths):
-        command += ["-f", str(root / "compose.search-tests.yaml")]
+        command.extend(["-f", compose_search])
+
     pytest_args = ["python", "-m", "pytest", "-q", "-rs", "-p", "no:cacheprovider"]
     if search_only:
-        pytest_args.append("tests/test_document_search_regression.py")
-    elif test_paths:
-        pytest_args.extend(test_paths)
+        pytest_args.append(search_test)
     elif testmon:
         pytest_args.extend(["--testmon", "--junitxml=/testmon/pytest-results.xml"])
+        if test_paths:
+            pytest_args.extend(test_paths)
     elif record_testmon:
         pytest_args.append("--testmon-noselect")
+    elif test_paths:
+        pytest_args.extend(test_paths)
     if split_search:
         pytest_args.extend(["--ignore", search_test])
-    test_args = ["run", "--build", "--rm", "tests", *pytest_args]
+
     status = 1
     try:
         status = subprocess.run(
-            command + test_args,
+            command + ["run", "--build", "--rm", "tests", *pytest_args],
             cwd=root,
             env=env,
             check=False,
@@ -97,10 +125,6 @@ def main(
             if selected_count == 0 or (selected_count is None and status == 0):
                 print("영향 테스트를 확인할 수 없어 전체 회귀를 실행합니다.")
                 fallback_args = [
-                    "run",
-                    "--build",
-                    "--rm",
-                    "tests",
                     "python",
                     "-m",
                     "pytest",
@@ -110,11 +134,12 @@ def main(
                     "no:cacheprovider",
                     "--testmon-noselect",
                     "--junitxml=/testmon/pytest-results.xml",
+                    "--ignore",
+                    search_test,
                 ]
-                if split_search:
-                    fallback_args.extend(["--ignore", search_test])
+                command = base_command.copy()
                 status = subprocess.run(
-                    command + fallback_args,
+                    command + ["run", "--build", "--rm", "tests", *fallback_args],
                     cwd=root,
                     env=env,
                     check=False,
@@ -123,9 +148,12 @@ def main(
                 if status == 0 and (fallback_count is None or fallback_count == 0):
                     print("전체 회귀 테스트 실행 결과를 확인하지 못했습니다.")
                     status = 1
+                split_search = True
+                record_testmon = True
+
         if status == 0 and split_search:
             print("Elasticsearch 문서 검색 회귀를 별도로 실행합니다.")
-            command += ["-f", str(root / "compose.search-tests.yaml")]
+            command.extend(["-f", compose_search])
             search_args = [
                 "python",
                 "-m",
@@ -149,6 +177,16 @@ def main(
     finally:
         if testmon:
             testmon_report.unlink(missing_ok=True)
+        if testmon or record_testmon:
+            try:
+                for cache_file in testmon_files:
+                    if cache_file.is_file() and not cache_file.is_symlink():
+                        cache_file.chmod(0o600)
+                if testmon_dir.is_dir() and not testmon_dir.is_symlink():
+                    testmon_dir.chmod(0o700)
+            except OSError:
+                print("testmon 캐시 접근 권한을 제한하지 못했습니다.")
+                status = 1
         try:
             cleanup = subprocess.run(
                 command + ["down", "--remove-orphans"],
