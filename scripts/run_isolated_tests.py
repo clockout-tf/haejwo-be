@@ -410,7 +410,8 @@ def main(
                 reports=reports,
             )
     except OSError:
-        print("격리 테스트 Docker를 시작할 수 없습니다.")
+        print("격리 테스트 프로세스를 시작할 수 없습니다.")
+        status = 1
     finally:
         for report in reports:
             try:
