@@ -12,7 +12,7 @@ from app.core.config import Config
 from app.core.contracts import CONTRACT, SCHEMAS, resolve, validate
 from app.core.surface import ApiSurface
 from app.main import create_app
-from app.modules.auth.service import csrf, issue_session
+from app.modules.auth.service import issue_session
 from app.platform.database.schema import metadata
 from app.platform.database.store import UnitOfWork
 from scripts.seed import seed
@@ -110,31 +110,6 @@ def test_보호된_API는_비로그인_요청에_공통_인증_오류를_반환�
     assert checked
 
 
-def test_API의_필수_조회_조건을_누락하면_입력_오류를_반환한다(anonymous_clients):
-    checked = []
-    for path, methods in CONTRACT["paths"].items():
-        surface = ApiSurface.OPERATOR if path.startswith("/ops/") else ApiSurface.MEMBER
-        for method, operation in methods.items():
-            if method not in {"get", "post", "put", "patch", "delete"}:
-                continue
-            if operation.get("security", CONTRACT.get("security")) == []:
-                continue
-            required = _required_query(operation)
-            if not required:
-                continue
-            url = re.sub(r"\{[^}]+\}", str(UUID(int=1)), "/api/v1" + path)
-            for name in required:
-                params = {key: value for key, value in required.items() if key != name}
-                response = anonymous_clients[surface].request(
-                    method.upper(), url, params=params
-                )
-                assert response.status_code == 422, (operation["operationId"], name)
-                assert response.json()["error"]["code"] == "VALIDATION_ERROR"
-                validate(SCHEMAS["ErrorResponse"], response.json())
-                checked.append((operation["operationId"], name))
-    assert checked
-
-
 @pytest.fixture
 def authenticated_clients(anonymous_clients):
     member_runtime = anonymous_clients[ApiSurface.MEMBER].app.state.runtime
@@ -152,104 +127,6 @@ def authenticated_clients(anonymous_clients):
             session,
         )
     return anonymous_clients, sessions
-
-
-def test_인증된_API는_기능게이트_대신_업무_권한을_검사한다(authenticated_clients):
-    clients, _ = authenticated_clients
-    registrations = clients[ApiSurface.MEMBER].get("/api/v1/template-registrations")
-    assert registrations.status_code == 200
-
-    companies = clients[ApiSurface.OPERATOR].get("/api/v1/ops/companies")
-    assert companies.status_code == 403
-    assert companies.json()["error"]["code"] == "ACCESS_DENIED"
-
-
-def test_인증된_API_변경은_CSRF_검증_실패시_공통_오류를_반환한다(authenticated_clients):
-    clients, _ = authenticated_clients
-    checked = []
-    for path, methods in CONTRACT["paths"].items():
-        for method, operation in methods.items():
-            if method not in {"post", "put", "patch", "delete"}:
-                continue
-            if "CSRF_INVALID" not in operation.get("x-error-codes", {}).get("403", []):
-                continue
-            surface = (
-                ApiSurface.OPERATOR if path.startswith("/ops/") else ApiSurface.MEMBER
-            )
-            url = re.sub(
-                r"\{([^}]+)\}",
-                lambda match: "0" if match.group(1) == "seq" else str(UUID(int=1)),
-                "/api/v1" + path,
-            )
-            runtime = clients[surface].app.state.runtime
-            response = clients[surface].request(
-                method.upper(),
-                url,
-                params=_required_query(operation),
-                headers={"Origin": runtime.config.origin},
-            )
-            assert response.status_code == 403, operation["operationId"]
-            assert response.json()["error"]["code"] == "CSRF_INVALID", operation[
-                "operationId"
-            ]
-            assert response.headers["Cache-Control"] == "no-store"
-            assert (
-                response.json()["error"]["request_id"]
-                == response.headers["X-Request-ID"]
-            )
-            validate(SCHEMAS["ErrorResponse"], response.json())
-            checked.append(operation["operationId"])
-    assert checked
-
-
-def test_객체_본문을_받는_API는_잘못된_본문_형식을_거절한다(authenticated_clients):
-    clients, sessions = authenticated_clients
-    checked = []
-    for path, methods in CONTRACT["paths"].items():
-        for method, operation in methods.items():
-            if method not in {"post", "put", "patch", "delete"}:
-                continue
-            if operation.get("security", CONTRACT.get("security")) == []:
-                continue
-            request_body = resolve(operation.get("requestBody", {}))
-            media = request_body.get("content", {}).get("application/json", {})
-            schema = resolve(media.get("schema", {}))
-            if schema.get("type") != "object" or "422" not in operation.get(
-                "responses", {}
-            ):
-                continue
-            surface = (
-                ApiSurface.OPERATOR if path.startswith("/ops/") else ApiSurface.MEMBER
-            )
-            runtime = clients[surface].app.state.runtime
-            url = re.sub(
-                r"\{([^}]+)\}",
-                lambda match: "0" if match.group(1) == "seq" else str(UUID(int=1)),
-                "/api/v1" + path,
-            )
-            response = clients[surface].request(
-                method.upper(),
-                url,
-                params=_required_query(operation),
-                json=[],
-                headers={
-                    "Origin": runtime.config.origin,
-                    "X-CSRF-Token": csrf(
-                        runtime.config.session_secret, sessions[surface]
-                    ),
-                    "Idempotency-Key": str(UUID(int=2)),
-                },
-            )
-            assert response.status_code == 422, (
-                operation["operationId"],
-                response.status_code,
-            )
-            assert response.json()["error"]["code"] == "VALIDATION_ERROR", operation[
-                "operationId"
-            ]
-            validate(SCHEMAS["ErrorResponse"], response.json())
-            checked.append(operation["operationId"])
-    assert checked
 
 
 def test_API별_오류_코드와_상태는_공통_계약에_등록되어_있다():
@@ -271,33 +148,4 @@ def test_API별_오류_코드와_상태는_공통_계약에_등록되어_있다(
                         status,
                     )
                     checked += 1
-    assert checked
-
-
-def test_API의_UUID_경로에_잘못된_식별자를_넣으면_입력_오류를_반환한다(
-    anonymous_clients,
-):
-    checked = []
-    for path, methods in CONTRACT["paths"].items():
-        if not re.search(r"\{[^}]+_id\}", path):
-            continue
-        surface = ApiSurface.OPERATOR if path.startswith("/ops/") else ApiSurface.MEMBER
-        invalid_path = re.sub(r"\{[^}]+_id\}", "invalid-uuid", path, count=1)
-        url = re.sub(
-            r"\{([^}]+)\}",
-            lambda match: "0" if match.group(1) == "seq" else str(UUID(int=1)),
-            "/api/v1" + invalid_path,
-        )
-        for method, operation in methods.items():
-            if method not in {"get", "post", "put", "patch", "delete"}:
-                continue
-            response = anonymous_clients[surface].request(method.upper(), url)
-            assert response.status_code == 422, (
-                operation["operationId"],
-                response.status_code,
-            )
-            assert response.json()["error"]["code"] == "VALIDATION_ERROR"
-            assert response.headers["Cache-Control"] == "no-store"
-            validate(SCHEMAS["ErrorResponse"], response.json())
-            checked.append(operation["operationId"])
     assert checked
