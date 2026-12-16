@@ -43,6 +43,9 @@ TESTMON_ALLOWED_FILES = {
     "pytest-search-results.xml",
     "pytest-required-results.xml",
 }
+_CACHE_METADATA_ERRORS = (KeyError, TypeError, ValueError)
+_CACHE_DATABASE_ERRORS = (OSError, sqlite3.Error, TypeError)
+_CACHE_MANIFEST_ERRORS = (OSError, json.JSONDecodeError)
 CACHE_ENVIRONMENT_FILES = (
     "Dockerfile",
     "compose.tests.yaml",
@@ -278,7 +281,7 @@ def _raw_testmon_cache_info(path: Path, root: Path) -> dict | None:
             try:
                 saved_count = int(metadata["None:tests_saved"])
                 collected_count = int(metadata["None:tests_all"])
-            except KeyError, TypeError, ValueError:
+            except _CACHE_METADATA_ERRORS:
                 return None
             if saved_count < record_count or collected_count < 1:
                 return None
@@ -299,7 +302,7 @@ def _raw_testmon_cache_info(path: Path, root: Path) -> dict | None:
                 return None
         finally:
             connection.close()
-    except OSError, sqlite3.Error, TypeError:
+    except _CACHE_DATABASE_ERRORS:
         return None
     return {"test_records": record_count}
 
@@ -315,7 +318,7 @@ def _testmon_cache_is_valid(path: Path, root: Path | None = None) -> bool:
         return False
     try:
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-    except OSError, json.JSONDecodeError:
+    except _CACHE_MANIFEST_ERRORS:
         return False
     return manifest == {
         "format": 1,

@@ -22,6 +22,8 @@ TESTMON_FILES = {
     "pytest-search-results.xml",
     "pytest-required-results.xml",
 }
+_REPORT_READ_ERRORS = (OSError, ET.ParseError, ValueError)
+_TESTMON_DIRECTORY_ERRORS = (OSError, ValueError)
 
 
 @dataclass(frozen=True)
@@ -51,7 +53,7 @@ def _pytest_report_summary(report: Path) -> TestRunSummary | None:
             len(testcase.findall("error")) for testcase in root.iter("testcase")
         )
         return TestRunSummary(tests, failures, errors, suite_errors)
-    except OSError, ET.ParseError, ValueError:
+    except _REPORT_READ_ERRORS:
         return None
 
 
@@ -266,7 +268,7 @@ def main(
     if uses_cache:
         try:
             _prepare_testmon_directory(cache_directory)
-        except OSError, ValueError:
+        except _TESTMON_DIRECTORY_ERRORS:
             print("testmon 캐시를 안전하게 사용할 수 없어 전체 회귀로 전환합니다.")
             testmon = False
             record_testmon = False
@@ -419,7 +421,7 @@ def main(
         if uses_cache:
             try:
                 _prepare_testmon_directory(cache_directory)
-            except OSError, ValueError:
+            except _TESTMON_DIRECTORY_ERRORS:
                 print("testmon 캐시 권한을 제한하지 못했습니다.")
                 status = 1
         try:
