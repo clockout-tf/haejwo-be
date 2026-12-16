@@ -4,11 +4,49 @@ import argparse
 import os
 import secrets
 import subprocess
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 
-def main(*, search_only: bool = False, test_paths: list[str] | None = None) -> int:
+def _pytest_reported_test_count(report: Path) -> int | None:
+    try:
+        root = ET.parse(report).getroot()
+        suites = root.iter("testsuite")
+        count = 0
+        for suite in suites:
+            if int(suite.get("errors", "0")) or int(suite.get("failures", "0")):
+                return None
+            count += int(suite.get("tests", "0"))
+        return count
+    except OSError, ET.ParseError, ValueError:
+        return None
+
+
+def main(
+    *,
+    search_only: bool = False,
+    test_paths: list[str] | None = None,
+    testmon: bool = False,
+    record_testmon: bool = False,
+) -> int:
+    if testmon and record_testmon:
+        raise ValueError(
+            "testmon 선택 실행과 전체 기록 실행은 함께 사용할 수 없습니다."
+        )
+    if (search_only or test_paths) and (testmon or record_testmon):
+        raise ValueError("선택 테스트 실행에는 testmon 전체 수집을 적용할 수 없습니다.")
+
     root = Path(__file__).resolve().parent.parent
+    testmon_report = root / ".testmon" / "pytest-results.xml"
+    if testmon or record_testmon:
+        testmon_dir = root / ".testmon"
+        testmon_dir.mkdir(exist_ok=True)
+        testmon_dir.chmod(0o777)
+        testmon_data = testmon_dir / ".testmondata"
+        if testmon_data.exists():
+            testmon_data.chmod(0o666)
+    if testmon:
+        testmon_report.unlink(missing_ok=True)
     allowed = (
         "PATH",
         "HOME",
@@ -20,6 +58,8 @@ def main(*, search_only: bool = False, test_paths: list[str] | None = None) -> i
     )
     env = {key: os.environ[key] for key in allowed if key in os.environ}
     project = "haejwo-test-" + secrets.token_hex(6)
+    search_test = "tests/test_document_search_regression.py"
+    split_search = not search_only and not test_paths
     command = [
         "docker",
         "compose",
@@ -30,45 +70,20 @@ def main(*, search_only: bool = False, test_paths: list[str] | None = None) -> i
         "-f",
         str(root / "compose.tests.yaml"),
     ]
-    if not test_paths or "tests/document_search_regression.py" in test_paths:
+    if search_only or (test_paths and search_test in test_paths):
         command += ["-f", str(root / "compose.search-tests.yaml")]
-    test_args = [
-        "up",
-        "--build",
-        "--abort-on-container-exit",
-        "--exit-code-from",
-        "tests",
-    ]
+    pytest_args = ["python", "-m", "pytest", "-q", "-rs", "-p", "no:cacheprovider"]
     if search_only:
-        test_args = [
-            "run",
-            "--build",
-            "--rm",
-            "tests",
-            "python",
-            "-m",
-            "pytest",
-            "-q",
-            "-rs",
-            "-p",
-            "no:cacheprovider",
-            "tests/document_search_regression.py",
-        ]
+        pytest_args.append("tests/test_document_search_regression.py")
     elif test_paths:
-        test_args = [
-            "run",
-            "--build",
-            "--rm",
-            "tests",
-            "python",
-            "-m",
-            "pytest",
-            "-q",
-            "-rs",
-            "-p",
-            "no:cacheprovider",
-            *test_paths,
-        ]
+        pytest_args.extend(test_paths)
+    elif testmon:
+        pytest_args.extend(["--testmon", "--junitxml=/testmon/pytest-results.xml"])
+    elif record_testmon:
+        pytest_args.append("--testmon-noselect")
+    if split_search:
+        pytest_args.extend(["--ignore", search_test])
+    test_args = ["run", "--build", "--rm", "tests", *pytest_args]
     status = 1
     try:
         status = subprocess.run(
@@ -77,9 +92,63 @@ def main(*, search_only: bool = False, test_paths: list[str] | None = None) -> i
             env=env,
             check=False,
         ).returncode
+        if testmon:
+            selected_count = _pytest_reported_test_count(testmon_report)
+            if selected_count == 0 or (selected_count is None and status == 0):
+                print("영향 테스트를 확인할 수 없어 전체 회귀를 실행합니다.")
+                fallback_args = [
+                    "run",
+                    "--build",
+                    "--rm",
+                    "tests",
+                    "python",
+                    "-m",
+                    "pytest",
+                    "-q",
+                    "-rs",
+                    "-p",
+                    "no:cacheprovider",
+                    "--testmon-noselect",
+                    "--junitxml=/testmon/pytest-results.xml",
+                ]
+                if split_search:
+                    fallback_args.extend(["--ignore", search_test])
+                status = subprocess.run(
+                    command + fallback_args,
+                    cwd=root,
+                    env=env,
+                    check=False,
+                ).returncode
+                fallback_count = _pytest_reported_test_count(testmon_report)
+                if status == 0 and (fallback_count is None or fallback_count == 0):
+                    print("전체 회귀 테스트 실행 결과를 확인하지 못했습니다.")
+                    status = 1
+        if status == 0 and split_search:
+            print("Elasticsearch 문서 검색 회귀를 별도로 실행합니다.")
+            command += ["-f", str(root / "compose.search-tests.yaml")]
+            search_args = [
+                "python",
+                "-m",
+                "pytest",
+                "-q",
+                "-rs",
+                "-p",
+                "no:cacheprovider",
+            ]
+            if record_testmon:
+                search_args.append("--testmon-noselect")
+            search_args.append(search_test)
+            status = subprocess.run(
+                command + ["run", "--build", "--rm", "tests", *search_args],
+                cwd=root,
+                env=env,
+                check=False,
+            ).returncode
     except OSError:
         print("격리 테스트 Docker를 시작할 수 없습니다.")
     finally:
+        if testmon:
+            testmon_report.unlink(missing_ok=True)
         try:
             cleanup = subprocess.run(
                 command + ["down", "--remove-orphans"],
@@ -121,4 +190,19 @@ if __name__ == "__main__":
     parser.add_argument(
         "--search-only", action="store_true", help="문서 검색 회귀만 실행"
     )
-    raise SystemExit(main(search_only=parser.parse_args().search_only))
+    parser.add_argument(
+        "--testmon", action="store_true", help="변경된 코드에 영향받은 테스트만 실행"
+    )
+    parser.add_argument(
+        "--record-testmon", action="store_true", help="전체 실행하며 테스트 영향 기록"
+    )
+    arguments = parser.parse_args()
+    try:
+        status = main(
+            search_only=arguments.search_only,
+            testmon=arguments.testmon,
+            record_testmon=arguments.record_testmon,
+        )
+    except ValueError as error:
+        parser.error(str(error))
+    raise SystemExit(status)

@@ -75,7 +75,7 @@ jobs:
         run: python3 -m scripts.run_pr_tests
 
   regression:
-    name: 격리 환경 전체 회귀 테스트
+    name: 격리 환경 회귀 테스트
     if: github.event_name == 'workflow_dispatch' || github.event_name == 'push' || (github.event_name == 'pull_request' && github.base_ref == 'main')
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -84,9 +84,70 @@ jobs:
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           persist-credentials: false
+          fetch-depth: 0
 
-      - name: PostgreSQL·Redis·Elasticsearch 회귀 테스트
-        run: python3 scripts/run_isolated_tests.py
+      - name: 영향 테스트 기록 캐시 복원
+        id: testmon-cache
+        uses: actions/cache/restore@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+        with:
+          path: .testmon
+          key: testmon-${{ runner.os }}-py3.14-${{ hashFiles('uv.lock') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            testmon-${{ runner.os }}-py3.14-${{ hashFiles('uv.lock') }}-
+
+      - name: 변경된 Python 코드 기반 회귀 테스트
+        id: regression-tests
+        env:
+          BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          cache_before="$(sha256sum .testmon/.testmondata 2>/dev/null | cut -d' ' -f1 || true)"
+          has_diff=false
+          if [[ -n "$BASE_SHA" ]] && git cat-file -e "${BASE_SHA}^{commit}" 2>/dev/null; then
+            has_diff=true
+            changed_files="$(git diff --name-only "$BASE_SHA...HEAD")"
+          else
+            changed_files=""
+          fi
+          relevant_files=""
+          while IFS= read -r file; do
+            [[ -z "$file" ]] && continue
+            case "$file" in
+              tests/*|app/*|scripts/*|docs/approved_report_templates/*)
+                relevant_files+="$file"$'\n'
+                ;;
+              *.md)
+                ;;
+              *)
+                relevant_files+="$file"$'\n'
+                ;;
+            esac
+          done <<< "$changed_files"
+          set +e
+          if [[ "$has_diff" != true || -z "$changed_files" ]]; then
+            python3 scripts/run_isolated_tests.py --record-testmon
+          elif [[ -z "$relevant_files" ]]; then
+            echo "문서 설명 파일만 바뀌어 회귀 테스트를 생략합니다."
+          elif ! grep -qvE '^$|\.py$' <<< "$relevant_files"; then
+            python3 scripts/run_isolated_tests.py --testmon
+          else
+            python3 scripts/run_isolated_tests.py --record-testmon
+          fi
+          test_status=$?
+          set -e
+          cache_after="$(sha256sum .testmon/.testmondata 2>/dev/null | cut -d' ' -f1 || true)"
+          if [[ "$test_status" -eq 0 && -n "$cache_after" && "$cache_before" != "$cache_after" ]]; then
+            echo "cache_changed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "cache_changed=false" >> "$GITHUB_OUTPUT"
+          fi
+          exit "$test_status"
+
+      - name: 영향 테스트 기록 캐시 저장
+        if: always() && steps.regression-tests.outputs.cache_changed == 'true'
+        uses: actions/cache/save@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+        with:
+          path: .testmon
+          key: testmon-${{ runner.os }}-py3.14-${{ hashFiles('uv.lock') }}-${{ github.run_id }}-${{ github.run_attempt }}
 
   publish:
     name: CPU API 이미지 GHCR 발행

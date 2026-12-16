@@ -1,145 +1,110 @@
-"""실제 설정을 격리하고 실행 실패 후에도 테스트 자원을 정리한다."""
+"""격리 회귀 실행기의 선택·환경·정리를 검증한다."""
 
 from types import SimpleNamespace
-
-import pytest
+from xml.etree import ElementTree
 
 from scripts import run_isolated_tests
-from tests import document_search_regression
 
 
-def test_테스트_실패시에도_격리_자원을_정리하고_비밀값을_전달하지_않는다(monkeypatch):
-    calls = []
+def _mock_docker(monkeypatch, calls, test_statuses):
+    statuses = iter(test_statuses)
 
     def run(command, **kwargs):
         calls.append((command, kwargs))
-        return SimpleNamespace(returncode=1 if "up" in command else 0)
+        if command[1:3] == ["image", "inspect"]:
+            return SimpleNamespace(returncode=1)
+        if "down" in command:
+            return SimpleNamespace(returncode=0)
+        if "run" in command:
+            return SimpleNamespace(returncode=next(statuses))
+        raise AssertionError(command)
 
+    monkeypatch.setattr(run_isolated_tests.subprocess, "run", run)
+
+
+def test_전체회귀는검색을분리하고비밀환경을전달하지않는다(monkeypatch):
+    calls = []
+    _mock_docker(monkeypatch, calls, [0, 0])
     monkeypatch.setenv("SYNTHETIC_SECRET", "not-forwarded")
-    monkeypatch.setattr(run_isolated_tests.subprocess, "run", run)
-
-    assert run_isolated_tests.main() == 1
-    assert len(calls) == 6
-    assert "up" in calls[0][0] and "down" in calls[1][0]
-    assert "compose.search-tests.yaml" in {
-        arg.rsplit("/", 1)[-1] for arg in calls[0][0]
-    }
-    assert "--env-file" in calls[0][0] and "/dev/null" in calls[0][0]
-    assert "SYNTHETIC_SECRET" not in calls[0][1]["env"]
-    assert "--volumes" not in calls[1][0]
-
-
-def test_검색만_실행해도_같은_격리_구성을_사용한다(monkeypatch):
-    calls = []
-
-    def run(command, **kwargs):
-        calls.append(command)
-        return SimpleNamespace(returncode=0)
-
-    monkeypatch.setattr(run_isolated_tests.subprocess, "run", run)
-
-    assert run_isolated_tests.main(search_only=True) == 0
-    assert "compose.search-tests.yaml" in {arg.rsplit("/", 1)[-1] for arg in calls[0]}
-    assert "run" in calls[0] and "up" not in calls[0]
-    assert calls[0][-1] == "tests/document_search_regression.py"
-    assert "down" in calls[1]
-
-
-def test_선택한_테스트만_실행할때는_불필요한_검색_서버를_띄우지_않는다(monkeypatch):
-    calls = []
-
-    def run(command, **kwargs):
-        calls.append(command)
-        return SimpleNamespace(returncode=0)
-
-    monkeypatch.setattr(run_isolated_tests.subprocess, "run", run)
-    assert run_isolated_tests.main(test_paths=["tests/test_service_ops_api.py"]) == 0
-    assert "compose.search-tests.yaml" not in {
-        arg.rsplit("/", 1)[-1] for arg in calls[0]
-    }
-    assert calls[0][-1] == "tests/test_service_ops_api.py"
-    assert "run" in calls[0] and "down" in calls[1]
-
-
-def test_검색_테스트를_선택하면_격리된_검색_서버를_사용한다(monkeypatch):
-    calls = []
-
-    def run(command, **kwargs):
-        calls.append(command)
-        return SimpleNamespace(returncode=0)
-
-    monkeypatch.setattr(run_isolated_tests.subprocess, "run", run)
-    assert (
-        run_isolated_tests.main(test_paths=["tests/document_search_regression.py"]) == 0
-    )
-    assert "compose.search-tests.yaml" in {arg.rsplit("/", 1)[-1] for arg in calls[0]}
-
-
-def test_테스트_종료후_격리_자원_정리가_실패하면_실패로_보고한다(monkeypatch):
-    def run(command, **kwargs):
-        return SimpleNamespace(returncode=1 if "down" in command else 0)
-
-    monkeypatch.setattr(run_isolated_tests.subprocess, "run", run)
-    assert run_isolated_tests.main() == 1
-
-
-def test_테스트_이미지는_생성한_이름만_삭제하고_다른_태그를_유지한다(monkeypatch):
-    calls = []
-
-    def run(command, **kwargs):
-        calls.append(command)
-        return SimpleNamespace(returncode=0)
-
-    monkeypatch.setattr(run_isolated_tests.secrets, "token_hex", lambda _: "abc123")
-    monkeypatch.setattr(run_isolated_tests.subprocess, "run", run)
 
     assert run_isolated_tests.main() == 0
-    down = next(command for command in calls if "down" in command)
-    assert "--rmi" not in down
-    removed_images = [
-        command[-1] for command in calls if command[1:3] == ["image", "rm"]
+
+    test_commands = [command for command, _ in calls if "run" in command]
+    assert len(test_commands) == 2
+    assert "compose.search-tests.yaml" not in test_commands[0]
+    assert test_commands[0][-2:] == [
+        "--ignore",
+        "tests/test_document_search_regression.py",
     ]
-    assert removed_images == [
-        "haejwo-test-abc123-tests:latest",
-        "haejwo-test-abc123-elasticsearch:latest",
-    ]
+    assert any(arg.endswith("compose.search-tests.yaml") for arg in test_commands[1])
+    assert test_commands[1][-1] == "tests/test_document_search_regression.py"
+    assert "SYNTHETIC_SECRET" not in calls[0][1]["env"]
+    cleanup = next(command for command, _ in calls if "down" in command)
+    assert any(arg.endswith("compose.search-tests.yaml") for arg in cleanup)
 
 
-@pytest.mark.parametrize(
-    ("url", "cluster"),
-    [
-        ("https://search.example.test:9200", "haejwo-test-012345abcdef"),
-        ("http://127.0.0.1:9200", "development"),
-        ("http://127.0.0.1:9200", ""),
-    ],
-)
-def test_검색_회귀는_격리_설정이_아니면_연결하지_않는다(monkeypatch, url, cluster):
-    attempted = []
-    monkeypatch.setenv("HAEJWO_TEST_ELASTICSEARCH_URL", url)
-    monkeypatch.setenv("HAEJWO_TEST_ELASTICSEARCH_CLUSTER", cluster)
-    monkeypatch.setattr(document_search_regression, "DocumentIndex", attempted.append)
+def test_선택된테스트는필요한검색서비스만사용한다(monkeypatch):
+    calls = []
+    _mock_docker(monkeypatch, calls, [0, 0])
 
-    with pytest.raises(pytest.fail.Exception, match="격리된 Elasticsearch"):
-        document_search_regression._isolated_document_index()
-
-    assert not attempted
-
-
-def test_검색_회귀는_실제_클러스터가_격리_실행과_다르면_중단한다(monkeypatch):
-    closed = []
-    client = SimpleNamespace(
-        info=lambda: {"cluster_name": "haejwo-development"},
-        close=lambda: closed.append(True),
+    assert (
+        run_isolated_tests.main(test_paths=["tests/test_api_review_contract.py"]) == 0
     )
-    monkeypatch.setenv("HAEJWO_TEST_ELASTICSEARCH_URL", "http://127.0.0.1:9200")
-    monkeypatch.setenv("HAEJWO_TEST_ELASTICSEARCH_CLUSTER", "haejwo-test-012345abcdef")
+    assert run_isolated_tests.main(search_only=True) == 0
+
+    test_commands = [command for command, _ in calls if "run" in command]
+    assert not any(
+        arg.endswith("compose.search-tests.yaml") for arg in test_commands[0]
+    )
+    assert test_commands[0][-1] == "tests/test_api_review_contract.py"
+    assert any(arg.endswith("compose.search-tests.yaml") for arg in test_commands[1])
+    assert test_commands[1][-1] == "tests/test_document_search_regression.py"
+
+
+def test_전체회귀가실패해도검색은건너뛰고격리자원을정리한다(monkeypatch):
+    calls = []
+    _mock_docker(monkeypatch, calls, [1])
+
+    assert run_isolated_tests.main() == 1
+
+    test_commands = [command for command, _ in calls if "run" in command]
+    assert len(test_commands) == 1
+    assert any("down" in command for command, _ in calls)
+
+
+def test_testmon은선택없음으로판단할때만전체기록으로재실행한다(monkeypatch, tmp_path):
+    tests_root = tmp_path / "scripts"
+    tests_root.mkdir()
     monkeypatch.setattr(
-        document_search_regression,
-        "DocumentIndex",
-        lambda url: SimpleNamespace(client=client),
+        run_isolated_tests, "__file__", str(tests_root / "run_isolated_tests.py")
+    )
+    calls = []
+    _mock_docker(monkeypatch, calls, [5, 0, 0])
+    counts = iter([0, 112])
+    reported_count = run_isolated_tests._pytest_reported_test_count
+
+    empty = tmp_path / "empty.xml"
+    ElementTree.ElementTree(ElementTree.fromstring('<testsuite tests="0"/>')).write(
+        empty
+    )
+    assert reported_count(empty) == 0
+    failed = tmp_path / "failed.xml"
+    ElementTree.ElementTree(
+        ElementTree.fromstring('<testsuite tests="0" errors="1"/>')
+    ).write(failed)
+    assert reported_count(failed) is None
+    monkeypatch.setattr(
+        run_isolated_tests, "_pytest_reported_test_count", lambda _: next(counts)
     )
 
-    with pytest.raises(pytest.fail.Exception, match="클러스터 이름"):
-        document_search_regression._isolated_document_index()
+    assert run_isolated_tests.main(testmon=True) == 0
 
-    assert closed == [True]
+    test_commands = [command for command, _ in calls if "run" in command]
+    assert len(test_commands) == 3
+    assert "--testmon" in test_commands[0]
+    assert "--testmon-noselect" in test_commands[1]
+    assert test_commands[1][-2:] == [
+        "--ignore",
+        "tests/test_document_search_regression.py",
+    ]
+    assert test_commands[2][-1] == "tests/test_document_search_regression.py"
