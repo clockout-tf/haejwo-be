@@ -38,8 +38,67 @@ def _assert_postgres_constraints_and_indexes(engine) -> None:
             connection.execute(sa.text(f'SET LOCAL search_path TO "{expected_schema}"'))
             expected.metadata.create_all(connection)
             inspector = sa.inspect(connection)
+            actual_tables = set(inspector.get_table_names(schema=actual_schema)) - {
+                "alembic_version"
+            }
+            assert actual_tables == set(expected.metadata.tables)
             for name in expected.metadata.tables:
                 assert inspector.has_table(name, schema=expected_schema), name
+                actual_columns = {
+                    column["name"]: column
+                    for column in inspector.get_columns(name, schema=actual_schema)
+                }
+                expected_table = expected.metadata.tables[name]
+                assert set(actual_columns) == set(expected_table.c.keys()), name
+                for column in expected_table.c:
+                    assert actual_columns[column.name]["nullable"] == column.nullable, (
+                        name,
+                        column.name,
+                    )
+                    assert actual_columns[column.name]["type"].compile(
+                        dialect=engine.dialect
+                    ) == column.type.compile(dialect=engine.dialect), (
+                        name,
+                        column.name,
+                    )
+                assert set(
+                    inspector.get_pk_constraint(name, schema=actual_schema)[
+                        "constrained_columns"
+                    ]
+                ) == {column.name for column in expected_table.primary_key.columns}, (
+                    name
+                )
+                actual_foreign_keys = {
+                    (
+                        tuple(item["constrained_columns"]),
+                        item["referred_table"],
+                        tuple(item["referred_columns"]),
+                        item.get("options", {}).get("ondelete", "NO ACTION"),
+                    )
+                    for item in inspector.get_foreign_keys(name, schema=actual_schema)
+                }
+                expected_foreign_keys = {
+                    (
+                        tuple(element.parent.name for element in constraint.elements),
+                        constraint.referred_table.name,
+                        tuple(element.column.name for element in constraint.elements),
+                        constraint.ondelete or "NO ACTION",
+                    )
+                    for constraint in expected_table.foreign_key_constraints
+                }
+                assert actual_foreign_keys == expected_foreign_keys, name
+                actual_uniques = {
+                    tuple(item["column_names"])
+                    for item in inspector.get_unique_constraints(
+                        name, schema=actual_schema
+                    )
+                }
+                expected_uniques = {
+                    tuple(column.name for column in item.columns)
+                    for item in expected_table.constraints
+                    if isinstance(item, sa.UniqueConstraint)
+                }
+                assert actual_uniques == expected_uniques, name
 
                 def checks(schema):
                     return {
@@ -206,59 +265,56 @@ def test_빈_DB_마이그레이션_결과가_현재_스키마와_일치한다(
     subprocess.run([sys.executable, "-m", "alembic", "upgrade", "head"], check=True)
     engine = create_engine(postgres_database_url)
     _assert_postgres_constraints_and_indexes(engine)
-    inspector = sa.inspect(engine)
-    assert set(inspector.get_table_names()) - {"alembic_version"} == set(
-        metadata.tables
+
+    # Previous deployments ran 0041 without replacing the minimum check. Stamp
+    # that persisted shape and verify the additive revision repairs it.
+    migration_path = (
+        Path(__file__).parents[1] / "migrations/versions/0041_company_run_resume.py"
     )
-    for name, table in metadata.tables.items():
-        columns = {column["name"]: column for column in inspector.get_columns(name)}
-        assert set(columns) == set(table.c.keys()), name
-        for column in table.c:
-            assert columns[column.name]["nullable"] == column.nullable, (
-                name,
-                column.name,
-            )
-            assert columns[column.name]["type"].compile(
-                dialect=engine.dialect
-            ) == column.type.compile(dialect=engine.dialect), (name, column.name)
-        assert set(inspector.get_pk_constraint(name)["constrained_columns"]) == {
-            column.name for column in table.primary_key.columns
-        }, name
-        actual_foreign_keys = {
-            (
-                tuple(item["constrained_columns"]),
-                item["referred_table"],
-                tuple(item["referred_columns"]),
-                item.get("options", {}).get("ondelete", "NO ACTION"),
-            )
-            for item in inspector.get_foreign_keys(name)
-        }
-        expected_foreign_keys = {
-            (
-                tuple(element.parent.name for element in constraint.elements),
-                constraint.referred_table.name,
-                tuple(element.column.name for element in constraint.elements),
-                constraint.ondelete or "NO ACTION",
-            )
-            for constraint in table.foreign_key_constraints
-        }
-        assert actual_foreign_keys == expected_foreign_keys, name
-        actual_uniques = {
-            tuple(item["column_names"])
-            for item in inspector.get_unique_constraints(name)
-        }
-        expected_uniques = {
-            tuple(column.name for column in item.columns)
-            for item in table.constraints
-            if isinstance(item, sa.UniqueConstraint)
-        }
-        assert actual_uniques == expected_uniques, name
-        assert {item["name"] for item in inspector.get_check_constraints(name)} == {
-            item.name
-            for item in table.constraints
-            if isinstance(item, sa.CheckConstraint)
-        }, name
-        assert {item["name"] for item in inspector.get_indexes(name)} >= {
-            item.name for item in table.indexes
-        }, name
+    migration_spec = importlib.util.spec_from_file_location(
+        "migration_0041_resume", migration_path
+    )
+    migration_0041 = importlib.util.module_from_spec(migration_spec)
+    migration_spec.loader.exec_module(migration_0041)
+    with engine.begin() as connection:
+        connection.exec_driver_sql(
+            "ALTER TABLE workflow_runs DROP CONSTRAINT ck7_workflow_runs_minimum"
+        )
+        connection.exec_driver_sql(
+            "ALTER TABLE workflow_runs ADD CONSTRAINT ck7_workflow_runs_minimum "
+            f"CHECK ({migration_0041.BASE_MINIMUM_CHECK})"
+        )
+        connection.execute(
+            sa.text("UPDATE alembic_version SET version_num = :revision"),
+            {"revision": "0041_company_run_resume"},
+        )
+    subprocess.run([sys.executable, "-m", "alembic", "upgrade", "head"], check=True)
+    _assert_postgres_constraints_and_indexes(engine)
+
+    subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "alembic",
+            "downgrade",
+            "0040_flow_verification_metadata",
+        ],
+        check=True,
+    )
+    inspector = sa.inspect(engine)
+    workflow_run_columns = {
+        column["name"] for column in inspector.get_columns("workflow_runs")
+    }
+    assert not workflow_run_columns.intersection(
+        {"resume_status", "resume_blocked_stage", "resume_slot_held"}
+    )
+    minimum_check = next(
+        check["sqltext"]
+        for check in inspector.get_check_constraints("workflow_runs")
+        if check["name"] == "ck7_workflow_runs_minimum"
+    )
+    assert "resume_" not in minimum_check
+    assert "assignment_epoch" in minimum_check
+    subprocess.run([sys.executable, "-m", "alembic", "upgrade", "head"], check=True)
+    _assert_postgres_constraints_and_indexes(engine)
     engine.dispose()

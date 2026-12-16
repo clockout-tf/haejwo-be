@@ -1,9 +1,11 @@
-"""PR에 적힌 테스트를 확인하고 안전한 영향 테스트만 실행한다."""
+"""PR 본문 테스트와 전체 테스트 집합의 안전한 영향 선택을 실행한다."""
 
 import hashlib
+import json
 import os
 import re
 import sqlite3
+import stat
 import subprocess
 from pathlib import Path
 
@@ -12,6 +14,9 @@ from scripts import run_isolated_tests
 ROOT = Path(__file__).resolve().parent.parent
 SECTION = "## 🧪 관련 테스트"
 TESTMON_USER_VERSION = 17
+TESTMON_PYTHON_VERSION = "3.14.10"
+TESTMON_VERSION = "2.4.2"
+TESTMON_MANIFEST = ".testmon-complete.json"
 TESTMON_TABLES = {"environment", "file", "fp", "metadata", "test"}
 TESTMON_COLUMNS = {
     "environment": {"id", "environment_name", "system_packages", "python_version"},
@@ -28,6 +33,25 @@ TESTMON_COLUMNS = {
         "deps",
     },
 }
+TESTMON_ALLOWED_FILES = {
+    ".testmondata",
+    ".testmondata-wal",
+    ".testmondata-shm",
+    ".testmondata-journal",
+    TESTMON_MANIFEST,
+    "pytest-results.xml",
+    "pytest-search-results.xml",
+    "pytest-required-results.xml",
+}
+CACHE_ENVIRONMENT_FILES = (
+    "Dockerfile",
+    "compose.tests.yaml",
+    "compose.search-tests.yaml",
+    "pyproject.toml",
+    "uv.lock",
+    "scripts/run_isolated_tests.py",
+    "scripts/run_pr_tests.py",
+)
 FULL_REGRESSION_PATHS = (
     ".github/workflows/",
     "app/platform/",
@@ -111,8 +135,7 @@ def _changed_files(base_sha: str | None, root: Path) -> list[tuple[str, str]] | 
         fields = line.split("\t")
         if len(fields) < 2:
             return None
-        status = fields[0]
-        changed.extend((status, path) for path in fields[1:])
+        changed.extend((fields[0], path) for path in fields[1:])
     return changed
 
 
@@ -139,11 +162,77 @@ def _has_python_change(changed_files: list[tuple[str, str]]) -> bool:
     )
 
 
-def _testmon_cache_is_valid(path: Path) -> bool:
-    if not path.is_file() or path.is_symlink():
-        return False
+def _test_files(root: Path) -> list[str]:
+    paths = set((root / "tests").rglob("test_*.py"))
+    paths.update((root / "tests").rglob("*_test.py"))
+    return sorted(path.relative_to(root).as_posix() for path in paths)
+
+
+def _cache_fingerprint(root: Path) -> str | None:
+    digest = hashlib.sha256()
     try:
-        connection = sqlite3.connect(f"file:{path.as_posix()}?mode=ro", uri=True)
+        for relative in CACHE_ENVIRONMENT_FILES:
+            path = root / relative
+            info = path.lstat()
+            if stat.S_ISLNK(info.st_mode) or not stat.S_ISREG(info.st_mode):
+                return None
+            digest.update(relative.encode())
+            digest.update(path.read_bytes())
+        digest.update(TESTMON_PYTHON_VERSION.encode())
+        digest.update(TESTMON_VERSION.encode())
+        digest.update(json.dumps(_test_files(root), separators=(",", ":")).encode())
+    except OSError:
+        return None
+    return digest.hexdigest()
+
+
+def _secure_testmon_storage(root: Path) -> bool:
+    """복원된 캐시 경로를 읽기 전에 유형·소유자·접근 권한을 검사한다."""
+    directory = root / ".testmon"
+    try:
+        info = directory.lstat()
+    except FileNotFoundError:
+        return True
+    except OSError:
+        return False
+    if (
+        stat.S_ISLNK(info.st_mode)
+        or not stat.S_ISDIR(info.st_mode)
+        or info.st_uid != os.getuid()
+    ):
+        return False
+
+    try:
+        directory.chmod(0o700)
+        for entry in directory.iterdir():
+            entry_info = entry.lstat()
+            if (
+                entry.name not in TESTMON_ALLOWED_FILES
+                or stat.S_ISLNK(entry_info.st_mode)
+                or not stat.S_ISREG(entry_info.st_mode)
+                or entry_info.st_uid != os.getuid()
+            ):
+                return False
+            entry.chmod(0o600)
+    except OSError:
+        return False
+    return True
+
+
+def _raw_testmon_cache_info(path: Path, root: Path) -> dict | None:
+    """SQLite 구조와 영향 기록이 현재 테스트 파일 집합을 포함하는지 확인한다."""
+    if not _secure_testmon_storage(root):
+        return None
+    if not path.exists() or path.is_symlink():
+        return None
+    if any(Path(f"{path}{suffix}").exists() for suffix in ("-wal", "-shm", "-journal")):
+        return None
+
+    try:
+        with path.open("rb") as cache_file:
+            if not cache_file.read(16).startswith(b"SQLite format 3\x00"):
+                return None
+        connection = sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True)
         try:
             integrity = connection.execute("PRAGMA quick_check").fetchone()
             version = connection.execute("PRAGMA user_version").fetchone()
@@ -161,22 +250,132 @@ def _testmon_cache_is_valid(path: Path) -> bool:
                 for table in TESTMON_TABLES
                 if table in tables
             }
+            if (
+                integrity != ("ok",)
+                or version != (TESTMON_USER_VERSION,)
+                or not TESTMON_TABLES.issubset(tables)
+                or not all(
+                    expected.issubset(columns.get(table, set()))
+                    for table, expected in TESTMON_COLUMNS.items()
+                )
+            ):
+                return None
+            environments = connection.execute(
+                "SELECT id, environment_name, system_packages, python_version "
+                "FROM environment"
+            ).fetchall()
+            if (
+                len(environments) != 1
+                or environments[0][1] != "default"
+                or not environments[0][2]
+                or environments[0][3] != TESTMON_PYTHON_VERSION
+            ):
+                return None
+            record_count = connection.execute("SELECT COUNT(*) FROM test").fetchone()[0]
+            if record_count < 1:
+                return None
+            metadata = dict(connection.execute("SELECT dataid, data FROM metadata"))
+            try:
+                saved_count = int(metadata["None:tests_saved"])
+                collected_count = int(metadata["None:tests_all"])
+            except KeyError, TypeError, ValueError:
+                return None
+            if saved_count < record_count or collected_count < 1:
+                return None
+            if connection.execute(
+                "SELECT COUNT(*) FROM test WHERE failed != 0 OR failed IS NULL"
+            ).fetchone()[0]:
+                return None
+            recorded_files = {
+                row[0]
+                for row in connection.execute(
+                    "SELECT DISTINCT file.path FROM test "
+                    "JOIN file ON file.id = test.file_id"
+                )
+            }
+            if not set(_test_files(root)).issubset(recorded_files):
+                return None
+            if connection.execute("SELECT COUNT(*) FROM fp").fetchone()[0] < 1:
+                return None
         finally:
             connection.close()
-    except sqlite3.Error:
+    except OSError, sqlite3.Error, TypeError:
+        return None
+    return {"test_records": record_count}
+
+
+def _testmon_cache_is_valid(path: Path, root: Path | None = None) -> bool:
+    root = root or path.parent.parent
+    info = _raw_testmon_cache_info(path, root)
+    if info is None:
         return False
-    return (
-        integrity == ("ok",)
-        and version == (TESTMON_USER_VERSION,)
-        and TESTMON_TABLES.issubset(tables)
-        and all(
-            required_columns.issubset(columns.get(table, set()))
-            for table, required_columns in TESTMON_COLUMNS.items()
-        )
-    )
+    manifest_path = path.parent / TESTMON_MANIFEST
+    fingerprint = _cache_fingerprint(root)
+    if fingerprint is None:
+        return False
+    try:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except OSError, json.JSONDecodeError:
+        return False
+    return manifest == {
+        "format": 1,
+        "fingerprint": fingerprint,
+        "test_records": info["test_records"],
+    }
 
 
-def _cache_signature(path: Path) -> str | None:
+def _write_cache_manifest(root: Path) -> bool:
+    cache_path = root / ".testmon" / ".testmondata"
+    info = _raw_testmon_cache_info(cache_path, root)
+    fingerprint = _cache_fingerprint(root)
+    if info is None or fingerprint is None or not _secure_testmon_storage(root):
+        return False
+    manifest_path = cache_path.parent / TESTMON_MANIFEST
+    try:
+        with manifest_path.open("w", encoding="utf-8") as manifest_file:
+            json.dump(
+                {
+                    "format": 1,
+                    "fingerprint": fingerprint,
+                    "test_records": info["test_records"],
+                },
+                manifest_file,
+                separators=(",", ":"),
+            )
+        manifest_path.chmod(0o600)
+        return True
+    except OSError:
+        return False
+
+
+def _clear_testmon_cache(root: Path) -> bool:
+    if not _secure_testmon_storage(root):
+        return False
+    directory = root / ".testmon"
+    for name in (
+        ".testmondata",
+        ".testmondata-wal",
+        ".testmondata-shm",
+        ".testmondata-journal",
+        TESTMON_MANIFEST,
+    ):
+        path = directory / name
+        try:
+            info = path.lstat()
+        except FileNotFoundError:
+            continue
+        except OSError:
+            return False
+        if stat.S_ISLNK(info.st_mode) or not stat.S_ISREG(info.st_mode):
+            return False
+        path.unlink()
+    return True
+
+
+def _cache_signature(path: Path, root: Path | None = None) -> str | None:
+    root = root or path.parent.parent
+    if not _secure_testmon_storage(root):
+        return None
     try:
         digest = hashlib.sha256()
         with path.open("rb") as cache_file:
@@ -194,6 +393,15 @@ def _write_cache_output(changed: bool) -> None:
             output_file.write(f"cache_changed={'true' if changed else 'false'}\n")
 
 
+def _record_full_regression(root: Path, *, cache_safe: bool) -> int:
+    if not cache_safe:
+        return run_isolated_tests.main()
+    status = run_isolated_tests.main(record_testmon=True)
+    if status == 0:
+        _write_cache_manifest(root)
+    return status
+
+
 def main(
     *, body: str | None = None, base_sha: str | None = None, root: Path = ROOT
 ) -> int:
@@ -203,31 +411,36 @@ def main(
     base_sha = base_sha if base_sha is not None else os.environ.get("BASE_SHA")
     changed_files = _changed_files(base_sha, root)
     cache_path = root / ".testmon" / ".testmondata"
-    cache_valid = _testmon_cache_is_valid(cache_path)
-    cache_before = _cache_signature(cache_path)
+    cache_safe = _secure_testmon_storage(root)
+    cache_valid = cache_safe and _testmon_cache_is_valid(cache_path, root)
+    cache_before = _cache_signature(cache_path, root) if cache_valid else None
 
     if (
         not cache_valid
         or changed_files is None
         or _needs_full_regression(changed_files)
     ):
-        if not cache_valid:
-            for invalid_path in (
-                cache_path,
-                Path(f"{cache_path}-wal"),
-                Path(f"{cache_path}-shm"),
-            ):
-                if invalid_path.is_symlink() or invalid_path.is_file():
-                    invalid_path.unlink(missing_ok=True)
-        status = run_isolated_tests.main(record_testmon=True)
+        if not cache_safe or (not cache_valid and not _clear_testmon_cache(root)):
+            status = run_isolated_tests.main()
+        else:
+            status = _record_full_regression(root, cache_safe=True)
     elif _has_python_change(changed_files):
-        status = run_isolated_tests.main(test_paths=tests, testmon=True)
+        status = run_isolated_tests.main(
+            testmon=True,
+            exclude_test_paths=tests,
+            required_test_paths=tests,
+        )
+        if status == 0:
+            _write_cache_manifest(root)
     else:
         status = run_isolated_tests.main(test_paths=tests)
 
-    cache_after = _cache_signature(cache_path)
+    cache_after = _cache_signature(cache_path, root) if cache_safe else None
     _write_cache_output(
-        status == 0 and cache_after is not None and cache_after != cache_before
+        status == 0
+        and _testmon_cache_is_valid(cache_path, root)
+        and cache_after is not None
+        and cache_after != cache_before
     )
     return status
 

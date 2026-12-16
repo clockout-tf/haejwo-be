@@ -49,20 +49,20 @@ def company_case(postgres_database_url, tmp_path, validate_pdf_test_fonts):
                 state_version=1,
             )
             ids[actor] = row["id"]
-            sessions[actor] = issue_session(
-                u,
-                row["id"],
-                surface=operator.api_surface
-                if actor == "operator"
-                else member.api_surface,
-            )
+            for config in (member, operator):
+                sessions[(actor, config.api_surface)] = issue_session(
+                    u, row["id"], surface=config.api_surface
+                )
         u.add(
             "service_operator_grants", user_id=ids["operator"], granted_at=u.timestamp
         )
 
-    def request(actor, method, path, *, key=None, **kwargs):
-        config = operator if actor == "operator" else member
-        token = sessions[actor]
+    def request(actor, method, path, *, key=None, surface=None, **kwargs):
+        active_surface = surface or (
+            operator.api_surface if actor == "operator" else member.api_surface
+        )
+        config = operator if active_surface == operator.api_surface else member
+        token = sessions[(actor, active_surface)]
         headers = {
             "Origin": config.origin,
             "X-CSRF-Token": csrf(config.session_secret, token),
@@ -231,8 +231,66 @@ def test_회사_업무가_행위자와_소유자를_분리하고_타사_접근�
     from app.modules.settings.service import initialize
 
     request, ids, runtime = company_case
-    company_a = _create(request, ids["alice"], "회사가")
+    denied_operator_read = request(
+        "alice",
+        "GET",
+        "/ops/companies",
+        surface=ApiSurface.OPERATOR,
+    )
+    assert denied_operator_read.status_code == 403, denied_operator_read.text
+    assert denied_operator_read.json()["error"]["code"] == "ACCESS_DENIED"
+
+    created_company_a = request(
+        "operator",
+        "POST",
+        "/ops/companies",
+        json={
+            "initial_admin_id": ids["alice"],
+            "name": "감사본문비노출",
+            "quota_bytes": 987654321,
+        },
+    )
+    assert created_company_a.status_code == 201, created_company_a.text
+    company_a = created_company_a.json()["data"]
     company_b = _create(request, ids["bob"], "회사나")
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        successful_audit = u.one(
+            "service_operator_audit_events",
+            request_id=created_company_a.headers["X-Request-ID"],
+        )
+        denied_audit = u.one(
+            "service_operator_audit_events",
+            request_id=denied_operator_read.headers["X-Request-ID"],
+        )
+        assert successful_audit is not None
+        assert successful_audit["actor_id"] == ids["operator"]
+        assert successful_audit["actor_kind"] == "operator"
+        assert successful_audit["action"] == "company_create"
+        assert successful_audit["target_kind"] == "company"
+        assert successful_audit["target_id"] == company_a["id"]
+        assert successful_audit["outcome"] == "succeeded"
+        assert denied_audit is not None
+        assert denied_audit["actor_id"] == ids["alice"]
+        assert denied_audit["actor_kind"] == "user"
+        assert denied_audit["action"] == "companies_read"
+        assert denied_audit["target_kind"] is None
+        assert denied_audit["target_id"] is None
+        assert denied_audit["outcome"] == "denied"
+        assert set(successful_audit) == set(
+            metadata.tables["service_operator_audit_events"].c.keys()
+        )
+        audit_rows = u.rows("service_operator_audit_events")
+        audit_text = repr(audit_rows)
+        for sensitive_value in (
+            "alice@example.test",
+            "감사본문비노출",
+            "987654321",
+            "initial_admin_id",
+            "quota_bytes",
+        ):
+            assert sensitive_value not in audit_text
+
     with runtime.engine.begin() as connection:
         u = UnitOfWork(connection)
         initialize(u, ids["alice"])

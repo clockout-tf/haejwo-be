@@ -260,10 +260,13 @@ def review_http_case(postgres_database_url, tmp_path):
     api.state.runtime = runtime
     with TestClient(api, raise_server_exceptions=False) as client:
 
-        def post(role: str, path: str, body: dict, key: str) -> Response:
+        def post(
+            role: str, path: str, body: dict, key: str, *, method: str = "POST"
+        ) -> Response:
             token = sessions[role]
             client.cookies.set("haejwo_session", token)
-            return client.post(
+            return client.request(
+                method,
                 path,
                 json=body,
                 headers={
@@ -349,6 +352,40 @@ def review_list_http_case(review_http_case):
 
 def test_검토_요청_http는_검증된_출력을_고정한다(review_http_case):
     runtime, seeded, outputs, blob, post = review_http_case
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        edit = u.get("edit_sessions", seeded["edit_id"])
+        invalid_draft = dict(edit["draft_body"])
+        invalid_config = dict(invalid_draft["delivery_config"])
+        invalid_recipients = [
+            dict(recipient) for recipient in invalid_config["recipients"]
+        ]
+        invalid_recipients[0]["email"] = "not-an-email"
+        invalid_config["recipients"] = invalid_recipients
+        invalid_draft["delivery_config"] = invalid_config
+        draft_version = edit["draft_version"]
+    invalid_recipient = post(
+        "owner",
+        f"/api/v1/edits/{seeded['edit_id']}/draft",
+        {
+            "expected_revision_id": seeded["revision_id"],
+            "expected_draft_version": draft_version,
+            "draft": invalid_draft,
+        },
+        "review-invalid-recipient",
+        method="PUT",
+    )
+    assert invalid_recipient.status_code == 422
+    assert invalid_recipient.json()["error"]["code"] == "VALIDATION_ERROR"
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        unchanged_edit = u.get("edit_sessions", seeded["edit_id"])
+        assert unchanged_edit["draft_version"] == draft_version
+        assert (
+            unchanged_edit["draft_body"]["delivery_config"]["recipients"][0]["email"]
+            == "recipient@example.test"
+        )
+
     path = f"/api/v1/reports/{seeded['report_id']}/review-requests"
     body = {
         "expected_revision_id": seeded["revision_id"],
