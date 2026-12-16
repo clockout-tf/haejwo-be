@@ -15,7 +15,10 @@ depends_on = None
 def upgrade() -> None:
     connection = op.get_bind()
     for name in ("workflows", "workflow_runs"):
-        columns = {col["name"] for col in sa.inspect(connection).get_columns(name)}
+        column_names = [
+            column["name"] for column in sa.inspect(connection).get_columns(name)
+        ]
+        columns = set(column_names)
         fields = {
             "owner_kind": (sa.Text(), None, None),
             "owner_company_id": (sa.Uuid(as_uuid=False), "companies", "RESTRICT"),
@@ -35,20 +38,61 @@ def upgrade() -> None:
                     f"fk_{name}_{field}", name, parent, [field], ["id"], ondelete=action
                 )
                 op.create_index(f"ix_{name}_{field}", name, [field])
+        column_names = [
+            column["name"] for column in sa.inspect(connection).get_columns(name)
+        ]
+        columns = set(column_names)
         table = metadata.tables[name]
         connection.execute(
             table.update()
             .where(table.c.owner_id.is_not(None), table.c.owner_kind.is_(None))
             .values(owner_kind="user")
         )
-        checks = {
-            check.name: str(
-                check.sqltext.compile(
-                    dialect=connection.dialect, compile_kwargs={"literal_binds": True}
-                )
+
+        cleared = sa.and_(
+            *(
+                table.c[column].is_(None)
+                for column in table.c.keys()
+                if column in columns
+                and column not in {"id", "created_at", "expires_at", "access_state"}
             )
-            for check in table.constraints
-            if isinstance(check, sa.CheckConstraint)
+        )
+        required_fields = (
+            ("start_key",)
+            if name == "workflows"
+            else (
+                "workflow_id",
+                "kind",
+                "status",
+                "settings_snapshot",
+                "period_start",
+                "period_end",
+                "state_version",
+            )
+        )
+        required = sa.and_(
+            *(table.c[column].is_not(None) for column in required_fields)
+        )
+        checks = {
+            f"ck7_{name}_required": str(
+                sa.or_(table.c.access_state != "active", required).compile(
+                    dialect=connection.dialect,
+                    compile_kwargs={"literal_binds": True},
+                )
+            ),
+            f"ck7_{name}_minimum": str(
+                sa.or_(table.c.access_state != "purged", cleared).compile(
+                    dialect=connection.dialect,
+                    compile_kwargs={"literal_binds": True},
+                )
+            ),
+            f"ck_{name}_owner_scope": (
+                "access_state <> 'active' OR "
+                "((owner_id IS NOT NULL AND owner_company_id IS NULL AND "
+                "(owner_kind IS NULL OR owner_kind = 'user')) OR "
+                "(owner_id IS NULL AND owner_company_id IS NOT NULL "
+                "AND owner_kind IS NOT NULL AND owner_kind = 'company'))"
+            ),
         }
         present = {
             check["name"]

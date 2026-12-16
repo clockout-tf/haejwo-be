@@ -82,13 +82,12 @@ def _register(unit_of_work, storage, definition):
     )
 
 
-def test_기존_양식에_매핑을_최초_연결하고_공개_조회에서_숨긴다(
-    postgres_database_url, tmp_path
-):
+def test_등록된_양식_버전은_Docx_매핑_변경을_거부한다(postgres_database_url, tmp_path):
     definition = _definition()
     public_schema = {key: definition[key] for key in ("title", "sections")}
     engine = create_engine(postgres_database_url)
     metadata.create_all(engine)
+    storage = LocalStorage(tmp_path)
     try:
         with engine.begin() as connection:
             unit_of_work = UnitOfWork(connection)
@@ -99,17 +98,22 @@ def test_기존_양식에_매핑을_최초_연결하고_공개_조회에서_숨�
                 schema=public_schema,
                 enabled=True,
             )
-            result = _register(unit_of_work, LocalStorage(tmp_path), definition)
-            assert result["id"] == original["id"]
-            assert result["schema"] == public_schema
-            assert (
-                unit_of_work.get("report_templates", original["id"])["schema"]
-                == definition
-            )
-            definition["x-docx-mapping"]["repeats"][0]["source_table"] = 2
             with pytest.raises(AppError) as conflict:
-                _register(unit_of_work, LocalStorage(tmp_path), definition)
+                _register(unit_of_work, storage, definition)
             assert conflict.value.info["code"] == "IDEMPOTENCY_CONFLICT"
+            assert unit_of_work.get("report_templates", original["id"])["schema"] == (
+                public_schema
+            )
+            assert (
+                unit_of_work.rows("report_template_assets", template_id=original["id"])
+                == []
+            )
+            assert (
+                storage.read_if_exists(
+                    "system/templates/mapped_report/v1/template.docx"
+                )
+                is None
+            )
     finally:
         engine.dispose()
 
