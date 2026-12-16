@@ -343,6 +343,13 @@ def test_testmon_캐시가_없거나_손상되거나_불완전하거나_환경�
 
 def test_캐시가_없거나_손상되면_전체_회귀를_기록한다(monkeypatch, tmp_path):
     calls = []
+    active_root = []
+
+    def record_full_regression(**kwargs):
+        calls.append(kwargs)
+        _write_cache_fixture(active_root[0])
+        return 0
+
     monkeypatch.setattr(
         run_pr_tests,
         "_changed_files",
@@ -351,10 +358,10 @@ def test_캐시가_없거나_손상되면_전체_회귀를_기록한다(monkeypa
     monkeypatch.setattr(
         run_pr_tests.run_isolated_tests,
         "main",
-        lambda **kwargs: calls.append(kwargs) or 0,
+        record_full_regression,
     )
 
-    for case in ("missing", "corrupt"):
+    for case in ("missing", "corrupt", "invalid-manifest"):
         root = tmp_path / case
         tests_dir = root / "tests"
         tests_dir.mkdir(parents=True)
@@ -366,7 +373,13 @@ def test_캐시가_없거나_손상되면_전체_회귀를_기록한다(monkeypa
         if case == "corrupt":
             cache.write_bytes(b"corrupt sqlite")
             cache.chmod(0o600)
+        elif case == "invalid-manifest":
+            cache = _write_cache_fixture(root)
+            manifest = cache.parent / run_pr_tests.TESTMON_MANIFEST
+            manifest.write_bytes(b"\xff\xfe")
+            manifest.chmod(0o600)
         output = root / "github-output"
+        active_root[:] = [root]
         monkeypatch.setenv("GITHUB_OUTPUT", str(output))
 
         assert (
@@ -378,8 +391,160 @@ def test_캐시가_없거나_손상되면_전체_회귀를_기록한다(monkeypa
             == 0
         )
         assert calls[-1] == {"record_testmon": True}
-        assert output.read_text(encoding="utf-8") == "cache_changed=false\n"
-        assert not cache.exists()
+        assert output.read_text(encoding="utf-8") == "cache_changed=true\n"
+        assert run_pr_tests._testmon_cache_is_valid(cache, root)
+
+
+def test_UTF8이_손상된_manifest는_캐시를_무효화한다(tmp_path):
+    tests_dir = tmp_path / "tests"
+    tests_dir.mkdir()
+    (tests_dir / "test_case.py").write_text("def test_case(): pass\n", encoding="utf-8")
+    cache = _write_cache_fixture(tmp_path)
+    manifest = cache.parent / run_pr_tests.TESTMON_MANIFEST
+    manifest.write_bytes(b"\xff\xfe")
+    manifest.chmod(0o600)
+
+    assert not run_pr_tests._testmon_cache_is_valid(cache, tmp_path)
+
+
+def test_기준캐시는_전체회귀가_성공하고_manifest가_검증된_경우에만_생성한다(
+    monkeypatch, tmp_path
+):
+    tests_dir = tmp_path / "tests"
+    tests_dir.mkdir()
+    (tests_dir / "test_case.py").write_text("def test_case(): pass\n", encoding="utf-8")
+    calls = []
+
+    def record_full_run(**kwargs):
+        calls.append(kwargs)
+        _write_cache_fixture(tmp_path)
+        return 0
+
+    monkeypatch.setattr(run_pr_tests.run_isolated_tests, "main", record_full_run)
+
+    assert run_pr_tests.record_baseline(tmp_path) == 0
+    assert calls == [{"record_testmon": True}]
+    assert run_pr_tests._testmon_cache_is_valid(
+        tmp_path / ".testmon" / ".testmondata", tmp_path
+    )
+
+
+def test_유효한_기준캐시는_다시_전체회귀하지_않는다(monkeypatch, tmp_path):
+    tests_dir = tmp_path / "tests"
+    tests_dir.mkdir()
+    (tests_dir / "test_case.py").write_text("def test_case(): pass\n", encoding="utf-8")
+    _write_cache_fixture(tmp_path)
+    output = tmp_path / "github-output"
+    monkeypatch.setenv("GITHUB_OUTPUT", str(output))
+    monkeypatch.setattr(
+        run_pr_tests.run_isolated_tests,
+        "main",
+        lambda **_: (_ for _ in ()).throw(AssertionError("full regression executed")),
+    )
+
+    assert run_pr_tests.record_baseline(tmp_path) == 0
+    assert output.read_text(encoding="utf-8") == "cache_changed=false\n"
+
+
+def test_설명문서만_변경되면_캐시검사와_회귀를_건너뛴다(monkeypatch, tmp_path):
+    tests_dir = tmp_path / "tests"
+    tests_dir.mkdir()
+    (tests_dir / "test_case.py").write_text("def test_case(): pass\n", encoding="utf-8")
+    changes = [
+        ("M", "README.md"),
+        ("A", "docs/testing-guide.md"),
+        ("D", "CONVENTIONS.md"),
+    ]
+    monkeypatch.setattr(run_pr_tests, "_changed_files", lambda *_: changes)
+    monkeypatch.setattr(
+        run_pr_tests,
+        "_secure_testmon_storage",
+        lambda *_: (_ for _ in ()).throw(AssertionError("cache inspected")),
+    )
+    monkeypatch.setattr(
+        run_pr_tests.run_isolated_tests,
+        "main",
+        lambda **_: (_ for _ in ()).throw(AssertionError("regression executed")),
+    )
+    output = tmp_path / "github-output"
+    monkeypatch.setenv("GITHUB_OUTPUT", str(output))
+
+    assert (
+        run_pr_tests.main(
+            body="## 🧪 관련 테스트\n- tests/test_case.py\n",
+            base_sha="base",
+            root=tmp_path,
+        )
+        == 0
+    )
+    assert output.read_text(encoding="utf-8") == "cache_changed=false\n"
+
+
+def test_제품동작에_영향을_줄_수_있는_변경은_문서전용으로_분류하지_않는다():
+    assert run_pr_tests._is_explanatory_docs_only(None) is False
+    assert run_pr_tests._is_explanatory_docs_only([]) is False
+    assert (
+        run_pr_tests._is_explanatory_docs_only([("M", "docs/api/openapi.yaml")])
+        is False
+    )
+    assert (
+        run_pr_tests._is_explanatory_docs_only(
+            [("M", "docs/approved_report_templates/README.md")]
+        )
+        is False
+    )
+    assert run_pr_tests._is_explanatory_docs_only([("M", "tests/README.md")]) is False
+    assert (
+        run_pr_tests._is_explanatory_docs_only(
+            [("M", "README.md"), ("M", "pyproject.toml")]
+        )
+        is False
+    )
+
+
+def test_필수테스트_실행중_OS오류는_실패이며_캐시를_저장하지_않는다(
+    monkeypatch, tmp_path
+):
+    scripts_dir = tmp_path / "scripts"
+    scripts_dir.mkdir()
+    monkeypatch.setattr(
+        run_isolated_tests, "__file__", str(scripts_dir / "run_isolated_tests.py")
+    )
+    tests_dir = tmp_path / "tests"
+    tests_dir.mkdir()
+    (tests_dir / "test_case.py").write_text("def test_case(): pass\n", encoding="utf-8")
+    cache = _write_cache_fixture(tmp_path)
+    output = tmp_path / "github-output"
+    monkeypatch.setenv("GITHUB_OUTPUT", str(output))
+    monkeypatch.setattr(
+        run_pr_tests,
+        "_changed_files",
+        lambda *_: [("M", "app/main.py")],
+    )
+    monkeypatch.setattr(run_isolated_tests, "_selected_test_count", lambda *_: 1)
+    monkeypatch.setattr(run_isolated_tests, "_pytest_report_summary", _success_summary)
+    calls = []
+
+    def run_pytest(_compose, _root, _env, args, **_kwargs):
+        calls.append(args)
+        if "--testmon-noselect" in args:
+            raise OSError("required tests could not start")
+        return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr(run_isolated_tests, "_run_pytest", run_pytest)
+    docker_calls = []
+    _mock_docker(monkeypatch, docker_calls, [])
+
+    status = run_pr_tests.main(
+        body="## 🧪 관련 테스트\n- tests/test_case.py\n",
+        base_sha="base",
+        root=tmp_path,
+    )
+
+    assert status == 1
+    assert len(calls) == 2
+    assert output.read_text(encoding="utf-8") == "cache_changed=false\n"
+    assert run_pr_tests._testmon_cache_is_valid(cache, tmp_path)
 
 
 def test_정상_캐시는_전체테스트영향과_본문테스트를_중복없이_실행한다(

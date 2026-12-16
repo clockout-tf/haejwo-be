@@ -1,5 +1,6 @@
 """PR 본문 테스트와 전체 테스트 집합의 안전한 영향 선택을 실행한다."""
 
+import argparse
 import hashlib
 import json
 import os
@@ -45,7 +46,7 @@ TESTMON_ALLOWED_FILES = {
 }
 _CACHE_METADATA_ERRORS = (KeyError, TypeError, ValueError)
 _CACHE_DATABASE_ERRORS = (OSError, sqlite3.Error, TypeError)
-_CACHE_MANIFEST_ERRORS = (OSError, json.JSONDecodeError)
+_CACHE_MANIFEST_ERRORS = (OSError, UnicodeDecodeError, json.JSONDecodeError)
 CACHE_ENVIRONMENT_FILES = (
     "Dockerfile",
     "compose.tests.yaml",
@@ -156,6 +157,27 @@ def _needs_full_regression(changed_files: list[tuple[str, str]]) -> bool:
             continue
         return True
     return False
+
+
+def _is_explanatory_docs_only(
+    changed_files: list[tuple[str, str]] | None,
+) -> bool:
+    """설명용 Markdown만 바뀐 경우인지 확정한다."""
+    if not changed_files:
+        return False
+
+    for status, path in changed_files:
+        if status not in {"A", "M", "D"} and not status.startswith("R"):
+            return False
+        if path.startswith("/") or ".." in Path(path).parts:
+            return False
+        if not path.lower().endswith(".md"):
+            return False
+        if path in FULL_REGRESSION_FILES or path.startswith(FULL_REGRESSION_PATHS):
+            return False
+        if path.startswith(("app/", "tests/", "migrations/", "scripts/")):
+            return False
+    return True
 
 
 def _has_python_change(changed_files: list[tuple[str, str]]) -> bool:
@@ -400,8 +422,32 @@ def _record_full_regression(root: Path, *, cache_safe: bool) -> int:
     if not cache_safe:
         return run_isolated_tests.main()
     status = run_isolated_tests.main(record_testmon=True)
-    if status == 0:
-        _write_cache_manifest(root)
+    if status == 0 and not _write_cache_manifest(root):
+        print("전체 회귀 testmon 기준 캐시를 검증할 수 없습니다.")
+        return 1
+    return status
+
+
+def record_baseline(root: Path = ROOT) -> int:
+    """신뢰 브랜치의 전체 회귀를 실행하고 검증된 영향 기록을 저장한다."""
+    cache_path = root / ".testmon" / ".testmondata"
+    cache_safe = _secure_testmon_storage(root)
+    cache_valid = cache_safe and _testmon_cache_is_valid(cache_path, root)
+    if not cache_safe:
+        print("testmon 기준 캐시를 안전하게 초기화할 수 없습니다.")
+        return 1
+    if cache_valid:
+        _write_cache_output(False)
+        return 0
+    if not _clear_testmon_cache(root):
+        print("testmon 기준 캐시를 안전하게 초기화할 수 없습니다.")
+        return 1
+
+    status = _record_full_regression(root, cache_safe=True)
+    if status == 0 and not _testmon_cache_is_valid(cache_path, root):
+        print("전체 회귀 testmon 기준 캐시 검증에 실패했습니다.")
+        return 1
+    _write_cache_output(status == 0)
     return status
 
 
@@ -413,6 +459,11 @@ def main(
     )
     base_sha = base_sha if base_sha is not None else os.environ.get("BASE_SHA")
     changed_files = _changed_files(base_sha, root)
+    if _is_explanatory_docs_only(changed_files):
+        print("설명 문서만 변경되어 회귀 테스트를 생략합니다.")
+        _write_cache_output(False)
+        return 0
+
     cache_path = root / ".testmon" / ".testmondata"
     cache_safe = _secure_testmon_storage(root)
     cache_valid = cache_safe and _testmon_cache_is_valid(cache_path, root)
@@ -449,4 +500,11 @@ def main(
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--record-baseline",
+        action="store_true",
+        help="전체 회귀를 실행하고 신뢰 브랜치의 기준 캐시를 기록",
+    )
+    arguments = parser.parse_args()
+    raise SystemExit(record_baseline() if arguments.record_baseline else main())
