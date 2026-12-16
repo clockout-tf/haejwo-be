@@ -17,7 +17,7 @@ concurrency:
 
 jobs:
   verify:
-    name: CPU API 검사·테스트·빌드
+    name: CPU API 검사·빌드
     if: github.event_name != 'workflow_dispatch'
     runs-on: ubuntu-24.04
     timeout-minutes: 20

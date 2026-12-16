@@ -291,6 +291,13 @@ def test_빈_DB_마이그레이션_결과가_현재_스키마와_일치한다(
     subprocess.run([sys.executable, "-m", "alembic", "upgrade", "head"], check=True)
     _assert_postgres_constraints_and_indexes(engine)
 
+    # The support-ticket check migration is intentionally non-downgradable.
+    # Stamp 0041 so this test exercises its downgrade without removing those checks.
+    with engine.begin() as connection:
+        connection.execute(
+            sa.text("UPDATE alembic_version SET version_num = :revision"),
+            {"revision": "0041_company_run_resume"},
+        )
     subprocess.run(
         [
             sys.executable,
