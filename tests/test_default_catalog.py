@@ -3,6 +3,7 @@ from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
 from hashlib import sha256
+from pathlib import Path
 from types import SimpleNamespace
 from uuid import uuid4
 
@@ -15,7 +16,6 @@ from app.core.config import Config
 from app.core.contracts import digest
 from app.core.exceptions import AppError
 from app.core.template_payload import (
-    DOCX_MAPPING,
     FLOW_PRINT_LAYOUT,
     FLOW_VERIFICATION_METADATA,
     USER_AUTHORED_SECTIONS,
@@ -34,17 +34,37 @@ from app.modules.settings.templates import register_template
 from app.platform.database.schema import metadata
 from app.platform.database.store import UnitOfWork, create_engine
 from app.platform.storage.files import LocalStorage
-from app.use_cases import default_catalog
+from app.use_cases import default_catalog, public_flow_templates
+from app.use_cases.catalog_contract import PUBLIC_CATALOG_MANIFEST_SHA256_BY_VERSION
 from app.use_cases.default_catalog import _read_public_catalog, ensure_default_catalog
 from app.use_cases.public_flow_templates import _template_asset_key
 
 
 def test_default_public_catalog_contains_only_the_30_approved_forms():
     manifest_sha256, templates = _read_public_catalog()
+    version_3_keys = {
+        "D03-01",
+        "D04-01",
+        "D04-02",
+        "D04-03",
+        "D04-04",
+        "D04-05",
+        "D06-01",
+        "D08-03",
+        "D11-01",
+    }
 
     assert len(manifest_sha256) == 64
     assert len(templates) == 30
-    assert {version for _, _, version, _, _ in templates} == {2}
+    assert {
+        definition["template_key"]: version
+        for definition, _, version, _, _ in templates
+    } == {
+        definition["template_key"]: 3
+        if definition["template_key"] in version_3_keys
+        else 2
+        for definition, *_ in templates
+    }
     assert {definition["template_key"] for definition, _, _, _, _ in templates} == set(
         PUBLIC_LAYOUT_SOURCE_HASHES
     )
@@ -77,6 +97,62 @@ def test_default_public_catalog_contains_only_the_30_approved_forms():
     changed_policy = deepcopy(policy_definition)
     changed_policy[USER_AUTHORED_SECTIONS] = []
     assert digest(approved_template_definition_payload(changed_policy)) != expected_hash
+
+
+def _read_legacy_v2_catalog() -> tuple[str, list[tuple[dict, Path, int, str, str]]]:
+    manifest_bytes = (
+        Path(__file__).resolve().parent
+        / "fixtures"
+        / "default_catalog"
+        / "catalog-v2.json"
+    ).read_bytes()
+    manifest_sha256 = sha256(manifest_bytes).hexdigest()
+    assert manifest_sha256 == PUBLIC_CATALOG_MANIFEST_SHA256_BY_VERSION[2]
+    manifest = json.loads(manifest_bytes)
+    templates = []
+
+    for row in manifest["templates"]:
+        key = row["template_key"]
+        definition_path = default_catalog._PUBLIC_DIRECTORY / row["definition_file"]
+        source_path = default_catalog._PUBLIC_DIRECTORY / row["source_file"]
+        definition = json.loads(definition_path.read_text(encoding="utf-8"))
+        legacy_count_block = {
+            "D04-01": "document_count",
+            "D04-02": "b_document_count",
+        }.get(key)
+        if legacy_count_block:
+            # These count labels were added to the approved definitions in v3.
+            next(
+                block
+                for block in definition["document_spec"]["blocks"]
+                if block["id"] == legacy_count_block
+            ).pop("display_unit_label", None)
+
+        definition_sha256 = digest(approved_template_definition_payload(definition))
+        source_sha256 = sha256(source_path.read_bytes()).hexdigest()
+        assert row["version"] == 2
+        assert definition_sha256 == row["definition_sha256"]
+        assert source_sha256 == row["source_sha256"]
+        templates.append((definition, source_path, 2, definition_sha256, source_sha256))
+
+    assert len(templates) == 30
+    return manifest_sha256, templates
+
+
+def _install_legacy_v2_catalog(
+    app: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    manifest_sha256, templates = _read_legacy_v2_catalog()
+    with monkeypatch.context() as legacy_release:
+        legacy_release.setattr(
+            default_catalog,
+            "_read_public_catalog",
+            lambda: (manifest_sha256, templates),
+        )
+        legacy_release.setattr(
+            public_flow_templates, "CURRENT_PUBLIC_CATALOG_VERSION", 2
+        )
+        ensure_default_catalog(app)
 
 
 def test_hashed_catalog_and_native_markdown_sources_use_lf():
@@ -181,7 +257,11 @@ def test_default_catalog_rejects_corrupted_same_version_definition_or_source(
         ensure_default_catalog(app)
         with engine.begin() as connection:
             u = UnitOfWork(connection)
-            template = u.one("report_templates", template_key=template_key)
+            template = u.one(
+                "report_templates",
+                template_key=template_key,
+                **({"version": 3} if template_key == "D04-04" else {}),
+            )
             assert template is not None
             if corruption == "definition":
                 altered_schema = deepcopy(template["schema"])
@@ -300,8 +380,8 @@ def test_dashboard_lists_default_catalog_after_member_app_startup(
     assert not keys.intersection({"D01-01", "D01-03", "D02-01", "D04-06", "D12-01"})
 
 
-def test_레거시_공용과_네이티브_버전_및_승인본_참조를_보존한다(
-    postgres_database_url, tmp_path
+def test_v2_카탈로그_업그레이드는_템플릿과_승인본을_보존하고_v3를_선택한다(
+    postgres_database_url, tmp_path, monkeypatch
 ):
     engine = create_engine(postgres_database_url)
     metadata.create_all(engine)
@@ -310,61 +390,29 @@ def test_레거시_공용과_네이티브_버전_및_승인본_참조를_보존�
         config=SimpleNamespace(app_env="development"), engine=engine, storage=storage
     )
     try:
-        ensure_default_catalog(app)
-        _, source_path, _, _, source_digest = next(
-            item
-            for item in _read_public_catalog()[1]
-            if item[0]["template_key"] == "D04-04"
-        )
-        source = source_path.read_bytes()
-        legacy_source_key = _template_asset_key("D04-04", 1, "source.pdf")
-        storage.put(legacy_source_key, source)
+        _install_legacy_v2_catalog(app, monkeypatch)
         with engine.begin() as connection:
             u = UnitOfWork(connection)
             current = u.one("report_templates", template_key="D04-04", version=2)
             assert current is not None
-            legacy_schema = deepcopy(current["schema"])
-            legacy_schema.pop(FLOW_PRINT_LAYOUT)
-            legacy_schema[FLOW_VERIFICATION_METADATA] = {
-                "definition_sha256": digest(public_template_schema(legacy_schema)),
-                "source_sha256": source_digest,
+            assert (
+                len(u.rows("report_templates", owner_id=None, owner_company_id=None))
+                == 34
+            )
+            original_template_ids = {
+                row["id"]
+                for row in u.rows(
+                    "report_templates", owner_id=None, owner_company_id=None
+                )
             }
-            old_public = u.add(
-                "report_templates",
-                template_key="D04-04",
-                owner_id=None,
-                owner_company_id=None,
-                version=1,
-                schema=legacy_schema,
-                enabled=False,
-            )
-            old_asset = u.add(
-                "report_template_assets",
-                template_id=old_public["id"],
-                asset_role="source",
-                filename="source.pdf",
-                media_type="application/pdf",
-                object_key=legacy_source_key,
-                sha256=source_digest,
-                size_bytes=len(source),
-            )
-
-            native_definition = json.loads(
-                (
-                    default_catalog._NATIVE_DIRECTORY / "definitions/weekly_report.json"
-                ).read_text(encoding="utf-8")
-            )
-            legacy_native_schema = deepcopy(native_definition["schema"])
-            legacy_native_schema.pop(DOCX_MAPPING)
-            old_native = u.add(
-                "report_templates",
-                template_key="weekly_report",
-                owner_id=None,
-                owner_company_id=None,
-                version=1,
-                schema=legacy_native_schema,
-                enabled=True,
-            )
+            original_asset_ids = {row["id"] for row in u.rows("report_template_assets")}
+            assert len(original_asset_ids) == 38
+            legacy_schema = deepcopy(current["schema"])
+            layout_snapshot = deepcopy(legacy_schema[FLOW_PRINT_LAYOUT])
+            asset = u.one("report_template_assets", template_id=current["id"])
+            assert asset is not None
+            source = storage.read(asset["object_key"])
+            assert sha256(source).hexdigest() == asset["sha256"]
 
             user_id = str(uuid4())
             u.add(
@@ -402,7 +450,7 @@ def test_레거시_공용과_네이티브_버전_및_승인본_참조를_보존�
                 version_no=1,
                 title="기존 양식 버전으로 만든 보고서",
                 body={"body_format": "template_v2", "data": {}},
-                template_id=old_public["id"],
+                template_id=current["id"],
                 source_refs=[],
                 delivery_config={"recipients": [], "output_format": "pdf"},
                 created_by=user_id,
@@ -411,7 +459,7 @@ def test_레거시_공용과_네이티브_버전_및_승인본_참조를_보존�
             approval_snapshot = {
                 "report_id": report["id"],
                 "revision_id": revision["id"],
-                "template_id": old_public["id"],
+                "template_id": current["id"],
             }
             review_request = u.add(
                 "review_requests",
@@ -439,21 +487,23 @@ def test_레거시_공용과_네이티브_버전_및_승인본_참조를_보존�
 
         with engine.begin() as connection:
             u = UnitOfWork(connection)
-            preserved_public = u.get("report_templates", old_public["id"])
-            preserved_native = u.get("report_templates", old_native["id"])
-            assert preserved_public["version"] == 1
+            rows = u.rows("report_templates", owner_id=None, owner_company_id=None)
+            assets = u.rows("report_template_assets")
+            assert len(rows) == 43
+            assert len(assets) == 47
+            assert original_template_ids <= {row["id"] for row in rows}
+            assert original_asset_ids <= {row["id"] for row in assets}
+            preserved_public = u.get("report_templates", current["id"])
+            assert preserved_public["version"] == 2
             assert preserved_public["schema"] == legacy_schema
-            assert preserved_public["enabled"] is False
-            assert preserved_native["version"] == 1
-            assert preserved_native["schema"] == legacy_native_schema
-            assert preserved_native["enabled"] is True
-            assert u.get("report_template_assets", old_asset["id"]) == old_asset
-            assert storage.read(legacy_source_key) == source
+            assert preserved_public["schema"][FLOW_PRINT_LAYOUT] == layout_snapshot
+            assert u.get("report_template_assets", asset["id"]) == asset
+            assert storage.read(asset["object_key"]) == source
             assert (
                 u.get("reports", report["id"])["latest_revision_id"] == revision["id"]
             )
             preserved_revision = u.get("report_revisions", revision["id"])
-            assert preserved_revision["template_id"] == old_public["id"]
+            assert preserved_revision["template_id"] == current["id"]
             assert u.get("approvals", approval["id"])["snapshot"] == approval_snapshot
             assert u.get("approvals", approval["id"])["revision_id"] == revision["id"]
             assert (
@@ -466,7 +516,7 @@ def test_레거시_공용과_네이티브_버전_및_승인본_참조를_보존�
                 next(item for item in options if item["template_key"] == "D04-04")[
                     "version"
                 ]
-                == 2
+                == 3
             )
             assert (
                 next(
@@ -474,12 +524,25 @@ def test_레거시_공용과_네이티브_버전_및_승인본_참조를_보존�
                 )["version"]
                 == 3
             )
-            assert all(
-                not (
-                    item["template_key"] in {"D04-04", "weekly_report"}
-                    and item["version"] == 1
-                )
-                for item in options
+            assert (
+                u.one("report_templates", template_key="D04-04", version=3) is not None
+            )
+            template_ids_after_upgrade = {row["id"] for row in rows}
+            asset_ids_after_upgrade = {row["id"] for row in assets}
+
+        ensure_default_catalog(app)
+
+        with engine.begin() as connection:
+            u = UnitOfWork(connection)
+            rows = u.rows("report_templates", owner_id=None, owner_company_id=None)
+            assets = u.rows("report_template_assets")
+            assert len(rows) == 43
+            assert len(assets) == 47
+            assert {row["id"] for row in rows} == template_ids_after_upgrade
+            assert {row["id"] for row in assets} == asset_ids_after_upgrade
+            assert (
+                u.get("report_revisions", revision["id"])["template_id"]
+                == current["id"]
             )
     finally:
         engine.dispose()
@@ -505,7 +568,7 @@ def test_검증된_상위_공용버전은_하위버전을_대체하지않고_비
         source_digest = sha256(source).hexdigest()
         with engine.begin() as connection:
             u = UnitOfWork(connection)
-            current = u.one("report_templates", template_key="D04-04", version=2)
+            current = u.one("report_templates", template_key="D04-04", version=3)
             assert current is not None
             higher_schema = deepcopy(current["schema"])
             layout = higher_schema[FLOW_PRINT_LAYOUT]
@@ -534,11 +597,11 @@ def test_검증된_상위_공용버전은_하위버전을_대체하지않고_비
                 template_key="D04-04",
                 owner_id=None,
                 owner_company_id=None,
-                version=3,
+                version=4,
                 schema=higher_schema,
                 enabled=False,
             )
-            higher_source_key = _template_asset_key("D04-04", 3, "source.pdf")
+            higher_source_key = _template_asset_key("D04-04", 4, "source.pdf")
             storage.put(higher_source_key, source)
             u.add(
                 "report_template_assets",
@@ -556,10 +619,10 @@ def test_검증된_상위_공용버전은_하위버전을_대체하지않고_비
         with engine.begin() as connection:
             u = UnitOfWork(connection)
             preserved = u.get("report_templates", higher["id"])
-            assert preserved["version"] == 3
+            assert preserved["version"] == 4
             assert preserved["schema"] == higher_schema
             assert preserved["enabled"] is False
-            assert u.get("report_templates", current["id"])["version"] == 2
+            assert u.get("report_templates", current["id"])["version"] == 3
             assert not any(
                 row["template_key"] == "D04-04"
                 for row in enabled_templates(u, owner_id=str(uuid4()))

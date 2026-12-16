@@ -15,7 +15,9 @@ from app.modules.report.flow_print_layout import (
     validate_chart_reference_bindings,
     validate_profile,
 )
-from app.use_cases.catalog_contract import PUBLIC_CATALOG_MANIFEST_SHA256_BY_VERSION
+from app.use_cases.catalog_contract import (
+    catalog_manifest_supports_template,
+)
 
 _LAYOUT_DIRECTORY = Path(__file__).resolve().parents[2] / "use_cases" / "print_layouts"
 _SOURCES = json.loads((_LAYOUT_DIRECTORY / "sources.json").read_text(encoding="utf-8"))
@@ -27,7 +29,7 @@ PUBLIC_LAYOUT_FORM_HASHES = {
 }
 
 
-def load_profile(definition: dict) -> dict | None:
+def load_profile(definition: dict, *, version: int | None = None) -> dict | None:
     owner = definition.get("owner")
     if not isinstance(owner, dict) or owner.get("kind") != "public":
         return None
@@ -60,11 +62,18 @@ def load_profile(definition: dict) -> dict | None:
 
     path = _LAYOUT_DIRECTORY / f"{template_key}.json"
     try:
-        restored = path.parent / "restored" / path.name
-        if restored.is_file():
-            candidate = json.loads(restored.read_text(encoding="utf-8"))
+        candidates = []
+        if version is not None:
+            candidates.append(_LAYOUT_DIRECTORY / "versions" / str(version) / path.name)
+        candidates.append(path.parent / "restored" / path.name)
+        candidates.append(path)
+        for candidate_path in candidates:
+            if not candidate_path.is_file():
+                continue
+            candidate = json.loads(candidate_path.read_text(encoding="utf-8"))
             if candidate.get("definition_sha256") == public_definition_sha256:
-                path = restored
+                path = candidate_path
+                break
         data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError) as error:
         raise AppError(
@@ -87,7 +96,15 @@ def load_profile(definition: dict) -> dict | None:
             == digest(approved_template_definition_payload(definition))
             and verification.get("public_definition_sha256") == public_definition_sha256
             and verification.get("print_layout_sha256") == layout_sha256
-            and manifest_sha256 in PUBLIC_CATALOG_MANIFEST_SHA256_BY_VERSION.values(),
+            and (
+                catalog_manifest_supports_template(
+                    manifest_sha256, template_key, version
+                )
+                if version is not None
+                else catalog_manifest_supports_template(
+                    manifest_sha256, template_key, None
+                )
+            ),
             "INVALID_STATE",
             409,
             "공용 인쇄 profile의 등록 검증 정보가 누락되었거나 변경되었습니다.",
