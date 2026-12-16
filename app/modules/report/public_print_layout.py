@@ -64,9 +64,7 @@ def load_profile(definition: dict, *, version: int | None = None) -> dict | None
     try:
         candidates = []
         if version is not None:
-            candidates.append(
-                _LAYOUT_DIRECTORY / "versions" / str(version) / path.name
-            )
+            candidates.append(_LAYOUT_DIRECTORY / "versions" / str(version) / path.name)
         candidates.append(path.parent / "restored" / path.name)
         candidates.append(path)
         for candidate_path in candidates:

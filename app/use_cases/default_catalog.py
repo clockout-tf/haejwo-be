@@ -82,9 +82,7 @@ def _read_public_catalog() -> tuple[str, list[tuple[dict, Path, int, str, str]]]
             500,
         )
         require(
-            catalog_manifest_supports_template(
-                manifest_sha256, key, row["version"]
-            ),
+            catalog_manifest_supports_template(manifest_sha256, key, row["version"]),
             "INVALID_STATE",
             500,
         )

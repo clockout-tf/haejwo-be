@@ -469,6 +469,8 @@ def test_continuation_tables_inherit_only_from_visible_nonempty_hosts():
 
 
 def test_table_can_suppress_its_header_without_dropping_rows(monkeypatch):
+    from reportlab.lib.colors import HexColor
+
     from app.modules.report import flow_pdf
 
     monkeypatch.setattr(
@@ -482,8 +484,18 @@ def test_table_can_suppress_its_header_without_dropping_rows(monkeypatch):
         "columns": [{"id": "label", "title": "항목"}, {"id": "value", "title": "값"}],
         "row_ids": ["row-1"],
         "cells": [
-            {"row_id": "row-1", "column_id": "label", "text": "월간", "style": {}},
-            {"row_id": "row-1", "column_id": "value", "text": "7", "style": {}},
+            {
+                "row_id": "row-1",
+                "column_id": "label",
+                "text": "월간",
+                "style": {"background": "#F1F6F7", "padding_pt": 6.5},
+            },
+            {
+                "row_id": "row-1",
+                "column_id": "value",
+                "text": "7",
+                "style": {"background": "#F1F6F7", "padding_pt": 6.5},
+            },
         ],
         "repeat_header": True,
     }
@@ -491,6 +503,15 @@ def test_table_can_suppress_its_header_without_dropping_rows(monkeypatch):
     table = flow_pdf._table(object(), block, 300, {"suppress_header": True})
     assert table._cellvalues == [["월간", "7"]]
     assert table.repeatRows == 0
+    assert [command[3] for command in table._bkgrndcmds] == [
+        HexColor("#F1F6F7"),
+        HexColor("#F1F6F7"),
+    ]
+    assert all(
+        (cell.leftPadding, cell.rightPadding, cell.topPadding, cell.bottomPadding)
+        == (6.5, 6.5, 6.5, 6.5)
+        for cell in table._cellStyles[0]
+    )
 
 
 def test_paragraph_rule_spacing_keeps_inside_and_outside_gaps_independent(
@@ -560,6 +581,61 @@ def test_composition_legend_inset_is_relative_to_chart_content(chart_fonts):
     assert rects[2].x == 12
 
 
+def test_d11_service_legend_starts_at_the_chart_bar_left_edge(chart_fonts):
+    from reportlab.graphics.shapes import Rect
+    from reportlab.lib.colors import HexColor
+
+    from app.modules.report.flow_charts import draw
+
+    profile = json.loads(
+        (ROOT / "app/use_cases/print_layouts/versions/3/D11-01.json").read_text()
+    )["print_layout"]
+    points = [
+        {"id": service, "x": service, "ys": [value], "size": None}
+        for service, value in (
+            ("CloudStorage", "50"),
+            ("AmazonEC2", "30"),
+            ("ManagedDB", "20"),
+        )
+    ]
+    chart = draw(
+        {
+            "chart_kind": "composition",
+            "points": points,
+            "style": {},
+            "series_labels": [],
+        },
+        profile["page"]["width_pt"]
+        - profile["page"]["margin_left_pt"]
+        - profile["page"]["margin_right_pt"],
+        profile["charts"]["service_composition"],
+    )
+
+    def chart_shapes(item):
+        return [
+            child
+            for child in getattr(item, "contents", ())
+            for child in [child, *chart_shapes(child)]
+        ]
+
+    category_colors = {
+        HexColor(color)
+        for color in profile["charts"]["service_composition"][
+            "category_colors"
+        ].values()
+    }
+    rectangles = [
+        item
+        for item in chart_shapes(chart)
+        if isinstance(item, Rect) and item.fillColor in category_colors
+    ]
+    first_bar_segment = rectangles[0]
+    first_legend_marker = rectangles[len(points)]
+
+    assert first_legend_marker.x == 12
+    assert first_legend_marker.x == pytest.approx(first_bar_segment.x, abs=0.25)
+
+
 def test_d04_05_expanded_authored_content_keeps_the_first_page_body(chart_fonts):
     from app.core.template_payload import FLOW_PRINT_LAYOUT
     from app.modules.report import flow_pdf
@@ -568,9 +644,7 @@ def test_d04_05_expanded_authored_content_keeps_the_first_page_body(chart_fonts)
     definition = json.loads(
         (ROOT / "app/data/default_catalog/public/D04-05.json").read_text()
     )
-    profile_data = json.loads(
-        (LAYOUT_DIRECTORY / "versions/3/D04-05.json").read_text()
-    )
+    profile_data = json.loads((LAYOUT_DIRECTORY / "versions/3/D04-05.json").read_text())
     definition[FLOW_PRINT_LAYOUT] = profile_data["print_layout"]
     data = deepcopy(definition["sample_data"])
     long_text = "편집된 검토 근거와 확인 범위를 원문 사실에 연결하여 기록합니다. " * 180

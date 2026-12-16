@@ -60,7 +60,9 @@ def test_default_public_catalog_contains_only_the_30_approved_forms():
         definition["template_key"]: version
         for definition, _, version, _, _ in templates
     } == {
-        definition["template_key"]: 3 if definition["template_key"] in version_3_keys else 2
+        definition["template_key"]: 3
+        if definition["template_key"] in version_3_keys
+        else 2
         for definition, *_ in templates
     }
     assert {definition["template_key"] for definition, _, _, _, _ in templates} == set(
@@ -131,9 +133,7 @@ def _read_legacy_v2_catalog() -> tuple[str, list[tuple[dict, Path, int, str, str
         assert row["version"] == 2
         assert definition_sha256 == row["definition_sha256"]
         assert source_sha256 == row["source_sha256"]
-        templates.append(
-            (definition, source_path, 2, definition_sha256, source_sha256)
-        )
+        templates.append((definition, source_path, 2, definition_sha256, source_sha256))
 
     assert len(templates) == 30
     return manifest_sha256, templates
@@ -395,16 +395,17 @@ def test_v2_카탈로그_업그레이드는_템플릿과_승인본을_보존하�
             u = UnitOfWork(connection)
             current = u.one("report_templates", template_key="D04-04", version=2)
             assert current is not None
-            assert len(u.rows("report_templates", owner_id=None, owner_company_id=None)) == 34
+            assert (
+                len(u.rows("report_templates", owner_id=None, owner_company_id=None))
+                == 34
+            )
             original_template_ids = {
                 row["id"]
                 for row in u.rows(
                     "report_templates", owner_id=None, owner_company_id=None
                 )
             }
-            original_asset_ids = {
-                row["id"] for row in u.rows("report_template_assets")
-            }
+            original_asset_ids = {row["id"] for row in u.rows("report_template_assets")}
             assert len(original_asset_ids) == 38
             legacy_schema = deepcopy(current["schema"])
             layout_snapshot = deepcopy(legacy_schema[FLOW_PRINT_LAYOUT])
@@ -523,9 +524,9 @@ def test_v2_카탈로그_업그레이드는_템플릿과_승인본을_보존하�
                 )["version"]
                 == 3
             )
-            assert u.one(
-                "report_templates", template_key="D04-04", version=3
-            ) is not None
+            assert (
+                u.one("report_templates", template_key="D04-04", version=3) is not None
+            )
             template_ids_after_upgrade = {row["id"] for row in rows}
             asset_ids_after_upgrade = {row["id"] for row in assets}
 
@@ -539,9 +540,10 @@ def test_v2_카탈로그_업그레이드는_템플릿과_승인본을_보존하�
             assert len(assets) == 47
             assert {row["id"] for row in rows} == template_ids_after_upgrade
             assert {row["id"] for row in assets} == asset_ids_after_upgrade
-            assert u.get("report_revisions", revision["id"])["template_id"] == current[
-                "id"
-            ]
+            assert (
+                u.get("report_revisions", revision["id"])["template_id"]
+                == current["id"]
+            )
     finally:
         engine.dispose()
 

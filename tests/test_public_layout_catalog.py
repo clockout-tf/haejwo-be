@@ -43,12 +43,8 @@ def test_catalog_releases_accept_only_their_approved_template_versions():
     assert PUBLIC_CATALOG_TEMPLATE_KEYS == set(PUBLIC_DOMAINS)
     for template_key in PUBLIC_CATALOG_TEMPLATE_KEYS:
         version_3 = 3 if template_key in PUBLIC_CATALOG_V3_TEMPLATE_KEYS else 2
-        assert catalog_manifest_supports_template(
-            version_1_manifest, template_key, 1
-        )
-        assert catalog_manifest_supports_template(
-            version_2_manifest, template_key, 2
-        )
+        assert catalog_manifest_supports_template(version_1_manifest, template_key, 1)
+        assert catalog_manifest_supports_template(version_2_manifest, template_key, 2)
         assert catalog_manifest_supports_template(
             version_3_manifest, template_key, version_3
         )
@@ -116,16 +112,17 @@ def test_targeted_catalog_v3_profiles_load_without_replacing_v2_layouts():
                 "registration_source": "default_catalog",
             },
         }
-        assert public_print_layout.load_profile(registered, version=version) == (
-            profile_data["print_layout"]
+        assert (
+            public_print_layout.load_profile(registered, version=version)
+            == (profile_data["print_layout"])
         )
 
     legacy_definition = next(
-        definition for definition, *_ in version_3 if definition["template_key"] == "D03-01"
+        definition
+        for definition, *_ in version_3
+        if definition["template_key"] == "D03-01"
     )
-    legacy_profile = json.loads(
-        (LAYOUT_DIRECTORY / "restored/D03-01.json").read_text()
-    )
+    legacy_profile = json.loads((LAYOUT_DIRECTORY / "restored/D03-01.json").read_text())
     legacy_definition[FLOW_VERIFICATION_METADATA] = {
         "definition_sha256": digest(
             approved_template_definition_payload(legacy_definition)
@@ -136,8 +133,9 @@ def test_targeted_catalog_v3_profiles_load_without_replacing_v2_layouts():
         "catalog_manifest_sha256": PUBLIC_CATALOG_MANIFEST_SHA256_BY_VERSION[2],
         "registration_source": "default_catalog",
     }
-    assert public_print_layout.load_profile(legacy_definition, version=2) == (
-        legacy_profile["print_layout"]
+    assert (
+        public_print_layout.load_profile(legacy_definition, version=2)
+        == (legacy_profile["print_layout"])
     )
 
 
@@ -190,15 +188,18 @@ def test_v3_presentation_policies_cover_the_requested_template_fixes():
             (ROOT / "app/data/default_catalog/public" / f"{key}.json").read_text()
         )
         count_block = "document_count" if key == "D04-01" else "b_document_count"
-        assert next(
-            block["display_unit_label"]
-            for block in definition["document_spec"]["blocks"]
-            if block["id"] == count_block
-        ) == "건"
+        assert (
+            next(
+                block["display_unit_label"]
+                for block in definition["document_spec"]["blocks"]
+                if block["id"] == count_block
+            )
+            == "건"
+        )
     d04_01 = profile("D04-01")
-    assert d04_01["block_styles"]["source_p01_t0022"][
-        "border_bottom_space_before_pt"
-    ] == 8
+    assert (
+        d04_01["block_styles"]["source_p01_t0022"]["border_bottom_space_before_pt"] == 8
+    )
     for key in ("D04-02", "D04-03", "D04-04", "D04-05"):
         first_separator = next(
             row["rule_before"]["space_after_pt"]
@@ -233,14 +234,56 @@ def test_v3_presentation_policies_cover_the_requested_template_fixes():
     assert cards[0]["block_ids"] == ["source_p01_t0008", "summary_recommendation"]
     assert cards[1]["block_ids"] == ["source_p01_t0021", "detection_rule"]
     for field in ("space_after_pt", "foreground", "font_size_pt", "bold"):
-        assert d08["block_styles"]["source_p01_t0008"][field] == d08[
-            "block_styles"
-        ]["source_p01_t0021"][field]
+        assert (
+            d08["block_styles"]["source_p01_t0008"][field]
+            == d08["block_styles"]["source_p01_t0021"][field]
+        )
     for field in ("space_after_pt", "foreground", "font_size_pt", "line_height"):
-        assert d08["block_styles"]["summary_recommendation"][field] == d08[
-            "block_styles"
-        ]["detection_rule"][field]
+        assert (
+            d08["block_styles"]["summary_recommendation"][field]
+            == d08["block_styles"]["detection_rule"][field]
+        )
 
-    assert profile("D11-01")["charts"]["service_composition"][
-        "legend_inset_pt"
-    ] == 12
+    assert profile("D11-01")["charts"]["service_composition"]["legend_inset_pt"] == 12
+
+
+def test_d03_metric_definition_regions_keep_cell_background_and_padding():
+    from app.modules.report.flow_pdf import _region_row
+    from app.modules.report.renderer import PdfRenderer
+
+    definition = json.loads(
+        (ROOT / "app/data/default_catalog/public/D03-01.json").read_text()
+    )
+    profile = json.loads((LAYOUT_DIRECTORY / "versions/3/D03-01.json").read_text())[
+        "print_layout"
+    ]
+    cell_ids = {"source_p03_t0006", "source_p03_t0007"}
+    source_cells = [
+        block
+        for block in definition["document_spec"]["blocks"]
+        if block["id"] in cell_ids
+    ]
+    assert len(source_cells) == 2
+    assert all(block["kind"] == "fixed" for block in source_cells)
+    blocks = {
+        block["id"]: {**block, "title": "", "level": "paragraph", "style": {}}
+        for block in source_cells
+    }
+    row = next(
+        row
+        for row in profile["rows"]
+        if cell_ids
+        & {block_id for region in row["regions"] for block_id in region["block_ids"]}
+    )
+    renderer = PdfRenderer(
+        str(ROOT / "app/fonts/NotoSansKR-Regular.ttf"),
+        str(ROOT / "app/fonts/NotoSansKR-Bold.ttf"),
+    )
+
+    rendered = list(_region_row(renderer, blocks, 450, profile, row))
+    regions = rendered[0].regions
+
+    assert len(regions) == 2
+    assert all(region.background == "#F1F6F7" for region in regions)
+    assert all(region.padding == 6.5 for region in regions)
+    assert all(region.content_width < region.width for region in regions)
