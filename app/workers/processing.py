@@ -11,20 +11,29 @@ from app.bootstrap import Runtime
 from app.core.contracts import digest
 from app.core.exceptions import require
 from app.modules import document, report, settings, workflow
+from app.modules.document import input_format
 from app.modules.report import SUPPORTED_GENERATION_PROMPT_VERSIONS
+from app.modules.report.calculations import (
+    CalculatedFacts,
+    PreparedInput,
+    calculate,
+)
 from app.modules.settings import template_asset_snapshot
 from app.modules.transcription import (
     audio_snapshot,
-    fixed_dictionary,
     recording_by_id,
+    recording_dictionary,
     transcribe_job,
     transcript_by_id,
 )
 from app.platform.database.store import UnitOfWork
 from app.platform.storage.files import (
+    file_access,
     file_ref_by_id,
+    owned_file_ref,
     prepare_object,
     read_snapshot,
+    ref_snapshot,
     sha,
     upload_reservation,
 )
@@ -40,12 +49,22 @@ def prepare_call(
 ) -> dict[str, Any]:
     kind = j["kind"]
     run = workflow.run_by_id(u, j["run_id"])
-    require(run["status"] not in {"ended", "approved"})
+    require(run["status"] not in {"ended", "approved", "finalized"})
     if kind == "generate_report":
         require(run["status"] == "generating")
         snapshot = run["generation_input_snapshot"]
         require(digest(snapshot) == digest(j["input_ref"]), "INVALID_STATE")
-        template = settings.template_by_id(u, snapshot["template_id"], run["owner_id"])
+        template = settings.template_by_id(
+            u,
+            snapshot["template_id"],
+            run["owner_id"],
+            company_id=run["owner_company_id"],
+        )
+        require(
+            settings.new_template_allowed(template, enforce_catalog=True),
+            "RESOURCE_NOT_FOUND",
+            404,
+        )
         schema = settings.public_template_schema(template["schema"])
         require(
             template["version"] == snapshot["template_version"]
@@ -59,15 +78,26 @@ def prepare_call(
             "AI_PROVIDER_CONFIG_UNAVAILABLE",
             503,
         )
-        return {
+        prepared = {
             "sources": report.sources(u, run),
             "template": schema,
             "template_definition": template["schema"],
             "template_assets": template_asset_snapshot(
-                u, template["id"], run["owner_id"]
+                u, template["id"], run["owner_id"], company_id=run["owner_company_id"]
             ),
             "snapshot": snapshot,
         }
+        if schema.get("definition_format") == "flow_v2" and schema["calculation_plan"][
+            "mode"
+        ] in {"declarative", "domain"}:
+            prepared["calculation"] = {
+                "analysis_at": j["created_at"],
+                "start": run["period_start"],
+                "end": run["period_end"],
+                "sources": _calculation_sources(u, run, snapshot["inputs"]),
+                "scope_values": snapshot.get("scope_values", {}),
+            }
+        return prepared
     if kind == "check_report":
         v = report.revision_by_id(u, j["target_id"])
         refs = []
@@ -75,11 +105,19 @@ def prepare_call(
             if ref["kind"] == "document":
                 version = document.version_by_id(u, ref["version_id"])
                 require(
-                    version["owner_id"] == j["owner_id"] and version["file_ref_id"],
+                    version["owner_id"] == j["owner_id"]
+                    and version["owner_company_id"] == j["owner_company_id"]
+                    and version["file_ref_id"],
                     "RESOURCE_NOT_FOUND",
                     404,
                 )
-                file_ref_by_id(u, version["file_ref_id"])
+                if j["owner_company_id"]:
+                    company_ref = file_access(
+                        u, j["actor_user_id"], version["file_ref_id"]
+                    )
+                    require(company_ref["owner_company_id"] == j["owner_company_id"])
+                else:
+                    file_ref_by_id(u, version["file_ref_id"])
                 require(
                     not ref.get("extraction_version")
                     or ref["extraction_version"] == version["extraction_version"],
@@ -102,7 +140,12 @@ def prepare_call(
             else:
                 transcript = transcript_by_id(u, ref["version_id"])
                 rec = recording_by_id(u, transcript["recording_id"])
-                require(rec["owner_id"] == j["owner_id"], "RESOURCE_NOT_FOUND", 404)
+                require(
+                    rec["owner_id"] == j["owner_id"]
+                    and rec["owner_company_id"] == j["owner_company_id"],
+                    "RESOURCE_NOT_FOUND",
+                    404,
+                )
                 from app.modules.transcription import transcript_catalog
 
                 text = (
@@ -146,6 +189,9 @@ def prepare_call(
             or app.config.review_model
         )
         require(model == app.config.review_model, "AI_PROVIDER_CONFIG_UNAVAILABLE", 503)
+        from app.modules.report.flow_generation import review_view
+
+        body = review_view(body)
         if "section_ids" in target:
             body = {
                 **body,
@@ -158,7 +204,18 @@ def prepare_call(
         return {"sources": refs, "body": body, "review_model": model}
     if kind == "transcribe":
         r = recording_by_id(u, j["target_id"])
-        require(r["status"] == "ready")
+        require(
+            r["status"] == "ready"
+            and r["run_id"] == run["id"]
+            and r["owner_id"] == j["owner_id"]
+            and r["owner_company_id"] == j["owner_company_id"]
+        )
+        if r["owner_company_id"]:
+            require(
+                app.config.use_test_adapters,
+                "AI_PROVIDER_CONFIG_UNAVAILABLE",
+                503,
+            )
         chunks = audio_snapshot(u, r)
         fixed = j["input_ref"]
         require(
@@ -167,7 +224,9 @@ def prepare_call(
             "INVALID_STATE",
         )
         dictionary = fixed["dictionary_version_id"]
-        entries = fixed_dictionary(u, r["owner_id"], dictionary)
+        entries = recording_dictionary(
+            u, r, j.get("actor_user_id") or j["owner_id"], dictionary
+        )
         terms = list(dict.fromkeys(entry["standard_form"] for entry in entries))
         return {
             "chunks": chunks,
@@ -193,13 +252,28 @@ def prepare_call(
     item = document.input_item_by_id(u, j["target_id"])
     require(item["status"] == "acquiring" and run["generation_input_snapshot"] is None)
     if kind == "extract_document":
-        upload = upload_reservation(u, j["input_ref"]["upload_id"], j["owner_id"])
+        upload = upload_reservation(
+            u, j["input_ref"]["upload_id"], j.get("actor_user_id") or j["owner_id"]
+        )
         require(upload["status"] == "staged" and upload["id"] == item["upload_id"])
-        return {
+        prepared = {
             "upload": upload,
             "name": upload["filename"],
             "media": upload["media_type"],
         }
+        if item["role_id"]:
+            template = settings.template_by_id(u, run["template_id"], run["owner_id"])
+            plan = template["schema"]["calculation_plan"]
+            role = next(
+                (role for role in plan["input_roles"] if role["id"] == item["role_id"]),
+                None,
+            )
+            fmt = input_format(prepared["name"], prepared["media"])
+            require(role and fmt in role["formats"], "UNSUPPORTED_FORMAT", 422)
+            prepared["structured_format"] = fmt
+            if plan["mode"] == "domain":
+                prepared["domain_role"] = role
+        return prepared
     source = settings.owned_source(u, run["owner_id"], item["source_id"])
     require(source["status"] == "active" and source["purpose"] == "input")
     from app.modules.auth import integration
@@ -209,21 +283,74 @@ def prepare_call(
     return {"source": source, "integration": integ, "external_id": item["external_id"]}
 
 
+def _calculation_sources(u: UnitOfWork, run: dict, entries: list[dict]) -> list[dict]:
+    sources = []
+    for entry in entries:
+        require(
+            entry["kind"] == "document" and entry.get("role_id"), "INVALID_CONTENT", 422
+        )
+        item = document.input_item_by_id(u, entry["input_id"])
+        require(item["role_id"] == entry["role_id"], "INVALID_STATE")
+        version = document.version_by_id(u, entry["version_id"])
+        ref = owned_file_ref(u, version["file_ref_id"], run["owner_id"])
+        current = ref_snapshot(u, ref)
+        require(list(current) == entry["source_snapshot"], "INVALID_STATE")
+        sources.append(
+            {**entry, "source_snapshot": current, "filename": ref["filename"]}
+        )
+    return sources
+
+
+def calculate_generation(app: Runtime, prepared: dict) -> CalculatedFacts | None:
+    if "calculation" not in prepared:
+        return None
+    spec = prepared["calculation"]
+    sources = [
+        PreparedInput(
+            entry["role_id"],
+            entry["version_id"],
+            entry["source_format"],
+            read_snapshot(app.storage, entry["source_snapshot"]),
+            filename=entry.get("filename"),
+        )
+        for entry in spec["sources"]
+    ]
+    definition = prepared["template"]
+    if definition["calculation_plan"]["mode"] == "domain":
+        from app.modules.report.domain_calculations import compute
+
+        return compute(
+            definition,
+            sources,
+            spec["scope_values"],
+            spec["start"],
+            spec["end"],
+            analysis_at=spec.get("analysis_at"),
+        )
+    return calculate(
+        definition["calculation_plan"], sources, spec["start"], spec["end"]
+    )
+
+
 def perform_call(
     j: dict[str, Any],
     prepared: dict[str, Any],
     app: Runtime,
     *,
     generation_template: dict | None = None,
+    generation_sources: list[dict] | None = None,
     on_request_started: Callable[[], None] | None = None,
+    on_external_request_started: Callable[[], None] | None = None,
+    on_external_result_received: Callable[[], None] | None = None,
 ) -> Any:
     kind = j["kind"]
     p = prepared
     if kind == "generate_report":
+        sources = p["sources"] if generation_sources is None else generation_sources
         if not j.get("ai_adapter_selected", False):
-            return app.adapters.generate(p["sources"], generation_template)
+            return app.adapters.generate(sources, generation_template)
         return app.adapters.generate(
-            p["sources"],
+            sources,
             generation_template,
             prompt_version=p["snapshot"]["prompt_version"],
             on_request_started=on_request_started,
@@ -243,7 +370,11 @@ def perform_call(
         data, container, compressed, codec_info = prepare_audio(
             raw, p["codec"], p["container"]
         )
+        require(on_external_request_started is not None, "INVALID_STATE")
+        on_external_request_started()
         segments = app.adapters.transcribe(data, container, p["terms"])
+        if on_external_result_received is not None:
+            on_external_result_received()
         # Byte loss during the provider call must still block final acceptance.
         for chunk in p["chunks"]:
             read_snapshot(app.storage, chunk["file_snapshot"])
@@ -267,7 +398,19 @@ def perform_call(
         data, name, media, modified_at = app.adapters.collect(
             p["integration"], p["source"]["locator"], p["external_id"]
         )
-    text = app.adapters.extract(data, name, media)
+    if role := p.get("domain_role"):
+        from app.modules.report.domain_calculations import extract_records
+
+        text = extract_records(
+            PreparedInput(role["id"], p["upload"]["id"], p["structured_format"], data),
+            role,
+        )
+    elif p.get("structured_format"):
+        from app.modules.document.extraction import txt_extract
+
+        text = txt_extract(data)
+    else:
+        text = app.adapters.extract(data, name, media)
     return data, name, media, text, prepare_object(app.storage, data), modified_at
 
 
@@ -277,6 +420,8 @@ def finish_call(
     app: Runtime,
     prepared: dict[str, Any],
     result: Any,
+    *,
+    calculated: CalculatedFacts | None = None,
 ) -> str | None:
     kind = j["kind"]
     draft_recheck = kind == "check_report" and bool(
@@ -291,7 +436,9 @@ def finish_call(
             "INVALID_STATE",
         )
         if kind == "generate_report":
-            return report.generate_job(u, j, app, result, prepared)
+            return report.generate_job(
+                u, j, app, result, prepared, calculated=calculated
+            )
         from app.modules.report.content_warnings import (
             detect_content_warnings,
             parse_allowed_domains,
@@ -343,7 +490,9 @@ def finish_call(
     require(item["status"] == "acquiring" and run["generation_input_snapshot"] is None)
     upload = None
     if kind == "extract_document":
-        upload = upload_reservation(u, prepared["upload"]["id"], j["owner_id"])
+        upload = upload_reservation(
+            u, prepared["upload"]["id"], j.get("actor_user_id") or j["owner_id"]
+        )
         require(
             upload["status"] == "staged"
             and upload["id"] == item["upload_id"]

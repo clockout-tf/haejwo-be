@@ -1,0 +1,974 @@
+{
+  "template_key": "D08-03",
+  "format": "layout-bindings-v1",
+  "source": {
+    "form_sha256": "e1f6ece0816e2d6007fc27975128ca4c1e02fdca241353ed2e11bfabdf6aca47",
+    "pdf_sha256": "52748dbfd17decf625a63b02600c281fa5450926446e4f12ff0a1220ca43cad1",
+    "reference_pages": 4,
+    "reference_table_count": 9
+  },
+  "fields": {
+    "evaluation_tag": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "evaluation_tag"
+      ]
+    },
+    "candidates": {
+      "kind": "metric",
+      "section": "overview",
+      "metric": "candidates"
+    },
+    "precision": {
+      "kind": "metric",
+      "section": "overview",
+      "metric": "precision"
+    },
+    "recall": {
+      "kind": "metric",
+      "section": "overview",
+      "metric": "recall"
+    },
+    "evaluated": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "assessment",
+        "evaluated"
+      ]
+    },
+    "assessed": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "assessment",
+        "assessed"
+      ]
+    },
+    "true_positives": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "assessment",
+        "tp"
+      ]
+    },
+    "error_denominator": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "assessment",
+        "errors"
+      ]
+    },
+    "calculation_summary": {
+      "kind": "root",
+      "key": "summary"
+    },
+    "cohorts": {
+      "kind": "mapped_rows",
+      "rows": [
+        {
+          "id": "included",
+          "values": {
+            "stage": {
+              "kind": "literal",
+              "value": "기준선"
+            },
+            "tag": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "baseline_range"
+              ]
+            },
+            "count": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "baseline_count"
+              ]
+            },
+            "purpose": {
+              "kind": "literal",
+              "value": "오류 미기록만"
+            }
+          }
+        },
+        {
+          "id": "excluded",
+          "values": {
+            "stage": {
+              "kind": "literal",
+              "value": "기준선 제외"
+            },
+            "tag": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "baseline_range"
+              ]
+            },
+            "count": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "excluded_errors"
+              ]
+            },
+            "purpose": {
+              "kind": "literal",
+              "value": "오류 기록"
+            }
+          }
+        },
+        {
+          "id": "evaluation",
+          "values": {
+            "stage": {
+              "kind": "literal",
+              "value": "평가"
+            },
+            "tag": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "evaluation_tag"
+              ]
+            },
+            "count": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "evaluation_count"
+              ]
+            },
+            "purpose": {
+              "kind": "literal",
+              "value": "전체 실행"
+            }
+          }
+        }
+      ],
+      "columns": {
+        "stage": {
+          "source": "stage",
+          "type": "text",
+          "unit": "none"
+        },
+        "tag": {
+          "source": "tag",
+          "type": "text",
+          "unit": "none"
+        },
+        "count": {
+          "source": "count",
+          "type": "integer",
+          "unit": "count"
+        },
+        "purpose": {
+          "source": "purpose",
+          "type": "text",
+          "unit": "none"
+        }
+      }
+    },
+    "baseline_pools": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "baseline_note"
+      ]
+    },
+    "confusion": {
+      "kind": "mapped_rows",
+      "rows": [
+        {
+          "id": "detected",
+          "values": {
+            "decision": {
+              "kind": "literal",
+              "value": "이상 후보"
+            },
+            "error": {
+              "kind": "cell",
+              "table": "anomaly-confusion",
+              "row": null,
+              "key": "error",
+              "match": {
+                "decision": "이상 후보"
+              }
+            },
+            "no_error": {
+              "kind": "cell",
+              "table": "anomaly-confusion",
+              "row": null,
+              "key": "no_error",
+              "match": {
+                "decision": "이상 후보"
+              }
+            },
+            "total": {
+              "kind": "cell",
+              "table": "anomaly-confusion",
+              "row": null,
+              "key": "total",
+              "match": {
+                "decision": "이상 후보"
+              }
+            }
+          }
+        },
+        {
+          "id": "not_detected",
+          "values": {
+            "decision": {
+              "kind": "literal",
+              "value": "미탐지"
+            },
+            "error": {
+              "kind": "cell",
+              "table": "anomaly-confusion",
+              "row": null,
+              "key": "error",
+              "match": {
+                "decision": "미탐지"
+              }
+            },
+            "no_error": {
+              "kind": "cell",
+              "table": "anomaly-confusion",
+              "row": null,
+              "key": "no_error",
+              "match": {
+                "decision": "미탐지"
+              }
+            },
+            "total": {
+              "kind": "cell",
+              "table": "anomaly-confusion",
+              "row": null,
+              "key": "total",
+              "match": {
+                "decision": "미탐지"
+              }
+            }
+          }
+        },
+        {
+          "id": "subtotal",
+          "values": {
+            "decision": {
+              "kind": "literal",
+              "value": "합계"
+            },
+            "error": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "assessment",
+                "errors"
+              ]
+            },
+            "no_error": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "assessment",
+                "no_error"
+              ]
+            },
+            "total": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "assessment",
+                "assessed"
+              ]
+            }
+          }
+        }
+      ],
+      "columns": {
+        "decision": {
+          "source": "decision",
+          "type": "text",
+          "unit": "none"
+        },
+        "error": {
+          "source": "error",
+          "type": "integer",
+          "unit": "count"
+        },
+        "no_error": {
+          "source": "no_error",
+          "type": "integer",
+          "unit": "count"
+        },
+        "total": {
+          "source": "total",
+          "type": "integer",
+          "unit": "count"
+        }
+      }
+    },
+    "false_positive_rate": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "assessment",
+        "fpr"
+      ]
+    },
+    "false_positives": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "assessment",
+        "fp"
+      ]
+    },
+    "no_error_denominator": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "assessment",
+        "no_error"
+      ]
+    },
+    "f1": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "assessment",
+        "f1"
+      ]
+    },
+    "false_negatives": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "assessment",
+        "fn"
+      ]
+    },
+    "anomaly_tests": {
+      "kind": "table",
+      "table": "anomaly-tests",
+      "row_id_key": "test",
+      "columns": {
+        "test": {
+          "source": "test",
+          "type": "text",
+          "unit": "none"
+        },
+        "count": {
+          "source": "count",
+          "type": "integer",
+          "unit": "count"
+        },
+        "errors": {
+          "source": {
+            "kind": "join",
+            "source": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "anomaly_test_errors"
+              ]
+            },
+            "match_keys": [
+              "test"
+            ],
+            "field": "errors"
+          },
+          "type": "integer",
+          "unit": "count"
+        },
+        "detected": {
+          "source": "detected",
+          "type": "integer",
+          "unit": "count"
+        },
+        "tp": {
+          "source": "tp",
+          "type": "integer",
+          "unit": "count"
+        },
+        "fp": {
+          "source": "fp",
+          "type": "integer",
+          "unit": "count"
+        },
+        "fn": {
+          "source": "fn",
+          "type": "integer",
+          "unit": "count"
+        },
+        "recall": {
+          "source": "recall",
+          "type": "decimal",
+          "unit": "percent"
+        }
+      }
+    },
+    "sensitivity": {
+      "kind": "rows",
+      "source": {
+        "kind": "path",
+        "keys": [
+          "layout_facts",
+          "sensitivity"
+        ]
+      },
+      "row_id_key": "threshold",
+      "columns": {
+        "threshold": {
+          "source": "threshold",
+          "type": "decimal",
+          "unit": "ratio"
+        },
+        "tp": {
+          "source": "tp",
+          "type": "integer",
+          "unit": "count"
+        },
+        "fp": {
+          "source": "fp",
+          "type": "integer",
+          "unit": "count"
+        },
+        "precision": {
+          "source": "precision",
+          "type": "decimal",
+          "unit": "percent"
+        },
+        "recall": {
+          "source": "recall",
+          "type": "decimal",
+          "unit": "percent"
+        },
+        "fpr": {
+          "source": "fpr",
+          "type": "decimal",
+          "unit": "percent"
+        }
+      },
+      "extension_columns": {
+        "threshold_label": {
+          "type": "text",
+          "unit": "none",
+          "source": {
+            "kind": "display",
+            "source": {
+              "kind": "compound",
+              "parts": [
+                "< ",
+                {
+                  "kind": "row",
+                  "key": "threshold",
+                  "format": "two"
+                }
+              ]
+            }
+          }
+        }
+      }
+    },
+    "host_detection": {
+      "kind": "rows",
+      "source": {
+        "kind": "path",
+        "keys": [
+          "layout_facts",
+          "anomaly_hosts"
+        ]
+      },
+      "row_id_key": "host",
+      "columns": {
+        "host": {
+          "source": "host",
+          "type": "text",
+          "unit": "none"
+        },
+        "count": {
+          "source": "count",
+          "type": "integer",
+          "unit": "count"
+        },
+        "detected": {
+          "source": "detected",
+          "type": "integer",
+          "unit": "count"
+        },
+        "rate": {
+          "source": "rate",
+          "type": "decimal",
+          "unit": "percent"
+        },
+        "errors": {
+          "source": "errors",
+          "type": "integer",
+          "unit": "count"
+        }
+      }
+    },
+    "host_detection_display": {
+      "kind": "rows",
+      "source": {
+        "kind": "path",
+        "keys": [
+          "layout_facts",
+          "host_detection_display"
+        ]
+      },
+      "row_id_key": "host",
+      "columns": {
+        "host": {
+          "source": "host",
+          "type": "text",
+          "unit": "none"
+        },
+        "count": {
+          "source": "count",
+          "type": "integer",
+          "unit": "count"
+        },
+        "detected": {
+          "source": "detected",
+          "type": "integer",
+          "unit": "count"
+        },
+        "rate": {
+          "source": "rate",
+          "type": "decimal",
+          "unit": "percent"
+        },
+        "errors": {
+          "source": "errors",
+          "type": "integer",
+          "unit": "count"
+        }
+      }
+    },
+    "host_note": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "host_note"
+      ]
+    },
+    "unlogged_outliers": {
+      "kind": "rows",
+      "source": {
+        "kind": "path",
+        "keys": [
+          "layout_facts",
+          "false_positives"
+        ]
+      },
+      "row_id_key": "request",
+      "on_unbound": "reject_and_report_missing_case_link",
+      "columns": {
+        "prefix": {
+          "source": "prefix",
+          "type": "text",
+          "unit": "none"
+        },
+        "host": {
+          "source": "host",
+          "type": "text",
+          "unit": "none"
+        },
+        "test": {
+          "source": "test",
+          "type": "text",
+          "unit": "none"
+        },
+        "throughput": {
+          "source": "throughput",
+          "type": "decimal",
+          "unit": "ratio"
+        },
+        "p95": {
+          "source": "p95",
+          "type": "decimal",
+          "unit": "ratio"
+        },
+        "duration": {
+          "source": "duration",
+          "type": "decimal",
+          "unit": "ratio"
+        }
+      }
+    },
+    "unlogged_outliers_display": {
+      "kind": "rows",
+      "source": {
+        "kind": "path",
+        "keys": [
+          "layout_facts",
+          "unlogged_outliers_display"
+        ]
+      },
+      "row_id_key": "request",
+      "on_unbound": "reject_and_report_missing_case_link",
+      "columns": {
+        "prefix": {
+          "source": "prefix",
+          "type": "text",
+          "unit": "none"
+        },
+        "host": {
+          "source": "host",
+          "type": "text",
+          "unit": "none"
+        },
+        "test": {
+          "source": "test",
+          "type": "text",
+          "unit": "none"
+        },
+        "throughput": {
+          "source": "throughput",
+          "type": "decimal",
+          "unit": "ratio"
+        },
+        "p95": {
+          "source": "p95",
+          "type": "decimal",
+          "unit": "ratio"
+        },
+        "duration": {
+          "source": "duration",
+          "type": "decimal",
+          "unit": "ratio"
+        }
+      }
+    },
+    "missed_outliers": {
+      "kind": "rows",
+      "source": {
+        "kind": "path",
+        "keys": [
+          "layout_facts",
+          "false_negatives"
+        ]
+      },
+      "row_id_key": "request",
+      "on_unbound": "reject_and_report_missing_case_link",
+      "columns": {
+        "prefix": {
+          "source": "prefix",
+          "type": "text",
+          "unit": "none"
+        },
+        "host": {
+          "source": "host",
+          "type": "text",
+          "unit": "none"
+        },
+        "test": {
+          "source": "test",
+          "type": "text",
+          "unit": "none"
+        },
+        "throughput": {
+          "source": "throughput",
+          "type": "decimal",
+          "unit": "ratio"
+        },
+        "p95": {
+          "source": "p95",
+          "type": "decimal",
+          "unit": "ratio"
+        },
+        "duration": {
+          "source": "duration",
+          "type": "decimal",
+          "unit": "ratio"
+        }
+      }
+    },
+    "missed_characteristics": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "missed_note"
+      ]
+    },
+    "source_files": {
+      "kind": "source_names"
+    },
+    "evaluation_candidate_caption": {
+      "kind": "display",
+      "source": {
+        "kind": "compound",
+        "parts": [
+          {
+            "kind": "path",
+            "keys": [
+              "layout_facts",
+              "assessment",
+              "evaluated"
+            ],
+            "format": "integer"
+          },
+          {
+            "kind": "literal",
+            "value": "건 중 "
+          },
+          {
+            "kind": "calculation",
+            "op": "percent",
+            "args": [
+              {
+                "kind": "metric",
+                "section": "overview",
+                "metric": "candidates"
+              },
+              {
+                "kind": "path",
+                "keys": [
+                  "layout_facts",
+                  "assessment",
+                  "evaluated"
+                ]
+              }
+            ],
+            "format": "pct_two"
+          }
+        ]
+      }
+    },
+    "false_positive_basis_caption": {
+      "kind": "display",
+      "source": {
+        "kind": "compound",
+        "parts": [
+          {
+            "kind": "path",
+            "keys": [
+              "layout_facts",
+              "assessment",
+              "fp"
+            ],
+            "format": "integer"
+          },
+          {
+            "kind": "literal",
+            "value": " / "
+          },
+          {
+            "kind": "path",
+            "keys": [
+              "layout_facts",
+              "assessment",
+              "no_error"
+            ],
+            "format": "integer"
+          },
+          {
+            "kind": "literal",
+            "value": "건"
+          }
+        ]
+      }
+    },
+    "precision_basis_caption": {
+      "kind": "display",
+      "source": {
+        "kind": "compound",
+        "parts": [
+          {
+            "kind": "path",
+            "keys": [
+              "layout_facts",
+              "assessment",
+              "tp"
+            ],
+            "format": "integer"
+          },
+          " / ",
+          {
+            "kind": "path",
+            "keys": [
+              "layout_facts",
+              "assessment",
+              "candidates"
+            ],
+            "format": "integer"
+          },
+          "건"
+        ]
+      }
+    },
+    "recall_basis_caption": {
+      "kind": "display",
+      "source": {
+        "kind": "compound",
+        "parts": [
+          {
+            "kind": "path",
+            "keys": [
+              "layout_facts",
+              "assessment",
+              "tp"
+            ],
+            "format": "integer"
+          },
+          " / ",
+          {
+            "kind": "path",
+            "keys": [
+              "layout_facts",
+              "assessment",
+              "errors"
+            ],
+            "format": "integer"
+          },
+          "건"
+        ]
+      }
+    },
+    "triage_scope_caption": {
+      "kind": "display",
+      "source": {
+        "kind": "compound",
+        "parts": [
+          {
+            "kind": "path",
+            "keys": [
+              "layout_facts",
+              "evaluation_tag"
+            ]
+          },
+          "에서 규칙이 탐지하거나 놓친 실행 기록"
+        ]
+      }
+    },
+    "missed_table_title": {
+      "kind": "display",
+      "source": {
+        "kind": "compound",
+        "parts": [
+          "미탐지 ",
+          {
+            "kind": "path",
+            "keys": [
+              "layout_facts",
+              "assessment",
+              "fn"
+            ],
+            "format": "integer"
+          },
+          "건 (오류 기록 있음)"
+        ]
+      }
+    },
+    "evaluation_scope_caption": {
+      "kind": "display",
+      "source": {
+        "kind": "compound",
+        "parts": [
+          "규칙 기반 탐지 탐색 평가 | 평가 Git 태그: ",
+          {
+            "kind": "path",
+            "keys": [
+              "layout_facts",
+              "evaluation_tag"
+            ]
+          },
+          " | 오류 기록을 대리 라벨로 사용"
+        ]
+      }
+    }
+  },
+  "authored_initialization": {
+    "summary_recommendation": {
+      "default": ""
+    },
+    "evidence_review_proposal": {
+      "default": ""
+    },
+    "application_plan": {
+      "default": {
+        "order": [
+          "collect",
+          "baseline",
+          "detect",
+          "rerun",
+          "respond"
+        ],
+        "rows": {
+          "collect": {
+            "phase": "01 수집",
+            "action": "실행 UUID, 서버, 테스트, 태그, 측정값, 오류 원문 및 실행 시각 기록",
+            "owner": "벤치마크 담당"
+          },
+          "baseline": {
+            "phase": "02 기준선",
+            "action": "승인된 버전·설정별 중앙값과 표본 수 관리; 부족하면 판정 보류",
+            "owner": "데이터/QA"
+          },
+          "detect": {
+            "phase": "03 탐지",
+            "action": "처리량·지연·시간 비율 산출, 후보 및 근거 저장",
+            "owner": "분석 엔진"
+          },
+          "rerun": {
+            "phase": "04 재시험",
+            "action": "동일 설정 재실행 및 시스템 로그 교차 확인",
+            "owner": "SRE"
+          },
+          "respond": {
+            "phase": "05 조치",
+            "action": "확정 장애 여부 및 원인·조치 결과 기록, 기준선 갱신 승인",
+            "owner": "SRE/QA"
+          }
+        }
+      }
+    },
+    "investigation_guide": {
+      "default": {
+        "order": [
+          "network_loss",
+          "io_timeout",
+          "memory_abort",
+          "thermal"
+        ],
+        "rows": {
+          "network_loss": {
+            "message": "network packet loss burst",
+            "investigation": "NIC 통계, 스위치 포트, 패킷 손실률"
+          },
+          "io_timeout": {
+            "message": "i/o device reset / fio timeout",
+            "investigation": "디스크 SMART, 커널 I/O 로그, 스토리지 지연"
+          },
+          "memory_abort": {
+            "message": "memory benchmark aborted",
+            "investigation": "ECC 오류, 메모리 점유, 종료 코드"
+          },
+          "thermal": {
+            "message": "cpu thermal throttle detected",
+            "investigation": "CPU 온도, 클럭, 냉각 및 전력"
+          }
+        }
+      }
+    },
+    "validation_limits": {
+      "default": "",
+      "optional_suggestion": {
+        "kind": "literal",
+        "value": "오류 미기록은 확정 정상 라벨이 아닙니다. 실행 시각·장애 발생·조치 이력이 없어 미래 예측과 월별 추세는 산출하지 않습니다."
+      }
+    }
+  },
+  "layout_substitutions": [
+    "Each case row keys on actual full run_id despite displaying the original 8-character prefix.",
+    "Missing original case links are errors; no fabricated padding rows. The confusion totals use assessed, not all evaluation-run, denominators.",
+    "Source thresholds and proxy meanings are fixed. Original operation and investigation tables are fully authored in their body cells."
+  ]
+}

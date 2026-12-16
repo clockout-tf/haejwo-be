@@ -6,6 +6,7 @@ from uuid import uuid4
 
 import pytest
 
+from app.core.config import Config
 from app.modules.auth.service import SCOPES
 from app.modules.document import service as document
 from app.modules.document import tracking
@@ -25,6 +26,19 @@ from app.platform.storage.files import (
 from app.use_cases.document_flow import list_documents as list_documents_use_case
 from app.workers.engine import claim as claim_job
 from scripts.seed import seed
+
+
+def _test_config() -> Config:
+    return Config(
+        _env_file=None,
+        _secrets_dir=None,
+        app_env="test",
+        use_test_adapters=True,
+    )
+
+
+def _test_app() -> SimpleNamespace:
+    return SimpleNamespace(config=_test_config())
 
 
 @pytest.fixture
@@ -148,7 +162,7 @@ def test_소유자에게현재연동제한과마지막성공시각을반환한�
         )
 
         result = document.list_documents(
-            u, case["ids"]["author"], {}, {}, {}, SimpleNamespace()
+            u, case["ids"]["author"], {}, {}, {}, _test_app()
         )
 
         assert result["items"][0]["tracking_reason"] == "integration_disconnected"
@@ -174,7 +188,7 @@ def test_추적을꺼도마지막성공시각은보존하고제한사유만숨�
             {"tracked": False},
             {"document_id": case["doc"]["id"]},
             {},
-            SimpleNamespace(),
+            _test_app(),
         )
 
         assert result["tracking_reason"] is None
@@ -234,7 +248,7 @@ def test_문서접근권한이있는공유사용자에게추적정보를노출�
         )
         grant(u, ref, reviewer, f"review:{workflow['id']}")
 
-        result = list_documents_use_case(u, reviewer, {}, {}, {}, SimpleNamespace())
+        result = list_documents_use_case(u, reviewer, {}, {}, {}, _test_app())
 
         assert result["items"][0]["tracking_reason"] is None
         assert result["items"][0]["last_successful_check_at"] is None
@@ -262,7 +276,7 @@ def test_추적검사오류를문서상태로반환한다(tracking_case, error_c
         u.change("jobs", {"id": job["id"]}, status="failed", error_code=error_code)
 
         result = document.list_documents(
-            u, case["ids"]["author"], {}, {}, {}, SimpleNamespace()
+            u, case["ids"]["author"], {}, {}, {}, _test_app()
         )
 
         assert result["items"][0]["tracking_reason"] == expected
@@ -288,7 +302,7 @@ def test_다중Google연동은문서에연결된연동으로상태를판정한�
         )
 
         result = document.list_documents(
-            u, case["ids"]["author"], {}, {}, {}, SimpleNamespace()
+            u, case["ids"]["author"], {}, {}, {}, _test_app()
         )
 
         assert result["items"][0]["tracking_reason"] is None
@@ -305,7 +319,7 @@ def test_활성Google연동에읽기범위가없으면권한부족으로표시�
         )
 
         result = document.list_documents(
-            u, case["ids"]["author"], {}, {}, {}, SimpleNamespace()
+            u, case["ids"]["author"], {}, {}, {}, _test_app()
         )
 
         assert result["items"][0]["tracking_reason"] == "permission_required"
@@ -333,7 +347,7 @@ def test_문서연동이끊기면대체Google연동이있어도연동해제로�
         )
 
         result = document.list_documents(
-            u, case["ids"]["author"], {}, {}, {}, SimpleNamespace()
+            u, case["ids"]["author"], {}, {}, {}, _test_app()
         )
 
         assert result["items"][0]["tracking_reason"] == "integration_disconnected"
@@ -352,7 +366,7 @@ def test_활성PC가90초간확인되지않으면추적제한을표시한다(tra
         )
 
         result = document.list_documents(
-            u, case["ids"]["author"], {}, {}, {}, SimpleNamespace()
+            u, case["ids"]["author"], {}, {}, {}, _test_app()
         )
         row = next(item for item in result["items"] if item["id"] == doc["id"])
 
@@ -371,7 +385,7 @@ def test_접근권한이폐기된PC는연결대기가아니라권한제한으로
         )
 
         result = document.list_documents(
-            u, case["ids"]["author"], {}, {}, {}, SimpleNamespace()
+            u, case["ids"]["author"], {}, {}, {}, _test_app()
         )
         row = next(item for item in result["items"] if item["id"] == doc["id"])
         assert row["tracking_reason"] == "permission_required"
@@ -386,7 +400,10 @@ def test_Drive_성공은동일내용이어도성공시각을갱신하고재전�
         extract=lambda data, *_: txt_extract(data),
     )
     runtime = SimpleNamespace(
-        engine=case["engine"], adapters=adapter, storage=case["storage"]
+        engine=case["engine"],
+        adapters=adapter,
+        storage=case["storage"],
+        config=_test_config(),
     )
     with case["engine"].begin() as connection:
         u = UnitOfWork(connection)
@@ -460,7 +477,10 @@ def test_Drive_원본이수집도중교체되면지연된결과를반영하지�
         extract=lambda data, *_: txt_extract(data),
     )
     runtime = SimpleNamespace(
-        engine=case["engine"], adapters=adapter, storage=case["storage"]
+        engine=case["engine"],
+        adapters=adapter,
+        storage=case["storage"],
+        config=_test_config(),
     )
     with case["engine"].begin() as connection:
         u = UnitOfWork(connection)
@@ -507,6 +527,7 @@ def test_PC_실제명령결과확정에서만성공시각을기록한다(trackin
         engine=case["engine"],
         storage=case["storage"],
         adapters=SimpleNamespace(extract=lambda data, *_: txt_extract(data)),
+        config=_test_config(),
     )
     with case["engine"].begin() as connection:
         u = UnitOfWork(connection)
@@ -531,7 +552,7 @@ def test_PC_실제명령결과확정에서만성공시각을기록한다(trackin
             {"device_id": source["device_id"]},
             {"command_id": command["id"]},
             {},
-            None,
+            _test_app(),
         )
         token = claim["claim_token"]
         upload = reserve(
@@ -602,7 +623,9 @@ def test_PC_실패결과는마지막성공시각을유지하고권한제한을�
     from app.use_cases.pc_flow import result as submit_pc_result
 
     case = tracking_case
-    runtime = SimpleNamespace(engine=case["engine"], storage=case["storage"])
+    runtime = SimpleNamespace(
+        engine=case["engine"], storage=case["storage"], config=_test_config()
+    )
     with case["engine"].begin() as connection:
         u = UnitOfWork(connection)
         doc, source = _tracking_document(u, case, kind="pc")
@@ -627,7 +650,7 @@ def test_PC_실패결과는마지막성공시각을유지하고권한제한을�
             {"device_id": source["device_id"]},
             {"command_id": command["id"]},
             {},
-            None,
+            _test_app(),
         )
         token = claim["claim_token"]
         command_id = command["id"]
@@ -655,7 +678,7 @@ def test_PC_실패결과는마지막성공시각을유지하고권한제한을�
         assert current_doc["last_successful_check_at"] == old_success
         assert u.get("jobs", job["id"])["status"] == "failed"
         result = document.list_documents(
-            u, case["ids"]["author"], {}, {}, {}, SimpleNamespace()
+            u, case["ids"]["author"], {}, {}, {}, _test_app()
         )
         row = next(item for item in result["items"] if item["id"] == doc["id"])
         assert row["tracking_reason"] == "permission_required"

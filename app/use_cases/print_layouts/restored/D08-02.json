@@ -1,0 +1,1028 @@
+{
+  "source_sha256": "1ddbb4b5574b1d9b333ef8ed74d9b62167cbb346a14d135c22fdebaf07b2b506",
+  "print_layout": {
+    "version": 1,
+    "page": {
+      "width_pt": 595.276,
+      "height_pt": 841.89,
+      "margin_left_pt": 42.0,
+      "margin_right_pt": 42.0,
+      "margin_top_pt": 64.5,
+      "margin_bottom_pt": 35
+    },
+    "theme": {
+      "accent": "#007E83",
+      "default_font_size_pt": 9,
+      "body_line_height": 1.2,
+      "title_size_pt": 23.0,
+      "accent_band_height_pt": 7.0
+    },
+    "rows": [
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "source_p01_t0003"
+            ]
+          }
+        ],
+        "rule_before": {
+          "color": "#D9E3E8",
+          "width_pt": 1.0
+        }
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "source_p01_t0004"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "evaluation_tag_prefix",
+              "evaluation_tag",
+              "baseline_tag_separator",
+              "baseline_tag"
+            ],
+            "flow": "inline"
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 33.33,
+            "block_ids": [
+              "source_p01_t0005",
+              "evaluation_runs",
+              "evaluation_errors"
+            ],
+            "background": "#F4F7F9",
+            "min_height_pt": 69.0,
+            "padding_pt": 10.0,
+            "corner_radius_pt": 7.0
+          },
+          {
+            "width_pct": 33.33,
+            "block_ids": [
+              "source_p01_t0006",
+              "read_throughput",
+              "source_p01_t0007"
+            ],
+            "background": "#F4F7F9",
+            "min_height_pt": 69.0,
+            "padding_pt": 10.0,
+            "corner_radius_pt": 7.0
+          },
+          {
+            "width_pct": 33.34,
+            "block_ids": [
+              "source_p01_t0008",
+              "network_throughput",
+              "source_p01_t0009"
+            ],
+            "background": "#F4F7F9",
+            "min_height_pt": 69.0,
+            "padding_pt": 10.0,
+            "corner_radius_pt": 7.0
+          }
+        ],
+        "gap_pt": 9.0
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "rule_verdict",
+              "release_judgment"
+            ],
+            "background": "#FCEDEB",
+            "min_height_pt": 66.7,
+            "padding_pt": 13.0,
+            "corner_radius_pt": 7.0,
+            "left_rule_color": "#B43D38",
+            "left_rule_width_pt": 3.0
+          }
+        ],
+        "space_before_pt": 13.0
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "version_runs"
+            ]
+          }
+        ],
+        "space_before_pt": 40
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "source_p01_t0015"
+            ]
+          }
+        ],
+        "space_before_pt": 17.02
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "source_p01_t0016"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "source_p01_t0019"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "source_p02_t0003"
+            ]
+          }
+        ],
+        "rule_before": {
+          "color": "#D9E3E8",
+          "width_pt": 1.0
+        },
+        "page_break_before": true,
+        "header_right_text": "RELEASE / 배포 성능 검증"
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "history_heading"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "history_rule"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "transitions"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "degraded_servers"
+            ]
+          }
+        ],
+        "space_before_pt": 40
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "historical_candidate",
+              "historical_interpretation"
+            ],
+            "background": "#EAF4F3",
+            "min_height_pt": 66.7,
+            "padding_pt": 13.0,
+            "corner_radius_pt": 7.0,
+            "left_rule_color": "#007E83",
+            "left_rule_width_pt": 3.0
+          }
+        ],
+        "space_before_pt": 10.0
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "source_p02_t0019",
+              "aggregation_interpretation"
+            ],
+            "background": "#FCF3E3",
+            "min_height_pt": 66.7,
+            "padding_pt": 13.0,
+            "corner_radius_pt": 7.0,
+            "left_rule_color": "#9A6418",
+            "left_rule_width_pt": 3.0
+          }
+        ],
+        "space_before_pt": 11.0
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "normal_sample"
+            ]
+          }
+        ],
+        "space_before_pt": 12.35
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "source_p03_t0003"
+            ]
+          }
+        ],
+        "rule_before": {
+          "color": "#D9E3E8",
+          "width_pt": 1.0
+        },
+        "page_break_before": true,
+        "header_right_text": "RELEASE / 배포 성능 검증"
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "detail_heading"
+            ]
+          }
+        ],
+        "space_before_pt": 8
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "comparison_basis_caption"
+            ]
+          }
+        ],
+        "space_before_pt": 6
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "release_comparison"
+            ]
+          }
+        ],
+        "space_before_pt": 18
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "comparison_units"
+            ]
+          }
+        ],
+        "space_before_pt": 11.35
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "worst_hosts_heading"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "chart_worst_hosts"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "release_error_rates"
+            ]
+          }
+        ],
+        "space_before_pt": 25.5
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "retest_proposal"
+            ]
+          }
+        ],
+        "space_before_pt": 11.35
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "source_p04_t0003"
+            ]
+          }
+        ],
+        "rule_before": {
+          "color": "#D9E3E8",
+          "width_pt": 1.0
+        },
+        "page_break_before": true,
+        "header_right_text": "RELEASE / 배포 성능 검증"
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "gate_heading"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "source_p04_t0005"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "release_thresholds"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "evaluation_verdicts"
+            ]
+          }
+        ],
+        "space_before_pt": 40
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "source_p04_t0030"
+            ]
+          }
+        ],
+        "space_before_pt": 11.35
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "source_p04_t0031"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "source_p04_step_1_reproduction"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "source_p04_step_2_validation"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "source_p04_step_3_approval"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "approval_limits_title",
+              "approval_limits"
+            ],
+            "background": "#FCF3E3",
+            "min_height_pt": 66.7,
+            "padding_pt": 13.0,
+            "corner_radius_pt": 7.0,
+            "left_rule_color": "#9A6418",
+            "left_rule_width_pt": 3.0
+          }
+        ]
+      }
+    ],
+    "block_styles": {
+      "evaluation_tag": {
+        "space_after_pt": 0,
+        "foreground": "#516575",
+        "font_size_pt": 10.2
+      },
+      "baseline_tag": {
+        "space_after_pt": 0,
+        "foreground": "#516575",
+        "font_size_pt": 10.2
+      },
+      "evaluation_runs": {
+        "space_after_pt": 0,
+        "foreground": "#007E83",
+        "font_size_pt": 22.0,
+        "line_height": 1.35,
+        "bold": true,
+        "background": "#F4F7F9"
+      },
+      "evaluation_errors": {
+        "space_after_pt": 0,
+        "foreground": "#516575",
+        "font_size_pt": 8.4,
+        "background": "#F4F7F9"
+      },
+      "read_throughput": {
+        "space_after_pt": 0,
+        "foreground": "#007E83",
+        "font_size_pt": 22.0,
+        "line_height": 1.35,
+        "bold": true,
+        "background": "#F4F7F9"
+      },
+      "network_throughput": {
+        "space_after_pt": 0,
+        "foreground": "#007E83",
+        "font_size_pt": 22.0,
+        "line_height": 1.35,
+        "bold": true,
+        "background": "#F4F7F9"
+      },
+      "rule_verdict": {
+        "space_after_pt": 0,
+        "foreground": "#B43D38",
+        "font_size_pt": 11.0,
+        "bold": true,
+        "background": "#FCEDEB"
+      },
+      "release_judgment": {
+        "space_after_pt": 0,
+        "foreground": "#B43D38",
+        "font_size_pt": 11.0,
+        "bold": true,
+        "background": "#FCEDEB"
+      },
+      "version_runs": {
+        "space_after_pt": 0
+      },
+      "history_heading": {
+        "space_after_pt": 0,
+        "foreground": "#172F43",
+        "font_size_pt": 23.0,
+        "line_height": 1.35,
+        "bold": true
+      },
+      "history_rule": {
+        "space_after_pt": 0,
+        "foreground": "#516575",
+        "font_size_pt": 10.2
+      },
+      "transitions": {
+        "space_after_pt": 0
+      },
+      "degraded_servers": {
+        "space_after_pt": 0
+      },
+      "historical_candidate": {
+        "space_after_pt": 0,
+        "foreground": "#007E83",
+        "font_size_pt": 11.0,
+        "bold": true,
+        "background": "#EAF4F3"
+      },
+      "normal_sample": {
+        "space_after_pt": 0,
+        "foreground": "#516575",
+        "font_size_pt": 9.0,
+        "line_height": 1.52
+      },
+      "historical_interpretation": {
+        "space_after_pt": 0,
+        "foreground": "#172F43",
+        "font_size_pt": 10.1,
+        "bold": false
+      },
+      "aggregation_interpretation": {
+        "space_after_pt": 0,
+        "foreground": "#172F43",
+        "font_size_pt": 10.1,
+        "line_height": 1.52,
+        "bold": false
+      },
+      "detail_heading": {
+        "font_size_pt": 23,
+        "foreground": "#172F43",
+        "bold": true,
+        "space_after_pt": 0
+      },
+      "release_comparison": {
+        "space_after_pt": 0
+      },
+      "comparison_units": {
+        "space_after_pt": 0,
+        "foreground": "#516575",
+        "font_size_pt": 9.0,
+        "line_height": 1.52
+      },
+      "chart_worst_hosts": {
+        "space_after_pt": 0
+      },
+      "release_error_rates": {
+        "space_after_pt": 0
+      },
+      "retest_proposal": {
+        "space_after_pt": 0,
+        "foreground": "#516575",
+        "font_size_pt": 9.0
+      },
+      "gate_heading": {
+        "space_after_pt": 0,
+        "foreground": "#172F43",
+        "font_size_pt": 23.0,
+        "line_height": 1.35,
+        "bold": true
+      },
+      "release_thresholds": {
+        "space_after_pt": 0
+      },
+      "evaluation_verdicts": {
+        "space_after_pt": 0
+      },
+      "approval_limits_title": {
+        "space_after_pt": 0,
+        "foreground": "#9A6418",
+        "font_size_pt": 11.0,
+        "bold": true,
+        "background": "#FCF3E3"
+      },
+      "approval_limits": {
+        "space_after_pt": 0,
+        "foreground": "#172F43",
+        "font_size_pt": 10.1,
+        "line_height": 1.52,
+        "background": "#FCF3E3"
+      },
+      "source_p02_t0019": {
+        "space_after_pt": 0,
+        "foreground": "#9A6418",
+        "font_size_pt": 11.0,
+        "bold": true,
+        "background": "#FCF3E3"
+      },
+      "source_p01_t0003": {
+        "space_after_pt": 0,
+        "foreground": "#007E83",
+        "font_size_pt": 10.0,
+        "bold": true
+      },
+      "source_p01_t0004": {
+        "space_after_pt": 0,
+        "foreground": "#172F43",
+        "font_size_pt": 23.0,
+        "line_height": 1.35,
+        "bold": true
+      },
+      "source_p01_t0005": {
+        "space_after_pt": 0,
+        "foreground": "#516575",
+        "font_size_pt": 9.0,
+        "background": "#F4F7F9"
+      },
+      "source_p01_t0006": {
+        "space_after_pt": 0,
+        "foreground": "#516575",
+        "font_size_pt": 9.0,
+        "background": "#F4F7F9"
+      },
+      "source_p01_t0007": {
+        "space_after_pt": 0,
+        "foreground": "#516575",
+        "font_size_pt": 8.4,
+        "background": "#F4F7F9"
+      },
+      "source_p01_t0008": {
+        "space_after_pt": 0,
+        "foreground": "#516575",
+        "font_size_pt": 9.0,
+        "background": "#F4F7F9"
+      },
+      "source_p01_t0009": {
+        "space_after_pt": 0,
+        "foreground": "#516575",
+        "font_size_pt": 8.4,
+        "background": "#F4F7F9"
+      },
+      "source_p01_t0015": {
+        "space_after_pt": 0,
+        "foreground": "#172F43",
+        "font_size_pt": 13.5,
+        "bold": true
+      },
+      "source_p01_t0016": {
+        "space_after_pt": 0,
+        "foreground": "#172F43",
+        "font_size_pt": 10.5
+      },
+      "source_p01_t0019": {
+        "space_after_pt": 0,
+        "foreground": "#516575",
+        "font_size_pt": 10.0
+      },
+      "source_p02_t0003": {
+        "space_after_pt": 0,
+        "foreground": "#007E83",
+        "font_size_pt": 10.0,
+        "bold": true
+      },
+      "source_p03_t0003": {
+        "space_after_pt": 0,
+        "foreground": "#007E83",
+        "font_size_pt": 10.0,
+        "bold": true
+      },
+      "source_p04_t0003": {
+        "space_after_pt": 0,
+        "foreground": "#007E83",
+        "font_size_pt": 10.0,
+        "bold": true
+      },
+      "source_p04_t0005": {
+        "space_after_pt": 0,
+        "foreground": "#516575",
+        "font_size_pt": 10.2
+      },
+      "source_p04_t0030": {
+        "space_after_pt": 0,
+        "foreground": "#516575",
+        "font_size_pt": 9.0
+      },
+      "source_p04_t0031": {
+        "space_after_pt": 0,
+        "foreground": "#172F43",
+        "font_size_pt": 13.5,
+        "bold": true
+      },
+      "source_p04_step_1_reproduction": {
+        "space_after_pt": 0,
+        "foreground": "#172F43",
+        "font_size_pt": 10.5,
+        "line_height": 1.52
+      },
+      "source_p04_step_2_validation": {
+        "space_after_pt": 0,
+        "foreground": "#172F43",
+        "font_size_pt": 10.5,
+        "line_height": 1.52
+      },
+      "source_p04_step_3_approval": {
+        "space_after_pt": 0,
+        "foreground": "#172F43",
+        "font_size_pt": 10.5,
+        "line_height": 1.52
+      },
+      "evaluation_tag_prefix": {
+        "space_after_pt": 0,
+        "foreground": "#516575",
+        "font_size_pt": 10.2
+      },
+      "baseline_tag_separator": {
+        "space_after_pt": 0,
+        "foreground": "#516575",
+        "font_size_pt": 10.2
+      },
+      "comparison_basis_caption": {
+        "font_size_pt": 10.2,
+        "foreground": "#516575",
+        "space_after_pt": 0
+      },
+      "worst_hosts_heading": {
+        "space_after_pt": 0,
+        "foreground": "#172F43",
+        "font_size_pt": 13.5,
+        "bold": true
+      }
+    },
+    "tables": {
+      "version_runs": {
+        "row_rule": "horizontal",
+        "border_width_pt": 0.5,
+        "column_widths_pct": {
+          "tag": 25.4,
+          "count": 32.43,
+          "errors": 23.33,
+          "error_rate": 18.84
+        },
+        "header_background": "#172F43",
+        "header_foreground": "#FFFFFF",
+        "title_style": {
+          "font_size_pt": 9.5,
+          "foreground": "#ffffff",
+          "bold": true
+        },
+        "alternate_background": "#F4F7F9",
+        "alternate_start": "even"
+      },
+      "transitions": {
+        "row_rule": "horizontal",
+        "border_width_pt": 0.5,
+        "header_background": "#172F43",
+        "header_foreground": "#FFFFFF",
+        "title_style": {
+          "font_size_pt": 9.5,
+          "foreground": "#ffffff",
+          "bold": true
+        },
+        "transpose_header_column": "transition",
+        "transpose_row_label_style": {
+          "font_size_pt": 9.0,
+          "foreground": "#202C2E",
+          "bold": false,
+          "text_align": "left"
+        },
+        "alternate_background": "#F4F7F9",
+        "alternate_start": "even",
+        "transpose_inherit_column_background": true
+      },
+      "degraded_servers": {
+        "row_rule": "horizontal",
+        "border_width_pt": 0.5,
+        "header_background": "#172F43",
+        "header_foreground": "#FFFFFF",
+        "title_style": {
+          "font_size_pt": 13.5,
+          "foreground": "#172f43",
+          "bold": true
+        },
+        "transpose_header_column": "transition",
+        "transpose_row_label_style": {
+          "font_size_pt": 9.0,
+          "foreground": "#202C2E",
+          "bold": false,
+          "text_align": "left"
+        },
+        "alternate_background": "#F4F7F9",
+        "alternate_start": "even",
+        "transpose_inherit_column_background": true
+      },
+      "release_comparison": {
+        "row_rule": "horizontal",
+        "border_width_pt": 0.5,
+        "column_widths_pct": {
+          "test": 19.99,
+          "throughput_change": 27.18,
+          "p95_change": 18.66,
+          "duration_change": 18.8,
+          "error_delta": 15.37
+        },
+        "header_background": "#172F43",
+        "header_foreground": "#FFFFFF",
+        "title_style": {
+          "font_size_pt": 9.5,
+          "foreground": "#ffffff",
+          "bold": true
+        },
+        "suppress_title": true,
+        "alternate_background": "#F4F7F9",
+        "alternate_start": "even"
+      },
+      "release_error_rates": {
+        "row_rule": "horizontal",
+        "border_width_pt": 0.5,
+        "column_widths_pct": {
+          "test": 31.07,
+          "baseline_basis": 47.63,
+          "evaluation_basis": 21.3
+        },
+        "header_background": "#172F43",
+        "header_foreground": "#FFFFFF",
+        "title_style": {
+          "font_size_pt": 13.5,
+          "foreground": "#172f43",
+          "bold": true
+        },
+        "alternate_background": "#F4F7F9",
+        "alternate_start": "even"
+      },
+      "release_thresholds": {
+        "row_rule": "horizontal",
+        "border_width_pt": 0.5,
+        "column_widths_pct": {
+          "metric": 24.18,
+          "normal": 21.62,
+          "watch": 22.22,
+          "hold": 31.98
+        },
+        "header_background": "#172F43",
+        "header_foreground": "#FFFFFF",
+        "title_style": {
+          "font_size_pt": 9.4,
+          "foreground": "#ffffff",
+          "bold": true
+        },
+        "alternate_background": "#F4F7F9",
+        "alternate_start": "even"
+      },
+      "evaluation_verdicts": {
+        "row_rule": "horizontal",
+        "border_width_pt": 0.5,
+        "column_widths_pct": {
+          "test": 16.71,
+          "verdict": 22.85,
+          "basis": 60.44
+        },
+        "header_background": "#172F43",
+        "header_foreground": "#FFFFFF",
+        "title_style": {
+          "font_size_pt": 9.6,
+          "foreground": "#ffffff",
+          "bold": true
+        },
+        "status_background": {
+          "field_id": "verdict",
+          "equals": "보류 검토",
+          "color": "#FCEDEB"
+        },
+        "alternate_background": "#F4F7F9",
+        "alternate_start": "even"
+      }
+    },
+    "charts": {
+      "chart_worst_hosts": {
+        "height_pt": 150.0,
+        "palette": [
+          "#007E83"
+        ],
+        "render_mode": "magnitude_track",
+        "axis_contract": {
+          "x": {
+            "bounds": [
+              null,
+              null
+            ]
+          }
+        },
+        "track_color": "#f4f7f9",
+        "track_radius_pt": 3,
+        "value_suffix": "%",
+        "domain_step": 5,
+        "label_style": {
+          "font_size_pt": 9.8,
+          "foreground": "#516575",
+          "bold": false
+        },
+        "value_style": {
+          "font_size_pt": 10,
+          "foreground": "#172f43",
+          "bold": true
+        },
+        "value_fixed_decimals": 2,
+        "suppress_title": true
+      }
+    },
+    "show_section_rule": false,
+    "header_style": {
+      "border_style": "none",
+      "font_size_pt": 9.0,
+      "foreground": "#007e83"
+    },
+    "footer_style": {
+      "border_style": "solid",
+      "border_color": "#D9E3E8",
+      "border_width_pt": 1.0
+    },
+    "page_number_format": "padded_page_total",
+    "title_block_id": "source_p01_t0004",
+    "header_text": "SERVER PERFORMANCE ANALYTICS",
+    "header_align": "left",
+    "block_layouts": {
+      "evaluation_tag": {
+        "min_height_pt": 34.32
+      },
+      "baseline_tag": {
+        "min_height_pt": 34.32
+      },
+      "evaluation_runs": {
+        "min_height_pt": 26.56
+      },
+      "evaluation_errors": {
+        "min_height_pt": 18.14
+      },
+      "read_throughput": {
+        "min_height_pt": 26.56
+      },
+      "network_throughput": {
+        "min_height_pt": 26.56
+      },
+      "rule_verdict": {
+        "min_height_pt": 20
+      },
+      "release_judgment": {
+        "min_height_pt": 20
+      },
+      "historical_candidate": {
+        "min_height_pt": 20.87
+      },
+      "historical_interpretation": {
+        "min_height_pt": 20.87
+      },
+      "aggregation_interpretation": {
+        "min_height_pt": 35.19
+      },
+      "approval_limits_title": {
+        "min_height_pt": 12
+      },
+      "approval_limits": {
+        "min_height_pt": 12
+      }
+    },
+    "header_right_text": "RELEASE / 배포 성능 검증",
+    "header_right_style": {
+      "font_size_pt": 9.0,
+      "foreground": "#516575"
+    },
+    "footer_align": "left"
+  },
+  "definition_sha256": "69626d8ad7e160684d857a55aad1ff71280616636da558d62e1f784cf5857bcf"
+}

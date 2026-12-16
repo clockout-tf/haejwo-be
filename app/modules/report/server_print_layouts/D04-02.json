@@ -1,0 +1,6 @@
+{
+  "source_sha256": "2b8002d7661740a56e4a2f0176384f58a46b8d46815a989584026b8bab57fcac",
+  "hidden_columns": {
+    "b_documents": ["doc_id"]
+  }
+}

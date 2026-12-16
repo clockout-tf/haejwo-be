@@ -1,0 +1,1082 @@
+{
+  "source_sha256": "52748dbfd17decf625a63b02600c281fa5450926446e4f12ff0a1220ca43cad1",
+  "print_layout": {
+    "version": 1,
+    "page": {
+      "width_pt": 595.276,
+      "height_pt": 841.89,
+      "margin_left_pt": 42.0,
+      "margin_right_pt": 42.0,
+      "margin_top_pt": 64.5,
+      "margin_bottom_pt": 35
+    },
+    "theme": {
+      "accent": "#007E83",
+      "default_font_size_pt": 9,
+      "body_line_height": 1.2,
+      "title_size_pt": 23.0,
+      "accent_band_height_pt": 7.0
+    },
+    "rows": [
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "source_p01_t0003"
+            ]
+          }
+        ],
+        "rule_before": {
+          "color": "#D9E3E8",
+          "width_pt": 1.0
+        }
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "source_p01_t0004"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "surrogate_definition",
+              "evaluation_tag"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 33.33,
+            "block_ids": [
+              "source_p01_t0005",
+              "candidates",
+              "evaluated",
+              "assessed"
+            ],
+            "background": "#F4F7F9",
+            "min_height_pt": 69.0,
+            "padding_pt": 10.0,
+            "corner_radius_pt": 7.0
+          },
+          {
+            "width_pct": 33.33,
+            "block_ids": [
+              "source_p01_t0006",
+              "precision",
+              "true_positives"
+            ],
+            "background": "#F4F7F9",
+            "min_height_pt": 69.0,
+            "padding_pt": 9.57,
+            "corner_radius_pt": 7.0
+          },
+          {
+            "width_pct": 33.34,
+            "block_ids": [
+              "source_p01_t0007",
+              "recall",
+              "error_denominator"
+            ],
+            "background": "#F4F7F9",
+            "min_height_pt": 69.0,
+            "padding_pt": 9.15,
+            "corner_radius_pt": 7.0
+          }
+        ],
+        "gap_pt": 9.0
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "source_p01_t0008",
+              "calculation_summary",
+              "summary_recommendation"
+            ],
+            "background": "#EAF4F3",
+            "min_height_pt": 66.7,
+            "padding_pt": 13.0,
+            "corner_radius_pt": 7.0,
+            "left_rule_color": "#007E83",
+            "left_rule_width_pt": 3.0
+          }
+        ],
+        "space_before_pt": 13.0
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "cohorts"
+            ]
+          }
+        ],
+        "space_before_pt": 40
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "baseline_pools"
+            ]
+          }
+        ],
+        "space_before_pt": 11.58
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "source_p01_t0020"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "source_p01_t0021"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "detection_rule"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "label_use"
+            ]
+          }
+        ],
+        "space_before_pt": 14.35
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "source_p02_t0003"
+            ]
+          }
+        ],
+        "rule_before": {
+          "color": "#D9E3E8",
+          "width_pt": 1.0
+        },
+        "page_break_before": true,
+        "header_right_text": "ANOMALY / 서버 성능 이상 탐지"
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "validation_heading"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "source_p02_t0005"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "confusion"
+            ]
+          }
+        ],
+        "space_before_pt": 25.49
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 33.33,
+            "block_ids": [
+              "source_p02_t0014",
+              "false_positive_rate",
+              "false_positives",
+              "no_error_denominator"
+            ],
+            "background": "#F4F7F9",
+            "min_height_pt": 69.0,
+            "padding_pt": 10.0,
+            "corner_radius_pt": 7.0
+          },
+          {
+            "width_pct": 33.33,
+            "block_ids": [
+              "source_p02_t0015",
+              "f1",
+              "f1_formula"
+            ],
+            "background": "#F4F7F9",
+            "min_height_pt": 69.0,
+            "padding_pt": 10.0,
+            "corner_radius_pt": 7.0
+          },
+          {
+            "width_pct": 33.34,
+            "block_ids": [
+              "source_p02_t0017",
+              "false_negatives",
+              "source_p02_t0018"
+            ],
+            "background": "#F4F7F9",
+            "min_height_pt": 69.0,
+            "padding_pt": 10.0,
+            "corner_radius_pt": 7.0
+          }
+        ],
+        "gap_pt": 9.0,
+        "space_before_pt": 10.0
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "anomaly_tests"
+            ]
+          }
+        ],
+        "space_before_pt": 40
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "proxy_review"
+            ]
+          }
+        ],
+        "space_before_pt": 17.97
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "sensitivity"
+            ]
+          }
+        ],
+        "space_before_pt": 25.5
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "sensitivity_limit"
+            ]
+          }
+        ],
+        "space_before_pt": 11.35
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "source_p03_t0003"
+            ]
+          }
+        ],
+        "rule_before": {
+          "color": "#D9E3E8",
+          "width_pt": 1.0
+        },
+        "page_break_before": true,
+        "header_right_text": "ANOMALY / 서버 성능 이상 탐지"
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "triage_heading"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "host_detection"
+            ]
+          }
+        ],
+        "space_before_pt": 40
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "host_note"
+            ]
+          }
+        ],
+        "space_before_pt": 11.35
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "source_p03_t0011"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "unlogged_outliers"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "case_source"
+            ]
+          }
+        ],
+        "space_before_pt": 11.35
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "missed_outliers"
+            ]
+          }
+        ],
+        "space_before_pt": 25.5
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "missed_characteristics",
+              "evidence_review_proposal"
+            ]
+          }
+        ],
+        "space_before_pt": 11.35
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "source_p04_t0003"
+            ]
+          }
+        ],
+        "rule_before": {
+          "color": "#D9E3E8",
+          "width_pt": 1.0
+        },
+        "page_break_before": true,
+        "header_right_text": "ANOMALY / 서버 성능 이상 탐지"
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "operations_heading"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "operations_scope"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "application_plan"
+            ]
+          }
+        ],
+        "space_before_pt": 25.49
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "investigation_guide"
+            ]
+          }
+        ],
+        "space_before_pt": 40
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "source_p04_t0036",
+              "source_p04_line036_guidance",
+              "validation_limits"
+            ],
+            "background": "#FCF3E3",
+            "min_height_pt": 82.06,
+            "padding_pt": 13.0,
+            "corner_radius_pt": 7.0,
+            "left_rule_color": "#9A6418",
+            "left_rule_width_pt": 3.0
+          }
+        ],
+        "space_before_pt": 10.0
+      }
+    ],
+    "block_styles": {
+      "evaluation_tag": {
+        "space_after_pt": 0,
+        "foreground": "#516575",
+        "font_size_pt": 10.2
+      },
+      "surrogate_definition": {
+        "space_after_pt": 0,
+        "foreground": "#516575",
+        "font_size_pt": 10.2
+      },
+      "candidates": {
+        "space_after_pt": 0,
+        "foreground": "#007E83",
+        "font_size_pt": 22.0,
+        "line_height": 1.35,
+        "bold": true,
+        "background": "#F4F7F9"
+      },
+      "precision": {
+        "space_after_pt": 0,
+        "foreground": "#007E83",
+        "font_size_pt": 22.0,
+        "line_height": 1.35,
+        "bold": true,
+        "background": "#F4F7F9"
+      },
+      "recall": {
+        "space_after_pt": 0,
+        "foreground": "#007E83",
+        "font_size_pt": 22.0,
+        "line_height": 1.35,
+        "bold": true,
+        "background": "#F4F7F9"
+      },
+      "evaluated": {
+        "space_after_pt": 0,
+        "foreground": "#516575",
+        "font_size_pt": 8.4,
+        "background": "#F4F7F9"
+      },
+      "assessed": {
+        "space_after_pt": 0,
+        "foreground": "#516575",
+        "font_size_pt": 8.4,
+        "background": "#F4F7F9"
+      },
+      "true_positives": {
+        "space_after_pt": 0,
+        "foreground": "#516575",
+        "font_size_pt": 8.4,
+        "background": "#F4F7F9"
+      },
+      "error_denominator": {
+        "space_after_pt": 0,
+        "foreground": "#516575",
+        "font_size_pt": 8.4,
+        "background": "#F4F7F9"
+      },
+      "calculation_summary": {
+        "space_after_pt": 0,
+        "foreground": "#172F43",
+        "font_size_pt": 10.1,
+        "line_height": 1.52,
+        "background": "#EAF4F3"
+      },
+      "summary_recommendation": {
+        "space_after_pt": 0,
+        "foreground": "#172F43",
+        "font_size_pt": 10.1,
+        "line_height": 1.52,
+        "background": "#EAF4F3"
+      },
+      "cohorts": {
+        "space_after_pt": 0
+      },
+      "baseline_pools": {
+        "space_after_pt": 0,
+        "foreground": "#172F43",
+        "font_size_pt": 10.5,
+        "line_height": 1.52
+      },
+      "detection_rule": {
+        "space_after_pt": 0,
+        "foreground": "#172F43",
+        "font_size_pt": 10.1,
+        "background": "#EAF4F3"
+      },
+      "label_use": {
+        "space_after_pt": 0,
+        "foreground": "#516575",
+        "font_size_pt": 9.0
+      },
+      "validation_heading": {
+        "space_after_pt": 0,
+        "foreground": "#172F43",
+        "font_size_pt": 23.0,
+        "line_height": 1.35,
+        "bold": true
+      },
+      "confusion": {
+        "space_after_pt": 0
+      },
+      "false_positive_rate": {
+        "space_after_pt": 0,
+        "foreground": "#007E83",
+        "font_size_pt": 22.0,
+        "line_height": 1.35,
+        "bold": true,
+        "background": "#F4F7F9"
+      },
+      "false_positives": {
+        "space_after_pt": 0,
+        "foreground": "#516575",
+        "font_size_pt": 8.4,
+        "background": "#F4F7F9"
+      },
+      "no_error_denominator": {
+        "space_after_pt": 0,
+        "foreground": "#516575",
+        "font_size_pt": 8.4,
+        "background": "#F4F7F9"
+      },
+      "f1": {
+        "space_after_pt": 0,
+        "foreground": "#007E83",
+        "font_size_pt": 22.0,
+        "line_height": 1.35,
+        "bold": true,
+        "background": "#F4F7F9"
+      },
+      "false_negatives": {
+        "space_after_pt": 0,
+        "foreground": "#007E83",
+        "font_size_pt": 22.0,
+        "line_height": 1.35,
+        "bold": true,
+        "background": "#F4F7F9"
+      },
+      "f1_formula": {
+        "space_after_pt": 0,
+        "foreground": "#516575",
+        "font_size_pt": 8.4,
+        "background": "#F4F7F9"
+      },
+      "anomaly_tests": {
+        "space_after_pt": 0
+      },
+      "proxy_review": {
+        "space_after_pt": 0,
+        "foreground": "#516575",
+        "font_size_pt": 9.0
+      },
+      "sensitivity": {
+        "space_after_pt": 0
+      },
+      "sensitivity_limit": {
+        "space_after_pt": 0,
+        "foreground": "#516575",
+        "font_size_pt": 9.0
+      },
+      "triage_heading": {
+        "space_after_pt": 0,
+        "foreground": "#172F43",
+        "font_size_pt": 23.0,
+        "line_height": 1.35,
+        "bold": true
+      },
+      "host_detection": {
+        "space_after_pt": 0
+      },
+      "host_note": {
+        "space_after_pt": 0,
+        "foreground": "#516575",
+        "font_size_pt": 9.0
+      },
+      "unlogged_outliers": {
+        "space_after_pt": 0
+      },
+      "missed_outliers": {
+        "space_after_pt": 0
+      },
+      "case_source": {
+        "space_after_pt": 0,
+        "foreground": "#516575",
+        "font_size_pt": 9.0
+      },
+      "missed_characteristics": {
+        "space_after_pt": 0,
+        "foreground": "#516575",
+        "font_size_pt": 9.0
+      },
+      "evidence_review_proposal": {
+        "space_after_pt": 0,
+        "foreground": "#516575",
+        "font_size_pt": 9.0
+      },
+      "operations_heading": {
+        "space_after_pt": 0,
+        "foreground": "#172F43",
+        "font_size_pt": 23.0,
+        "line_height": 1.35,
+        "bold": true
+      },
+      "operations_scope": {
+        "space_after_pt": 0,
+        "foreground": "#516575",
+        "font_size_pt": 10.2
+      },
+      "application_plan": {
+        "space_after_pt": 0
+      },
+      "investigation_guide": {
+        "space_after_pt": 0
+      },
+      "validation_limits": {
+        "space_after_pt": 0,
+        "foreground": "#172F43",
+        "font_size_pt": 10.1,
+        "line_height": 1.52,
+        "background": "#FCF3E3"
+      },
+      "source_p01_t0005": {
+        "space_after_pt": 0,
+        "foreground": "#516575",
+        "font_size_pt": 9.0,
+        "background": "#F4F7F9"
+      },
+      "source_p01_t0006": {
+        "space_after_pt": 0,
+        "foreground": "#516575",
+        "font_size_pt": 9.0,
+        "background": "#F4F7F9"
+      },
+      "source_p01_t0007": {
+        "space_after_pt": 0,
+        "foreground": "#516575",
+        "font_size_pt": 9.0,
+        "background": "#F4F7F9"
+      },
+      "source_p01_t0008": {
+        "space_after_pt": 0,
+        "foreground": "#007E83",
+        "font_size_pt": 11.0,
+        "bold": true,
+        "background": "#EAF4F3"
+      },
+      "source_p02_t0014": {
+        "space_after_pt": 0,
+        "foreground": "#516575",
+        "font_size_pt": 9.0,
+        "background": "#F4F7F9"
+      },
+      "source_p02_t0015": {
+        "space_after_pt": 0,
+        "foreground": "#516575",
+        "font_size_pt": 9.0,
+        "background": "#F4F7F9"
+      },
+      "source_p02_t0017": {
+        "space_after_pt": 0,
+        "foreground": "#516575",
+        "font_size_pt": 9.0,
+        "background": "#F4F7F9"
+      },
+      "source_p04_t0036": {
+        "space_after_pt": 0,
+        "foreground": "#9A6418",
+        "font_size_pt": 11.0,
+        "bold": true,
+        "background": "#FCF3E3"
+      },
+      "source_p01_t0003": {
+        "space_after_pt": 0,
+        "foreground": "#007E83",
+        "font_size_pt": 10.0,
+        "bold": true
+      },
+      "source_p01_t0004": {
+        "space_after_pt": 0,
+        "foreground": "#172F43",
+        "font_size_pt": 23.0,
+        "line_height": 1.35,
+        "bold": true
+      },
+      "source_p01_t0020": {
+        "space_after_pt": 0,
+        "foreground": "#172F43",
+        "font_size_pt": 13.5,
+        "bold": true
+      },
+      "source_p01_t0021": {
+        "space_after_pt": 0,
+        "foreground": "#007E83",
+        "font_size_pt": 11.0,
+        "bold": true,
+        "background": "#EAF4F3"
+      },
+      "source_p02_t0003": {
+        "space_after_pt": 0,
+        "foreground": "#007E83",
+        "font_size_pt": 10.0,
+        "bold": true
+      },
+      "source_p02_t0005": {
+        "space_after_pt": 0,
+        "foreground": "#516575",
+        "font_size_pt": 10.2
+      },
+      "source_p02_t0018": {
+        "space_after_pt": 0,
+        "foreground": "#516575",
+        "font_size_pt": 8.4,
+        "background": "#F4F7F9"
+      },
+      "source_p03_t0003": {
+        "space_after_pt": 0,
+        "foreground": "#007E83",
+        "font_size_pt": 10.0,
+        "bold": true
+      },
+      "source_p03_t0011": {
+        "space_after_pt": 0,
+        "foreground": "#172F43",
+        "font_size_pt": 13.5,
+        "bold": true
+      },
+      "source_p04_t0003": {
+        "space_after_pt": 0,
+        "foreground": "#007E83",
+        "font_size_pt": 10.0,
+        "bold": true
+      },
+      "source_p04_line036_guidance": {
+        "space_after_pt": 0,
+        "foreground": "#172F43",
+        "font_size_pt": 9,
+        "line_height": 1.22,
+        "background": "#FCF3E3"
+      }
+    },
+    "tables": {
+      "cohorts": {
+        "row_rule": "horizontal",
+        "border_width_pt": 0.5,
+        "column_widths_pct": {
+          "stage": 14.96,
+          "tag": 35.11,
+          "count": 27.48,
+          "purpose": 22.45
+        },
+        "header_background": "#162F42",
+        "header_foreground": "#FFFFFF",
+        "title_style": {
+          "font_size_pt": 13.5,
+          "foreground": "#172f43",
+          "bold": true
+        }
+      },
+      "confusion": {
+        "row_rule": "horizontal",
+        "border_width_pt": 0.5,
+        "column_widths_pct": {
+          "decision": 25.02,
+          "error": 37.35,
+          "no_error": 25.81,
+          "total": 11.82
+        },
+        "header_background": "#162F42",
+        "header_foreground": "#FFFFFF",
+        "title_style": {
+          "font_size_pt": 13.5,
+          "foreground": "#172f43",
+          "bold": true
+        }
+      },
+      "anomaly_tests": {
+        "row_rule": "horizontal",
+        "border_width_pt": 0.5,
+        "column_widths_pct": {
+          "test": 16.08,
+          "count": 16.6,
+          "errors": 10.45,
+          "detected": 10.43,
+          "tp": 11.19,
+          "fp": 11.19,
+          "fn": 12.67,
+          "recall": 11.38
+        },
+        "header_background": "#162F42",
+        "header_foreground": "#FFFFFF",
+        "title_style": {
+          "font_size_pt": 13.5,
+          "foreground": "#172f43",
+          "bold": true
+        }
+      },
+      "sensitivity": {
+        "row_rule": "horizontal",
+        "border_width_pt": 0.5,
+        "column_widths_pct": {
+          "threshold": 19.68,
+          "tp": 18.67,
+          "fp": 14.99,
+          "precision": 17.09,
+          "recall": 16.7,
+          "fpr": 12.86
+        },
+        "header_background": "#162F42",
+        "header_foreground": "#FFFFFF",
+        "title_style": {
+          "font_size_pt": 13.5,
+          "foreground": "#172f43",
+          "bold": true
+        }
+      },
+      "host_detection": {
+        "row_rule": "horizontal",
+        "border_width_pt": 0.5,
+        "column_widths_pct": {
+          "host": 19.83,
+          "count": 27.91,
+          "detected": 19.9,
+          "rate": 17.83,
+          "errors": 14.52
+        },
+        "header_background": "#162F42",
+        "header_foreground": "#FFFFFF",
+        "title_style": {
+          "font_size_pt": 13.5,
+          "foreground": "#172f43",
+          "bold": true
+        }
+      },
+      "unlogged_outliers": {
+        "row_rule": "horizontal",
+        "border_width_pt": 0.5,
+        "column_widths_pct": {
+          "prefix": 16.55,
+          "host": 16.2,
+          "test": 23.0,
+          "throughput": 20.74,
+          "p95": 13.05,
+          "duration": 10.46
+        },
+        "header_background": "#162F42",
+        "header_foreground": "#FFFFFF",
+        "title_style": {
+          "font_size_pt": 13.5,
+          "foreground": "#172f43",
+          "bold": true
+        }
+      },
+      "missed_outliers": {
+        "row_rule": "horizontal",
+        "border_width_pt": 0.5,
+        "column_widths_pct": {
+          "prefix": 16.55,
+          "host": 16.2,
+          "test": 23.0,
+          "throughput": 20.74,
+          "p95": 13.05,
+          "duration": 10.46
+        },
+        "header_background": "#162F42",
+        "header_foreground": "#FFFFFF",
+        "title_style": {
+          "font_size_pt": 9.0,
+          "foreground": "#ffffff",
+          "bold": true
+        }
+      },
+      "application_plan": {
+        "row_rule": "horizontal",
+        "border_width_pt": 0.5,
+        "column_widths_pct": {
+          "phase": 13.15,
+          "action": 41.04,
+          "owner": 45.82
+        },
+        "header_background": "#162F42",
+        "header_foreground": "#FFFFFF",
+        "title_style": {
+          "font_size_pt": 9.6,
+          "foreground": "#ffffff",
+          "bold": true
+        }
+      },
+      "investigation_guide": {
+        "row_rule": "horizontal",
+        "border_width_pt": 0.5,
+        "column_widths_pct": {
+          "message": 30.36,
+          "investigation": 69.64
+        },
+        "header_background": "#162F42",
+        "header_foreground": "#FFFFFF",
+        "title_style": {
+          "font_size_pt": 9.4,
+          "foreground": "#ffffff",
+          "bold": true
+        }
+      }
+    },
+    "charts": {},
+    "show_section_rule": false,
+    "header_style": {
+      "border_style": "none",
+      "font_size_pt": 9.0,
+      "foreground": "#007e83"
+    },
+    "footer_style": {
+      "border_style": "solid",
+      "border_color": "#D9E3E8",
+      "border_width_pt": 1.0
+    },
+    "page_number_format": "padded_page_total",
+    "title_block_id": "source_p01_t0004",
+    "header_text": "SERVER PERFORMANCE ANALYTICS",
+    "header_align": "left",
+    "block_layouts": {
+      "evaluation_tag": {
+        "min_height_pt": 34.32
+      },
+      "candidates": {
+        "min_height_pt": 26.56
+      },
+      "precision": {
+        "min_height_pt": 26.56
+      },
+      "recall": {
+        "min_height_pt": 26.56
+      },
+      "evaluated": {
+        "min_height_pt": 18.14
+      },
+      "assessed": {
+        "min_height_pt": 18.14
+      },
+      "true_positives": {
+        "min_height_pt": 18.14
+      },
+      "error_denominator": {
+        "min_height_pt": 18.14
+      },
+      "calculation_summary": {
+        "min_height_pt": 36.37
+      },
+      "summary_recommendation": {
+        "min_height_pt": 36.37
+      },
+      "baseline_pools": {
+        "min_height_pt": 44.37
+      },
+      "false_positive_rate": {
+        "min_height_pt": 26.56
+      },
+      "false_positives": {
+        "min_height_pt": 18.14
+      },
+      "no_error_denominator": {
+        "min_height_pt": 18.14
+      },
+      "f1": {
+        "min_height_pt": 26.56
+      },
+      "false_negatives": {
+        "min_height_pt": 26.56
+      },
+      "host_note": {
+        "min_height_pt": 26.36
+      },
+      "missed_characteristics": {
+        "min_height_pt": 57.05
+      },
+      "evidence_review_proposal": {
+        "min_height_pt": 57.05
+      },
+      "validation_limits": {
+        "min_height_pt": 12
+      }
+    },
+    "header_right_text": "ANOMALY / 서버 성능 이상 탐지",
+    "header_right_style": {
+      "font_size_pt": 9.0,
+      "foreground": "#516575"
+    }
+  }
+}

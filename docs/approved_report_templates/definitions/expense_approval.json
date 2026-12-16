@@ -1,6 +1,6 @@
 {
   "template_key": "expense_approval",
-  "version": 1,
+  "version": 2,
   "schema": {
     "title": "지출결의서",
     "sections": [

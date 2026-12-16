@@ -6,6 +6,7 @@ RETENTION = RetentionOwner(
     "storage",
     frozenset(
         {
+            "company_storage_usage",
             "file_blobs",
             "file_refs",
             "pending_object_deletions",

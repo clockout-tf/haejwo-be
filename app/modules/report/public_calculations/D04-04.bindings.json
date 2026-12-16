@@ -1,0 +1,407 @@
+{
+  "template_key": "D04-04",
+  "format": "layout-bindings-v1",
+  "source": {
+    "form_sha256": "312dc6c0333d99857d20f6b29c66cac0008dc7e665ed8b1e979cdc91479e81e5",
+    "pdf_sha256": "353537c4037bf8c4916a38faacc09d3d896ce7ed41a39137d999fa18f1fc5ad4",
+    "reference_pages": 1,
+    "reference_table_count": 1
+  },
+  "fields": {
+    "industry_context": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "content_fields",
+        "p01_line003"
+      ]
+    },
+    "analysis_span": {
+      "kind": "root",
+      "key": "subtitle"
+    },
+    "selected_docs": {
+      "kind": "metric",
+      "section": "overview",
+      "metric": "docs"
+    },
+    "company_evidence": {
+      "kind": "table",
+      "table": "comparison",
+      "row_id_key": "company",
+      "columns": {
+        "company": {
+          "source": "company",
+          "type": "text",
+          "unit": "none"
+        },
+        "count": {
+          "source": "count",
+          "type": "integer",
+          "unit": "count"
+        },
+        "latest": {
+          "source": "latest",
+          "type": "text",
+          "unit": "none"
+        },
+        "judgment": {
+          "source": "judgment",
+          "type": "text",
+          "unit": "none"
+        },
+        "themes": {
+          "source": "themes",
+          "type": "text",
+          "unit": "none"
+        },
+        "source_id": {
+          "source": "source_id",
+          "type": "text",
+          "unit": "none"
+        }
+      },
+      "extension_columns": {
+        "latest_date": {
+          "source": "latest",
+          "type": "text",
+          "unit": "date"
+        }
+      }
+    },
+    "qualitative_axes": {
+      "kind": "mapped_rows",
+      "rows": [
+        {
+          "id": "conclusion",
+          "values": {
+            "attribute": {
+              "kind": "literal",
+              "value": "종합 의견"
+            }
+          }
+        },
+        {
+          "id": "variables",
+          "values": {
+            "attribute": {
+              "kind": "literal",
+              "value": "핵심 변수"
+            }
+          }
+        },
+        {
+          "id": "judgment_flow",
+          "values": {
+            "attribute": {
+              "kind": "literal",
+              "value": "판단 문구 흐름"
+            }
+          }
+        }
+      ],
+      "columns": {
+        "attribute": {
+          "source": "attribute",
+          "type": "text",
+          "unit": "none"
+        }
+      }
+    },
+    "judgment_counts": {
+      "kind": "table",
+      "table": "judgments",
+      "row_id_key": "label",
+      "columns": {
+        "label": {
+          "source": "label",
+          "type": "text",
+          "unit": "none"
+        },
+        "count": {
+          "source": "count",
+          "type": "integer",
+          "unit": "count"
+        }
+      }
+    },
+    "source_documents": {
+      "kind": "table",
+      "table": "documents",
+      "row_id_key": "source_id",
+      "columns": {
+        "source_id": {
+          "source": "source_id",
+          "type": "text",
+          "unit": "none"
+        },
+        "published": {
+          "source": "published",
+          "type": "text",
+          "unit": "none"
+        },
+        "company": {
+          "source": "company",
+          "type": "text",
+          "unit": "none"
+        },
+        "theme": {
+          "source": "theme",
+          "type": "text",
+          "unit": "none"
+        },
+        "judgment": {
+          "source": "judgment",
+          "type": "text",
+          "unit": "none"
+        },
+        "summary": {
+          "source": "summary",
+          "type": "text",
+          "unit": "none"
+        }
+      }
+    },
+    "source_reference_cards": {
+      "kind": "table",
+      "table": "documents",
+      "row_id_key": "source_id",
+      "columns": {
+        "source_id": {
+          "source": "source_id",
+          "type": "text",
+          "unit": "none"
+        },
+        "published": {
+          "source": "published",
+          "type": "text",
+          "unit": "none"
+        },
+        "company": {
+          "source": "company",
+          "type": "text",
+          "unit": "none"
+        },
+        "theme": {
+          "source": "theme",
+          "type": "text",
+          "unit": "none"
+        },
+        "judgment": {
+          "source": "judgment",
+          "type": "text",
+          "unit": "none"
+        },
+        "summary": {
+          "source": "summary",
+          "type": "text",
+          "unit": "none"
+        },
+        "company_theme": {
+          "source": {
+            "kind": "compound",
+            "parts": [
+              {
+                "kind": "row",
+                "key": "company"
+              },
+              {
+                "kind": "literal",
+                "value": " | "
+              },
+              {
+                "kind": "row",
+                "key": "theme"
+              }
+            ]
+          },
+          "type": "text",
+          "unit": "none"
+        }
+      }
+    },
+    "theme_document_count": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "theme_document_count"
+      ]
+    },
+    "theme_coverage_label": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "theme_coverage_label"
+      ]
+    },
+    "selected_peer_caption": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "selected_peer_caption"
+      ]
+    },
+    "theme_company_caption": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "theme_company_caption"
+      ]
+    },
+    "latest_publication_gap_caption": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "latest_publication_gap_caption"
+      ]
+    },
+    "theme_judgment_distribution": {
+      "kind": "table",
+      "table": "theme_judgments",
+      "row_id_key": "label",
+      "columns": {
+        "label": {
+          "source": "label",
+          "type": "text",
+          "unit": "none"
+        },
+        "count": {
+          "source": "count",
+          "type": "integer",
+          "unit": "count"
+        },
+        "display_text": {
+          "source": {
+            "kind": "display",
+            "source": {
+              "kind": "compound",
+              "parts": [
+                {
+                  "kind": "row",
+                  "key": "label"
+                },
+                {
+                  "kind": "literal",
+                  "value": " "
+                },
+                {
+                  "kind": "row",
+                  "key": "count",
+                  "format": "integer"
+                },
+                {
+                  "kind": "literal",
+                  "value": "건"
+                }
+              ]
+            }
+          },
+          "type": "text",
+          "unit": "none"
+        }
+      }
+    },
+    "comparison_source_references": {
+      "kind": "rows",
+      "source": {
+        "kind": "path",
+        "keys": [
+          "layout_facts",
+          "comparison_source_references"
+        ]
+      },
+      "row_id_key": "source_id",
+      "columns": {
+        "reference": {
+          "source": "reference",
+          "type": "text",
+          "unit": "none"
+        }
+      }
+    }
+  },
+  "authored_initialization": {
+    "comparison_selection": {
+      "default": "",
+      "optional_suggestion": {
+        "kind": "path",
+        "keys": [
+          "draft_values",
+          "p01_line004"
+        ]
+      }
+    },
+    "industry_interpretation": {
+      "default": ""
+    },
+    "limits_and_timing": {
+      "default": ""
+    },
+    "comparison_strategy": {
+      "default": "",
+      "optional_suggestion": {
+        "kind": "path",
+        "keys": [
+          "draft_values",
+          "p01_line058"
+        ]
+      }
+    }
+  },
+  "layout_substitutions": [
+    "Current matrix preserves company identities/counts/dates as independent locked facts; display_company overlays source-seeded user aliases.",
+    "Current company_evidence variant uses qualitative axes as four editable added columns, then the common transpose view. Older registered company_qualitative definitions retain their original initial layout."
+  ],
+  "initial_layout": {
+    "tables": [
+      {
+        "table_id": "company_qualitative",
+        "row_order": [
+          "conclusion",
+          "variables",
+          "judgment_flow"
+        ],
+        "column_source": "company_evidence",
+        "column_origin": "added_columns",
+        "column_id": "stable_company_id",
+        "column_title": "company",
+        "custom_cell_id_components": [
+          "row_id",
+          "stable_company_id"
+        ],
+        "scope_parameter": "peer_companies",
+        "scope_encoding": "JSON array of company names"
+      }
+    ]
+  },
+  "initial_layout_variants": [
+    {
+      "requires_authored_fields": [
+        "company_aliases"
+      ],
+      "tables": [
+        {
+          "table_id": "company_evidence",
+          "column_source": "qualitative_axes",
+          "column_title": "attribute",
+          "column_prefix": "axis_",
+          "row_title": "company",
+          "leading_columns": [
+            {
+              "id": "axis_latest_document_judgment",
+              "title": "최종 문서상 판단"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "source_authored_rows": {
+    "company_aliases": {
+      "source": "company_evidence",
+      "columns": {
+        "display_name": "company"
+      }
+    }
+  }
+}

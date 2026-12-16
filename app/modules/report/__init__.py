@@ -2,6 +2,7 @@
 
 from app.core.contracts import validate_recipients
 from app.core.generation_prompt import SUPPORTED_GENERATION_PROMPT_VERSIONS
+from app.modules.report.company_assets import company_report_assets
 from app.modules.report.contracts import (
     CURRENT_GENERATION_PROMPT_VERSION,
     AIResponse,
@@ -35,6 +36,7 @@ from app.modules.report.service import (
     expire_edit_sessions,
     expiring_edit_sessions,
     fail_check_for_limit,
+    flow_definition,
     generate_job,
     get_report,
     get_revision,
@@ -61,8 +63,14 @@ from app.modules.report.service import (
     report_access,
     report_by_id,
     report_for_workflow,
+    require_independent_review,
+    require_internal_company_review,
+    require_internal_flow_review,
     restore,
     retain_known_version,
+    review_output_config_digest,
+    review_report_access,
+    reviewable_section_ids,
     revision_access,
     revision_by_id,
     revision_dto,
@@ -72,6 +80,7 @@ from app.modules.report.service import (
     safety_findings_for_revision,
     sources,
     start_edit,
+    template_has_revision,
     validate_body,
     validate_followup_keys,
     waiting_edit_for_run,
@@ -80,6 +89,7 @@ from app.modules.report.service import (
 from app.modules.report.template_body import require_confirmed_template_fields
 
 __all__ = [
+    "company_report_assets",
     "AIResponse",
     "accessible_revision_source_refs",
     "CURRENT_GENERATION_PROMPT_VERSION",
@@ -107,6 +117,8 @@ __all__ = [
     "edit_access",
     "edit_dto",
     "fail_check_for_limit",
+    "flow_definition",
+    "review_output_config_digest",
     "get_report",
     "get_revision",
     "list_checks",
@@ -145,12 +157,18 @@ __all__ = [
     "render_outputs",
     "revision_dto",
     "run_revision_ids",
+    "template_has_revision",
     "revision_access",
     "revision_by_id",
     "revisions_for_report",
     "revisions_for_owner",
     "checks_for_revision",
     "require_confirmed_template_fields",
+    "require_independent_review",
+    "require_internal_flow_review",
+    "require_internal_company_review",
+    "review_report_access",
+    "reviewable_section_ids",
     "validate_followup_keys",
     "validate_body",
     "validate_recipients",

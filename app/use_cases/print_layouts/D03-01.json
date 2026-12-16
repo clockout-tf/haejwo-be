@@ -1,0 +1,1352 @@
+{
+  "source_sha256": "d16ae3050afeab44d47a7fec666768901fd5c827f41b4e99f3b1dcf6c2a86d25",
+  "print_layout": {
+    "version": 1,
+    "page": {
+      "width_pt": 595.276,
+      "height_pt": 841.89,
+      "margin_left_pt": 38.0,
+      "margin_right_pt": 38.0,
+      "margin_top_pt": 40,
+      "margin_bottom_pt": 35
+    },
+    "theme": {
+      "accent": "#007F83",
+      "default_font_size_pt": 9,
+      "body_line_height": 1.2,
+      "title_size_pt": 24.0,
+      "accent_band_height_pt": 6.0
+    },
+    "rows": [
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "source_p01_t0003"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "observation_span"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 25.0,
+            "block_ids": [
+              "source_p01_t0004",
+              "customers",
+              "customer_definition"
+            ],
+            "background": "#F1F6F7",
+            "min_height_pt": 67.0,
+            "padding_pt": 10.0,
+            "corner_radius_pt": 6.0
+          },
+          {
+            "width_pct": 25.0,
+            "block_ids": [
+              "source_p01_t0005",
+              "transactions",
+              "observed_months"
+            ],
+            "background": "#F1F6F7",
+            "min_height_pt": 67.0,
+            "padding_pt": 10.0,
+            "corner_radius_pt": 6.0
+          },
+          {
+            "width_pct": 25.0,
+            "block_ids": [
+              "source_p01_t0006",
+              "income",
+              "income_count"
+            ],
+            "background": "#F1F6F7",
+            "min_height_pt": 67.0,
+            "padding_pt": 10.0,
+            "corner_radius_pt": 6.0
+          },
+          {
+            "width_pct": 25.0,
+            "block_ids": [
+              "source_p01_t0007",
+              "expense",
+              "expense_count"
+            ],
+            "background": "#F1F6F7",
+            "min_height_pt": 67.0,
+            "padding_pt": 10.0,
+            "corner_radius_pt": 6.0
+          }
+        ],
+        "gap_pt": 10.0,
+        "rule_before": {
+          "color": "#DCE4E8",
+          "width_pt": 0.6000000238418579
+        }
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "source_p01_t0008",
+              "source_p01_t0009"
+            ],
+            "flow": "inline"
+          }
+        ],
+        "space_before_pt": 13.76
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "annual_kpis"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 21.63,
+            "block_ids": [
+              "source_p01_t0020"
+            ]
+          },
+          {
+            "width_pct": 78.37,
+            "block_ids": [
+              "source_p01_t0022"
+            ]
+          }
+        ],
+        "gap_pt": 6,
+        "space_before_pt": 13.82
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "cashflow"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "source_p01_t0025",
+              "source_p01_t0026"
+            ],
+            "flow": "inline"
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "executive_summary"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 13.64,
+            "block_ids": [
+              "source_p01_t0027"
+            ]
+          },
+          {
+            "width_pct": 86.36,
+            "block_ids": [
+              "cashflow_facts"
+            ]
+          }
+        ],
+        "gap_pt": 6
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "cashflow_advice"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 13.64,
+            "block_ids": [
+              "source_p01_t0028"
+            ]
+          },
+          {
+            "width_pct": 86.36,
+            "block_ids": [
+              "customer_product_facts"
+            ]
+          }
+        ],
+        "gap_pt": 6
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "product_advice"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 13.64,
+            "block_ids": [
+              "source_p01_t0029"
+            ]
+          },
+          {
+            "width_pct": 86.36,
+            "block_ids": [
+              "annual_quality"
+            ]
+          }
+        ],
+        "gap_pt": 6
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "index_title"
+            ]
+          }
+        ],
+        "page_break_before": true,
+        "header_right_text": "내부 업무용 · 원본 CSV 기반"
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "monthly_bundle_index"
+            ]
+          }
+        ],
+        "space_before_pt": 32.57999997615814,
+        "rule_before": {
+          "color": "#DCE4E8",
+          "width_pt": 0.6000000238418579
+        }
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "index_note"
+            ]
+          }
+        ],
+        "space_before_pt": 15.02
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "coverage_note"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "source_p03_t0003"
+            ]
+          }
+        ],
+        "page_break_before": true,
+        "header_right_text": "내부 업무용 · 원본 CSV 기반"
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "source_p03_t0004",
+              "definitions_heading"
+            ],
+            "flow": "inline"
+          }
+        ],
+        "space_before_pt": 32.33999997615814,
+        "rule_before": {
+          "color": "#DCE4E8",
+          "width_pt": 0.6000000238418579
+        }
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 28.25,
+            "block_ids": [
+              "source_p03_t0006"
+            ]
+          },
+          {
+            "width_pct": 71.75,
+            "block_ids": [
+              "source_p03_t0007"
+            ]
+          }
+        ],
+        "gap_pt": 6
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 28.25,
+            "block_ids": [
+              "source_p03_t0008"
+            ]
+          },
+          {
+            "width_pct": 71.75,
+            "block_ids": [
+              "source_p03_t0009"
+            ]
+          }
+        ],
+        "gap_pt": 6,
+        "space_before_pt": 6.4
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 28.25,
+            "block_ids": [
+              "source_p03_t0010"
+            ]
+          },
+          {
+            "width_pct": 71.75,
+            "block_ids": [
+              "source_p03_t0011"
+            ]
+          }
+        ],
+        "gap_pt": 6
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "source_p03_t0012"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 28.25,
+            "block_ids": [
+              "source_p03_t0013"
+            ]
+          },
+          {
+            "width_pct": 71.75,
+            "block_ids": [
+              "source_p03_t0014"
+            ]
+          }
+        ],
+        "gap_pt": 6,
+        "space_before_pt": 6.4
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 28.25,
+            "block_ids": [
+              "source_p03_t0015"
+            ]
+          },
+          {
+            "width_pct": 71.75,
+            "block_ids": [
+              "source_p03_t0016"
+            ]
+          }
+        ],
+        "gap_pt": 6
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 28.25,
+            "block_ids": [
+              "source_p03_t0017"
+            ]
+          },
+          {
+            "width_pct": 71.75,
+            "block_ids": [
+              "source_p03_t0018"
+            ]
+          }
+        ],
+        "gap_pt": 6,
+        "space_before_pt": 6.39
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 28.25,
+            "block_ids": [
+              "source_p03_t0019"
+            ]
+          },
+          {
+            "width_pct": 71.75,
+            "block_ids": [
+              "source_p03_t0020"
+            ]
+          }
+        ],
+        "gap_pt": 6
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 28.25,
+            "block_ids": [
+              "source_p03_t0021"
+            ]
+          },
+          {
+            "width_pct": 71.75,
+            "block_ids": [
+              "source_p03_t0022"
+            ]
+          }
+        ],
+        "gap_pt": 6,
+        "space_before_pt": 6.39
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 28.25,
+            "block_ids": [
+              "source_p03_t0023"
+            ]
+          },
+          {
+            "width_pct": 71.75,
+            "block_ids": [
+              "source_p03_t0024"
+            ]
+          }
+        ],
+        "gap_pt": 6
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "source_p03_t0025",
+              "source_p03_t0026"
+            ],
+            "flow": "inline"
+          }
+        ],
+        "space_before_pt": 14.76
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 28.25,
+            "block_ids": [
+              "source_p03_t0027",
+              "management_interpretation"
+            ]
+          },
+          {
+            "width_pct": 71.75,
+            "block_ids": [
+              "source_p03_t0028"
+            ]
+          }
+        ],
+        "gap_pt": 6
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 28.25,
+            "block_ids": [
+              "source_p03_t0029",
+              "service_interpretation"
+            ]
+          },
+          {
+            "width_pct": 71.75,
+            "block_ids": [
+              "source_p03_t0030"
+            ]
+          }
+        ],
+        "gap_pt": 6
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 28.25,
+            "block_ids": [
+              "source_p03_t0031",
+              "marketing_interpretation"
+            ]
+          },
+          {
+            "width_pct": 71.75,
+            "block_ids": [
+              "source_p03_t0032"
+            ]
+          }
+        ],
+        "gap_pt": 6
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 28.25,
+            "block_ids": [
+              "source_p03_t0033",
+              "product_interpretation"
+            ]
+          },
+          {
+            "width_pct": 71.75,
+            "block_ids": [
+              "source_p03_t0034"
+            ]
+          }
+        ],
+        "gap_pt": 6
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 28.25,
+            "block_ids": [
+              "source_p03_t0035",
+              "data_interpretation"
+            ]
+          },
+          {
+            "width_pct": 71.75,
+            "block_ids": [
+              "source_p03_t0036"
+            ]
+          }
+        ],
+        "gap_pt": 6
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "source_p03_t0037",
+              "source_p03_t0038"
+            ],
+            "flow": "inline"
+          }
+        ]
+      },
+      {
+        "gap_pt": 6,
+        "space_before_pt": 7,
+        "regions": [
+          {
+            "width_pct": 10,
+            "block_ids": [
+              "source_p03_t0039"
+            ]
+          },
+          {
+            "width_pct": 90,
+            "block_ids": [
+              "input_note",
+              "rounding_note"
+            ]
+          }
+        ]
+      },
+      {
+        "gap_pt": 6,
+        "space_before_pt": 7,
+        "regions": [
+          {
+            "width_pct": 10,
+            "block_ids": [
+              "source_p03_t0040"
+            ]
+          },
+          {
+            "width_pct": 90,
+            "block_ids": [
+              "tag_note",
+              "availability_note"
+            ]
+          }
+        ]
+      },
+      {
+        "gap_pt": 6,
+        "space_before_pt": 7,
+        "regions": [
+          {
+            "width_pct": 10,
+            "block_ids": [
+              "source_p03_t0041"
+            ]
+          },
+          {
+            "width_pct": 90,
+            "block_ids": [
+              "operating_limits",
+              "comparison_note",
+              "color_note"
+            ]
+          }
+        ]
+      }
+    ],
+    "block_styles": {
+      "observation_span": {
+        "space_after_pt": 0,
+        "foreground": "#596C7B",
+        "font_size_pt": 9.2
+      },
+      "customers": {
+        "space_after_pt": 0,
+        "foreground": "#14324A",
+        "font_size_pt": 19.0,
+        "line_height": 1.35,
+        "bold": true,
+        "background": "#F1F6F7"
+      },
+      "transactions": {
+        "space_after_pt": 0,
+        "foreground": "#14324A",
+        "font_size_pt": 19.0,
+        "line_height": 1.35,
+        "bold": true,
+        "background": "#F1F6F7"
+      },
+      "customer_definition": {
+        "space_after_pt": 0,
+        "foreground": "#596C7B",
+        "font_size_pt": 8.3,
+        "background": "#F1F6F7"
+      },
+      "observed_months": {
+        "space_after_pt": 0,
+        "foreground": "#596C7B",
+        "font_size_pt": 8.3,
+        "background": "#F1F6F7"
+      },
+      "income": {
+        "space_after_pt": 0,
+        "foreground": "#14324A",
+        "font_size_pt": 19.0,
+        "line_height": 1.35,
+        "bold": true,
+        "background": "#F1F6F7"
+      },
+      "income_count": {
+        "space_after_pt": 0,
+        "foreground": "#596C7B",
+        "font_size_pt": 8.3,
+        "background": "#F1F6F7"
+      },
+      "expense": {
+        "space_after_pt": 0,
+        "foreground": "#14324A",
+        "font_size_pt": 19.0,
+        "line_height": 1.35,
+        "bold": true,
+        "background": "#F1F6F7"
+      },
+      "expense_count": {
+        "space_after_pt": 0,
+        "foreground": "#596C7B",
+        "font_size_pt": 8.3,
+        "background": "#F1F6F7"
+      },
+      "annual_kpis": {
+        "space_after_pt": 0
+      },
+      "cashflow": {
+        "space_after_pt": 0
+      },
+      "cashflow_facts": {
+        "space_after_pt": 0,
+        "foreground": "#233847",
+        "font_size_pt": 9.5
+      },
+      "customer_product_facts": {
+        "space_after_pt": 0,
+        "foreground": "#233847",
+        "font_size_pt": 9.5
+      },
+      "annual_quality": {
+        "space_after_pt": 0,
+        "foreground": "#233847",
+        "font_size_pt": 9.5
+      },
+      "executive_summary": {
+        "space_after_pt": 0,
+        "foreground": "#233847",
+        "font_size_pt": 9.5
+      },
+      "cashflow_advice": {
+        "space_after_pt": 0,
+        "foreground": "#233847",
+        "font_size_pt": 9.5
+      },
+      "product_advice": {
+        "space_after_pt": 0,
+        "foreground": "#233847",
+        "font_size_pt": 9.5
+      },
+      "index_title": {
+        "space_after_pt": 0,
+        "foreground": "#14324A",
+        "font_size_pt": 24.0,
+        "line_height": 1.35,
+        "bold": true
+      },
+      "monthly_bundle_index": {
+        "space_after_pt": 0
+      },
+      "index_note": {
+        "space_after_pt": 0,
+        "foreground": "#233847",
+        "font_size_pt": 9.5
+      },
+      "coverage_note": {
+        "space_after_pt": 0,
+        "foreground": "#233847",
+        "font_size_pt": 9.5
+      },
+      "definitions_heading": {
+        "space_after_pt": 0,
+        "foreground": "#14324A",
+        "font_size_pt": 12.0,
+        "bold": true
+      },
+      "management_interpretation": {
+        "space_after_pt": 0,
+        "foreground": "#007F83",
+        "font_size_pt": 9.5,
+        "bold": true
+      },
+      "service_interpretation": {
+        "space_after_pt": 0,
+        "foreground": "#007F83",
+        "font_size_pt": 9.5,
+        "bold": true
+      },
+      "marketing_interpretation": {
+        "space_after_pt": 0,
+        "foreground": "#007F83",
+        "font_size_pt": 9.5,
+        "bold": true
+      },
+      "product_interpretation": {
+        "space_after_pt": 0,
+        "foreground": "#007F83",
+        "font_size_pt": 9.5,
+        "bold": true
+      },
+      "data_interpretation": {
+        "space_after_pt": 0,
+        "foreground": "#007F83",
+        "font_size_pt": 9.5,
+        "bold": true
+      },
+      "input_note": {
+        "space_after_pt": 0,
+        "foreground": "#233847",
+        "font_size_pt": 9.5
+      },
+      "rounding_note": {
+        "space_after_pt": 0,
+        "foreground": "#233847",
+        "font_size_pt": 9.5
+      },
+      "tag_note": {
+        "space_after_pt": 0,
+        "foreground": "#233847",
+        "font_size_pt": 9.5
+      },
+      "availability_note": {
+        "space_after_pt": 0,
+        "foreground": "#233847",
+        "font_size_pt": 9.5
+      },
+      "comparison_note": {
+        "space_after_pt": 0,
+        "foreground": "#233847",
+        "font_size_pt": 9.5
+      },
+      "color_note": {
+        "space_after_pt": 0,
+        "foreground": "#233847",
+        "font_size_pt": 9.5
+      },
+      "operating_limits": {
+        "space_after_pt": 0,
+        "foreground": "#233847",
+        "font_size_pt": 9.5
+      },
+      "source_p01_t0004": {
+        "space_after_pt": 0,
+        "foreground": "#596C7B",
+        "font_size_pt": 9.0,
+        "background": "#F1F6F7"
+      },
+      "source_p01_t0005": {
+        "space_after_pt": 0,
+        "foreground": "#596C7B",
+        "font_size_pt": 9.0,
+        "background": "#F1F6F7"
+      },
+      "source_p01_t0027": {
+        "space_after_pt": 0,
+        "foreground": "#007F83",
+        "font_size_pt": 9.6,
+        "bold": true
+      },
+      "source_p01_t0028": {
+        "space_after_pt": 0,
+        "foreground": "#007F83",
+        "font_size_pt": 9.6,
+        "bold": true
+      },
+      "source_p01_t0029": {
+        "space_after_pt": 0,
+        "foreground": "#007F83",
+        "font_size_pt": 9.6,
+        "bold": true
+      },
+      "source_p03_t0038": {
+        "space_after_pt": 0,
+        "foreground": "#14324A",
+        "font_size_pt": 12.0,
+        "bold": true
+      },
+      "source_p01_t0006": {
+        "space_after_pt": 0,
+        "foreground": "#596C7B",
+        "font_size_pt": 9.0,
+        "background": "#F1F6F7"
+      },
+      "source_p01_t0007": {
+        "space_after_pt": 0,
+        "foreground": "#596C7B",
+        "font_size_pt": 9.0,
+        "background": "#F1F6F7"
+      },
+      "source_p01_t0008": {
+        "space_after_pt": 0,
+        "foreground": "#007F83",
+        "font_size_pt": 9.0,
+        "bold": true
+      },
+      "source_p01_t0009": {
+        "space_after_pt": 0,
+        "foreground": "#14324A",
+        "font_size_pt": 12.0,
+        "bold": true
+      },
+      "source_p01_t0020": {
+        "space_after_pt": 0,
+        "foreground": "#007F83",
+        "font_size_pt": 9.0,
+        "bold": true
+      },
+      "source_p01_t0022": {
+        "space_after_pt": 0,
+        "foreground": "#596C7B",
+        "font_size_pt": 8.5
+      },
+      "source_p01_t0025": {
+        "space_after_pt": 0,
+        "foreground": "#007F83",
+        "font_size_pt": 9.0,
+        "bold": true
+      },
+      "source_p01_t0026": {
+        "space_after_pt": 0,
+        "foreground": "#14324A",
+        "font_size_pt": 12.0,
+        "bold": true
+      },
+      "source_p03_t0004": {
+        "space_after_pt": 0,
+        "foreground": "#007F83",
+        "font_size_pt": 9.0,
+        "bold": true
+      },
+      "source_p03_t0006": {
+        "space_after_pt": 0,
+        "foreground": "#14324A",
+        "font_size_pt": 9.5,
+        "bold": true,
+        "background": "#F1F6F7"
+      },
+      "source_p03_t0007": {
+        "space_after_pt": 0,
+        "foreground": "#233847",
+        "font_size_pt": 9.3,
+        "background": "#F1F6F7"
+      },
+      "source_p03_t0008": {
+        "space_after_pt": 0,
+        "foreground": "#14324A",
+        "font_size_pt": 9.5,
+        "bold": true
+      },
+      "source_p03_t0009": {
+        "space_after_pt": 0,
+        "foreground": "#233847",
+        "font_size_pt": 9.3
+      },
+      "source_p03_t0010": {
+        "space_after_pt": 0,
+        "foreground": "#14324A",
+        "font_size_pt": 9.5,
+        "bold": true,
+        "background": "#F1F6F7"
+      },
+      "source_p03_t0011": {
+        "space_after_pt": 0,
+        "foreground": "#233847",
+        "font_size_pt": 9.3,
+        "background": "#F1F6F7"
+      },
+      "source_p03_t0012": {
+        "space_after_pt": 0,
+        "foreground": "#233847",
+        "font_size_pt": 9.3,
+        "background": "#F1F6F7"
+      },
+      "source_p03_t0013": {
+        "space_after_pt": 0,
+        "foreground": "#14324A",
+        "font_size_pt": 9.5,
+        "bold": true
+      },
+      "source_p03_t0014": {
+        "space_after_pt": 0,
+        "foreground": "#233847",
+        "font_size_pt": 9.3
+      },
+      "source_p03_t0015": {
+        "space_after_pt": 0,
+        "foreground": "#14324A",
+        "font_size_pt": 9.5,
+        "bold": true,
+        "background": "#F1F6F7"
+      },
+      "source_p03_t0016": {
+        "space_after_pt": 0,
+        "foreground": "#233847",
+        "font_size_pt": 9.3,
+        "background": "#F1F6F7"
+      },
+      "source_p03_t0017": {
+        "space_after_pt": 0,
+        "foreground": "#14324A",
+        "font_size_pt": 9.5,
+        "bold": true
+      },
+      "source_p03_t0018": {
+        "space_after_pt": 0,
+        "foreground": "#233847",
+        "font_size_pt": 9.3
+      },
+      "source_p03_t0019": {
+        "space_after_pt": 0,
+        "foreground": "#14324A",
+        "font_size_pt": 9.5,
+        "bold": true,
+        "background": "#F1F6F7"
+      },
+      "source_p03_t0020": {
+        "space_after_pt": 0,
+        "foreground": "#233847",
+        "font_size_pt": 9.3,
+        "background": "#F1F6F7"
+      },
+      "source_p03_t0021": {
+        "space_after_pt": 0,
+        "foreground": "#14324A",
+        "font_size_pt": 9.5,
+        "bold": true
+      },
+      "source_p03_t0022": {
+        "space_after_pt": 0,
+        "foreground": "#233847",
+        "font_size_pt": 9.3
+      },
+      "source_p03_t0023": {
+        "space_after_pt": 0,
+        "foreground": "#14324A",
+        "font_size_pt": 9.5,
+        "bold": true,
+        "background": "#F1F6F7"
+      },
+      "source_p03_t0024": {
+        "space_after_pt": 0,
+        "foreground": "#233847",
+        "font_size_pt": 9.3,
+        "background": "#F1F6F7"
+      },
+      "source_p03_t0025": {
+        "space_after_pt": 0,
+        "foreground": "#007F83",
+        "font_size_pt": 9.0,
+        "bold": true
+      },
+      "source_p03_t0026": {
+        "space_after_pt": 0,
+        "foreground": "#14324A",
+        "font_size_pt": 12.0,
+        "bold": true
+      },
+      "source_p03_t0027": {
+        "space_after_pt": 0,
+        "foreground": "#007F83",
+        "font_size_pt": 9.5,
+        "bold": true
+      },
+      "source_p03_t0028": {
+        "space_after_pt": 0,
+        "foreground": "#233847",
+        "font_size_pt": 9.4
+      },
+      "source_p03_t0029": {
+        "space_after_pt": 0,
+        "foreground": "#007F83",
+        "font_size_pt": 9.5,
+        "bold": true
+      },
+      "source_p03_t0030": {
+        "space_after_pt": 0,
+        "foreground": "#233847",
+        "font_size_pt": 9.4
+      },
+      "source_p03_t0031": {
+        "space_after_pt": 0,
+        "foreground": "#007F83",
+        "font_size_pt": 9.5,
+        "bold": true
+      },
+      "source_p03_t0032": {
+        "space_after_pt": 0,
+        "foreground": "#233847",
+        "font_size_pt": 9.4
+      },
+      "source_p03_t0033": {
+        "space_after_pt": 0,
+        "foreground": "#007F83",
+        "font_size_pt": 9.5,
+        "bold": true
+      },
+      "source_p03_t0034": {
+        "space_after_pt": 0,
+        "foreground": "#233847",
+        "font_size_pt": 9.4
+      },
+      "source_p03_t0035": {
+        "space_after_pt": 0,
+        "foreground": "#007F83",
+        "font_size_pt": 9.5,
+        "bold": true
+      },
+      "source_p03_t0036": {
+        "space_after_pt": 0,
+        "foreground": "#233847",
+        "font_size_pt": 9.4
+      },
+      "source_p03_t0037": {
+        "space_after_pt": 0,
+        "foreground": "#007F83",
+        "font_size_pt": 9.0,
+        "bold": true
+      },
+      "source_p03_t0039": {
+        "space_after_pt": 0,
+        "foreground": "#007F83",
+        "font_size_pt": 9.0,
+        "bold": true
+      },
+      "source_p03_t0040": {
+        "space_after_pt": 0,
+        "foreground": "#007F83",
+        "font_size_pt": 9.0,
+        "bold": true
+      },
+      "source_p03_t0041": {
+        "space_after_pt": 0,
+        "foreground": "#007F83",
+        "font_size_pt": 9.0,
+        "bold": true
+      },
+      "source_p01_t0003": {
+        "space_after_pt": 0,
+        "foreground": "#14324A",
+        "font_size_pt": 24.0,
+        "line_height": 1.35,
+        "bold": true
+      },
+      "source_p03_t0003": {
+        "space_after_pt": 0,
+        "foreground": "#14324A",
+        "font_size_pt": 24.0,
+        "line_height": 1.35,
+        "bold": true
+      }
+    },
+    "tables": {
+      "annual_kpis": {
+        "row_rule": "horizontal",
+        "border_width_pt": 0.5,
+        "header_background": "#133149",
+        "header_foreground": "#FFFFFF",
+        "title_style": {
+          "font_size_pt": 12.0,
+          "foreground": "#14324a",
+          "bold": true
+        },
+        "column_widths_pct": {
+          "label": 25.42,
+          "earlier": 23.88,
+          "later": 26.19,
+          "change": 24.51
+        },
+        "header_style": {
+          "min_row_height_pt": 20,
+          "text_align": "center",
+          "vertical_align": "middle"
+        },
+        "suppress_header": true,
+        "suppress_title": true,
+        "cell_styles": {
+          "header": {
+            "label": {
+              "background": "#133149",
+              "foreground": "#FFFFFF",
+              "bold": true,
+              "text_align": "left"
+            },
+            "earlier": {
+              "background": "#133149",
+              "foreground": "#FFFFFF",
+              "bold": true,
+              "text_align": "center"
+            },
+            "later": {
+              "background": "#133149",
+              "foreground": "#FFFFFF",
+              "bold": true,
+              "text_align": "center"
+            },
+            "change": {
+              "background": "#133149",
+              "foreground": "#FFFFFF",
+              "bold": true,
+              "text_align": "center"
+            }
+          }
+        }
+      },
+      "monthly_bundle_index": {
+        "row_rule": "horizontal",
+        "border_width_pt": 0.5,
+        "column_widths_pct": {
+          "month": 10.78,
+          "transactions": 8.28,
+          "customers": 9.24,
+          "income": 14.44,
+          "expense": 15.41,
+          "net": 16.37,
+          "goals": 14.44,
+          "bundle_page": 11.03
+        },
+        "header_background": "#133149",
+        "header_foreground": "#FFFFFF",
+        "title_style": {
+          "font_size_pt": 8.6,
+          "foreground": "#ffffff",
+          "bold": true
+        }
+      }
+    },
+    "charts": {
+      "cashflow": {
+        "height_pt": 165.0,
+        "palette": [
+          "#007F83",
+          "#13334B"
+        ]
+      }
+    },
+    "show_section_rule": false,
+    "header_style": {
+      "border_style": "none",
+      "font_size_pt": 9.0,
+      "foreground": "#007f83"
+    },
+    "footer_style": {
+      "border_style": "solid",
+      "border_color": "#DCE4E8",
+      "border_width_pt": 0.6000000238418579
+    },
+    "title_block_id": "source_p01_t0003",
+    "header_text": "FINANCIAL ANALYTICS / PERIOD REVIEW",
+    "header_align": "left",
+    "block_layouts": {
+      "observation_span": {
+        "min_height_pt": 39.0
+      },
+      "customers": {
+        "min_height_pt": 25.21
+      },
+      "transactions": {
+        "min_height_pt": 25.21
+      },
+      "observed_months": {
+        "min_height_pt": 13.17
+      },
+      "income": {
+        "min_height_pt": 25.21
+      },
+      "income_count": {
+        "min_height_pt": 13.17
+      },
+      "expense": {
+        "min_height_pt": 25.21
+      },
+      "expense_count": {
+        "min_height_pt": 13.17
+      },
+      "cashflow_facts": {
+        "min_height_pt": 13.0
+      },
+      "customer_product_facts": {
+        "min_height_pt": 13.0
+      },
+      "annual_quality": {
+        "min_height_pt": 13
+      },
+      "executive_summary": {
+        "min_height_pt": 16
+      },
+      "cashflow_advice": {
+        "min_height_pt": 21.2
+      },
+      "product_advice": {
+        "min_height_pt": 21.2
+      },
+      "index_title": {
+        "min_height_pt": 34.3
+      },
+      "index_note": {
+        "min_height_pt": 13.0
+      },
+      "coverage_note": {
+        "min_height_pt": 54.41
+      },
+      "management_interpretation": {
+        "min_height_pt": 24.0
+      },
+      "service_interpretation": {
+        "min_height_pt": 24.0
+      },
+      "marketing_interpretation": {
+        "min_height_pt": 24.0
+      },
+      "product_interpretation": {
+        "min_height_pt": 24.0
+      },
+      "data_interpretation": {
+        "min_height_pt": 36.95
+      },
+      "input_note": {
+        "min_height_pt": 12.6
+      },
+      "rounding_note": {
+        "min_height_pt": 22.2
+      },
+      "tag_note": {
+        "min_height_pt": 12.6
+      },
+      "availability_note": {
+        "min_height_pt": 22.2
+      },
+      "comparison_note": {
+        "min_height_pt": 12.6
+      },
+      "color_note": {
+        "min_height_pt": 12
+      },
+      "operating_limits": {
+        "min_height_pt": 12.6
+      }
+    },
+    "header_right_text": "내부 업무용 · 원본 CSV 기반",
+    "header_right_style": {
+      "font_size_pt": 8.7,
+      "foreground": "#596c7b"
+    }
+  }
+}

@@ -11,7 +11,7 @@ from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from pathlib import Path
-from threading import Barrier
+from threading import Barrier, Event, Thread
 from uuid import uuid4
 
 import pytest
@@ -20,6 +20,7 @@ from sqlalchemy.engine import make_url
 from app.core.config import Config
 from app.core.exceptions import AppError, rate_limit_error
 from app.modules.delivery.service import reserve_send_capacity
+from app.modules.workflow import jobs as workflow_jobs
 from app.modules.workflow.jobs import (
     claim_job,
     fail_job,
@@ -39,7 +40,7 @@ from app.workers.engine import (
     reserve_dispatch,
 )
 from scripts.seed import seed
-from tests.fixtures.pdf_fonts import nanum_font_paths
+from tests.fixtures.pdf_fonts import pdf_font_paths
 
 
 def _wait_for(path: Path, worker: subprocess.Popen, timeout: float = 15) -> None:
@@ -494,6 +495,153 @@ def test_작업_종류별_시도_기한_초과_결과를_차단하고_미실행_
         assert stale_error.value.info["code"] != "JOB_TIMEOUT"
 
 
+@pytest.mark.parametrize("expired_boundary", ("lease", "attempt"))
+def test_lease_갱신은_행_잠금_대기_후_만료된_기한을_거부한다(
+    celery_runtime, monkeypatch, expired_boundary
+):
+    runtime, ids, *_ = celery_runtime
+    monkeypatch.setattr(workflow_jobs, "limits", lambda _job: (30, 60, 1))
+
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        registered = register_job(
+            u,
+            "notify",
+            str(uuid4()),
+            ids["author"],
+            effect_key=f"issue225:{expired_boundary}:{uuid4()}",
+        )
+        claimed = claim_job(u, registered["id"], "lease-boundary-worker")
+        assert claimed is not None
+
+    renew_started = Event()
+    renew_returned = Event()
+    started_at = []
+    result = []
+    errors = []
+    worker = None
+    original_renew_lease = workflow_jobs.renew_lease
+
+    def observe_renewal(u, job):
+        started_at.append(u.timestamp)
+        renew_started.set()
+        try:
+            return original_renew_lease(u, job)
+        finally:
+            renew_returned.set()
+
+    def run_renewal():
+        try:
+            result.append(workflow_jobs.renew(runtime, claimed))
+        except BaseException as error:  # report worker-thread failures in the test
+            errors.append(error)
+
+    monkeypatch.setattr(workflow_jobs, "renew_lease", observe_renewal)
+
+    try:
+        with runtime.engine.begin() as connection:
+            u = UnitOfWork(connection)
+            u.get("jobs", claimed["id"], lock=True)
+            worker = Thread(target=run_renewal)
+            worker.start()
+            assert renew_started.wait(timeout=5)
+            deadline = started_at[0] + timedelta(seconds=1.5)
+
+            if expired_boundary == "lease":
+                expected_lease_until = deadline
+                u.change(
+                    "jobs", {"id": claimed["id"]}, lease_until=expected_lease_until
+                )
+            else:
+                expected_lease_until = started_at[0] + timedelta(seconds=60)
+                u.change(
+                    "jobs", {"id": claimed["id"]}, lease_until=expected_lease_until
+                )
+                u.change(
+                    "job_attempts",
+                    {"id": claimed["attempt_id"]},
+                    started_at=deadline - timedelta(seconds=30),
+                )
+
+            lock_wait_deadline = time.monotonic() + 5
+            lock_waiting = False
+            while time.monotonic() < lock_wait_deadline:
+                with runtime.engine.connect() as check_connection:
+                    lock_waiting = check_connection.exec_driver_sql(
+                        """
+                        SELECT EXISTS (
+                            SELECT 1
+                            FROM pg_stat_activity
+                            WHERE datname = current_database()
+                              AND wait_event_type = 'Lock'
+                              AND position('FROM jobs' in query) > 0
+                              AND position('FOR UPDATE' in query) > 0
+                              AND pid <> pg_backend_pid()
+                        )
+                        """
+                    ).scalar_one()
+                if lock_waiting:
+                    break
+                time.sleep(0.02)
+
+            assert lock_waiting, "renew_lease did not wait for the PostgreSQL job lock"
+            assert started_at[0] < deadline
+            time.sleep(max(0, (deadline - u.clock()).total_seconds()) + 0.2)
+            assert not renew_returned.is_set()
+    finally:
+        if worker:
+            worker.join(timeout=5)
+
+    assert not worker.is_alive()
+    assert errors == []
+    assert result == [False]
+
+    with runtime.engine.connect() as connection:
+        job = UnitOfWork(connection).get("jobs", claimed["id"])
+    assert job["lease_until"] == expected_lease_until
+    assert job["lease_owner"] == claimed["lease_owner"]
+    assert job["lease_epoch"] == claimed["lease_epoch"]
+
+
+def test_lease_갱신은_중복_실행권과_오래된_epoch를_거부하고_유효한_heartbeat를_허용한다(
+    celery_runtime,
+):
+    runtime, ids, *_ = celery_runtime
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        registered = register_job(
+            u,
+            "notify",
+            str(uuid4()),
+            ids["author"],
+            effect_key=f"issue225:fencing:{uuid4()}",
+        )
+        claimed = claim_job(u, registered["id"], "lease-fencing-worker")
+        assert claimed is not None
+        assert claim_job(u, registered["id"], "duplicate-worker") is None
+
+    with runtime.engine.connect() as connection:
+        original_lease_until = UnitOfWork(connection).get("jobs", claimed["id"])[
+            "lease_until"
+        ]
+
+    for stale_claim in (
+        {**claimed, "lease_epoch": claimed["lease_epoch"] - 1},
+        {**claimed, "lease_owner": "previous-worker"},
+    ):
+        assert workflow_jobs.renew(runtime, stale_claim) is False
+        with runtime.engine.connect() as connection:
+            job = UnitOfWork(connection).get("jobs", claimed["id"])
+        assert job["lease_until"] == original_lease_until
+
+    assert workflow_jobs.renew(runtime, claimed) is True
+    with runtime.engine.connect() as connection:
+        renewed_lease_until = UnitOfWork(connection).get("jobs", claimed["id"])[
+            "lease_until"
+        ]
+    assert renewed_lease_until > original_lease_until
+
+
 def test_worker_재시작은_저장된_AI예약을_unknown으로_복구한다(celery_runtime):
     runtime, ids, *_ = celery_runtime
     assert not runtime.config.uses_real_ai
@@ -561,7 +709,7 @@ def celery_runtime(
     control = tmp_path / "celery-control"
     storage_root = tmp_path / "storage"
     control.mkdir()
-    regular, bold = nanum_font_paths()
+    regular, bold = pdf_font_paths()
     runtime_config = Config(
         app_env="test",
         database_url=str(postgres_database_url),

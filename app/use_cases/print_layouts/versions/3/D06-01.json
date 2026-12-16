@@ -1,0 +1,2310 @@
+{
+  "source_sha256": "39a6472cb8dcc4937f07dc8eb3aec5440e17ac16cd830c9389da975132166459",
+  "print_layout": {
+    "version": 1,
+    "page": {
+      "width_pt": 595.276,
+      "height_pt": 841.89,
+      "margin_left_pt": 40.0,
+      "margin_right_pt": 40.0,
+      "margin_top_pt": 50.72,
+      "margin_bottom_pt": 35
+    },
+    "theme": {
+      "accent": "#006E70",
+      "default_font_size_pt": 9,
+      "body_line_height": 1.2,
+      "title_size_pt": 24.0,
+      "accent_band_height_pt": 6.0
+    },
+    "rows": [
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "p01_t0003"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "p01_t0004"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 33.33,
+            "block_ids": [
+              "p01_t0006",
+              "p01_line007",
+              "p01_line008"
+            ],
+            "background": "#F0F4F6",
+            "min_height_pt": 78.0,
+            "padding_pt": 12.0,
+            "corner_radius_pt": 5.0
+          },
+          {
+            "width_pct": 33.33,
+            "block_ids": [
+              "p01_t0007",
+              "p01_line010",
+              "p01_t0008"
+            ],
+            "background": "#F0F4F6",
+            "min_height_pt": 78.0,
+            "padding_pt": 12.0,
+            "corner_radius_pt": 5.0
+          },
+          {
+            "width_pct": 33.34,
+            "block_ids": [
+              "p01_t0009",
+              "p01_line013",
+              "p01_line014"
+            ],
+            "background": "#F0F4F6",
+            "min_height_pt": 78.0,
+            "padding_pt": 12.0,
+            "corner_radius_pt": 5.0
+          }
+        ],
+        "gap_pt": 10.0
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 33.33,
+            "block_ids": [
+              "p01_t0010",
+              "p01_line016",
+              "p01_t0011"
+            ],
+            "background": "#F0F4F6",
+            "min_height_pt": 78.0,
+            "padding_pt": 12.0,
+            "corner_radius_pt": 5.0
+          },
+          {
+            "width_pct": 33.33,
+            "block_ids": [
+              "p01_t0012",
+              "p01_line019",
+              "p01_t0013"
+            ],
+            "background": "#F0F4F6",
+            "min_height_pt": 78.0,
+            "padding_pt": 12.0,
+            "corner_radius_pt": 5.0
+          },
+          {
+            "width_pct": 33.34,
+            "block_ids": [
+              "p01_t0014",
+              "p01_line022",
+              "p01_line023"
+            ],
+            "background": "#F0F4F6",
+            "min_height_pt": 78.0,
+            "padding_pt": 12.0,
+            "corner_radius_pt": 5.0
+          }
+        ],
+        "gap_pt": 10.0,
+        "space_before_pt": 10.0
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "p01_t0015"
+            ]
+          }
+        ],
+        "space_before_pt": 24.42
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "p01_line025"
+            ]
+          }
+        ],
+        "rule_before": {
+          "color": "#D7E0E3",
+          "width_pt": 0.699999988079071
+        }
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "discovery_1"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "p01_line028"
+            ]
+          }
+        ],
+        "rule_before": {
+          "color": "#D7E0E3",
+          "width_pt": 0.699999988079071
+        }
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "discovery_2"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "p01_line031"
+            ]
+          }
+        ],
+        "rule_before": {
+          "color": "#D7E0E3",
+          "width_pt": 0.699999988079071
+        }
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "discovery_3"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "p01_t0016",
+              "p01_line035"
+            ],
+            "background": "#E6F2F0",
+            "min_height_pt": 73.0,
+            "padding_pt": 14.0,
+            "corner_radius_pt": 5.0,
+            "left_rule_color": "#006E70",
+            "left_rule_width_pt": 4.0
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "p03_t0003"
+            ]
+          }
+        ],
+        "page_break_before": true,
+        "header_right_text": "03 / VISIT CONTEXT"
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "p03_line003"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "p03_t0005"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "p03_t0006"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "chart_3_0"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "p03_line025"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "p03_t0007"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "p03_line027"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "chart_3_1"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 33.33,
+            "block_ids": [
+              "p03_t0008",
+              "p03_line050",
+              "p03_line051"
+            ],
+            "background": "#F0F4F6",
+            "min_height_pt": 75.0,
+            "padding_pt": 12.0,
+            "corner_radius_pt": 5.0
+          },
+          {
+            "width_pct": 33.33,
+            "block_ids": [
+              "p03_t0009",
+              "p03_line053",
+              "p03_line054"
+            ],
+            "background": "#F0F4F6",
+            "min_height_pt": 75.0,
+            "padding_pt": 12.0,
+            "corner_radius_pt": 5.0
+          },
+          {
+            "width_pct": 33.34,
+            "block_ids": [
+              "p03_t0010",
+              "p03_line056",
+              "p03_line057"
+            ],
+            "background": "#F0F4F6",
+            "min_height_pt": 75.0,
+            "padding_pt": 12.0,
+            "corner_radius_pt": 5.0
+          }
+        ],
+        "gap_pt": 10.0
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "peak_interpretation"
+            ]
+          }
+        ],
+        "space_before_pt": 17.5
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "p04_line002"
+            ]
+          }
+        ],
+        "page_break_before": true,
+        "header_right_text": "04 / POSITIONING"
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "p04_line003"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "chart_4_0"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "position_definition"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "p04-table0"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "p04_t0017"
+            ]
+          }
+        ],
+        "space_before_pt": 14.42
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "special_benchmark"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "p05_t0003"
+            ]
+          }
+        ],
+        "page_break_before": true,
+        "header_right_text": "05 / DWELL DISTRIBUTION"
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "p05_line003"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "p05_t0005"
+            ]
+          }
+        ],
+        "space_before_pt": 19.64
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "chart_5_0"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "p05_line039"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "p05_t0007"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "p05-table0"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "p05_t0012",
+              "dwell_caution"
+            ],
+            "background": "#F8EEE2",
+            "min_height_pt": 92.0,
+            "padding_pt": 14.0,
+            "corner_radius_pt": 5.0,
+            "left_rule_color": "#B16C2E",
+            "left_rule_width_pt": 4.0
+          }
+        ],
+        "space_before_pt": 22.0
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "p06_t0003"
+            ]
+          }
+        ],
+        "page_break_before": true,
+        "header_right_text": "06 / STABILITY & JOURNEY"
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "p06_line003"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "p06_line006"
+            ]
+          }
+        ],
+        "space_before_pt": 24.0
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "p06_t0005"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "daily_rep_heatmap"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "daily_stability"
+            ]
+          }
+        ],
+        "space_before_pt": 17.0
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "p06_t0006"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 73,
+            "block_ids": [
+              "p06_t0007"
+            ],
+            "background": "#172D3D",
+            "min_height_pt": 27,
+            "padding_pt": 7.3,
+            "padding_x_pt": 8
+          },
+          {
+            "width_pct": 16,
+            "block_ids": [
+              "p06_t0008"
+            ],
+            "background": "#172D3D",
+            "min_height_pt": 27,
+            "padding_pt": 7.3,
+            "padding_x_pt": 8
+          },
+          {
+            "width_pct": 11,
+            "block_ids": [
+              "p06_t0009"
+            ],
+            "background": "#172D3D",
+            "min_height_pt": 27,
+            "padding_pt": 7.3,
+            "padding_x_pt": 8
+          }
+        ],
+        "gap_pt": 0
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "lift_rows"
+            ]
+          }
+        ],
+        "space_before_pt": 9.28
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "lift_note"
+            ]
+          }
+        ],
+        "space_before_pt": 16.0,
+        "rule_before": {
+          "color": "#D7E0E3",
+          "width_pt": 0.699999988079071
+        }
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "p06_t0010",
+              "p06_line071"
+            ],
+            "background": "#E6F2F0",
+            "min_height_pt": 79.0,
+            "padding_pt": 14.0,
+            "corner_radius_pt": 5.0,
+            "left_rule_color": "#006E70",
+            "left_rule_width_pt": 4.0
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "p07_t0003"
+            ]
+          }
+        ],
+        "page_break_before": true,
+        "header_right_text": "07 / DATA VALIDITY"
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "p07_line003"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "p07_t0005"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "p07_line007"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "chart_7_0"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "p07_t0006"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "p07_line021"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "chart_7_1"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "p07_t0011",
+              "metadata_interpretation"
+            ],
+            "background": "#F8EEE2",
+            "min_height_pt": 96.0,
+            "padding_pt": 14.0,
+            "corner_radius_pt": 5.0,
+            "left_rule_color": "#B16C2E",
+            "left_rule_width_pt": 4.0
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "p08_t0003"
+            ]
+          }
+        ],
+        "page_break_before": true,
+        "header_right_text": "08 / ACTION PLAN"
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "p08_line003"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "p08_t0005"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "p08_t0006",
+              "p08_line008",
+              "p08_line009",
+              "p08_line010"
+            ],
+            "background": "#F0F4F6",
+            "min_height_pt": 103.0,
+            "padding_pt": 12.0,
+            "corner_radius_pt": 5.0
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "p08_t0007",
+              "p08_line012",
+              "p08_line013",
+              "p08_line014"
+            ],
+            "background": "#F0F4F6",
+            "min_height_pt": 103.0,
+            "padding_pt": 12.0,
+            "corner_radius_pt": 5.0
+          }
+        ],
+        "space_before_pt": 10.0
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "p08_t0008",
+              "p08_line016",
+              "p08_line017",
+              "p08_line018"
+            ],
+            "background": "#F0F4F6",
+            "min_height_pt": 103.0,
+            "padding_pt": 12.0,
+            "corner_radius_pt": 5.0
+          }
+        ],
+        "space_before_pt": 10.0
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "p08_t0009",
+              "p08_line020",
+              "p08_line021",
+              "p08_line022"
+            ],
+            "background": "#F0F4F6",
+            "min_height_pt": 103.0,
+            "padding_pt": 12.0,
+            "corner_radius_pt": 5.0
+          }
+        ],
+        "space_before_pt": 10.0
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "p08_t0010"
+            ]
+          }
+        ],
+        "space_before_pt": 24.42
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "application_conditions"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "privacy_note"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "p09_t0003"
+            ]
+          }
+        ],
+        "page_break_before": true,
+        "header_right_text": "09 / KPI APPENDIX"
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "p09_line003"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "p09-table0"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "p09_line142"
+            ]
+          }
+        ],
+        "space_before_pt": 14.42
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "metric_definitions"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "p09-prose0"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "p09_t0028"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "p09_t0029"
+            ]
+          }
+        ]
+      },
+      {
+        "space_before_pt": 10,
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "quality_caption",
+              "events_note",
+              "quality_note",
+              "p02_sources"
+            ]
+          }
+        ]
+      }
+    ],
+    "block_styles": {
+      "p01_t0003": {
+        "space_after_pt": 0,
+        "foreground": "#172D3D",
+        "font_size_pt": 24.0,
+        "line_height": 1.35,
+        "bold": true
+      },
+      "p01_t0004": {
+        "space_after_pt": 0,
+        "foreground": "#516674",
+        "font_size_pt": 10.2
+      },
+      "p01_t0006": {
+        "space_after_pt": 0,
+        "foreground": "#516674",
+        "font_size_pt": 9.0,
+        "background": "#F0F4F6"
+      },
+      "p01_t0007": {
+        "space_after_pt": 0,
+        "foreground": "#516674",
+        "font_size_pt": 9.0,
+        "background": "#F0F4F6"
+      },
+      "p01_t0009": {
+        "space_after_pt": 0,
+        "foreground": "#516674",
+        "font_size_pt": 9.0,
+        "background": "#F0F4F6"
+      },
+      "p01_line007": {
+        "space_after_pt": 0,
+        "foreground": "#006E70",
+        "font_size_pt": 23.0,
+        "line_height": 1.35,
+        "bold": true,
+        "background": "#F0F4F6"
+      },
+      "p01_line010": {
+        "space_after_pt": 0,
+        "foreground": "#006E70",
+        "font_size_pt": 23.0,
+        "line_height": 1.35,
+        "bold": true,
+        "background": "#F0F4F6"
+      },
+      "p01_line013": {
+        "space_after_pt": 0,
+        "foreground": "#006E70",
+        "font_size_pt": 23.0,
+        "line_height": 1.35,
+        "bold": true,
+        "background": "#F0F4F6"
+      },
+      "p01_t0008": {
+        "space_after_pt": 0,
+        "foreground": "#516674",
+        "font_size_pt": 8,
+        "background": "#F0F4F6"
+      },
+      "p01_line008": {
+        "space_after_pt": 0,
+        "foreground": "#516674",
+        "font_size_pt": 8,
+        "background": "#F0F4F6"
+      },
+      "p01_line014": {
+        "space_after_pt": 0,
+        "foreground": "#516674",
+        "font_size_pt": 8,
+        "background": "#F0F4F6"
+      },
+      "p01_t0010": {
+        "space_after_pt": 0,
+        "foreground": "#516674",
+        "font_size_pt": 9.0,
+        "background": "#F0F4F6"
+      },
+      "p01_t0012": {
+        "space_after_pt": 0,
+        "foreground": "#516674",
+        "font_size_pt": 9.0,
+        "background": "#F0F4F6"
+      },
+      "p01_t0014": {
+        "space_after_pt": 0,
+        "foreground": "#516674",
+        "font_size_pt": 9.0,
+        "background": "#F0F4F6"
+      },
+      "p01_line016": {
+        "space_after_pt": 0,
+        "foreground": "#006E70",
+        "font_size_pt": 23.0,
+        "line_height": 1.35,
+        "bold": true,
+        "background": "#F0F4F6"
+      },
+      "p01_line019": {
+        "space_after_pt": 0,
+        "foreground": "#006E70",
+        "font_size_pt": 23.0,
+        "line_height": 1.35,
+        "bold": true,
+        "background": "#F0F4F6"
+      },
+      "p01_line022": {
+        "space_after_pt": 0,
+        "foreground": "#006E70",
+        "font_size_pt": 23.0,
+        "line_height": 1.35,
+        "bold": true,
+        "background": "#F0F4F6"
+      },
+      "p01_t0011": {
+        "space_after_pt": 0,
+        "foreground": "#516674",
+        "font_size_pt": 8,
+        "background": "#F0F4F6"
+      },
+      "p01_t0013": {
+        "space_after_pt": 0,
+        "foreground": "#516674",
+        "font_size_pt": 8,
+        "background": "#F0F4F6"
+      },
+      "p01_line023": {
+        "space_after_pt": 0,
+        "foreground": "#516674",
+        "font_size_pt": 8,
+        "background": "#F0F4F6"
+      },
+      "p01_t0015": {
+        "space_after_pt": 0,
+        "foreground": "#172D3D",
+        "font_size_pt": 14.0,
+        "bold": true
+      },
+      "p01_line025": {
+        "space_after_pt": 0,
+        "foreground": "#006E70",
+        "font_size_pt": 13.0,
+        "bold": true
+      },
+      "discovery_1": {
+        "space_after_pt": 0,
+        "foreground": "#172D3D",
+        "font_size_pt": 11.0,
+        "line_height": 1.45
+      },
+      "p01_line028": {
+        "space_after_pt": 0,
+        "foreground": "#006E70",
+        "font_size_pt": 13.0,
+        "bold": true
+      },
+      "discovery_2": {
+        "space_after_pt": 0,
+        "foreground": "#172D3D",
+        "font_size_pt": 11.0,
+        "line_height": 1.45
+      },
+      "p01_line031": {
+        "space_after_pt": 0,
+        "foreground": "#006E70",
+        "font_size_pt": 13.0,
+        "bold": true
+      },
+      "discovery_3": {
+        "space_after_pt": 0,
+        "foreground": "#172D3D",
+        "font_size_pt": 11.0,
+        "line_height": 1.45
+      },
+      "p01_t0016": {
+        "space_after_pt": 0,
+        "foreground": "#172D3D",
+        "font_size_pt": 12.0,
+        "bold": true,
+        "background": "#E6F2F0"
+      },
+      "p01_line035": {
+        "space_after_pt": 0,
+        "foreground": "#172D3D",
+        "font_size_pt": 10.0,
+        "background": "#E6F2F0"
+      },
+      "p01_line004": {
+        "space_after_pt": 0,
+        "foreground": "#516674",
+        "font_size_pt": 8
+      },
+      "quality_caption": {
+        "font_size_pt": 8,
+        "foreground": "#647675",
+        "line_height": 1.2,
+        "space_after_pt": 3
+      },
+      "events_note": {
+        "font_size_pt": 8,
+        "foreground": "#647675",
+        "line_height": 1.2,
+        "space_after_pt": 3
+      },
+      "quality_note": {
+        "font_size_pt": 8,
+        "foreground": "#647675",
+        "line_height": 1.2,
+        "space_after_pt": 3
+      },
+      "p02_sources": {
+        "font_size_pt": 8,
+        "foreground": "#647675",
+        "line_height": 1.2,
+        "space_after_pt": 3
+      },
+      "p03_t0003": {
+        "space_after_pt": 0,
+        "foreground": "#172D3D",
+        "font_size_pt": 24.0,
+        "line_height": 1.35,
+        "bold": true
+      },
+      "p03_line003": {
+        "space_after_pt": 0,
+        "foreground": "#516674",
+        "font_size_pt": 10.2
+      },
+      "p03_t0005": {
+        "space_after_pt": 0,
+        "foreground": "#172D3D",
+        "font_size_pt": 14.0,
+        "bold": true
+      },
+      "p03_t0006": {
+        "space_after_pt": 0,
+        "foreground": "#516674",
+        "font_size_pt": 9.0
+      },
+      "chart_3_0": {
+        "space_after_pt": 0
+      },
+      "p03_line025": {
+        "space_after_pt": 0,
+        "foreground": "#516674",
+        "font_size_pt": 10.0
+      },
+      "p03_t0007": {
+        "space_after_pt": 0,
+        "foreground": "#172D3D",
+        "font_size_pt": 14.0,
+        "bold": true
+      },
+      "p03_line027": {
+        "space_after_pt": 0,
+        "foreground": "#516674",
+        "font_size_pt": 9.0
+      },
+      "chart_3_1": {
+        "space_after_pt": 0
+      },
+      "p03_t0008": {
+        "space_after_pt": 0,
+        "foreground": "#516674",
+        "font_size_pt": 9.0,
+        "background": "#F0F4F6"
+      },
+      "p03_t0009": {
+        "space_after_pt": 0,
+        "foreground": "#516674",
+        "font_size_pt": 9.0,
+        "background": "#F0F4F6"
+      },
+      "p03_t0010": {
+        "space_after_pt": 0,
+        "foreground": "#516674",
+        "font_size_pt": 9.0,
+        "background": "#F0F4F6"
+      },
+      "p03_line050": {
+        "space_after_pt": 0,
+        "foreground": "#006E70",
+        "font_size_pt": 23.0,
+        "line_height": 1.35,
+        "bold": true,
+        "background": "#F0F4F6"
+      },
+      "p03_line053": {
+        "space_after_pt": 0,
+        "foreground": "#006E70",
+        "font_size_pt": 23.0,
+        "line_height": 1.35,
+        "bold": true,
+        "background": "#F0F4F6"
+      },
+      "p03_line056": {
+        "space_after_pt": 0,
+        "foreground": "#006E70",
+        "font_size_pt": 23.0,
+        "line_height": 1.35,
+        "bold": true,
+        "background": "#F0F4F6"
+      },
+      "p03_line051": {
+        "space_after_pt": 0,
+        "foreground": "#516674",
+        "font_size_pt": 8,
+        "background": "#F0F4F6"
+      },
+      "p03_line054": {
+        "space_after_pt": 0,
+        "foreground": "#516674",
+        "font_size_pt": 8,
+        "background": "#F0F4F6"
+      },
+      "p03_line057": {
+        "space_after_pt": 0,
+        "foreground": "#516674",
+        "font_size_pt": 8,
+        "background": "#F0F4F6"
+      },
+      "peak_interpretation": {
+        "space_after_pt": 0,
+        "foreground": "#172D3D",
+        "font_size_pt": 10.0,
+        "line_height": 1.5
+      },
+      "p04_line002": {
+        "space_after_pt": 0,
+        "foreground": "#172D3D",
+        "font_size_pt": 24.0,
+        "line_height": 1.35,
+        "bold": true
+      },
+      "p04_line003": {
+        "space_after_pt": 0,
+        "foreground": "#516674",
+        "font_size_pt": 10.2
+      },
+      "chart_4_0": {
+        "space_after_pt": 0
+      },
+      "position_definition": {
+        "space_after_pt": 0,
+        "foreground": "#516674",
+        "font_size_pt": 9.4,
+        "line_height": 1.49
+      },
+      "p04-table0": {
+        "space_after_pt": 0
+      },
+      "p04_t0017": {
+        "space_after_pt": 0,
+        "foreground": "#172D3D",
+        "font_size_pt": 14.0,
+        "bold": true
+      },
+      "special_benchmark": {
+        "space_after_pt": 0,
+        "foreground": "#172D3D",
+        "font_size_pt": 10.5,
+        "line_height": 1.43
+      },
+      "p05_t0003": {
+        "space_after_pt": 0,
+        "foreground": "#172D3D",
+        "font_size_pt": 24.0,
+        "line_height": 1.35,
+        "bold": true
+      },
+      "p05_line003": {
+        "space_after_pt": 0,
+        "foreground": "#516674",
+        "font_size_pt": 10.2
+      },
+      "p05_t0005": {
+        "space_after_pt": 0,
+        "foreground": "#172D3D",
+        "font_size_pt": 14.0,
+        "bold": true
+      },
+      "chart_5_0": {
+        "space_after_pt": 0
+      },
+      "p05_line039": {
+        "space_after_pt": 0,
+        "foreground": "#516674",
+        "font_size_pt": 9.0
+      },
+      "p05_t0007": {
+        "space_after_pt": 0,
+        "foreground": "#172D3D",
+        "font_size_pt": 14.0,
+        "bold": true
+      },
+      "p05-table0": {
+        "space_after_pt": 0
+      },
+      "p05_t0012": {
+        "space_after_pt": 0,
+        "foreground": "#172D3D",
+        "font_size_pt": 12.0,
+        "bold": true,
+        "background": "#F8EEE2"
+      },
+      "dwell_caution": {
+        "space_after_pt": 0,
+        "foreground": "#172D3D",
+        "font_size_pt": 10.0,
+        "line_height": 1.4,
+        "background": "#F8EEE2"
+      },
+      "p06_t0003": {
+        "space_after_pt": 0,
+        "foreground": "#172D3D",
+        "font_size_pt": 24.0,
+        "line_height": 1.35,
+        "bold": true
+      },
+      "p06_line003": {
+        "space_after_pt": 0,
+        "foreground": "#516674",
+        "font_size_pt": 10.2
+      },
+      "p06_line006": {
+        "space_after_pt": 0,
+        "foreground": "#172D3D",
+        "font_size_pt": 14.0,
+        "bold": true
+      },
+      "p06_t0005": {
+        "space_after_pt": 0,
+        "foreground": "#516674",
+        "font_size_pt": 9.0
+      },
+      "daily_rep_heatmap": {
+        "space_after_pt": 0,
+        "foreground": "#172D3D",
+        "font_size_pt": 14.0,
+        "bold": true
+      },
+      "lift_rows": {
+        "space_after_pt": 0,
+        "foreground": "#172D3D",
+        "font_size_pt": 9.4,
+        "bold": false
+      },
+      "daily_stability": {
+        "space_after_pt": 0,
+        "foreground": "#172D3D",
+        "font_size_pt": 10.0,
+        "line_height": 1.5
+      },
+      "p06_t0006": {
+        "space_after_pt": 0,
+        "foreground": "#172D3D",
+        "font_size_pt": 14.0,
+        "bold": true
+      },
+      "p06_t0007": {
+        "space_after_pt": 0,
+        "foreground": "#FFFFFF",
+        "font_size_pt": 9.4,
+        "bold": true
+      },
+      "p06_t0008": {
+        "space_after_pt": 0,
+        "foreground": "#FFFFFF",
+        "font_size_pt": 9.4,
+        "bold": true
+      },
+      "p06_t0009": {
+        "space_after_pt": 0,
+        "foreground": "#FFFFFF",
+        "font_size_pt": 9.4,
+        "bold": true,
+        "text_align": "right"
+      },
+      "lift_note": {
+        "space_after_pt": 0,
+        "foreground": "#172D3D",
+        "font_size_pt": 10.0,
+        "line_height": 1.5
+      },
+      "p06_t0010": {
+        "space_after_pt": 0,
+        "foreground": "#172D3D",
+        "font_size_pt": 12.0,
+        "bold": true,
+        "background": "#E6F2F0"
+      },
+      "p06_line071": {
+        "space_after_pt": 0,
+        "foreground": "#172D3D",
+        "font_size_pt": 10.0,
+        "background": "#E6F2F0"
+      },
+      "p07_t0003": {
+        "space_after_pt": 0,
+        "foreground": "#172D3D",
+        "font_size_pt": 24.0,
+        "line_height": 1.35,
+        "bold": true
+      },
+      "p07_line003": {
+        "space_after_pt": 0,
+        "foreground": "#516674",
+        "font_size_pt": 10.2
+      },
+      "p07_t0005": {
+        "space_after_pt": 0,
+        "foreground": "#172D3D",
+        "font_size_pt": 14.0,
+        "bold": true
+      },
+      "p07_line007": {
+        "space_after_pt": 0,
+        "foreground": "#516674",
+        "font_size_pt": 9.0
+      },
+      "chart_7_0": {
+        "space_after_pt": 0
+      },
+      "p07_t0006": {
+        "space_after_pt": 0,
+        "foreground": "#172D3D",
+        "font_size_pt": 14.0,
+        "bold": true
+      },
+      "p07_line021": {
+        "space_after_pt": 0,
+        "foreground": "#516674",
+        "font_size_pt": 9.0
+      },
+      "chart_7_1": {
+        "space_after_pt": 0
+      },
+      "p07_t0011": {
+        "space_after_pt": 0,
+        "foreground": "#172D3D",
+        "font_size_pt": 12.0,
+        "bold": true,
+        "background": "#F8EEE2"
+      },
+      "metadata_interpretation": {
+        "space_after_pt": 0,
+        "foreground": "#172D3D",
+        "font_size_pt": 10.0,
+        "line_height": 1.4,
+        "background": "#F8EEE2"
+      },
+      "p08_t0003": {
+        "space_after_pt": 0,
+        "foreground": "#172D3D",
+        "font_size_pt": 24.0,
+        "line_height": 1.35,
+        "bold": true
+      },
+      "p08_line003": {
+        "space_after_pt": 0,
+        "foreground": "#516674",
+        "font_size_pt": 10.2
+      },
+      "p08_t0005": {
+        "space_after_pt": 0,
+        "foreground": "#172D3D",
+        "font_size_pt": 14.0,
+        "bold": true
+      },
+      "p08_t0006": {
+        "space_after_pt": 0,
+        "foreground": "#006E70",
+        "font_size_pt": 12.0,
+        "bold": true,
+        "background": "#F0F4F6"
+      },
+      "p08_line008": {
+        "space_after_pt": 0,
+        "foreground": "#172D3D",
+        "font_size_pt": 10,
+        "bold": true,
+        "background": "#F0F4F6"
+      },
+      "p08_line009": {
+        "space_after_pt": 0,
+        "foreground": "#172D3D",
+        "font_size_pt": 10.0,
+        "bold": true,
+        "background": "#F0F4F6"
+      },
+      "p08_line010": {
+        "space_after_pt": 0,
+        "foreground": "#172D3D",
+        "font_size_pt": 10,
+        "bold": true,
+        "background": "#F0F4F6"
+      },
+      "p08_t0007": {
+        "space_after_pt": 0,
+        "foreground": "#006E70",
+        "font_size_pt": 12.0,
+        "bold": true,
+        "background": "#F0F4F6"
+      },
+      "p08_line012": {
+        "space_after_pt": 0,
+        "foreground": "#172D3D",
+        "font_size_pt": 10,
+        "bold": true,
+        "background": "#F0F4F6"
+      },
+      "p08_line013": {
+        "space_after_pt": 0,
+        "foreground": "#172D3D",
+        "font_size_pt": 10.0,
+        "bold": true,
+        "background": "#F0F4F6"
+      },
+      "p08_line014": {
+        "space_after_pt": 0,
+        "foreground": "#172D3D",
+        "font_size_pt": 10,
+        "bold": true,
+        "background": "#F0F4F6"
+      },
+      "p08_t0008": {
+        "space_after_pt": 0,
+        "foreground": "#006E70",
+        "font_size_pt": 12.0,
+        "bold": true,
+        "background": "#F0F4F6"
+      },
+      "p08_line016": {
+        "space_after_pt": 0,
+        "foreground": "#172D3D",
+        "font_size_pt": 10,
+        "bold": true,
+        "background": "#F0F4F6"
+      },
+      "p08_line017": {
+        "space_after_pt": 0,
+        "foreground": "#172D3D",
+        "font_size_pt": 10.0,
+        "bold": true,
+        "background": "#F0F4F6"
+      },
+      "p08_line018": {
+        "space_after_pt": 0,
+        "foreground": "#172D3D",
+        "font_size_pt": 10,
+        "bold": true,
+        "background": "#F0F4F6"
+      },
+      "p08_t0009": {
+        "space_after_pt": 0,
+        "foreground": "#006E70",
+        "font_size_pt": 12.0,
+        "bold": true,
+        "background": "#F0F4F6"
+      },
+      "p08_line020": {
+        "space_after_pt": 0,
+        "foreground": "#172D3D",
+        "font_size_pt": 10,
+        "bold": true,
+        "background": "#F0F4F6"
+      },
+      "p08_line021": {
+        "space_after_pt": 0,
+        "foreground": "#172D3D",
+        "font_size_pt": 10.0,
+        "bold": true,
+        "background": "#F0F4F6"
+      },
+      "p08_line022": {
+        "space_after_pt": 0,
+        "foreground": "#172D3D",
+        "font_size_pt": 10,
+        "bold": true,
+        "background": "#F0F4F6"
+      },
+      "p08_t0010": {
+        "space_after_pt": 0,
+        "foreground": "#172D3D",
+        "font_size_pt": 14.0,
+        "bold": true
+      },
+      "application_conditions": {
+        "space_after_pt": 0,
+        "foreground": "#172D3D",
+        "font_size_pt": 10.4,
+        "line_height": 1.46
+      },
+      "privacy_note": {
+        "space_after_pt": 0,
+        "foreground": "#516674",
+        "font_size_pt": 9.7,
+        "line_height": 1.44
+      },
+      "p09_t0003": {
+        "space_after_pt": 0,
+        "foreground": "#172D3D",
+        "font_size_pt": 24.0,
+        "line_height": 1.35,
+        "bold": true
+      },
+      "p09_line003": {
+        "space_after_pt": 0,
+        "foreground": "#516674",
+        "font_size_pt": 10.2
+      },
+      "p09-table0": {
+        "space_after_pt": 0
+      },
+      "p09_line142": {
+        "space_after_pt": 0,
+        "foreground": "#172D3D",
+        "font_size_pt": 14.0,
+        "bold": true
+      },
+      "metric_definitions": {
+        "space_after_pt": 0,
+        "foreground": "#172D3D",
+        "font_size_pt": 10.0,
+        "line_height": 1.5
+      },
+      "p09_t0028": {
+        "space_after_pt": 0,
+        "foreground": "#516674",
+        "font_size_pt": 9.2
+      },
+      "p09_t0029": {
+        "space_after_pt": 0,
+        "foreground": "#516674",
+        "font_size_pt": 9.2
+      },
+      "p09-prose0": {
+        "space_after_pt": 0,
+        "foreground": "#172D3D",
+        "font_size_pt": 10.0,
+        "bold": true
+      }
+    },
+    "tables": {
+      "p04-table0": {
+        "row_rule": "horizontal",
+        "border_width_pt": 0.5,
+        "column_widths_pct": {
+          "col_0": 13.96,
+          "col_1": 25.9,
+          "col_2": 60.14
+        },
+        "header_background": "#172D3D",
+        "header_foreground": "#FFFFFF",
+        "title_style": {
+          "font_size_pt": 10.0,
+          "foreground": "#ffffff",
+          "bold": true
+        },
+        "suppress_title": true,
+        "alternate_background": "#F0F4F6",
+        "alternate_start": "odd"
+      },
+      "p05-table0": {
+        "row_rule": "horizontal",
+        "border_width_pt": 0.5,
+        "column_widths_pct": {
+          "label": 15.81,
+          "mean_median": 27.06,
+          "five_plus": 17.49,
+          "comment": 39.64
+        },
+        "header_background": "#172D3D",
+        "header_foreground": "#FFFFFF",
+        "title_style": {
+          "font_size_pt": 9.5,
+          "foreground": "#ffffff",
+          "bold": true
+        },
+        "suppress_title": true,
+        "alternate_background": "#F0F4F6",
+        "alternate_start": "odd"
+      },
+      "lift_rows": {
+        "row_rule": "horizontal",
+        "border_color": "#D7E0E3",
+        "border_width_pt": 0.7,
+        "column_widths_pct": {
+          "label": 73,
+          "joint": 16,
+          "lift": 11
+        },
+        "alternate_background": "#F0F4F6",
+        "alternate_start": "odd",
+        "title_style": {
+          "font_size_pt": 9.4,
+          "foreground": "#ffffff",
+          "bold": true
+        },
+        "suppress_title": true,
+        "suppress_header": true
+      },
+      "p09-table0": {
+        "row_rule": "horizontal",
+        "border_width_pt": 0.5,
+        "column_widths_pct": {
+          "short": 4.81,
+          "label": 18.47,
+          "devices": 19.42,
+          "count": 10.97,
+          "reach": 10.97,
+          "dwell": 13.14,
+          "five_plus": 12.01,
+          "repeat": 10.2
+        },
+        "header_background": "#172D3D",
+        "header_foreground": "#FFFFFF",
+        "title_style": {
+          "font_size_pt": 8.9,
+          "foreground": "#ffffff",
+          "bold": true
+        },
+        "suppress_title": true,
+        "alternate_background": "#F0F4F6",
+        "alternate_start": "odd"
+      }
+    },
+    "charts": {
+      "chart_3_0": {
+        "height_pt": 163.0,
+        "palette": [
+          "#007F83"
+        ],
+        "suppress_title": true,
+        "axis_contract": {
+          "y": {
+            "bounds": [
+              0,
+              null
+            ],
+            "integral": true
+          }
+        },
+        "show_value_labels": true,
+        "highlight_max_color": "#006E70",
+        "highlight_max_policy": "first_positive",
+        "value_fixed_decimals": 0,
+        "value_style": {
+          "font_size_pt": 8.0,
+          "foreground": "#172D3D",
+          "bold": true
+        }
+      },
+      "chart_3_1": {
+        "height_pt": 160.0,
+        "palette": [
+          "#007F83"
+        ],
+        "suppress_title": true,
+        "axis_contract": {
+          "y": {
+            "bounds": [
+              0,
+              null
+            ],
+            "integral": true
+          }
+        },
+        "show_value_labels": true,
+        "highlight_max_color": "#006E70",
+        "highlight_max_policy": "first_positive",
+        "value_fixed_decimals": 0,
+        "value_style": {
+          "font_size_pt": 8.0,
+          "foreground": "#172D3D",
+          "bold": true
+        }
+      },
+      "chart_4_0": {
+        "height_pt": 304.0,
+        "palette": [
+          "#476E99",
+          "#007F83",
+          "#476E99",
+          "#476E99"
+        ],
+        "quadrant_labels": [
+          "몰입형",
+          "유입·체류형",
+          "개선 검토형",
+          "유입형"
+        ],
+        "suppress_title": true,
+        "axis_contract": {
+          "x": {
+            "target_intervals": 6
+          },
+          "y": {
+            "target_intervals": 4
+          }
+        }
+      },
+      "chart_5_0": {
+        "height_pt": 313.0,
+        "palette": [
+          "#006E70",
+          "#172D3D",
+          "#006E70"
+        ],
+        "show_legend": false,
+        "render_mode": "horizontal_interval",
+        "suppress_title": true,
+        "axis_contract": {
+          "x": {
+            "bounds": [
+              0,
+              null
+            ],
+            "target_intervals": 6
+          }
+        },
+        "x_reference_lines": [
+          {
+            "value": 5,
+            "style": {
+              "foreground": "#B16C2E",
+              "border_width_pt": 1,
+              "border_style": "dashed"
+            }
+          }
+        ],
+        "x_tick_position": "top",
+        "point_label_heading": "5분 이상 비율",
+        "axis_title_style": {
+          "font_size_pt": 9,
+          "foreground": "#516674",
+          "bold": true
+        },
+        "label_style": {
+          "font_size_pt": 9,
+          "foreground": "#172D3D",
+          "bold": true
+        },
+        "value_style": {
+          "font_size_pt": 10,
+          "foreground": "#172D3D",
+          "bold": true
+        },
+        "x_tick_style": {
+          "font_size_pt": 8,
+          "foreground": "#516674",
+          "bold": false
+        },
+        "plot_margins_pt": {
+          "left": 132,
+          "right": 150,
+          "top": 15,
+          "bottom": 0
+        },
+        "interval_line_width_pt": 5,
+        "interval_cap_half_height_pt": 0,
+        "point_radius_pt": 3,
+        "zero_reference_style": {
+          "foreground": "#D7E0E3",
+          "border_width_pt": 0,
+          "border_style": "solid"
+        }
+      },
+      "daily_rep_heatmap": {
+        "height_pt": 168,
+        "cell_height_pt": 32,
+        "plot_margins_pt": {
+          "left": 139,
+          "right": 1,
+          "top": 0,
+          "bottom": 0
+        },
+        "heatmap_scale": {
+          "min": 25,
+          "max": 40,
+          "rgb_palette": [
+            [
+              0.92,
+              0.96,
+              0.95
+            ],
+            [
+              0.22,
+              0.57,
+              0.57
+            ]
+          ],
+          "ink_threshold": 35,
+          "weak_ink_color": "#172D3D",
+          "strong_ink_color": "#FFFFFF",
+          "missing_color": "#E9EDF2"
+        },
+        "value_fixed_decimals": 1,
+        "value_suffix": "%",
+        "suppress_title": true,
+        "label_style": {
+          "font_size_pt": 9.5,
+          "foreground": "#516674"
+        },
+        "value_style": {
+          "font_size_pt": 9.0
+        }
+      },
+      "chart_7_0": {
+        "height_pt": 217.0,
+        "palette": [
+          "#007F83"
+        ],
+        "category_colors": {
+          "BOOTH": "#007F83",
+          "SPECIAL": "#476E99"
+        },
+        "category_labels": {
+          "BOOTH": "일반 부스",
+          "SPECIAL": "특별관"
+        },
+        "show_legend": false,
+        "suppress_title": true,
+        "axis_contract": {
+          "x": {
+            "target_intervals": 6
+          },
+          "y": {
+            "target_intervals": 6
+          }
+        },
+        "scatter_lines": [
+          {
+            "kind": "linear_fit",
+            "style": {
+              "foreground": "#91ACBF",
+              "border_style": "dashed",
+              "border_width_pt": 1.2
+            }
+          }
+        ]
+      },
+      "chart_7_1": {
+        "height_pt": 214.0,
+        "palette": [
+          "#007F83"
+        ],
+        "category_colors": {
+          "BOOTH": "#007F83",
+          "SPECIAL": "#476E99"
+        },
+        "category_labels": {
+          "BOOTH": "일반 부스",
+          "SPECIAL": "특별관"
+        },
+        "legend_position": "bottom",
+        "suppress_title": true,
+        "axis_contract": {
+          "x": {
+            "target_intervals": 6,
+            "integral": true
+          },
+          "y": {
+            "target_intervals": 6
+          }
+        },
+        "scatter_lines": [
+          {
+            "kind": "linear_fit",
+            "label": "선형 적합선",
+            "style": {
+              "foreground": "#91ACBF",
+              "border_style": "dashed",
+              "border_width_pt": 1.2
+            }
+          },
+          {
+            "kind": "identity",
+            "label": "동일값 기준선",
+            "style": {
+              "foreground": "#E48338",
+              "border_style": "dotted",
+              "border_width_pt": 0.8
+            }
+          }
+        ]
+      }
+    },
+    "show_section_rule": false,
+    "header_style": {
+      "border_style": "solid",
+      "border_color": "#D7E0E3",
+      "border_width_pt": 0.699999988079071,
+      "font_size_pt": 9.0,
+      "foreground": "#006e70"
+    },
+    "footer_style": {
+      "border_style": "solid",
+      "border_color": "#D7E0E3",
+      "border_width_pt": 0.699999988079071
+    },
+    "page_number_format": "padded_page_total",
+    "title_block_id": "p01_t0003",
+    "header_text": "전시 부스 방문·체류 행동 EDA",
+    "header_align": "left",
+    "block_layouts": {
+      "p01_line007": {
+        "min_height_pt": 26.51
+      },
+      "p01_line010": {
+        "min_height_pt": 26.51
+      },
+      "p01_line013": {
+        "min_height_pt": 26.51
+      },
+      "p01_line008": {
+        "min_height_pt": 21.8
+      },
+      "p01_line014": {
+        "min_height_pt": 21.8
+      },
+      "p01_line016": {
+        "min_height_pt": 26.51
+      },
+      "p01_line019": {
+        "min_height_pt": 26.51
+      },
+      "p01_line022": {
+        "min_height_pt": 26.51
+      },
+      "p01_line023": {
+        "min_height_pt": 21.8
+      },
+      "p01_line025": {
+        "min_height_pt": 22.26
+      },
+      "discovery_1": {
+        "min_height_pt": 87.74
+      },
+      "p01_line028": {
+        "min_height_pt": 22.26
+      },
+      "discovery_2": {
+        "min_height_pt": 87.74
+      },
+      "p01_line031": {
+        "min_height_pt": 22.26
+      },
+      "discovery_3": {
+        "min_height_pt": 104.71
+      },
+      "p01_line035": {
+        "min_height_pt": 40.5
+      },
+      "p01_line004": {
+        "min_height_pt": 13.65
+      },
+      "p03_line003": {
+        "min_height_pt": 33.89
+      },
+      "p03_line025": {
+        "min_height_pt": 46.92
+      },
+      "p03_line027": {
+        "min_height_pt": 16
+      },
+      "p03_line050": {
+        "min_height_pt": 27.45
+      },
+      "p03_line053": {
+        "min_height_pt": 27.45
+      },
+      "p03_line056": {
+        "min_height_pt": 27.45
+      },
+      "p03_line051": {
+        "min_height_pt": 18.8
+      },
+      "p03_line054": {
+        "min_height_pt": 18.8
+      },
+      "p03_line057": {
+        "min_height_pt": 18.8
+      },
+      "peak_interpretation": {
+        "min_height_pt": 88.74
+      },
+      "p04_line002": {
+        "min_height_pt": 34.81
+      },
+      "p04_line003": {
+        "min_height_pt": 16
+      },
+      "position_definition": {
+        "min_height_pt": 53.3
+      },
+      "special_benchmark": {
+        "min_height_pt": 93.67
+      },
+      "p05_line039": {
+        "min_height_pt": 37.07
+      },
+      "dwell_caution": {
+        "min_height_pt": 59.5
+      },
+      "p06_line006": {
+        "min_height_pt": 19.93
+      },
+      "daily_stability": {
+        "min_height_pt": 54.92
+      },
+      "lift_note": {
+        "min_height_pt": 78.5
+      },
+      "p06_line071": {
+        "min_height_pt": 15.0
+      },
+      "p07_line007": {
+        "min_height_pt": 16
+      },
+      "p07_line021": {
+        "min_height_pt": 16
+      },
+      "metadata_interpretation": {
+        "min_height_pt": 63.5
+      },
+      "p08_t0006": {
+        "min_height_pt": 19.14
+      },
+      "p08_line008": {
+        "min_height_pt": 14.0
+      },
+      "p08_line009": {
+        "min_height_pt": 14.0
+      },
+      "p08_line010": {
+        "min_height_pt": 40.5
+      },
+      "p08_t0007": {
+        "min_height_pt": 19.14
+      },
+      "p08_line012": {
+        "min_height_pt": 14.0
+      },
+      "p08_line013": {
+        "min_height_pt": 14.0
+      },
+      "p08_line014": {
+        "min_height_pt": 40.5
+      },
+      "p08_t0008": {
+        "min_height_pt": 19.14
+      },
+      "p08_line016": {
+        "min_height_pt": 14.0
+      },
+      "p08_line017": {
+        "min_height_pt": 14.0
+      },
+      "p08_line018": {
+        "min_height_pt": 40.5
+      },
+      "p08_t0009": {
+        "min_height_pt": 19.14
+      },
+      "p08_line020": {
+        "min_height_pt": 14.0
+      },
+      "p08_line021": {
+        "min_height_pt": 14.0
+      },
+      "p08_line022": {
+        "min_height_pt": 40.5
+      },
+      "p09_line003": {
+        "min_height_pt": 39.74
+      },
+      "metric_definitions": {
+        "min_height_pt": 89.5
+      }
+    },
+    "footer_block_ids": [
+      "footer_brand",
+      "p01_line004",
+      "footer_source_label"
+    ],
+    "header_right_text": "01 / EXECUTIVE SUMMARY",
+    "header_right_style": {
+      "font_size_pt": 9.0,
+      "foreground": "#516674"
+    },
+    "footer_align": "left"
+  },
+  "definition_sha256": "c44c249bd939dd47fd15e1b781a09672eaa8f25cc5973d5e39f4c6f1554686fc"
+}

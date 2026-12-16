@@ -1,0 +1,5361 @@
+{
+  "definition_format": "flow_v2",
+  "template_key": "D09-02",
+  "title": "학습자 이탈 및 재참여 전략",
+  "catalog_visibility": "official",
+  "owner": {
+    "kind": "public"
+  },
+  "facts_schema": {
+    "type": "object",
+    "properties": {
+      "period": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 20000
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "unit": {
+            "const": "none"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "available",
+              "not_observed",
+              "missing",
+              "not_applicable",
+              "conflict",
+              "insufficient_sample",
+              "rule_unconfirmed",
+              "unsupported"
+            ]
+          },
+          "verification": {
+            "type": "string",
+            "enum": [
+              "raw_computed",
+              "aggregate_reconciled",
+              "source_quoted",
+              "system_verified",
+              "scenario"
+            ]
+          },
+          "evidence_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$"
+            },
+            "uniqueItems": true,
+            "maxItems": 100
+          }
+        },
+        "required": [
+          "value",
+          "unit",
+          "status",
+          "verification",
+          "evidence_ids"
+        ],
+        "additionalProperties": false,
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "status": {
+                  "const": "available"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "value": {
+                  "type": "string",
+                  "maxLength": 20000
+                },
+                "evidence_ids": {
+                  "minItems": 1
+                }
+              }
+            },
+            "else": {
+              "properties": {
+                "value": {
+                  "type": "null"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "cutoff": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 20000
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "unit": {
+            "const": "none"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "available",
+              "not_observed",
+              "missing",
+              "not_applicable",
+              "conflict",
+              "insufficient_sample",
+              "rule_unconfirmed",
+              "unsupported"
+            ]
+          },
+          "verification": {
+            "type": "string",
+            "enum": [
+              "raw_computed",
+              "aggregate_reconciled",
+              "source_quoted",
+              "system_verified",
+              "scenario"
+            ]
+          },
+          "evidence_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$"
+            },
+            "uniqueItems": true,
+            "maxItems": 100
+          }
+        },
+        "required": [
+          "value",
+          "unit",
+          "status",
+          "verification",
+          "evidence_ids"
+        ],
+        "additionalProperties": false,
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "status": {
+                  "const": "available"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "value": {
+                  "type": "string",
+                  "maxLength": 20000
+                },
+                "evidence_ids": {
+                  "minItems": 1
+                }
+              }
+            },
+            "else": {
+              "properties": {
+                "value": {
+                  "type": "null"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "retention_rate": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^-?\\d+(\\.\\d+)?$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "unit": {
+            "const": "percent"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "available",
+              "not_observed",
+              "missing",
+              "not_applicable",
+              "conflict",
+              "insufficient_sample",
+              "rule_unconfirmed",
+              "unsupported"
+            ]
+          },
+          "verification": {
+            "type": "string",
+            "enum": [
+              "raw_computed",
+              "aggregate_reconciled",
+              "source_quoted",
+              "system_verified",
+              "scenario"
+            ]
+          },
+          "evidence_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$"
+            },
+            "uniqueItems": true,
+            "maxItems": 100
+          }
+        },
+        "required": [
+          "value",
+          "unit",
+          "status",
+          "verification",
+          "evidence_ids"
+        ],
+        "additionalProperties": false,
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "status": {
+                  "const": "available"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "value": {
+                  "type": "string",
+                  "pattern": "^-?\\d+(\\.\\d+)?$"
+                },
+                "evidence_ids": {
+                  "minItems": 1
+                }
+              }
+            },
+            "else": {
+              "properties": {
+                "value": {
+                  "type": "null"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "retained": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "unit": {
+            "const": "count"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "available",
+              "not_observed",
+              "missing",
+              "not_applicable",
+              "conflict",
+              "insufficient_sample",
+              "rule_unconfirmed",
+              "unsupported"
+            ]
+          },
+          "verification": {
+            "type": "string",
+            "enum": [
+              "raw_computed",
+              "aggregate_reconciled",
+              "source_quoted",
+              "system_verified",
+              "scenario"
+            ]
+          },
+          "evidence_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$"
+            },
+            "uniqueItems": true,
+            "maxItems": 100
+          }
+        },
+        "required": [
+          "value",
+          "unit",
+          "status",
+          "verification",
+          "evidence_ids"
+        ],
+        "additionalProperties": false,
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "status": {
+                  "const": "available"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "value": {
+                  "type": "integer"
+                },
+                "evidence_ids": {
+                  "minItems": 1
+                }
+              }
+            },
+            "else": {
+              "properties": {
+                "value": {
+                  "type": "null"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "prior_population": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "unit": {
+            "const": "count"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "available",
+              "not_observed",
+              "missing",
+              "not_applicable",
+              "conflict",
+              "insufficient_sample",
+              "rule_unconfirmed",
+              "unsupported"
+            ]
+          },
+          "verification": {
+            "type": "string",
+            "enum": [
+              "raw_computed",
+              "aggregate_reconciled",
+              "source_quoted",
+              "system_verified",
+              "scenario"
+            ]
+          },
+          "evidence_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$"
+            },
+            "uniqueItems": true,
+            "maxItems": 100
+          }
+        },
+        "required": [
+          "value",
+          "unit",
+          "status",
+          "verification",
+          "evidence_ids"
+        ],
+        "additionalProperties": false,
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "status": {
+                  "const": "available"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "value": {
+                  "type": "integer"
+                },
+                "evidence_ids": {
+                  "minItems": 1
+                }
+              }
+            },
+            "else": {
+              "properties": {
+                "value": {
+                  "type": "null"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "incomplete": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "unit": {
+            "const": "count"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "available",
+              "not_observed",
+              "missing",
+              "not_applicable",
+              "conflict",
+              "insufficient_sample",
+              "rule_unconfirmed",
+              "unsupported"
+            ]
+          },
+          "verification": {
+            "type": "string",
+            "enum": [
+              "raw_computed",
+              "aggregate_reconciled",
+              "source_quoted",
+              "system_verified",
+              "scenario"
+            ]
+          },
+          "evidence_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$"
+            },
+            "uniqueItems": true,
+            "maxItems": 100
+          }
+        },
+        "required": [
+          "value",
+          "unit",
+          "status",
+          "verification",
+          "evidence_ids"
+        ],
+        "additionalProperties": false,
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "status": {
+                  "const": "available"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "value": {
+                  "type": "integer"
+                },
+                "evidence_ids": {
+                  "minItems": 1
+                }
+              }
+            },
+            "else": {
+              "properties": {
+                "value": {
+                  "type": "null"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "learners": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "unit": {
+            "const": "count"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "available",
+              "not_observed",
+              "missing",
+              "not_applicable",
+              "conflict",
+              "insufficient_sample",
+              "rule_unconfirmed",
+              "unsupported"
+            ]
+          },
+          "verification": {
+            "type": "string",
+            "enum": [
+              "raw_computed",
+              "aggregate_reconciled",
+              "source_quoted",
+              "system_verified",
+              "scenario"
+            ]
+          },
+          "evidence_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$"
+            },
+            "uniqueItems": true,
+            "maxItems": 100
+          }
+        },
+        "required": [
+          "value",
+          "unit",
+          "status",
+          "verification",
+          "evidence_ids"
+        ],
+        "additionalProperties": false,
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "status": {
+                  "const": "available"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "value": {
+                  "type": "integer"
+                },
+                "evidence_ids": {
+                  "minItems": 1
+                }
+              }
+            },
+            "else": {
+              "properties": {
+                "value": {
+                  "type": "null"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "campaign_primary": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "unit": {
+            "const": "count"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "available",
+              "not_observed",
+              "missing",
+              "not_applicable",
+              "conflict",
+              "insufficient_sample",
+              "rule_unconfirmed",
+              "unsupported"
+            ]
+          },
+          "verification": {
+            "type": "string",
+            "enum": [
+              "raw_computed",
+              "aggregate_reconciled",
+              "source_quoted",
+              "system_verified",
+              "scenario"
+            ]
+          },
+          "evidence_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$"
+            },
+            "uniqueItems": true,
+            "maxItems": 100
+          }
+        },
+        "required": [
+          "value",
+          "unit",
+          "status",
+          "verification",
+          "evidence_ids"
+        ],
+        "additionalProperties": false,
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "status": {
+                  "const": "available"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "value": {
+                  "type": "integer"
+                },
+                "evidence_ids": {
+                  "minItems": 1
+                }
+              }
+            },
+            "else": {
+              "properties": {
+                "value": {
+                  "type": "null"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "retained_cohort": {
+        "type": "object",
+        "properties": {
+          "order": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$"
+            },
+            "uniqueItems": true,
+            "maxItems": 500
+          },
+          "rows": {
+            "type": "object",
+            "patternProperties": {
+              "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$": {
+                "type": "object",
+                "properties": {
+                  "label": {
+                    "type": "object",
+                    "properties": {
+                      "value": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "maxLength": 20000
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "unit": {
+                        "const": "none"
+                      },
+                      "status": {
+                        "type": "string",
+                        "enum": [
+                          "available",
+                          "not_observed",
+                          "missing",
+                          "not_applicable",
+                          "conflict",
+                          "insufficient_sample",
+                          "rule_unconfirmed",
+                          "unsupported"
+                        ]
+                      },
+                      "verification": {
+                        "type": "string",
+                        "enum": [
+                          "raw_computed",
+                          "aggregate_reconciled",
+                          "source_quoted",
+                          "system_verified",
+                          "scenario"
+                        ]
+                      },
+                      "evidence_ids": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$"
+                        },
+                        "uniqueItems": true,
+                        "maxItems": 100
+                      }
+                    },
+                    "required": [
+                      "value",
+                      "unit",
+                      "status",
+                      "verification",
+                      "evidence_ids"
+                    ],
+                    "additionalProperties": false,
+                    "allOf": [
+                      {
+                        "if": {
+                          "properties": {
+                            "status": {
+                              "const": "available"
+                            }
+                          }
+                        },
+                        "then": {
+                          "properties": {
+                            "value": {
+                              "type": "string",
+                              "maxLength": 20000
+                            },
+                            "evidence_ids": {
+                              "minItems": 1
+                            }
+                          }
+                        },
+                        "else": {
+                          "properties": {
+                            "value": {
+                              "type": "null"
+                            }
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  "retained": {
+                    "type": "object",
+                    "properties": {
+                      "value": {
+                        "anyOf": [
+                          {
+                            "type": "integer"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "unit": {
+                        "const": "count"
+                      },
+                      "status": {
+                        "type": "string",
+                        "enum": [
+                          "available",
+                          "not_observed",
+                          "missing",
+                          "not_applicable",
+                          "conflict",
+                          "insufficient_sample",
+                          "rule_unconfirmed",
+                          "unsupported"
+                        ]
+                      },
+                      "verification": {
+                        "type": "string",
+                        "enum": [
+                          "raw_computed",
+                          "aggregate_reconciled",
+                          "source_quoted",
+                          "system_verified",
+                          "scenario"
+                        ]
+                      },
+                      "evidence_ids": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$"
+                        },
+                        "uniqueItems": true,
+                        "maxItems": 100
+                      }
+                    },
+                    "required": [
+                      "value",
+                      "unit",
+                      "status",
+                      "verification",
+                      "evidence_ids"
+                    ],
+                    "additionalProperties": false,
+                    "allOf": [
+                      {
+                        "if": {
+                          "properties": {
+                            "status": {
+                              "const": "available"
+                            }
+                          }
+                        },
+                        "then": {
+                          "properties": {
+                            "value": {
+                              "type": "integer"
+                            },
+                            "evidence_ids": {
+                              "minItems": 1
+                            }
+                          }
+                        },
+                        "else": {
+                          "properties": {
+                            "value": {
+                              "type": "null"
+                            }
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  "lost": {
+                    "type": "object",
+                    "properties": {
+                      "value": {
+                        "anyOf": [
+                          {
+                            "type": "integer"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "unit": {
+                        "const": "count"
+                      },
+                      "status": {
+                        "type": "string",
+                        "enum": [
+                          "available",
+                          "not_observed",
+                          "missing",
+                          "not_applicable",
+                          "conflict",
+                          "insufficient_sample",
+                          "rule_unconfirmed",
+                          "unsupported"
+                        ]
+                      },
+                      "verification": {
+                        "type": "string",
+                        "enum": [
+                          "raw_computed",
+                          "aggregate_reconciled",
+                          "source_quoted",
+                          "system_verified",
+                          "scenario"
+                        ]
+                      },
+                      "evidence_ids": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$"
+                        },
+                        "uniqueItems": true,
+                        "maxItems": 100
+                      }
+                    },
+                    "required": [
+                      "value",
+                      "unit",
+                      "status",
+                      "verification",
+                      "evidence_ids"
+                    ],
+                    "additionalProperties": false,
+                    "allOf": [
+                      {
+                        "if": {
+                          "properties": {
+                            "status": {
+                              "const": "available"
+                            }
+                          }
+                        },
+                        "then": {
+                          "properties": {
+                            "value": {
+                              "type": "integer"
+                            },
+                            "evidence_ids": {
+                              "minItems": 1
+                            }
+                          }
+                        },
+                        "else": {
+                          "properties": {
+                            "value": {
+                              "type": "null"
+                            }
+                          }
+                        }
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "label",
+                  "retained",
+                  "lost"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "additionalProperties": false,
+            "maxProperties": 500
+          }
+        },
+        "required": [
+          "order",
+          "rows"
+        ],
+        "additionalProperties": false
+      },
+      "candidate_cohorts": {
+        "type": "object",
+        "properties": {
+          "order": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$"
+            },
+            "uniqueItems": true,
+            "maxItems": 500
+          },
+          "rows": {
+            "type": "object",
+            "patternProperties": {
+              "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$": {
+                "type": "object",
+                "properties": {
+                  "label": {
+                    "type": "object",
+                    "properties": {
+                      "value": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "maxLength": 20000
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "unit": {
+                        "const": "none"
+                      },
+                      "status": {
+                        "type": "string",
+                        "enum": [
+                          "available",
+                          "not_observed",
+                          "missing",
+                          "not_applicable",
+                          "conflict",
+                          "insufficient_sample",
+                          "rule_unconfirmed",
+                          "unsupported"
+                        ]
+                      },
+                      "verification": {
+                        "type": "string",
+                        "enum": [
+                          "raw_computed",
+                          "aggregate_reconciled",
+                          "source_quoted",
+                          "system_verified",
+                          "scenario"
+                        ]
+                      },
+                      "evidence_ids": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$"
+                        },
+                        "uniqueItems": true,
+                        "maxItems": 100
+                      }
+                    },
+                    "required": [
+                      "value",
+                      "unit",
+                      "status",
+                      "verification",
+                      "evidence_ids"
+                    ],
+                    "additionalProperties": false,
+                    "allOf": [
+                      {
+                        "if": {
+                          "properties": {
+                            "status": {
+                              "const": "available"
+                            }
+                          }
+                        },
+                        "then": {
+                          "properties": {
+                            "value": {
+                              "type": "string",
+                              "maxLength": 20000
+                            },
+                            "evidence_ids": {
+                              "minItems": 1
+                            }
+                          }
+                        },
+                        "else": {
+                          "properties": {
+                            "value": {
+                              "type": "null"
+                            }
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  "count": {
+                    "type": "object",
+                    "properties": {
+                      "value": {
+                        "anyOf": [
+                          {
+                            "type": "integer"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "unit": {
+                        "const": "count"
+                      },
+                      "status": {
+                        "type": "string",
+                        "enum": [
+                          "available",
+                          "not_observed",
+                          "missing",
+                          "not_applicable",
+                          "conflict",
+                          "insufficient_sample",
+                          "rule_unconfirmed",
+                          "unsupported"
+                        ]
+                      },
+                      "verification": {
+                        "type": "string",
+                        "enum": [
+                          "raw_computed",
+                          "aggregate_reconciled",
+                          "source_quoted",
+                          "system_verified",
+                          "scenario"
+                        ]
+                      },
+                      "evidence_ids": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$"
+                        },
+                        "uniqueItems": true,
+                        "maxItems": 100
+                      }
+                    },
+                    "required": [
+                      "value",
+                      "unit",
+                      "status",
+                      "verification",
+                      "evidence_ids"
+                    ],
+                    "additionalProperties": false,
+                    "allOf": [
+                      {
+                        "if": {
+                          "properties": {
+                            "status": {
+                              "const": "available"
+                            }
+                          }
+                        },
+                        "then": {
+                          "properties": {
+                            "value": {
+                              "type": "integer"
+                            },
+                            "evidence_ids": {
+                              "minItems": 1
+                            }
+                          }
+                        },
+                        "else": {
+                          "properties": {
+                            "value": {
+                              "type": "null"
+                            }
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  "rule": {
+                    "type": "object",
+                    "properties": {
+                      "value": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "maxLength": 20000
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "unit": {
+                        "const": "none"
+                      },
+                      "status": {
+                        "type": "string",
+                        "enum": [
+                          "available",
+                          "not_observed",
+                          "missing",
+                          "not_applicable",
+                          "conflict",
+                          "insufficient_sample",
+                          "rule_unconfirmed",
+                          "unsupported"
+                        ]
+                      },
+                      "verification": {
+                        "type": "string",
+                        "enum": [
+                          "raw_computed",
+                          "aggregate_reconciled",
+                          "source_quoted",
+                          "system_verified",
+                          "scenario"
+                        ]
+                      },
+                      "evidence_ids": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$"
+                        },
+                        "uniqueItems": true,
+                        "maxItems": 100
+                      }
+                    },
+                    "required": [
+                      "value",
+                      "unit",
+                      "status",
+                      "verification",
+                      "evidence_ids"
+                    ],
+                    "additionalProperties": false,
+                    "allOf": [
+                      {
+                        "if": {
+                          "properties": {
+                            "status": {
+                              "const": "available"
+                            }
+                          }
+                        },
+                        "then": {
+                          "properties": {
+                            "value": {
+                              "type": "string",
+                              "maxLength": 20000
+                            },
+                            "evidence_ids": {
+                              "minItems": 1
+                            }
+                          }
+                        },
+                        "else": {
+                          "properties": {
+                            "value": {
+                              "type": "null"
+                            }
+                          }
+                        }
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "label",
+                  "count",
+                  "rule"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "additionalProperties": false,
+            "maxProperties": 500
+          }
+        },
+        "required": [
+          "order",
+          "rows"
+        ],
+        "additionalProperties": false
+      },
+      "other_observations": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 20000
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "unit": {
+            "const": "none"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "available",
+              "not_observed",
+              "missing",
+              "not_applicable",
+              "conflict",
+              "insufficient_sample",
+              "rule_unconfirmed",
+              "unsupported"
+            ]
+          },
+          "verification": {
+            "type": "string",
+            "enum": [
+              "raw_computed",
+              "aggregate_reconciled",
+              "source_quoted",
+              "system_verified",
+              "scenario"
+            ]
+          },
+          "evidence_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$"
+            },
+            "uniqueItems": true,
+            "maxItems": 100
+          }
+        },
+        "required": [
+          "value",
+          "unit",
+          "status",
+          "verification",
+          "evidence_ids"
+        ],
+        "additionalProperties": false,
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "status": {
+                  "const": "available"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "value": {
+                  "type": "string",
+                  "maxLength": 20000
+                },
+                "evidence_ids": {
+                  "minItems": 1
+                }
+              }
+            },
+            "else": {
+              "properties": {
+                "value": {
+                  "type": "null"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "operations_period": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 20000
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "unit": {
+            "const": "none"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "available",
+              "not_observed",
+              "missing",
+              "not_applicable",
+              "conflict",
+              "insufficient_sample",
+              "rule_unconfirmed",
+              "unsupported"
+            ]
+          },
+          "verification": {
+            "type": "string",
+            "enum": [
+              "raw_computed",
+              "aggregate_reconciled",
+              "source_quoted",
+              "system_verified",
+              "scenario"
+            ]
+          },
+          "evidence_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$"
+            },
+            "uniqueItems": true,
+            "maxItems": 100
+          }
+        },
+        "required": [
+          "value",
+          "unit",
+          "status",
+          "verification",
+          "evidence_ids"
+        ],
+        "additionalProperties": false,
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "status": {
+                  "const": "available"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "value": {
+                  "type": "string",
+                  "maxLength": 20000
+                },
+                "evidence_ids": {
+                  "minItems": 1
+                }
+              }
+            },
+            "else": {
+              "properties": {
+                "value": {
+                  "type": "null"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "backtest": {
+        "type": "object",
+        "properties": {
+          "order": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$"
+            },
+            "uniqueItems": true,
+            "maxItems": 500
+          },
+          "rows": {
+            "type": "object",
+            "patternProperties": {
+              "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$": {
+                "type": "object",
+                "properties": {
+                  "label": {
+                    "type": "object",
+                    "properties": {
+                      "value": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "maxLength": 20000
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "unit": {
+                        "const": "none"
+                      },
+                      "status": {
+                        "type": "string",
+                        "enum": [
+                          "available",
+                          "not_observed",
+                          "missing",
+                          "not_applicable",
+                          "conflict",
+                          "insufficient_sample",
+                          "rule_unconfirmed",
+                          "unsupported"
+                        ]
+                      },
+                      "verification": {
+                        "type": "string",
+                        "enum": [
+                          "raw_computed",
+                          "aggregate_reconciled",
+                          "source_quoted",
+                          "system_verified",
+                          "scenario"
+                        ]
+                      },
+                      "evidence_ids": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$"
+                        },
+                        "uniqueItems": true,
+                        "maxItems": 100
+                      }
+                    },
+                    "required": [
+                      "value",
+                      "unit",
+                      "status",
+                      "verification",
+                      "evidence_ids"
+                    ],
+                    "additionalProperties": false,
+                    "allOf": [
+                      {
+                        "if": {
+                          "properties": {
+                            "status": {
+                              "const": "available"
+                            }
+                          }
+                        },
+                        "then": {
+                          "properties": {
+                            "value": {
+                              "type": "string",
+                              "maxLength": 20000
+                            },
+                            "evidence_ids": {
+                              "minItems": 1
+                            }
+                          }
+                        },
+                        "else": {
+                          "properties": {
+                            "value": {
+                              "type": "null"
+                            }
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  "low": {
+                    "type": "object",
+                    "properties": {
+                      "value": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "pattern": "^-?\\d+(\\.\\d+)?$"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "unit": {
+                        "const": "percent"
+                      },
+                      "status": {
+                        "type": "string",
+                        "enum": [
+                          "available",
+                          "not_observed",
+                          "missing",
+                          "not_applicable",
+                          "conflict",
+                          "insufficient_sample",
+                          "rule_unconfirmed",
+                          "unsupported"
+                        ]
+                      },
+                      "verification": {
+                        "type": "string",
+                        "enum": [
+                          "raw_computed",
+                          "aggregate_reconciled",
+                          "source_quoted",
+                          "system_verified",
+                          "scenario"
+                        ]
+                      },
+                      "evidence_ids": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$"
+                        },
+                        "uniqueItems": true,
+                        "maxItems": 100
+                      }
+                    },
+                    "required": [
+                      "value",
+                      "unit",
+                      "status",
+                      "verification",
+                      "evidence_ids"
+                    ],
+                    "additionalProperties": false,
+                    "allOf": [
+                      {
+                        "if": {
+                          "properties": {
+                            "status": {
+                              "const": "available"
+                            }
+                          }
+                        },
+                        "then": {
+                          "properties": {
+                            "value": {
+                              "type": "string",
+                              "pattern": "^-?\\d+(\\.\\d+)?$"
+                            },
+                            "evidence_ids": {
+                              "minItems": 1
+                            }
+                          }
+                        },
+                        "else": {
+                          "properties": {
+                            "value": {
+                              "type": "null"
+                            }
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  "high": {
+                    "type": "object",
+                    "properties": {
+                      "value": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "pattern": "^-?\\d+(\\.\\d+)?$"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "unit": {
+                        "const": "percent"
+                      },
+                      "status": {
+                        "type": "string",
+                        "enum": [
+                          "available",
+                          "not_observed",
+                          "missing",
+                          "not_applicable",
+                          "conflict",
+                          "insufficient_sample",
+                          "rule_unconfirmed",
+                          "unsupported"
+                        ]
+                      },
+                      "verification": {
+                        "type": "string",
+                        "enum": [
+                          "raw_computed",
+                          "aggregate_reconciled",
+                          "source_quoted",
+                          "system_verified",
+                          "scenario"
+                        ]
+                      },
+                      "evidence_ids": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$"
+                        },
+                        "uniqueItems": true,
+                        "maxItems": 100
+                      }
+                    },
+                    "required": [
+                      "value",
+                      "unit",
+                      "status",
+                      "verification",
+                      "evidence_ids"
+                    ],
+                    "additionalProperties": false,
+                    "allOf": [
+                      {
+                        "if": {
+                          "properties": {
+                            "status": {
+                              "const": "available"
+                            }
+                          }
+                        },
+                        "then": {
+                          "properties": {
+                            "value": {
+                              "type": "string",
+                              "pattern": "^-?\\d+(\\.\\d+)?$"
+                            },
+                            "evidence_ids": {
+                              "minItems": 1
+                            }
+                          }
+                        },
+                        "else": {
+                          "properties": {
+                            "value": {
+                              "type": "null"
+                            }
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  "point": {
+                    "type": "object",
+                    "properties": {
+                      "value": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "pattern": "^-?\\d+(\\.\\d+)?$"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "unit": {
+                        "const": "percent"
+                      },
+                      "status": {
+                        "type": "string",
+                        "enum": [
+                          "available",
+                          "not_observed",
+                          "missing",
+                          "not_applicable",
+                          "conflict",
+                          "insufficient_sample",
+                          "rule_unconfirmed",
+                          "unsupported"
+                        ]
+                      },
+                      "verification": {
+                        "type": "string",
+                        "enum": [
+                          "raw_computed",
+                          "aggregate_reconciled",
+                          "source_quoted",
+                          "system_verified",
+                          "scenario"
+                        ]
+                      },
+                      "evidence_ids": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$"
+                        },
+                        "uniqueItems": true,
+                        "maxItems": 100
+                      }
+                    },
+                    "required": [
+                      "value",
+                      "unit",
+                      "status",
+                      "verification",
+                      "evidence_ids"
+                    ],
+                    "additionalProperties": false,
+                    "allOf": [
+                      {
+                        "if": {
+                          "properties": {
+                            "status": {
+                              "const": "available"
+                            }
+                          }
+                        },
+                        "then": {
+                          "properties": {
+                            "value": {
+                              "type": "string",
+                              "pattern": "^-?\\d+(\\.\\d+)?$"
+                            },
+                            "evidence_ids": {
+                              "minItems": 1
+                            }
+                          }
+                        },
+                        "else": {
+                          "properties": {
+                            "value": {
+                              "type": "null"
+                            }
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  "count": {
+                    "type": "object",
+                    "properties": {
+                      "value": {
+                        "anyOf": [
+                          {
+                            "type": "integer"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "unit": {
+                        "const": "count"
+                      },
+                      "status": {
+                        "type": "string",
+                        "enum": [
+                          "available",
+                          "not_observed",
+                          "missing",
+                          "not_applicable",
+                          "conflict",
+                          "insufficient_sample",
+                          "rule_unconfirmed",
+                          "unsupported"
+                        ]
+                      },
+                      "verification": {
+                        "type": "string",
+                        "enum": [
+                          "raw_computed",
+                          "aggregate_reconciled",
+                          "source_quoted",
+                          "system_verified",
+                          "scenario"
+                        ]
+                      },
+                      "evidence_ids": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$"
+                        },
+                        "uniqueItems": true,
+                        "maxItems": 100
+                      }
+                    },
+                    "required": [
+                      "value",
+                      "unit",
+                      "status",
+                      "verification",
+                      "evidence_ids"
+                    ],
+                    "additionalProperties": false,
+                    "allOf": [
+                      {
+                        "if": {
+                          "properties": {
+                            "status": {
+                              "const": "available"
+                            }
+                          }
+                        },
+                        "then": {
+                          "properties": {
+                            "value": {
+                              "type": "integer"
+                            },
+                            "evidence_ids": {
+                              "minItems": 1
+                            }
+                          }
+                        },
+                        "else": {
+                          "properties": {
+                            "value": {
+                              "type": "null"
+                            }
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  "resumed": {
+                    "type": "object",
+                    "properties": {
+                      "value": {
+                        "anyOf": [
+                          {
+                            "type": "integer"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "unit": {
+                        "const": "count"
+                      },
+                      "status": {
+                        "type": "string",
+                        "enum": [
+                          "available",
+                          "not_observed",
+                          "missing",
+                          "not_applicable",
+                          "conflict",
+                          "insufficient_sample",
+                          "rule_unconfirmed",
+                          "unsupported"
+                        ]
+                      },
+                      "verification": {
+                        "type": "string",
+                        "enum": [
+                          "raw_computed",
+                          "aggregate_reconciled",
+                          "source_quoted",
+                          "system_verified",
+                          "scenario"
+                        ]
+                      },
+                      "evidence_ids": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$"
+                        },
+                        "uniqueItems": true,
+                        "maxItems": 100
+                      }
+                    },
+                    "required": [
+                      "value",
+                      "unit",
+                      "status",
+                      "verification",
+                      "evidence_ids"
+                    ],
+                    "additionalProperties": false,
+                    "allOf": [
+                      {
+                        "if": {
+                          "properties": {
+                            "status": {
+                              "const": "available"
+                            }
+                          }
+                        },
+                        "then": {
+                          "properties": {
+                            "value": {
+                              "type": "integer"
+                            },
+                            "evidence_ids": {
+                              "minItems": 1
+                            }
+                          }
+                        },
+                        "else": {
+                          "properties": {
+                            "value": {
+                              "type": "null"
+                            }
+                          }
+                        }
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "label",
+                  "low",
+                  "high",
+                  "point",
+                  "count",
+                  "resumed"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "additionalProperties": false,
+            "maxProperties": 500
+          }
+        },
+        "required": [
+          "order",
+          "rows"
+        ],
+        "additionalProperties": false
+      },
+      "trial_items": {
+        "type": "object",
+        "properties": {
+          "order": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$"
+            },
+            "uniqueItems": true,
+            "maxItems": 500
+          },
+          "rows": {
+            "type": "object",
+            "patternProperties": {
+              "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$": {
+                "type": "object",
+                "properties": {
+                  "item": {
+                    "type": "object",
+                    "properties": {
+                      "value": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "maxLength": 20000
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "unit": {
+                        "const": "none"
+                      },
+                      "status": {
+                        "type": "string",
+                        "enum": [
+                          "available",
+                          "not_observed",
+                          "missing",
+                          "not_applicable",
+                          "conflict",
+                          "insufficient_sample",
+                          "rule_unconfirmed",
+                          "unsupported"
+                        ]
+                      },
+                      "verification": {
+                        "type": "string",
+                        "enum": [
+                          "raw_computed",
+                          "aggregate_reconciled",
+                          "source_quoted",
+                          "system_verified",
+                          "scenario"
+                        ]
+                      },
+                      "evidence_ids": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$"
+                        },
+                        "uniqueItems": true,
+                        "maxItems": 100
+                      }
+                    },
+                    "required": [
+                      "value",
+                      "unit",
+                      "status",
+                      "verification",
+                      "evidence_ids"
+                    ],
+                    "additionalProperties": false,
+                    "allOf": [
+                      {
+                        "if": {
+                          "properties": {
+                            "status": {
+                              "const": "available"
+                            }
+                          }
+                        },
+                        "then": {
+                          "properties": {
+                            "value": {
+                              "type": "string",
+                              "maxLength": 20000
+                            },
+                            "evidence_ids": {
+                              "minItems": 1
+                            }
+                          }
+                        },
+                        "else": {
+                          "properties": {
+                            "value": {
+                              "type": "null"
+                            }
+                          }
+                        }
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "item"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "additionalProperties": false,
+            "maxProperties": 500
+          }
+        },
+        "required": [
+          "order",
+          "rows"
+        ],
+        "additionalProperties": false
+      },
+      "analysis_basis": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 20000
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "unit": {
+            "const": "none"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "available",
+              "not_observed",
+              "missing",
+              "not_applicable",
+              "conflict",
+              "insufficient_sample",
+              "rule_unconfirmed",
+              "unsupported"
+            ]
+          },
+          "verification": {
+            "type": "string",
+            "enum": [
+              "raw_computed",
+              "aggregate_reconciled",
+              "source_quoted",
+              "system_verified",
+              "scenario"
+            ]
+          },
+          "evidence_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$"
+            },
+            "uniqueItems": true,
+            "maxItems": 100
+          }
+        },
+        "required": [
+          "value",
+          "unit",
+          "status",
+          "verification",
+          "evidence_ids"
+        ],
+        "additionalProperties": false,
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "status": {
+                  "const": "available"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "value": {
+                  "type": "string",
+                  "maxLength": 20000
+                },
+                "evidence_ids": {
+                  "minItems": 1
+                }
+              }
+            },
+            "else": {
+              "properties": {
+                "value": {
+                  "type": "null"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "source_trial_items": {
+        "type": "object",
+        "properties": {
+          "order": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$"
+            },
+            "uniqueItems": true,
+            "maxItems": 500
+          },
+          "rows": {
+            "type": "object",
+            "patternProperties": {
+              "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$": {
+                "type": "object",
+                "properties": {
+                  "item": {
+                    "type": "object",
+                    "properties": {
+                      "value": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "maxLength": 20000
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "unit": {
+                        "const": "none"
+                      },
+                      "status": {
+                        "type": "string",
+                        "enum": [
+                          "available",
+                          "not_observed",
+                          "missing",
+                          "not_applicable",
+                          "conflict",
+                          "insufficient_sample",
+                          "rule_unconfirmed",
+                          "unsupported"
+                        ]
+                      },
+                      "verification": {
+                        "type": "string",
+                        "enum": [
+                          "raw_computed",
+                          "aggregate_reconciled",
+                          "source_quoted",
+                          "system_verified",
+                          "scenario"
+                        ]
+                      },
+                      "evidence_ids": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$"
+                        },
+                        "uniqueItems": true,
+                        "maxItems": 100
+                      }
+                    },
+                    "required": [
+                      "value",
+                      "unit",
+                      "status",
+                      "verification",
+                      "evidence_ids"
+                    ],
+                    "additionalProperties": false,
+                    "allOf": [
+                      {
+                        "if": {
+                          "properties": {
+                            "status": {
+                              "const": "available"
+                            }
+                          }
+                        },
+                        "then": {
+                          "properties": {
+                            "value": {
+                              "type": "string",
+                              "maxLength": 20000
+                            },
+                            "evidence_ids": {
+                              "minItems": 1
+                            }
+                          }
+                        },
+                        "else": {
+                          "properties": {
+                            "value": {
+                              "type": "null"
+                            }
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  "guidance": {
+                    "type": "object",
+                    "properties": {
+                      "value": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "maxLength": 20000
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "unit": {
+                        "const": "none"
+                      },
+                      "status": {
+                        "type": "string",
+                        "enum": [
+                          "available",
+                          "not_observed",
+                          "missing",
+                          "not_applicable",
+                          "conflict",
+                          "insufficient_sample",
+                          "rule_unconfirmed",
+                          "unsupported"
+                        ]
+                      },
+                      "verification": {
+                        "type": "string",
+                        "enum": [
+                          "raw_computed",
+                          "aggregate_reconciled",
+                          "source_quoted",
+                          "system_verified",
+                          "scenario"
+                        ]
+                      },
+                      "evidence_ids": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$"
+                        },
+                        "uniqueItems": true,
+                        "maxItems": 100
+                      }
+                    },
+                    "required": [
+                      "value",
+                      "unit",
+                      "status",
+                      "verification",
+                      "evidence_ids"
+                    ],
+                    "additionalProperties": false,
+                    "allOf": [
+                      {
+                        "if": {
+                          "properties": {
+                            "status": {
+                              "const": "available"
+                            }
+                          }
+                        },
+                        "then": {
+                          "properties": {
+                            "value": {
+                              "type": "string",
+                              "maxLength": 20000
+                            },
+                            "evidence_ids": {
+                              "minItems": 1
+                            }
+                          }
+                        },
+                        "else": {
+                          "properties": {
+                            "value": {
+                              "type": "null"
+                            }
+                          }
+                        }
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "item",
+                  "guidance"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "additionalProperties": false,
+            "maxProperties": 500
+          }
+        },
+        "required": [
+          "order",
+          "rows"
+        ],
+        "additionalProperties": false
+      },
+      "source_campaign_schedule": {
+        "type": "object",
+        "properties": {
+          "order": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$"
+            },
+            "uniqueItems": true,
+            "maxItems": 500
+          },
+          "rows": {
+            "type": "object",
+            "patternProperties": {
+              "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$": {
+                "type": "object",
+                "properties": {
+                  "stage": {
+                    "type": "object",
+                    "properties": {
+                      "value": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "maxLength": 20000
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "unit": {
+                        "const": "none"
+                      },
+                      "status": {
+                        "type": "string",
+                        "enum": [
+                          "available",
+                          "not_observed",
+                          "missing",
+                          "not_applicable",
+                          "conflict",
+                          "insufficient_sample",
+                          "rule_unconfirmed",
+                          "unsupported"
+                        ]
+                      },
+                      "verification": {
+                        "type": "string",
+                        "enum": [
+                          "raw_computed",
+                          "aggregate_reconciled",
+                          "source_quoted",
+                          "system_verified",
+                          "scenario"
+                        ]
+                      },
+                      "evidence_ids": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$"
+                        },
+                        "uniqueItems": true,
+                        "maxItems": 100
+                      }
+                    },
+                    "required": [
+                      "value",
+                      "unit",
+                      "status",
+                      "verification",
+                      "evidence_ids"
+                    ],
+                    "additionalProperties": false,
+                    "allOf": [
+                      {
+                        "if": {
+                          "properties": {
+                            "status": {
+                              "const": "available"
+                            }
+                          }
+                        },
+                        "then": {
+                          "properties": {
+                            "value": {
+                              "type": "string",
+                              "maxLength": 20000
+                            },
+                            "evidence_ids": {
+                              "minItems": 1
+                            }
+                          }
+                        },
+                        "else": {
+                          "properties": {
+                            "value": {
+                              "type": "null"
+                            }
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  "plan": {
+                    "type": "object",
+                    "properties": {
+                      "value": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "maxLength": 20000
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "unit": {
+                        "const": "none"
+                      },
+                      "status": {
+                        "type": "string",
+                        "enum": [
+                          "available",
+                          "not_observed",
+                          "missing",
+                          "not_applicable",
+                          "conflict",
+                          "insufficient_sample",
+                          "rule_unconfirmed",
+                          "unsupported"
+                        ]
+                      },
+                      "verification": {
+                        "type": "string",
+                        "enum": [
+                          "raw_computed",
+                          "aggregate_reconciled",
+                          "source_quoted",
+                          "system_verified",
+                          "scenario"
+                        ]
+                      },
+                      "evidence_ids": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$"
+                        },
+                        "uniqueItems": true,
+                        "maxItems": 100
+                      }
+                    },
+                    "required": [
+                      "value",
+                      "unit",
+                      "status",
+                      "verification",
+                      "evidence_ids"
+                    ],
+                    "additionalProperties": false,
+                    "allOf": [
+                      {
+                        "if": {
+                          "properties": {
+                            "status": {
+                              "const": "available"
+                            }
+                          }
+                        },
+                        "then": {
+                          "properties": {
+                            "value": {
+                              "type": "string",
+                              "maxLength": 20000
+                            },
+                            "evidence_ids": {
+                              "minItems": 1
+                            }
+                          }
+                        },
+                        "else": {
+                          "properties": {
+                            "value": {
+                              "type": "null"
+                            }
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  "owner": {
+                    "type": "object",
+                    "properties": {
+                      "value": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "maxLength": 20000
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "unit": {
+                        "const": "none"
+                      },
+                      "status": {
+                        "type": "string",
+                        "enum": [
+                          "available",
+                          "not_observed",
+                          "missing",
+                          "not_applicable",
+                          "conflict",
+                          "insufficient_sample",
+                          "rule_unconfirmed",
+                          "unsupported"
+                        ]
+                      },
+                      "verification": {
+                        "type": "string",
+                        "enum": [
+                          "raw_computed",
+                          "aggregate_reconciled",
+                          "source_quoted",
+                          "system_verified",
+                          "scenario"
+                        ]
+                      },
+                      "evidence_ids": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$"
+                        },
+                        "uniqueItems": true,
+                        "maxItems": 100
+                      }
+                    },
+                    "required": [
+                      "value",
+                      "unit",
+                      "status",
+                      "verification",
+                      "evidence_ids"
+                    ],
+                    "additionalProperties": false,
+                    "allOf": [
+                      {
+                        "if": {
+                          "properties": {
+                            "status": {
+                              "const": "available"
+                            }
+                          }
+                        },
+                        "then": {
+                          "properties": {
+                            "value": {
+                              "type": "string",
+                              "maxLength": 20000
+                            },
+                            "evidence_ids": {
+                              "minItems": 1
+                            }
+                          }
+                        },
+                        "else": {
+                          "properties": {
+                            "value": {
+                              "type": "null"
+                            }
+                          }
+                        }
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "stage",
+                  "plan",
+                  "owner"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "additionalProperties": false,
+            "maxProperties": 500
+          }
+        },
+        "required": [
+          "order",
+          "rows"
+        ],
+        "additionalProperties": false
+      },
+      "campaign_note": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 20000
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "unit": {
+            "const": "none"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "available",
+              "not_observed",
+              "missing",
+              "not_applicable",
+              "conflict",
+              "insufficient_sample",
+              "rule_unconfirmed",
+              "unsupported"
+            ]
+          },
+          "verification": {
+            "type": "string",
+            "enum": [
+              "raw_computed",
+              "aggregate_reconciled",
+              "source_quoted",
+              "system_verified",
+              "scenario"
+            ]
+          },
+          "evidence_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$"
+            },
+            "uniqueItems": true,
+            "maxItems": 100
+          }
+        },
+        "required": [
+          "value",
+          "unit",
+          "status",
+          "verification",
+          "evidence_ids"
+        ],
+        "additionalProperties": false,
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "status": {
+                  "const": "available"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "value": {
+                  "type": "string",
+                  "maxLength": 20000
+                },
+                "evidence_ids": {
+                  "minItems": 1
+                }
+              }
+            },
+            "else": {
+              "properties": {
+                "value": {
+                  "type": "null"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "backtest_note": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 20000
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "unit": {
+            "const": "none"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "available",
+              "not_observed",
+              "missing",
+              "not_applicable",
+              "conflict",
+              "insufficient_sample",
+              "rule_unconfirmed",
+              "unsupported"
+            ]
+          },
+          "verification": {
+            "type": "string",
+            "enum": [
+              "raw_computed",
+              "aggregate_reconciled",
+              "source_quoted",
+              "system_verified",
+              "scenario"
+            ]
+          },
+          "evidence_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$"
+            },
+            "uniqueItems": true,
+            "maxItems": 100
+          }
+        },
+        "required": [
+          "value",
+          "unit",
+          "status",
+          "verification",
+          "evidence_ids"
+        ],
+        "additionalProperties": false,
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "status": {
+                  "const": "available"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "value": {
+                  "type": "string",
+                  "maxLength": 20000
+                },
+                "evidence_ids": {
+                  "minItems": 1
+                }
+              }
+            },
+            "else": {
+              "properties": {
+                "value": {
+                  "type": "null"
+                }
+              }
+            }
+          }
+        ]
+      }
+    },
+    "required": [
+      "period",
+      "cutoff",
+      "retention_rate",
+      "retained",
+      "prior_population",
+      "incomplete",
+      "learners",
+      "campaign_primary",
+      "retained_cohort",
+      "candidate_cohorts",
+      "other_observations",
+      "operations_period",
+      "backtest",
+      "trial_items",
+      "analysis_basis",
+      "source_trial_items",
+      "source_campaign_schedule",
+      "campaign_note",
+      "backtest_note"
+    ],
+    "additionalProperties": false
+  },
+  "authored_schema": {
+    "type": "object",
+    "properties": {
+      "proposal": {
+        "type": "string",
+        "maxLength": 20000
+      },
+      "retention_caption": {
+        "type": "string",
+        "maxLength": 20000
+      },
+      "selection_paragraph": {
+        "type": "string",
+        "maxLength": 20000
+      },
+      "campaign_caption": {
+        "type": "string",
+        "maxLength": 20000
+      },
+      "operating_checks": {
+        "type": "string",
+        "maxLength": 20000
+      },
+      "campaign_schedule": {
+        "type": "object",
+        "properties": {
+          "order": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$"
+            },
+            "uniqueItems": true,
+            "maxItems": 500
+          },
+          "rows": {
+            "type": "object",
+            "patternProperties": {
+              "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$": {
+                "type": "object",
+                "properties": {
+                  "stage": {
+                    "type": "string",
+                    "maxLength": 20000
+                  },
+                  "plan": {
+                    "type": "string",
+                    "maxLength": 20000
+                  },
+                  "owner": {
+                    "type": "string",
+                    "maxLength": 20000
+                  }
+                },
+                "required": [
+                  "stage",
+                  "plan",
+                  "owner"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "additionalProperties": false,
+            "maxProperties": 500
+          }
+        },
+        "required": [
+          "order",
+          "rows"
+        ],
+        "additionalProperties": false
+      },
+      "message_draft": {
+        "type": "string",
+        "maxLength": 20000
+      },
+      "backtest_caption": {
+        "type": "string",
+        "maxLength": 20000
+      },
+      "trial_plan": {
+        "type": "object",
+        "properties": {
+          "order": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$"
+            },
+            "uniqueItems": true,
+            "maxItems": 500
+          },
+          "rows": {
+            "type": "object",
+            "patternProperties": {
+              "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$": {
+                "type": "object",
+                "properties": {
+                  "plan": {
+                    "type": "string",
+                    "maxLength": 20000
+                  }
+                },
+                "required": [
+                  "plan"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "additionalProperties": false,
+            "maxProperties": 500
+          }
+        },
+        "required": [
+          "order",
+          "rows"
+        ],
+        "additionalProperties": false
+      },
+      "execution_timeline": {
+        "type": "string",
+        "maxLength": 20000
+      },
+      "analysis_limits": {
+        "type": "string",
+        "maxLength": 20000
+      }
+    },
+    "required": [],
+    "additionalProperties": false
+  },
+  "fields": [
+    {
+      "field_id": "period",
+      "origin": "facts",
+      "meaning": "관측 기간",
+      "value_type": "text",
+      "unit": "none",
+      "required_for_completion": false
+    },
+    {
+      "field_id": "cutoff",
+      "origin": "facts",
+      "meaning": "관측 기준일",
+      "value_type": "text",
+      "unit": "none",
+      "required_for_completion": false
+    },
+    {
+      "field_id": "proposal",
+      "origin": "authored",
+      "meaning": "핵심 제안",
+      "value_type": "text",
+      "unit": "none",
+      "required_for_completion": false
+    },
+    {
+      "field_id": "retention_rate",
+      "origin": "facts",
+      "meaning": "인접 월 활동 유지율",
+      "value_type": "decimal",
+      "unit": "percent",
+      "required_for_completion": false
+    },
+    {
+      "field_id": "retained",
+      "origin": "facts",
+      "meaning": "다음 달 다시 활동한 기준월 학습자",
+      "value_type": "integer",
+      "unit": "count",
+      "required_for_completion": false
+    },
+    {
+      "field_id": "prior_population",
+      "origin": "facts",
+      "meaning": "기준월 고유 학습자",
+      "value_type": "integer",
+      "unit": "count",
+      "required_for_completion": false
+    },
+    {
+      "field_id": "incomplete",
+      "origin": "facts",
+      "meaning": "미완료 학습 조합",
+      "value_type": "integer",
+      "unit": "count",
+      "required_for_completion": false
+    },
+    {
+      "field_id": "learners",
+      "origin": "facts",
+      "meaning": "미완료 고유 학습자",
+      "value_type": "integer",
+      "unit": "count",
+      "required_for_completion": false
+    },
+    {
+      "field_id": "campaign_primary",
+      "origin": "facts",
+      "meaning": "1차 캠페인 후보",
+      "value_type": "integer",
+      "unit": "count",
+      "required_for_completion": false
+    },
+    {
+      "field_id": "retained_cohort",
+      "origin": "facts",
+      "meaning": "월별 활동 유지 현황",
+      "value_type": "rows",
+      "unit": "none",
+      "required_for_completion": false
+    },
+    {
+      "field_id": "retention_caption",
+      "origin": "authored",
+      "meaning": "그림 4 설명",
+      "value_type": "text",
+      "unit": "none",
+      "required_for_completion": false
+    },
+    {
+      "field_id": "selection_paragraph",
+      "origin": "authored",
+      "meaning": "재참여 대상 선정 설명",
+      "value_type": "text",
+      "unit": "none",
+      "required_for_completion": false
+    },
+    {
+      "field_id": "candidate_cohorts",
+      "origin": "facts",
+      "meaning": "우선순위별 학습자 현황",
+      "value_type": "rows",
+      "unit": "none",
+      "required_for_completion": false
+    },
+    {
+      "field_id": "campaign_caption",
+      "origin": "authored",
+      "meaning": "그림 5 설명",
+      "value_type": "text",
+      "unit": "none",
+      "required_for_completion": false
+    },
+    {
+      "field_id": "other_observations",
+      "origin": "facts",
+      "meaning": "기타 실제 미완료 조합",
+      "value_type": "text",
+      "unit": "none",
+      "required_for_completion": false
+    },
+    {
+      "field_id": "operating_checks",
+      "origin": "authored",
+      "meaning": "운영 시 확인 사항",
+      "value_type": "text",
+      "unit": "none",
+      "required_for_completion": false
+    },
+    {
+      "field_id": "operations_period",
+      "origin": "facts",
+      "meaning": "같은 원자료의 관측 기간",
+      "value_type": "text",
+      "unit": "none",
+      "required_for_completion": false
+    },
+    {
+      "field_id": "campaign_schedule",
+      "origin": "authored",
+      "meaning": "1차 캠페인 실행 계획",
+      "value_type": "rows",
+      "unit": "none",
+      "required_for_completion": false
+    },
+    {
+      "field_id": "message_draft",
+      "origin": "authored",
+      "meaning": "안내 예시",
+      "value_type": "text",
+      "unit": "none",
+      "required_for_completion": false
+    },
+    {
+      "field_id": "backtest",
+      "origin": "facts",
+      "meaning": "이후 7일 선정 강의 재개",
+      "value_type": "rows",
+      "unit": "none",
+      "required_for_completion": false
+    },
+    {
+      "field_id": "backtest_caption",
+      "origin": "authored",
+      "meaning": "사후 관측 그림 설명",
+      "value_type": "text",
+      "unit": "none",
+      "required_for_completion": false
+    },
+    {
+      "field_id": "trial_items",
+      "origin": "facts",
+      "meaning": "효과 검증 및 확대 조건",
+      "value_type": "rows",
+      "unit": "none",
+      "required_for_completion": false
+    },
+    {
+      "field_id": "trial_plan",
+      "origin": "authored",
+      "meaning": "검증 계획",
+      "value_type": "rows",
+      "unit": "none",
+      "required_for_completion": false
+    },
+    {
+      "field_id": "execution_timeline",
+      "origin": "authored",
+      "meaning": "실행 일정",
+      "value_type": "text",
+      "unit": "none",
+      "required_for_completion": false
+    },
+    {
+      "field_id": "analysis_basis",
+      "origin": "facts",
+      "meaning": "실제 원자료 처리 범위",
+      "value_type": "text",
+      "unit": "none",
+      "required_for_completion": false
+    },
+    {
+      "field_id": "analysis_limits",
+      "origin": "authored",
+      "meaning": "분석 및 실행 한계",
+      "value_type": "text",
+      "unit": "none",
+      "required_for_completion": false
+    },
+    {
+      "field_id": "source_trial_items",
+      "origin": "facts",
+      "meaning": "원본 검증 안내",
+      "value_type": "rows",
+      "unit": "none",
+      "required_for_completion": false
+    },
+    {
+      "field_id": "source_campaign_schedule",
+      "origin": "facts",
+      "meaning": "원본 캠페인 실행 계획",
+      "value_type": "rows",
+      "unit": "none",
+      "required_for_completion": false
+    },
+    {
+      "field_id": "campaign_note",
+      "origin": "facts",
+      "meaning": "그림 5. 최근 활동자 제외 후 지원 후보",
+      "value_type": "text",
+      "unit": "none",
+      "required_for_completion": false
+    },
+    {
+      "field_id": "backtest_note",
+      "origin": "facts",
+      "meaning": "기준일별 재개율 참고 구간",
+      "value_type": "text",
+      "unit": "none",
+      "required_for_completion": false
+    }
+  ],
+  "writing_guide": "핵심 제안, 재참여 대상 선정 문단, 그림 설명, 운영 확인 사항과 캠페인 계획을 편집하세요. 편집한 계획과 원자료에서 계산한 유지율·대상·재개율은 각각 보존됩니다.",
+  "calculation_plan": {
+    "mode": "domain",
+    "module_key": "d09-02",
+    "rule_version": 1,
+    "input_roles": [
+      {
+        "id": "learning_logs_clean",
+        "formats": [
+          "csv",
+          "json",
+          "jsonl"
+        ],
+        "columns": [
+          {
+            "name": "log_id",
+            "type": "string",
+            "nullable": false,
+            "unit": "none"
+          },
+          {
+            "name": "event_time",
+            "type": "string",
+            "nullable": false,
+            "unit": "none"
+          },
+          {
+            "name": "user_id",
+            "type": "string",
+            "nullable": false,
+            "unit": "none"
+          },
+          {
+            "name": "content_id",
+            "type": "string",
+            "nullable": false,
+            "unit": "none"
+          },
+          {
+            "name": "event_name",
+            "type": "string",
+            "nullable": false,
+            "unit": "none"
+          },
+          {
+            "name": "progress_status",
+            "type": "decimal",
+            "nullable": false,
+            "unit": "none"
+          }
+        ],
+        "key_columns": [
+          "log_id"
+        ],
+        "time_column": null,
+        "timezone": "Asia/Seoul",
+        "duplicate_policy": "reject",
+        "required": true
+      },
+      {
+        "id": "learning_users",
+        "formats": [
+          "csv",
+          "json",
+          "jsonl"
+        ],
+        "columns": [
+          {
+            "name": "user_id",
+            "type": "string",
+            "nullable": false,
+            "unit": "none"
+          },
+          {
+            "name": "join_date",
+            "type": "string",
+            "nullable": false,
+            "unit": "none"
+          }
+        ],
+        "key_columns": [
+          "user_id"
+        ],
+        "time_column": null,
+        "timezone": "Asia/Seoul",
+        "duplicate_policy": "reject",
+        "required": true
+      },
+      {
+        "id": "learning_contents",
+        "formats": [
+          "csv",
+          "json",
+          "jsonl"
+        ],
+        "columns": [
+          {
+            "name": "content_id",
+            "type": "string",
+            "nullable": false,
+            "unit": "none"
+          },
+          {
+            "name": "content_type",
+            "type": "string",
+            "nullable": false,
+            "unit": "none"
+          },
+          {
+            "name": "difficulty",
+            "type": "string",
+            "nullable": false,
+            "unit": "none"
+          },
+          {
+            "name": "track_name",
+            "type": "string",
+            "nullable": false,
+            "unit": "none"
+          }
+        ],
+        "key_columns": [
+          "content_id"
+        ],
+        "time_column": null,
+        "timezone": "Asia/Seoul",
+        "duplicate_policy": "reject",
+        "required": true
+      }
+    ],
+    "outputs": [
+      "period",
+      "cutoff",
+      "retention_rate",
+      "retained",
+      "prior_population",
+      "incomplete",
+      "learners",
+      "campaign_primary",
+      "retained_cohort",
+      "candidate_cohorts",
+      "other_observations",
+      "operations_period",
+      "backtest",
+      "trial_items",
+      "analysis_basis",
+      "source_trial_items",
+      "source_campaign_schedule",
+      "campaign_note",
+      "backtest_note"
+    ],
+    "parameters": {
+      "retention_basis": "latest_pair_of_consecutive_calendar_months",
+      "time_basis": "source_local",
+      "followup_days": 7,
+      "wilson_confidence": "0.95"
+    },
+    "tests": [
+      {
+        "case_id": "retention_denominator",
+        "inputs": {
+          "population": 10,
+          "retained": 6
+        },
+        "expected": {
+          "retention": "60",
+          "not_observed": 4
+        }
+      },
+      {
+        "case_id": "missing_adjacent_month",
+        "inputs": {
+          "months": [
+            "2026-01",
+            "2026-03"
+          ]
+        },
+        "expected": {
+          "retention": null
+        }
+      },
+      {
+        "case_id": "observable_followup",
+        "inputs": {
+          "observed_days": 5
+        },
+        "expected": {
+          "backtest_rows": 0
+        }
+      }
+    ]
+  },
+  "document_spec": {
+    "page": {
+      "size": "A4",
+      "orientation": "portrait",
+      "margin_pt": 42,
+      "header": "교육 서비스 / 데이터 분석 보고서",
+      "footer": "내부 기획 검토용",
+      "page_numbers": true
+    },
+    "groups": [
+      {
+        "id": "learner_retention",
+        "title": "학습자 이탈 및 재참여 전략"
+      },
+      {
+        "id": "campaign_operations",
+        "title": "재참여 캠페인 운영안"
+      }
+    ],
+    "blocks": [
+      {
+        "id": "period",
+        "visibility_group": "learner_retention",
+        "required_display": true,
+        "style": {},
+        "source_anchor": {
+          "page": 1,
+          "element_ids": [
+            "p01_line001"
+          ]
+        },
+        "kind": "field",
+        "binding": {
+          "origin": "facts",
+          "field_id": "period"
+        },
+        "label": "",
+        "level": "caption"
+      },
+      {
+        "id": "cutoff",
+        "visibility_group": "learner_retention",
+        "required_display": true,
+        "style": {},
+        "source_anchor": {
+          "page": 1,
+          "element_ids": [
+            "reference_date"
+          ]
+        },
+        "kind": "field",
+        "binding": {
+          "origin": "facts",
+          "field_id": "cutoff"
+        },
+        "label": "",
+        "level": "caption"
+      },
+      {
+        "id": "proposal",
+        "visibility_group": "learner_retention",
+        "required_display": true,
+        "style": {},
+        "source_anchor": {
+          "page": 1,
+          "element_ids": [
+            "p01_line006"
+          ]
+        },
+        "kind": "field",
+        "binding": {
+          "origin": "authored",
+          "field_id": "proposal"
+        },
+        "label": "핵심 제안",
+        "level": "paragraph"
+      },
+      {
+        "id": "retention_rate",
+        "visibility_group": "learner_retention",
+        "required_display": true,
+        "style": {},
+        "source_anchor": {
+          "page": 1,
+          "element_ids": [
+            "kpi_0",
+            "p01_t0005"
+          ]
+        },
+        "kind": "field",
+        "binding": {
+          "origin": "facts",
+          "field_id": "retention_rate"
+        },
+        "label": "",
+        "level": "metric"
+      },
+      {
+        "id": "retained",
+        "visibility_group": "learner_retention",
+        "required_display": true,
+        "style": {},
+        "source_anchor": {
+          "page": 1,
+          "element_ids": [
+            "kpi_0_basis"
+          ]
+        },
+        "kind": "field",
+        "binding": {
+          "origin": "facts",
+          "field_id": "retained"
+        },
+        "label": "다음 달 활동",
+        "level": "metric",
+        "display_unit_label": " 명"
+      },
+      {
+        "id": "prior_population",
+        "visibility_group": "learner_retention",
+        "required_display": true,
+        "style": {},
+        "source_anchor": {
+          "page": 1,
+          "element_ids": [
+            "kpi_0_basis"
+          ]
+        },
+        "kind": "field",
+        "binding": {
+          "origin": "facts",
+          "field_id": "prior_population"
+        },
+        "label": "기준월 활동",
+        "level": "metric",
+        "display_unit_label": " 명"
+      },
+      {
+        "id": "incomplete",
+        "visibility_group": "learner_retention",
+        "required_display": true,
+        "style": {},
+        "source_anchor": {
+          "page": 1,
+          "element_ids": [
+            "kpi_1",
+            "p01_t0006"
+          ]
+        },
+        "kind": "field",
+        "binding": {
+          "origin": "facts",
+          "field_id": "incomplete"
+        },
+        "label": "",
+        "level": "metric",
+        "display_unit_label": " 건"
+      },
+      {
+        "id": "learners",
+        "visibility_group": "learner_retention",
+        "required_display": true,
+        "style": {},
+        "source_anchor": {
+          "page": 1,
+          "element_ids": [
+            "kpi_1_basis"
+          ]
+        },
+        "kind": "field",
+        "binding": {
+          "origin": "facts",
+          "field_id": "learners"
+        },
+        "label": "고유 학습자",
+        "level": "metric",
+        "display_unit_label": " 명"
+      },
+      {
+        "id": "campaign_primary",
+        "visibility_group": "learner_retention",
+        "required_display": true,
+        "style": {},
+        "source_anchor": {
+          "page": 1,
+          "element_ids": [
+            "kpi_2",
+            "p01_t0007",
+            "kpi_2_basis"
+          ]
+        },
+        "kind": "field",
+        "binding": {
+          "origin": "facts",
+          "field_id": "campaign_primary"
+        },
+        "label": "",
+        "level": "metric",
+        "display_unit_label": " 명"
+      },
+      {
+        "id": "retention_stack",
+        "visibility_group": "learner_retention",
+        "required_display": true,
+        "style": {},
+        "source_anchor": {
+          "page": 1,
+          "element_ids": [
+            "p01_t0008",
+            "p01_t0009",
+            "retention_stack"
+          ]
+        },
+        "kind": "chart",
+        "title": "1. 학습자 유지 현황",
+        "chart_kind": "stacked_bar",
+        "row_source": {
+          "origin": "facts",
+          "field_id": "retained_cohort"
+        },
+        "x_field": "label",
+        "y_fields": [
+          "retained",
+          "lost"
+        ],
+        "size_field": null,
+        "series_field": null,
+        "x_label": "인접 달 코호트",
+        "y_label": "기준월 고유 학습자",
+        "empty_policy": "empty_message",
+        "series_labels": [
+          "다음 달 활동",
+          "다음 달 미관측"
+        ]
+      },
+      {
+        "id": "retention_caption",
+        "visibility_group": "learner_retention",
+        "required_display": true,
+        "style": {},
+        "source_anchor": {
+          "page": 1,
+          "element_ids": [
+            "p01_line018"
+          ]
+        },
+        "kind": "field",
+        "binding": {
+          "origin": "authored",
+          "field_id": "retention_caption"
+        },
+        "label": "",
+        "level": "paragraph"
+      },
+      {
+        "id": "retention_limit",
+        "visibility_group": "learner_retention",
+        "required_display": true,
+        "style": {},
+        "source_anchor": {
+          "page": 1,
+          "element_ids": [
+            "p01_line018"
+          ]
+        },
+        "kind": "fixed",
+        "text": "그림 4. 기준월 활동자의 다음 달 활동 기록 여부. 실제 해지율은 아니다.",
+        "level": "caption"
+      },
+      {
+        "id": "selection_title",
+        "visibility_group": "learner_retention",
+        "required_display": true,
+        "style": {},
+        "source_anchor": {
+          "page": 1,
+          "element_ids": [
+            "p01_t0010",
+            "p01_t0011"
+          ]
+        },
+        "kind": "fixed",
+        "text": "2. 재참여 대상 선정",
+        "level": "heading"
+      },
+      {
+        "id": "selection_paragraph",
+        "visibility_group": "learner_retention",
+        "required_display": true,
+        "style": {},
+        "source_anchor": {
+          "page": 1,
+          "element_ids": [
+            "eligibility"
+          ]
+        },
+        "kind": "field",
+        "binding": {
+          "origin": "authored",
+          "field_id": "selection_paragraph"
+        },
+        "label": "",
+        "level": "paragraph"
+      },
+      {
+        "id": "selection_rules",
+        "visibility_group": "learner_retention",
+        "required_display": true,
+        "style": {},
+        "source_anchor": {
+          "page": 1,
+          "element_ids": [
+            "eligibility"
+          ]
+        },
+        "kind": "fixed",
+        "text": "수료를 확인한 조합을 제외합니다. P1은 최근 진도 70% 이상·7일 이상 미활동, P2는 20% 이상 70% 미만·14일 이상, P3은 20% 미만·14일 이상입니다. 최근 7일 내 학습 활동이 있는 사용자를 제외하고 우선순위·진도 내림차순·콘텐츠 ID 순으로 1인 1강의를 선정합니다.",
+        "level": "caption"
+      },
+      {
+        "id": "campaign_priorities",
+        "visibility_group": "learner_retention",
+        "required_display": true,
+        "style": {},
+        "source_anchor": {
+          "page": 1,
+          "element_ids": [
+            "chart_1_1"
+          ]
+        },
+        "kind": "chart",
+        "title": "우선순위별 학습자",
+        "chart_kind": "inline_bars",
+        "row_source": {
+          "origin": "facts",
+          "field_id": "candidate_cohorts"
+        },
+        "x_field": "label",
+        "y_fields": [
+          "count"
+        ],
+        "size_field": null,
+        "series_field": null,
+        "x_label": "우선순위",
+        "y_label": "선정 학습자",
+        "empty_policy": "empty_message",
+        "series_labels": [
+          "우선순위별 학습자"
+        ]
+      },
+      {
+        "id": "campaign_note",
+        "visibility_group": "learner_retention",
+        "required_display": true,
+        "style": {},
+        "source_anchor": {
+          "page": 1,
+          "element_ids": [
+            "p01_line023"
+          ]
+        },
+        "kind": "field",
+        "binding": {
+          "origin": "facts",
+          "field_id": "campaign_note"
+        },
+        "label": "그림 5. 최근 활동자 제외 후 지원 후보",
+        "level": "caption"
+      },
+      {
+        "id": "campaign_caption",
+        "visibility_group": "learner_retention",
+        "required_display": true,
+        "style": {},
+        "source_anchor": {
+          "page": 1,
+          "element_ids": [
+            "p01_line023"
+          ]
+        },
+        "kind": "field",
+        "binding": {
+          "origin": "authored",
+          "field_id": "campaign_caption"
+        },
+        "label": "",
+        "level": "paragraph"
+      },
+      {
+        "id": "candidate_cohorts",
+        "visibility_group": "learner_retention",
+        "required_display": true,
+        "style": {},
+        "source_anchor": {
+          "page": 1,
+          "element_ids": [
+            "p01-table0",
+            "p01_t0012",
+            "p01_t0013",
+            "p01_t0014",
+            "priority_535",
+            "p01_t0038",
+            "p01_t0039",
+            "priority_556",
+            "p01_t0041",
+            "p01_t0042",
+            "priority_576",
+            "p01_t0044",
+            "p01_t0045"
+          ]
+        },
+        "kind": "table",
+        "title": "재참여 지원 방안",
+        "row_source": {
+          "origin": "facts",
+          "field_id": "candidate_cohorts"
+        },
+        "columns": [
+          {
+            "id": "label",
+            "title": "우선순위",
+            "binding": {
+              "kind": "row",
+              "field_id": "label"
+            },
+            "role": "fact",
+            "style": {
+              "text_align": "left"
+            }
+          },
+          {
+            "id": "count",
+            "title": "선정 학습자",
+            "binding": {
+              "kind": "row",
+              "field_id": "count"
+            },
+            "role": "fact",
+            "style": {
+              "text_align": "right"
+            }
+          },
+          {
+            "id": "rule",
+            "title": "판정 기준",
+            "binding": {
+              "kind": "row",
+              "field_id": "rule"
+            },
+            "role": "fact",
+            "style": {
+              "text_align": "left"
+            }
+          },
+          {
+            "id": "support",
+            "title": "지원 방안",
+            "binding": {
+              "kind": "fixed",
+              "text": ""
+            },
+            "row_bindings": {
+              "p1": {
+                "kind": "fixed",
+                "text": "이어하기 링크 1개 제공"
+              },
+              "r_348c17e319c35b658bddc2b46f5c0af7": {
+                "kind": "fixed",
+                "text": "이어하기 링크 1개 제공"
+              },
+              "p2": {
+                "kind": "fixed",
+                "text": "짧은 다음 모듈·상담 선택"
+              },
+              "r_17a6b00735e4d5c98aa491e640cb69a5": {
+                "kind": "fixed",
+                "text": "짧은 다음 모듈·상담 선택"
+              },
+              "p3": {
+                "kind": "fixed",
+                "text": "첫 단계 학습 가이드"
+              },
+              "r_2bbe78f352fca5e4bf589f3570fd6456": {
+                "kind": "fixed",
+                "text": "첫 단계 학습 가이드"
+              }
+            },
+            "role": "fixed",
+            "style": {
+              "text_align": "left"
+            }
+          }
+        ],
+        "repeat_header": true,
+        "empty_policy": "empty_message"
+      },
+      {
+        "id": "other_observations",
+        "visibility_group": "learner_retention",
+        "required_display": true,
+        "style": {},
+        "source_anchor": {
+          "page": 1,
+          "element_ids": [
+            "other_incomplete"
+          ]
+        },
+        "kind": "field",
+        "binding": {
+          "origin": "facts",
+          "field_id": "other_observations"
+        },
+        "label": "",
+        "level": "caption"
+      },
+      {
+        "id": "operating_checks",
+        "visibility_group": "learner_retention",
+        "required_display": true,
+        "style": {},
+        "source_anchor": {
+          "page": 1,
+          "element_ids": [
+            "p01_t0015",
+            "p01_t0016",
+            "operations"
+          ]
+        },
+        "kind": "field",
+        "binding": {
+          "origin": "authored",
+          "field_id": "operating_checks"
+        },
+        "label": "",
+        "level": "paragraph"
+      },
+      {
+        "id": "consent_note",
+        "visibility_group": "learner_retention",
+        "required_display": true,
+        "style": {},
+        "source_anchor": {
+          "page": 1,
+          "element_ids": [
+            "p01_line042"
+          ]
+        },
+        "kind": "fixed",
+        "text": "발송 전에 최신 학습·수료 상태, 수강 의무 및 수신 동의를 확인합니다. 최근 활동자는 제외하고 중단 의심 상태를 실제 학습 포기나 불만으로 단정하지 않습니다. 정체 분류는 운영을 위한 기획 규칙입니다. 실제 연락 가능 여부와 수강 의무는 미확인입니다.",
+        "level": "caption"
+      },
+      {
+        "id": "operation_goal",
+        "visibility_group": "campaign_operations",
+        "required_display": true,
+        "style": {},
+        "source_anchor": {
+          "page": 2,
+          "element_ids": [
+            "p02_t0005"
+          ]
+        },
+        "kind": "fixed",
+        "text": "학습 재개율과 완료율을 기준으로 캠페인 확대 여부 판단",
+        "level": "caption"
+      },
+      {
+        "id": "campaign_schedule",
+        "visibility_group": "campaign_operations",
+        "required_display": true,
+        "style": {},
+        "source_anchor": {
+          "page": 2,
+          "element_ids": [
+            "p02_t0006",
+            "p02_t0007",
+            "p02-table0",
+            "p02_t0008",
+            "p02_t0009",
+            "p02_t0010",
+            "p02_t0011",
+            "p02_t0012",
+            "p02_t0013",
+            "p02_t0014",
+            "p02_t0015",
+            "p02_t0016",
+            "p02_t0017",
+            "p02_t0018",
+            "p02_t0019",
+            "p02_t0020",
+            "p02_t0021",
+            "p02_t0022"
+          ]
+        },
+        "kind": "table",
+        "title": "4. 1차 캠페인 실행 계획",
+        "row_source": {
+          "origin": "facts",
+          "field_id": "source_campaign_schedule"
+        },
+        "columns": [
+          {
+            "id": "source_stage",
+            "title": "시점",
+            "binding": {
+              "kind": "row",
+              "field_id": "stage"
+            },
+            "role": "fact",
+            "style": {
+              "text_align": "left"
+            }
+          },
+          {
+            "id": "stage",
+            "title": "추가 시점",
+            "binding": {
+              "kind": "authored_overlay",
+              "field_id": "campaign_schedule",
+              "column_id": "stage"
+            },
+            "role": "authored",
+            "style": {
+              "text_align": "left"
+            }
+          },
+          {
+            "id": "source_plan",
+            "title": "실행 내용",
+            "binding": {
+              "kind": "row",
+              "field_id": "plan"
+            },
+            "role": "fact",
+            "style": {
+              "text_align": "left"
+            }
+          },
+          {
+            "id": "plan",
+            "title": "추가 실행 내용",
+            "binding": {
+              "kind": "authored_overlay",
+              "field_id": "campaign_schedule",
+              "column_id": "plan"
+            },
+            "role": "authored",
+            "style": {
+              "text_align": "left"
+            }
+          },
+          {
+            "id": "source_owner",
+            "title": "담당",
+            "binding": {
+              "kind": "row",
+              "field_id": "owner"
+            },
+            "role": "fact",
+            "style": {
+              "text_align": "left"
+            }
+          },
+          {
+            "id": "owner",
+            "title": "추가 담당",
+            "binding": {
+              "kind": "authored_overlay",
+              "field_id": "campaign_schedule",
+              "column_id": "owner"
+            },
+            "role": "authored",
+            "style": {
+              "text_align": "left"
+            }
+          }
+        ],
+        "repeat_header": true,
+        "empty_policy": "empty_message"
+      },
+      {
+        "id": "message_draft",
+        "visibility_group": "campaign_operations",
+        "required_display": true,
+        "style": {},
+        "source_anchor": {
+          "page": 2,
+          "element_ids": [
+            "p02_line023"
+          ]
+        },
+        "kind": "field",
+        "binding": {
+          "origin": "authored",
+          "field_id": "message_draft"
+        },
+        "label": "안내 예시",
+        "level": "paragraph"
+      },
+      {
+        "id": "campaign_backtest",
+        "visibility_group": "campaign_operations",
+        "required_display": true,
+        "style": {},
+        "source_anchor": {
+          "page": 2,
+          "element_ids": [
+            "p02_t0023",
+            "p02_t0024",
+            "campaign_backtest"
+          ]
+        },
+        "kind": "chart",
+        "title": "5. 재참여 성과의 참고 기준",
+        "chart_kind": "interval",
+        "row_source": {
+          "origin": "facts",
+          "field_id": "backtest"
+        },
+        "x_field": "label",
+        "y_fields": [
+          "low",
+          "high",
+          "point"
+        ],
+        "size_field": null,
+        "series_field": null,
+        "x_label": "관측 기준일",
+        "y_label": "7일 재개율 (%)",
+        "empty_policy": "empty_message"
+      },
+      {
+        "id": "observed_backtest",
+        "visibility_group": "campaign_operations",
+        "required_display": true,
+        "style": {},
+        "source_anchor": {
+          "page": 2,
+          "element_ids": [
+            "campaign_backtest"
+          ]
+        },
+        "kind": "table",
+        "title": "기준일별 분자, 분모 및 Wilson 95% 구간",
+        "row_source": {
+          "origin": "facts",
+          "field_id": "backtest"
+        },
+        "columns": [
+          {
+            "id": "label",
+            "title": "관측 기준일",
+            "binding": {
+              "kind": "row",
+              "field_id": "label"
+            },
+            "role": "fact",
+            "style": {
+              "text_align": "left"
+            }
+          },
+          {
+            "id": "low",
+            "title": "95% Wilson 하한",
+            "binding": {
+              "kind": "row",
+              "field_id": "low"
+            },
+            "role": "fact",
+            "style": {
+              "text_align": "right"
+            }
+          },
+          {
+            "id": "high",
+            "title": "95% Wilson 상한",
+            "binding": {
+              "kind": "row",
+              "field_id": "high"
+            },
+            "role": "fact",
+            "style": {
+              "text_align": "right"
+            }
+          },
+          {
+            "id": "point",
+            "title": "7일 재개율",
+            "binding": {
+              "kind": "row",
+              "field_id": "point"
+            },
+            "role": "fact",
+            "style": {
+              "text_align": "right"
+            }
+          },
+          {
+            "id": "count",
+            "title": "선정 강의 관측 조합",
+            "binding": {
+              "kind": "row",
+              "field_id": "count"
+            },
+            "role": "fact",
+            "style": {
+              "text_align": "right"
+            }
+          },
+          {
+            "id": "resumed",
+            "title": "선정 강의 재개",
+            "binding": {
+              "kind": "row",
+              "field_id": "resumed"
+            },
+            "role": "fact",
+            "style": {
+              "text_align": "right"
+            }
+          }
+        ],
+        "repeat_header": true,
+        "empty_policy": "empty_message"
+      },
+      {
+        "id": "backtest_note",
+        "visibility_group": "campaign_operations",
+        "required_display": true,
+        "style": {},
+        "source_anchor": {
+          "page": 2,
+          "element_ids": [
+            "backtest_note"
+          ]
+        },
+        "kind": "field",
+        "binding": {
+          "origin": "facts",
+          "field_id": "backtest_note"
+        },
+        "label": "",
+        "level": "caption"
+      },
+      {
+        "id": "backtest_caption",
+        "visibility_group": "campaign_operations",
+        "required_display": true,
+        "style": {},
+        "source_anchor": {
+          "page": 2,
+          "element_ids": [
+            "backtest_note"
+          ]
+        },
+        "kind": "field",
+        "binding": {
+          "origin": "authored",
+          "field_id": "backtest_caption"
+        },
+        "label": "",
+        "level": "paragraph"
+      },
+      {
+        "id": "backtest_rules",
+        "visibility_group": "campaign_operations",
+        "required_display": true,
+        "style": {},
+        "source_anchor": {
+          "page": 2,
+          "element_ids": [
+            "backtest_note"
+          ]
+        },
+        "kind": "fixed",
+        "text": "그림 6. 기준일까지 알고 있던 로그로 후보를 정하고 이후 7일 내 선정 강의에서 관측한 활동을 셉니다. 추적 기간이 충족된 후보만 비교합니다. Wilson 95% 구간은 표본 관측의 불확실성을 나타냅니다.",
+        "level": "caption"
+      },
+      {
+        "id": "trial_plan",
+        "visibility_group": "campaign_operations",
+        "required_display": true,
+        "style": {},
+        "source_anchor": {
+          "page": 2,
+          "element_ids": [
+            "p02_t0025",
+            "p02_t0026",
+            "p02-table1",
+            "p02_t0027",
+            "p02_t0028",
+            "p02_t0029",
+            "p02_line033",
+            "p02_t0030",
+            "p02_line035",
+            "p02_t0031",
+            "p02_line037",
+            "p02_t0032",
+            "p02_line039",
+            "p02_t0033",
+            "p02_line041"
+          ]
+        },
+        "kind": "table",
+        "title": "6. 효과 검증 및 확대 조건",
+        "row_source": {
+          "origin": "facts",
+          "field_id": "source_trial_items"
+        },
+        "columns": [
+          {
+            "id": "item",
+            "title": "항목",
+            "binding": {
+              "kind": "row",
+              "field_id": "item"
+            },
+            "role": "fact",
+            "style": {
+              "text_align": "left"
+            }
+          },
+          {
+            "id": "guidance",
+            "title": "검증 안내",
+            "binding": {
+              "kind": "row",
+              "field_id": "guidance"
+            },
+            "role": "fact",
+            "style": {
+              "text_align": "left"
+            }
+          },
+          {
+            "id": "plan",
+            "title": "검증 계획",
+            "binding": {
+              "kind": "authored_overlay",
+              "field_id": "trial_plan",
+              "column_id": "plan"
+            },
+            "role": "authored",
+            "style": {
+              "text_align": "left"
+            }
+          }
+        ],
+        "repeat_header": true,
+        "empty_policy": "empty_message"
+      },
+      {
+        "id": "execution_timeline",
+        "visibility_group": "campaign_operations",
+        "required_display": true,
+        "style": {},
+        "source_anchor": {
+          "page": 2,
+          "element_ids": [
+            "p02_line042"
+          ]
+        },
+        "kind": "field",
+        "binding": {
+          "origin": "authored",
+          "field_id": "execution_timeline"
+        },
+        "label": "",
+        "level": "paragraph"
+      },
+      {
+        "id": "analysis_basis",
+        "visibility_group": "campaign_operations",
+        "required_display": true,
+        "style": {},
+        "source_anchor": {
+          "page": 2,
+          "element_ids": [
+            "shared_analysis"
+          ]
+        },
+        "kind": "field",
+        "binding": {
+          "origin": "facts",
+          "field_id": "analysis_basis"
+        },
+        "label": "",
+        "level": "caption"
+      },
+      {
+        "id": "analysis_limits",
+        "visibility_group": "campaign_operations",
+        "required_display": true,
+        "style": {},
+        "source_anchor": {
+          "page": 2,
+          "element_ids": [
+            "shared_analysis"
+          ]
+        },
+        "kind": "field",
+        "binding": {
+          "origin": "authored",
+          "field_id": "analysis_limits"
+        },
+        "label": "",
+        "level": "paragraph"
+      },
+      {
+        "id": "source_p01_t0005",
+        "kind": "fixed",
+        "visibility_group": "learner_retention",
+        "required_display": true,
+        "text": "월간 활동 유지율",
+        "level": "caption",
+        "style": {},
+        "source_anchor": {
+          "page": 1,
+          "element_ids": [
+            "p01_t0005"
+          ]
+        }
+      },
+      {
+        "id": "source_p01_t0006",
+        "kind": "fixed",
+        "visibility_group": "learner_retention",
+        "required_display": true,
+        "text": "미완료 학습 조합",
+        "level": "caption",
+        "style": {},
+        "source_anchor": {
+          "page": 1,
+          "element_ids": [
+            "p01_t0006"
+          ]
+        }
+      },
+      {
+        "id": "source_p01_t0007",
+        "kind": "fixed",
+        "visibility_group": "learner_retention",
+        "required_display": true,
+        "text": "1 차 캠페인 후보 · 최근 활동자 제외",
+        "level": "caption",
+        "style": {},
+        "source_anchor": {
+          "page": 1,
+          "element_ids": [
+            "p01_t0007",
+            "kpi_2_basis"
+          ]
+        }
+      },
+      {
+        "id": "source_p01_t0016",
+        "kind": "fixed",
+        "visibility_group": "learner_retention",
+        "required_display": true,
+        "text": "3. 운영 시 확인 사항",
+        "level": "caption",
+        "style": {},
+        "source_anchor": {
+          "page": 1,
+          "element_ids": [
+            "p01_t0015",
+            "p01_t0016"
+          ]
+        }
+      },
+      {
+        "id": "source_p01_t0003",
+        "kind": "fixed",
+        "visibility_group": "learner_retention",
+        "required_display": true,
+        "text": "보고서 02  /  교육 운영팀 · CRM",
+        "level": "caption",
+        "style": {},
+        "source_anchor": {
+          "page": 1,
+          "element_ids": [
+            "p01_t0003"
+          ]
+        }
+      },
+      {
+        "id": "source_p01_t0004",
+        "kind": "fixed",
+        "visibility_group": "learner_retention",
+        "required_display": true,
+        "text": "학습자 이탈 및 재참여 전략",
+        "level": "heading",
+        "style": {},
+        "source_anchor": {
+          "page": 1,
+          "element_ids": [
+            "p01_t0004"
+          ]
+        }
+      },
+      {
+        "id": "source_p02_t0003",
+        "kind": "fixed",
+        "visibility_group": "campaign_operations",
+        "required_display": true,
+        "text": "보고서 02  /  캠페인 실행 및 검증",
+        "level": "caption",
+        "style": {},
+        "source_anchor": {
+          "page": 2,
+          "element_ids": [
+            "p02_t0003"
+          ]
+        }
+      },
+      {
+        "id": "source_p02_t0004",
+        "kind": "fixed",
+        "visibility_group": "campaign_operations",
+        "required_display": true,
+        "text": "재참여 캠페인 운영안",
+        "level": "heading",
+        "style": {},
+        "source_anchor": {
+          "page": 2,
+          "element_ids": [
+            "p02_t0004"
+          ]
+        }
+      }
+    ],
+    "default_style": {
+      "font_size_pt": 9,
+      "line_height": 1.3,
+      "space_after_pt": 6,
+      "text_align": "left"
+    }
+  },
+  "sample_data": {
+    "facts": {
+      "period": {
+        "value": "2026-01-01~2026-02-28",
+        "unit": "none",
+        "status": "available",
+        "verification": "scenario",
+        "evidence_ids": [
+          "sample"
+        ]
+      },
+      "cutoff": {
+        "value": "2026-02-28",
+        "unit": "none",
+        "status": "available",
+        "verification": "scenario",
+        "evidence_ids": [
+          "sample"
+        ]
+      },
+      "retention_rate": {
+        "value": "60",
+        "unit": "percent",
+        "status": "available",
+        "verification": "scenario",
+        "evidence_ids": [
+          "sample"
+        ]
+      },
+      "retained": {
+        "value": 6,
+        "unit": "count",
+        "status": "available",
+        "verification": "scenario",
+        "evidence_ids": [
+          "sample"
+        ]
+      },
+      "prior_population": {
+        "value": 10,
+        "unit": "count",
+        "status": "available",
+        "verification": "scenario",
+        "evidence_ids": [
+          "sample"
+        ]
+      },
+      "incomplete": {
+        "value": 12,
+        "unit": "count",
+        "status": "available",
+        "verification": "scenario",
+        "evidence_ids": [
+          "sample"
+        ]
+      },
+      "learners": {
+        "value": 9,
+        "unit": "count",
+        "status": "available",
+        "verification": "scenario",
+        "evidence_ids": [
+          "sample"
+        ]
+      },
+      "campaign_primary": {
+        "value": 3,
+        "unit": "count",
+        "status": "available",
+        "verification": "scenario",
+        "evidence_ids": [
+          "sample"
+        ]
+      },
+      "retained_cohort": {
+        "order": [
+          "2026-01"
+        ],
+        "rows": {
+          "2026-01": {
+            "label": {
+              "value": "2026-01 → 2026-02",
+              "unit": "none",
+              "status": "available",
+              "verification": "scenario",
+              "evidence_ids": [
+                "sample"
+              ]
+            },
+            "retained": {
+              "value": 6,
+              "unit": "count",
+              "status": "available",
+              "verification": "scenario",
+              "evidence_ids": [
+                "sample"
+              ]
+            },
+            "lost": {
+              "value": 4,
+              "unit": "count",
+              "status": "available",
+              "verification": "scenario",
+              "evidence_ids": [
+                "sample"
+              ]
+            }
+          }
+        }
+      },
+      "candidate_cohorts": {
+        "order": [
+          "p1",
+          "p2",
+          "p3"
+        ],
+        "rows": {
+          "p1": {
+            "label": {
+              "value": "P1 완료 임박",
+              "unit": "none",
+              "status": "available",
+              "verification": "scenario",
+              "evidence_ids": [
+                "sample"
+              ]
+            },
+            "count": {
+              "value": 3,
+              "unit": "count",
+              "status": "available",
+              "verification": "scenario",
+              "evidence_ids": [
+                "sample"
+              ]
+            },
+            "rule": {
+              "value": "진도 70% 이상, 7일 미활동",
+              "unit": "none",
+              "status": "available",
+              "verification": "scenario",
+              "evidence_ids": [
+                "sample"
+              ]
+            }
+          },
+          "p2": {
+            "label": {
+              "value": "P2 중간 정체",
+              "unit": "none",
+              "status": "available",
+              "verification": "scenario",
+              "evidence_ids": [
+                "sample"
+              ]
+            },
+            "count": {
+              "value": 2,
+              "unit": "count",
+              "status": "available",
+              "verification": "scenario",
+              "evidence_ids": [
+                "sample"
+              ]
+            },
+            "rule": {
+              "value": "진도 20~70% 미만, 14일 미활동",
+              "unit": "none",
+              "status": "available",
+              "verification": "scenario",
+              "evidence_ids": [
+                "sample"
+              ]
+            }
+          },
+          "p3": {
+            "label": {
+              "value": "P3 초기 정체",
+              "unit": "none",
+              "status": "available",
+              "verification": "scenario",
+              "evidence_ids": [
+                "sample"
+              ]
+            },
+            "count": {
+              "value": 0,
+              "unit": "count",
+              "status": "available",
+              "verification": "scenario",
+              "evidence_ids": [
+                "sample"
+              ]
+            },
+            "rule": {
+              "value": "진도 20% 미만, 14일 미활동",
+              "unit": "none",
+              "status": "available",
+              "verification": "scenario",
+              "evidence_ids": [
+                "sample"
+              ]
+            }
+          }
+        }
+      },
+      "other_observations": {
+        "value": null,
+        "unit": "none",
+        "status": "not_observed",
+        "verification": "scenario",
+        "evidence_ids": []
+      },
+      "operations_period": {
+        "value": "2026-01-01~2026-02-28",
+        "unit": "none",
+        "status": "available",
+        "verification": "scenario",
+        "evidence_ids": [
+          "sample"
+        ]
+      },
+      "backtest": {
+        "order": [
+          "02-01"
+        ],
+        "rows": {
+          "02-01": {
+            "label": {
+              "value": "02/01",
+              "unit": "none",
+              "status": "available",
+              "verification": "scenario",
+              "evidence_ids": [
+                "sample"
+              ]
+            },
+            "low": {
+              "value": "10.0",
+              "unit": "percent",
+              "status": "available",
+              "verification": "scenario",
+              "evidence_ids": [
+                "sample"
+              ]
+            },
+            "high": {
+              "value": "60.0",
+              "unit": "percent",
+              "status": "available",
+              "verification": "scenario",
+              "evidence_ids": [
+                "sample"
+              ]
+            },
+            "point": {
+              "value": "30",
+              "unit": "percent",
+              "status": "available",
+              "verification": "scenario",
+              "evidence_ids": [
+                "sample"
+              ]
+            },
+            "count": {
+              "value": 10,
+              "unit": "count",
+              "status": "available",
+              "verification": "scenario",
+              "evidence_ids": [
+                "sample"
+              ]
+            },
+            "resumed": {
+              "value": 3,
+              "unit": "count",
+              "status": "available",
+              "verification": "scenario",
+              "evidence_ids": [
+                "sample"
+              ]
+            }
+          }
+        }
+      },
+      "trial_items": {
+        "order": [
+          "design",
+          "primary",
+          "secondary",
+          "sample",
+          "expansion"
+        ],
+        "rows": {
+          "design": {
+            "item": {
+              "value": "실험 설계",
+              "unit": "none",
+              "status": "available",
+              "verification": "scenario",
+              "evidence_ids": [
+                "sample"
+              ]
+            }
+          },
+          "primary": {
+            "item": {
+              "value": "주 지표",
+              "unit": "none",
+              "status": "available",
+              "verification": "scenario",
+              "evidence_ids": [
+                "sample"
+              ]
+            }
+          },
+          "secondary": {
+            "item": {
+              "value": "보조 지표",
+              "unit": "none",
+              "status": "available",
+              "verification": "scenario",
+              "evidence_ids": [
+                "sample"
+              ]
+            }
+          },
+          "sample": {
+            "item": {
+              "value": "실험 규모",
+              "unit": "none",
+              "status": "available",
+              "verification": "scenario",
+              "evidence_ids": [
+                "sample"
+              ]
+            }
+          },
+          "expansion": {
+            "item": {
+              "value": "확대 조건",
+              "unit": "none",
+              "status": "available",
+              "verification": "scenario",
+              "evidence_ids": [
+                "sample"
+              ]
+            }
+          }
+        }
+      },
+      "analysis_basis": {
+        "value": null,
+        "unit": "none",
+        "status": "not_observed",
+        "verification": "scenario",
+        "evidence_ids": []
+      },
+      "source_trial_items": {
+        "order": [
+          "design",
+          "primary",
+          "secondary",
+          "sample",
+          "expansion"
+        ],
+        "rows": {
+          "design": {
+            "item": {
+              "value": "실험 설계",
+              "unit": "none",
+              "status": "available",
+              "verification": "source_quoted",
+              "evidence_ids": [
+                "sample"
+              ]
+            },
+            "guidance": {
+              "value": "P1 대상 학습자 단위 1:1 배정 검토. 기존 운영 유지군과 이어하기 안내군 비교.",
+              "unit": "none",
+              "status": "available",
+              "verification": "source_quoted",
+              "evidence_ids": [
+                "sample"
+              ]
+            }
+          },
+          "primary": {
+            "item": {
+              "value": "주 지표",
+              "unit": "none",
+              "status": "available",
+              "verification": "source_quoted",
+              "evidence_ids": [
+                "sample"
+              ]
+            },
+            "guidance": {
+              "value": "7일 내 선정 강의 재개율",
+              "unit": "none",
+              "status": "available",
+              "verification": "source_quoted",
+              "evidence_ids": [
+                "sample"
+              ]
+            }
+          },
+          "secondary": {
+            "item": {
+              "value": "보조 지표",
+              "unit": "none",
+              "status": "available",
+              "verification": "source_quoted",
+              "evidence_ids": [
+                "sample"
+              ]
+            },
+            "guidance": {
+              "value": "30일 내 선정 강의 완료율, 수신 거부 및 불만 지표",
+              "unit": "none",
+              "status": "available",
+              "verification": "source_quoted",
+              "evidence_ids": [
+                "sample"
+              ]
+            }
+          },
+          "sample": {
+            "item": {
+              "value": "실험 규모",
+              "unit": "none",
+              "status": "available",
+              "verification": "source_quoted",
+              "evidence_ids": [
+                "sample"
+              ]
+            },
+            "guidance": {
+              "value": "",
+              "unit": "none",
+              "status": "available",
+              "verification": "source_quoted",
+              "evidence_ids": [
+                "sample"
+              ]
+            }
+          },
+          "expansion": {
+            "item": {
+              "value": "확대 조건",
+              "unit": "none",
+              "status": "available",
+              "verification": "source_quoted",
+              "evidence_ids": [
+                "sample"
+              ]
+            },
+            "guidance": {
+              "value": "",
+              "unit": "none",
+              "status": "available",
+              "verification": "source_quoted",
+              "evidence_ids": [
+                "sample"
+              ]
+            }
+          }
+        }
+      },
+      "source_campaign_schedule": {
+        "order": [
+          "before",
+          "d0",
+          "d3",
+          "d7_to_30"
+        ],
+        "rows": {
+          "before": {
+            "stage": {
+              "value": "발송 전",
+              "unit": "none",
+              "status": "available",
+              "verification": "source_quoted",
+              "evidence_ids": [
+                "sample"
+              ]
+            },
+            "plan": {
+              "value": "최신 로그·수료·수신 동의 확인, 활동 중인 학습자 제외",
+              "unit": "none",
+              "status": "available",
+              "verification": "source_quoted",
+              "evidence_ids": [
+                "sample"
+              ]
+            },
+            "owner": {
+              "value": "교육 운영팀",
+              "unit": "none",
+              "status": "available",
+              "verification": "source_quoted",
+              "evidence_ids": [
+                "sample"
+              ]
+            }
+          },
+          "d0": {
+            "stage": {
+              "value": "D0",
+              "unit": "none",
+              "status": "available",
+              "verification": "source_quoted",
+              "evidence_ids": [
+                "sample"
+              ]
+            },
+            "plan": {
+              "value": "선호 채널로 이어보기 링크 1 개 안내. 수신 중지·나중에 받기 선택 제공.",
+              "unit": "none",
+              "status": "available",
+              "verification": "source_quoted",
+              "evidence_ids": [
+                "sample"
+              ]
+            },
+            "owner": {
+              "value": "CRM 팀",
+              "unit": "none",
+              "status": "available",
+              "verification": "source_quoted",
+              "evidence_ids": [
+                "sample"
+              ]
+            }
+          },
+          "d3": {
+            "stage": {
+              "value": "D3",
+              "unit": "none",
+              "status": "available",
+              "verification": "source_quoted",
+              "evidence_ids": [
+                "sample"
+              ]
+            },
+            "plan": {
+              "value": "활동 및 반응이 없고 동의가 유지될 때만 1 회 재안내",
+              "unit": "none",
+              "status": "available",
+              "verification": "source_quoted",
+              "evidence_ids": [
+                "sample"
+              ]
+            },
+            "owner": {
+              "value": "CRM 팀",
+              "unit": "none",
+              "status": "available",
+              "verification": "source_quoted",
+              "evidence_ids": [
+                "sample"
+              ]
+            }
+          },
+          "d7_to_30": {
+            "stage": {
+              "value": "D7~30",
+              "unit": "none",
+              "status": "available",
+              "verification": "source_quoted",
+              "evidence_ids": [
+                "sample"
+              ]
+            },
+            "plan": {
+              "value": "재개·수료 시 즉시 발송 중지. 재개율·완료율 및 수신 거부 추적.",
+              "unit": "none",
+              "status": "available",
+              "verification": "source_quoted",
+              "evidence_ids": [
+                "sample"
+              ]
+            },
+            "owner": {
+              "value": "운영·분석팀",
+              "unit": "none",
+              "status": "available",
+              "verification": "source_quoted",
+              "evidence_ids": [
+                "sample"
+              ]
+            }
+          }
+        }
+      },
+      "campaign_note": {
+        "value": null,
+        "unit": "none",
+        "status": "not_observed",
+        "verification": "scenario",
+        "evidence_ids": []
+      },
+      "backtest_note": {
+        "value": null,
+        "unit": "none",
+        "status": "not_observed",
+        "verification": "scenario",
+        "evidence_ids": []
+      }
+    },
+    "authored": {
+      "proposal": "",
+      "retention_caption": "",
+      "selection_paragraph": "",
+      "campaign_caption": "",
+      "operating_checks": "",
+      "campaign_schedule": {
+        "order": [
+          "before",
+          "d0",
+          "d3",
+          "d7_to_30"
+        ],
+        "rows": {
+          "before": {
+            "stage": "",
+            "plan": "",
+            "owner": ""
+          },
+          "d0": {
+            "stage": "",
+            "plan": "",
+            "owner": ""
+          },
+          "d3": {
+            "stage": "",
+            "plan": "",
+            "owner": ""
+          },
+          "d7_to_30": {
+            "stage": "",
+            "plan": "",
+            "owner": ""
+          }
+        }
+      },
+      "message_draft": "",
+      "backtest_caption": "",
+      "trial_plan": {
+        "order": [
+          "design",
+          "primary",
+          "secondary",
+          "sample",
+          "expansion"
+        ],
+        "rows": {
+          "design": {
+            "plan": ""
+          },
+          "primary": {
+            "plan": ""
+          },
+          "secondary": {
+            "plan": ""
+          },
+          "sample": {
+            "plan": ""
+          },
+          "expansion": {
+            "plan": ""
+          }
+        }
+      },
+      "execution_timeline": "",
+      "analysis_limits": "사후 관측 재개율과 실제 개입 효과를 구분합니다. 발송·실험·효과 측정은 운영 기록을 확인합니다."
+    },
+    "label": "합성 표시 예시. 실행 값은 선택한 원자료에서 계산합니다."
+  },
+  "asset_keys": [],
+  "render_spec": {
+    "renderer_key": "flow_html_print_v1",
+    "font_manifest_sha256": null,
+    "layout_version": 1
+  },
+  "source_definition_digest": "6e3a7d0897a10b459559969a8238eae65136fdc8d5ee915a7ba17b08fad08eb2",
+  "scope_schema": {
+    "type": "object",
+    "properties": {},
+    "required": [],
+    "additionalProperties": false
+  }
+}

@@ -294,6 +294,125 @@ def test_문의답변발송은_실행권을사용하고_불명확한결과를재
     assert "test-token" not in caplog.text
 
 
+def test_최초대조후_늦게저장된_고객지원접수증거가_동일epoch에서_재대조를예약한다(
+    ops_case, monkeypatch
+):
+    operator, runtime, config, ids, sessions = ops_case
+    member_config = config.model_copy(update={"api_surface": ApiSurface.MEMBER})
+    member_app = create_app(member_config)
+    member_app.state.runtime = Runtime(member_config)
+    with runtime.engine.begin() as connection:
+        token = issue_session(UnitOfWork(connection), ids["one"])
+    with TestClient(member_app) as member:
+        question = member.post(
+            "/api/v1/support/tickets",
+            headers=authorize(member, member_config, token),
+            json={"type": "이용 문의", "body": "알려 주세요."},
+        )
+        assert question.status_code == 200
+        ticket_id = question.json()["data"]["id"]
+        reply_url = f"/api/v1/ops/support/tickets/{ticket_id}/replies"
+        response = operator.post(
+            reply_url,
+            headers=authorize(operator, config, sessions["operator"]),
+            json={"body": "안내입니다."},
+        )
+        assert response.status_code == 200
+
+    class MailAdapter:
+        def __init__(self) -> None:
+            self.calls = []
+
+        def access_token(self) -> str:
+            return "test-token"
+
+        def send(self, token: str, recipient: str, text: str) -> str:
+            self.calls.append((token, recipient, text))
+            return "provider-message-id"
+
+    mail = MailAdapter()
+    runtime.support_gmail = mail
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        delivery = u.one("support_email_deliveries")
+        job = u.one("jobs", kind="send_support_email", target_id=delivery["id"])
+
+    from app.modules.workflow.jobs import recover_expired_jobs
+    from app.workers import engine as worker_engine
+    from app.workers.engine import update_failure_target
+
+    receipt_write_started = Event()
+    allow_receipt_write = Event()
+    receipt_write_completed = Event()
+    record_receipt = worker_engine.record_external_receipt
+
+    def record_receipt_after_first_check(*args):
+        receipt_write_started.set()
+        assert allow_receipt_write.wait(timeout=30)
+        record_receipt(*args)
+        receipt_write_completed.set()
+
+    monkeypatch.setattr(
+        worker_engine, "record_external_receipt", record_receipt_after_first_check
+    )
+    with ThreadPoolExecutor(max_workers=1) as workers:
+        execution = workers.submit(execute, runtime, job["id"])
+        assert receipt_write_started.wait(timeout=10)
+        with runtime.engine.begin() as connection:
+            u = UnitOfWork(connection)
+            current_job = u.get("jobs", job["id"])
+            attempt = u.one(
+                "job_attempts", job_id=job["id"], lease_epoch=current_job["lease_epoch"]
+            )
+            u.change(
+                "job_attempts",
+                {"id": attempt["id"]},
+                started_at=u.timestamp - timedelta(seconds=91),
+            )
+            expired = recover_expired_jobs(u)
+            assert any(row[0]["id"] == job["id"] for row in expired)
+            for failure in expired:
+                update_failure_target(u, *failure)
+            u.change("jobs", {"id": job["id"]}, next_reconcile_at=u.timestamp)
+
+        reconcile_due(runtime)
+        with runtime.engine.begin() as connection:
+            u = UnitOfWork(connection)
+            current_job = u.get("jobs", job["id"])
+            assert current_job["status"] == "unknown"
+            assert current_job["next_reconcile_at"] is None
+            assert (
+                u.get("support_email_deliveries", delivery["id"])["status"] == "unknown"
+            )
+
+        allow_receipt_write.set()
+        assert not execution.result(timeout=10)
+        assert receipt_write_completed.is_set()
+
+    assert len(mail.calls) == 1
+    assert not execute(runtime, job["id"])
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        current_job = u.get("jobs", job["id"])
+        attempt = u.one("job_attempts", job_id=job["id"])
+        assert current_job["status"] == "unknown"
+        assert current_job["next_reconcile_at"] <= u.timestamp
+        assert attempt["provider_result_ref"] == "provider-message-id"
+
+    reconcile_due(runtime)
+
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        current_job = u.get("jobs", job["id"])
+        current_delivery = u.get("support_email_deliveries", delivery["id"])
+        attempt = u.one("job_attempts", job_id=job["id"])
+        assert current_job["status"] == "succeeded"
+        assert current_delivery["status"] == "accepted"
+        assert current_delivery["provider_id"] == "provider-message-id"
+        assert attempt["outcome"] == "succeeded"
+    assert len(mail.calls) == 1
+
+
 def test_발송작업등록에실패하면_문의답변과상태변경을롤백한다(ops_case, monkeypatch):
     operator, runtime, config, ids, sessions = ops_case
     member_config = config.model_copy(update={"api_surface": ApiSurface.MEMBER})

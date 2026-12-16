@@ -1,0 +1,652 @@
+{
+  "source_sha256": "b0169b5d6f0f44830f0c1d5d9b66bb167eb7ca2c6ce8722958ccae274cf23fe7",
+  "print_layout": {
+    "version": 1,
+    "page": {
+      "width_pt": 595.276,
+      "height_pt": 841.89,
+      "margin_left_pt": 38.0,
+      "margin_right_pt": 38.0,
+      "margin_top_pt": 40,
+      "margin_bottom_pt": 35
+    },
+    "theme": {
+      "accent": "#138778",
+      "default_font_size_pt": 9,
+      "body_line_height": 1.2,
+      "title_size_pt": 23.0,
+      "accent_band_height_pt": 6.0
+    },
+    "rows": [
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "report_title"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "observed_month"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 33.33,
+            "block_ids": [
+              "source_p01_t0002",
+              "assumed_saving",
+              "saving_share"
+            ],
+            "background": "#F2F6FA",
+            "min_height_pt": 66.0,
+            "padding_pt": 11.0,
+            "corner_radius_pt": 6.0
+          },
+          {
+            "width_pct": 33.33,
+            "block_ids": [
+              "source_p01_t0003",
+              "estimated_after",
+              "source_p01_t0004"
+            ],
+            "background": "#F2F6FA",
+            "min_height_pt": 66.0,
+            "padding_pt": 11.0,
+            "corner_radius_pt": 6.0
+          },
+          {
+            "width_pct": 33.34,
+            "block_ids": [
+              "source_p01_t0005",
+              "incomplete_tag_cost",
+              "incomplete_tag_share"
+            ],
+            "background": "#F2F6FA",
+            "min_height_pt": 66.0,
+            "padding_pt": 11.0,
+            "corner_radius_pt": 6.0
+          }
+        ],
+        "gap_pt": 13.0
+      },
+      {
+        "space_before_pt": 12,
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "source_p01_t0006",
+              "source_p01_t0007",
+              "chart_cost_pools"
+            ],
+            "padding_pt": 11,
+            "border_color": "#DDE5F1",
+            "border_width_pt": 0.6,
+            "corner_radius_pt": 6
+          }
+        ]
+      },
+      {
+        "space_before_pt": 12,
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "source_p01_t0011",
+              "source_p01_t0012",
+              "chart_scenario_parts"
+            ],
+            "padding_pt": 11,
+            "border_color": "#DDE5F1",
+            "border_width_pt": 0.6,
+            "corner_radius_pt": 6
+          }
+        ]
+      },
+      {
+        "space_before_pt": 12,
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "source_p01_t0018",
+              "base_scenario_basis",
+              "chart_waterfall"
+            ],
+            "padding_pt": 11,
+            "border_color": "#DDE5F1",
+            "border_width_pt": 0.6,
+            "corner_radius_pt": 6
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "source_p01_t0023",
+              "execution_judgment_and_limits",
+              "scope_warning"
+            ],
+            "background": "#F2F6FA",
+            "min_height_pt": 83.0,
+            "padding_pt": 12.0,
+            "corner_radius_pt": 5.0,
+            "left_rule_color": "#138778",
+            "left_rule_width_pt": 3.0
+          }
+        ],
+        "space_before_pt": 12
+      },
+      {
+        "space_before_pt": 12,
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "source_p02_t0002",
+              "source_p02_t0003",
+              "chart_top_resources_storage"
+            ],
+            "padding_pt": 11,
+            "border_color": "#DDE5F1",
+            "border_width_pt": 0.6,
+            "corner_radius_pt": 6
+          }
+        ]
+      },
+      {
+        "space_before_pt": 12,
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "source_p02_t0004",
+              "source_p02_t0005",
+              "chart_top_resources_nonprod"
+            ],
+            "padding_pt": 11,
+            "border_color": "#DDE5F1",
+            "border_width_pt": 0.6,
+            "corner_radius_pt": 6
+          }
+        ]
+      },
+      {
+        "space_before_pt": 12,
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "source_p02_t0006",
+              "tag_quality_policy",
+              "chart_tag_quality"
+            ],
+            "padding_pt": 11,
+            "border_color": "#DDE5F1",
+            "border_width_pt": 0.6,
+            "corner_radius_pt": 6
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "tag_review"
+            ]
+          }
+        ],
+        "space_before_pt": 12
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "action_plan"
+            ]
+          }
+        ],
+        "space_before_pt": 9.04
+      }
+    ],
+    "block_styles": {
+      "report_title": {
+        "space_after_pt": 0,
+        "foreground": "#142B42",
+        "font_size_pt": 23.0,
+        "line_height": 1.35,
+        "bold": true
+      },
+      "observed_month": {
+        "space_after_pt": 0,
+        "foreground": "#536B7E",
+        "font_size_pt": 9.5
+      },
+      "assumed_saving": {
+        "space_after_pt": 0,
+        "foreground": "#142B42",
+        "font_size_pt": 20.0,
+        "line_height": 1.35,
+        "bold": true,
+        "background": "#F2F6FA"
+      },
+      "estimated_after": {
+        "space_after_pt": 0,
+        "foreground": "#142B42",
+        "font_size_pt": 20.0,
+        "line_height": 1.35,
+        "bold": true,
+        "background": "#F2F6FA"
+      },
+      "incomplete_tag_cost": {
+        "space_after_pt": 0,
+        "foreground": "#142B42",
+        "font_size_pt": 20.0,
+        "line_height": 1.35,
+        "bold": true,
+        "background": "#F2F6FA"
+      },
+      "saving_share": {
+        "space_after_pt": 0,
+        "foreground": "#536B7E",
+        "font_size_pt": 8.1,
+        "background": "#F2F6FA"
+      },
+      "incomplete_tag_share": {
+        "space_after_pt": 0,
+        "foreground": "#536B7E",
+        "font_size_pt": 8.1,
+        "background": "#F2F6FA"
+      },
+      "chart_cost_pools": {
+        "space_after_pt": 0
+      },
+      "chart_scenario_parts": {
+        "space_after_pt": 0
+      },
+      "chart_waterfall": {
+        "space_after_pt": 0
+      },
+      "execution_judgment_and_limits": {
+        "space_after_pt": 0,
+        "foreground": "#536B7E",
+        "font_size_pt": 9.1,
+        "background": "#F2F6FA"
+      },
+      "scope_warning": {
+        "space_after_pt": 0,
+        "foreground": "#536B7E",
+        "font_size_pt": 9.1,
+        "background": "#F2F6FA"
+      },
+      "chart_top_resources_storage": {
+        "space_after_pt": 0
+      },
+      "chart_top_resources_nonprod": {
+        "space_after_pt": 0
+      },
+      "tag_quality_policy": {
+        "space_after_pt": 0,
+        "foreground": "#536B7E",
+        "font_size_pt": 8.1
+      },
+      "chart_tag_quality": {
+        "space_after_pt": 0
+      },
+      "tag_review": {
+        "space_after_pt": 0,
+        "foreground": "#536B7E",
+        "font_size_pt": 8.6,
+        "line_height": 1.41
+      },
+      "action_plan": {
+        "space_after_pt": 0,
+        "foreground": "#142B42",
+        "font_size_pt": 9,
+        "bold": false
+      },
+      "evidence_scope": {
+        "space_after_pt": 0,
+        "foreground": "#536B7E",
+        "font_size_pt": 8
+      },
+      "source_p01_t0002": {
+        "space_after_pt": 0,
+        "foreground": "#536B7E",
+        "font_size_pt": 9.0,
+        "background": "#F2F6FA"
+      },
+      "source_p01_t0003": {
+        "space_after_pt": 0,
+        "foreground": "#536B7E",
+        "font_size_pt": 9.0,
+        "background": "#F2F6FA"
+      },
+      "source_p01_t0005": {
+        "space_after_pt": 0,
+        "foreground": "#536B7E",
+        "font_size_pt": 9.0,
+        "background": "#F2F6FA"
+      },
+      "source_p01_t0023": {
+        "space_after_pt": 0,
+        "foreground": "#142B42",
+        "font_size_pt": 9,
+        "bold": true,
+        "background": "#F2F6FA"
+      },
+      "source_p01_t0004": {
+        "space_after_pt": 0,
+        "foreground": "#536B7E",
+        "font_size_pt": 8.1,
+        "background": "#F2F6FA"
+      },
+      "source_p01_t0007": {
+        "space_after_pt": 0,
+        "foreground": "#536B7E",
+        "font_size_pt": 8.1
+      },
+      "source_p01_t0011": {
+        "space_after_pt": 0,
+        "foreground": "#142B42",
+        "font_size_pt": 11.0,
+        "bold": true
+      },
+      "source_p01_t0012": {
+        "space_after_pt": 0,
+        "foreground": "#536B7E",
+        "font_size_pt": 8.1
+      },
+      "source_p02_t0003": {
+        "space_after_pt": 0,
+        "foreground": "#536B7E",
+        "font_size_pt": 8.1
+      },
+      "source_p02_t0005": {
+        "space_after_pt": 0,
+        "foreground": "#536B7E",
+        "font_size_pt": 8.1
+      },
+      "source_p02_t0006": {
+        "space_after_pt": 0,
+        "foreground": "#142B42",
+        "font_size_pt": 11.0,
+        "bold": true
+      },
+      "source_p01_t0006": {
+        "space_after_pt": 0,
+        "foreground": "#142B42",
+        "font_size_pt": 11.0,
+        "bold": true
+      },
+      "source_p01_t0018": {
+        "space_after_pt": 0,
+        "foreground": "#142B42",
+        "font_size_pt": 11.0,
+        "bold": true
+      },
+      "source_p02_t0002": {
+        "space_after_pt": 0,
+        "foreground": "#142B42",
+        "font_size_pt": 11.0,
+        "bold": true
+      },
+      "source_p02_t0004": {
+        "space_after_pt": 0,
+        "foreground": "#142B42",
+        "font_size_pt": 11.0,
+        "bold": true
+      },
+      "base_scenario_basis": {
+        "space_after_pt": 0,
+        "foreground": "#536B7E",
+        "font_size_pt": 8.1
+      }
+    },
+    "tables": {
+      "action_plan": {
+        "row_rule": "horizontal",
+        "border_width_pt": 0.5,
+        "title_style": {
+          "font_size_pt": 12.0,
+          "foreground": "#142b42",
+          "bold": true
+        },
+        "header_background": "#203E57",
+        "header_foreground": "#FFFFFF",
+        "alternate_background": "#F2F6FA"
+      }
+    },
+    "charts": {
+      "chart_cost_pools": {
+        "height_pt": 20,
+        "palette": [
+          "#007F83"
+        ],
+        "render_mode": "composition_bar",
+        "show_legend": true,
+        "category_colors": {
+          "standard 스토리지": "#2365a7",
+          "Dev·Stage EC2·DB": "#138778",
+          "그 외 비용": "#a4afba"
+        },
+        "value_suffix": "",
+        "value_fixed_decimals": 1,
+        "count_fixed_decimals": 2,
+        "suppress_title": true,
+        "legend_columns": 1,
+        "legend_value_order": "percent_first",
+        "legend_detail": "aligned_columns",
+        "label_style": {
+          "font_size_pt": 8.5,
+          "foreground": "#142B42"
+        },
+        "value_style": {
+          "font_size_pt": 8.5,
+          "foreground": "#142B42",
+          "text_align": "right"
+        }
+      },
+      "chart_scenario_parts": {
+        "height_pt": 90.0,
+        "show_legend": true,
+        "suppress_title": true,
+        "palette": [
+          "#2869A9",
+          "#008B80"
+        ],
+        "axis_contract": {
+          "x": {
+            "bounds": [
+              null,
+              null
+            ]
+          }
+        },
+        "value_fixed_decimals": 2,
+        "value_thousands_separator": true
+      },
+      "chart_waterfall": {
+        "height_pt": 147.0,
+        "palette": [
+          "#2365a7",
+          "#138778",
+          "#c34c48"
+        ],
+        "axis_contract": {
+          "y": {
+            "bounds": [
+              null,
+              null
+            ]
+          }
+        },
+        "value_fixed_decimals": 2,
+        "value_thousands_separator": true,
+        "suppress_title": true
+      },
+      "chart_top_resources_storage": {
+        "height_pt": 142.0,
+        "palette": [
+          "#138778"
+        ],
+        "axis_contract": {
+          "x": {
+            "bounds": [
+              null,
+              null
+            ]
+          }
+        },
+        "value_fixed_decimals": 2,
+        "suppress_title": true,
+        "render_mode": "magnitude_track",
+        "plot_margins_pt": {
+          "left": 285,
+          "right": 70,
+          "top": 4,
+          "bottom": 4
+        },
+        "label_style": {
+          "font_size_pt": 8.5,
+          "foreground": "#142B42"
+        },
+        "value_style": {
+          "font_size_pt": 8.5,
+          "foreground": "#142B42",
+          "text_align": "right"
+        },
+        "zero_line": {
+          "color": "#A4AFBA",
+          "width_pt": 0.6
+        }
+      },
+      "chart_top_resources_nonprod": {
+        "height_pt": 142.0,
+        "palette": [
+          "#138778"
+        ],
+        "axis_contract": {
+          "x": {
+            "bounds": [
+              null,
+              null
+            ]
+          }
+        },
+        "value_fixed_decimals": 2,
+        "suppress_title": true,
+        "render_mode": "magnitude_track",
+        "plot_margins_pt": {
+          "left": 285,
+          "right": 70,
+          "top": 4,
+          "bottom": 4
+        },
+        "label_style": {
+          "font_size_pt": 8.5,
+          "foreground": "#142B42"
+        },
+        "value_style": {
+          "font_size_pt": 8.5,
+          "foreground": "#142B42",
+          "text_align": "right"
+        },
+        "zero_line": {
+          "color": "#A4AFBA",
+          "width_pt": 0.6
+        }
+      },
+      "chart_tag_quality": {
+        "height_pt": 20,
+        "palette": [
+          "#007F83"
+        ],
+        "render_mode": "composition_bar",
+        "show_legend": true,
+        "category_colors": {
+          "완전 분류": "#138778",
+          "환경만 누락": "#d7a84b",
+          "팀만 누락": "#c27b22",
+          "둘 다 누락": "#c34c48"
+        },
+        "legend_columns": 2,
+        "value_suffix": "",
+        "value_fixed_decimals": 1,
+        "count_fixed_decimals": 2,
+        "suppress_title": true,
+        "legend_value_order": "percent_first",
+        "legend_detail": "aligned_columns",
+        "label_style": {
+          "font_size_pt": 8.5,
+          "foreground": "#142B42"
+        },
+        "value_style": {
+          "font_size_pt": 8.5,
+          "foreground": "#142B42",
+          "text_align": "right"
+        }
+      }
+    },
+    "show_section_rule": false,
+    "header_style": {
+      "border_style": "none",
+      "font_size_pt": 9.0,
+      "foreground": "#138778"
+    },
+    "footer_style": {
+      "border_style": "solid",
+      "border_color": "#DCE5ED",
+      "border_width_pt": 0.800000011920929
+    },
+    "title_block_id": "report_title",
+    "header_text": "FINOPS / MONTHLY REVIEW",
+    "header_align": "left",
+    "block_layouts": {
+      "observed_month": {
+        "min_height_pt": 33.04
+      },
+      "assumed_saving": {
+        "min_height_pt": 24.83
+      },
+      "estimated_after": {
+        "min_height_pt": 24.83
+      },
+      "incomplete_tag_cost": {
+        "min_height_pt": 24.83
+      },
+      "saving_share": {
+        "min_height_pt": 13.57
+      },
+      "incomplete_tag_share": {
+        "min_height_pt": 13.57
+      },
+      "execution_judgment_and_limits": {
+        "min_height_pt": 15.16
+      },
+      "tag_review": {
+        "min_height_pt": 34.16
+      }
+    },
+    "footer_block_ids": [
+      "evidence_scope"
+    ],
+    "page_number_format": "padded_page_total",
+    "footer_align": "left"
+  },
+  "definition_sha256": "1506ad33fb44a440c18c4310f7ff506f6c6d9912713c3054499abade4367a2a3"
+}

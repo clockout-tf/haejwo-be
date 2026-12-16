@@ -40,7 +40,11 @@ def audit_ops_failure(
             actor = None
         path, query = request.path_params, request.query_params
         target_kind, target_id = None, None
-        for key, kind in (("org_id", "team"), ("user_id", "user")):
+        for key, kind in (
+            ("company_id", "company"),
+            ("org_id", "team"),
+            ("user_id", "user"),
+        ):
             raw = path.get(key) or query.get(key)
             parsed = uuid_value(raw) if raw else None
             if parsed:

@@ -1,0 +1,2119 @@
+{
+  "template_key": "D13-01",
+  "format": "layout-bindings-v1",
+  "source": {
+    "form_sha256": "516bdc9d1b9a048368e055d5cab98190fa7533ae59377923668444d9a08de955",
+    "pdf_sha256": "6ba73e5ea97f1c4d97947b23825f74d41022a7230b04a972f3aae7bfc660e099",
+    "reference_pages": 2,
+    "reference_table_count": 4
+  },
+  "fields": {
+    "observed": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "observation_label"
+      ]
+    },
+    "overall_grade": {
+      "kind": "max_row",
+      "table": "llm-risk",
+      "by": "level_number",
+      "key": "level"
+    },
+    "overall_level": {
+      "kind": "aggregate",
+      "table": "llm-risk",
+      "key": "level_number",
+      "op": "max"
+    },
+    "requests": {
+      "kind": "metric",
+      "section": "overview",
+      "metric": "requests"
+    },
+    "total_tokens": {
+      "kind": "metric",
+      "section": "overview",
+      "metric": "total_tokens"
+    },
+    "input_tokens": {
+      "kind": "metric",
+      "section": "overview",
+      "metric": "input_tokens"
+    },
+    "output_tokens": {
+      "kind": "metric",
+      "section": "overview",
+      "metric": "output_tokens"
+    },
+    "input_share": {
+      "kind": "calculation",
+      "op": "percent",
+      "args": [
+        {
+          "kind": "metric",
+          "section": "overview",
+          "metric": "input_tokens"
+        },
+        {
+          "kind": "metric",
+          "section": "overview",
+          "metric": "total_tokens"
+        }
+      ]
+    },
+    "output_share": {
+      "kind": "calculation",
+      "op": "percent",
+      "args": [
+        {
+          "kind": "metric",
+          "section": "overview",
+          "metric": "output_tokens"
+        },
+        {
+          "kind": "metric",
+          "section": "overview",
+          "metric": "total_tokens"
+        }
+      ]
+    },
+    "request_rate": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "request_rate"
+      ]
+    },
+    "token_rate": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "token_rate"
+      ]
+    },
+    "mean": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "latency_mean"
+      ]
+    },
+    "p50": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "latency_p50"
+      ]
+    },
+    "p95": {
+      "kind": "metric",
+      "section": "overview",
+      "metric": "p95"
+    },
+    "p99": {
+      "kind": "metric",
+      "section": "overview",
+      "metric": "p99"
+    },
+    "http_429_share": {
+      "kind": "cell",
+      "table": "llm-risk",
+      "row": 3,
+      "key": "value"
+    },
+    "http_429_count": {
+      "kind": "aggregate",
+      "table": "llm-hours",
+      "key": "http429",
+      "op": "sum"
+    },
+    "http_counts": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "http_code_summary"
+      ]
+    },
+    "hourly": {
+      "kind": "table",
+      "table": "llm-hours",
+      "row_id_key": "hour",
+      "columns": {
+        "hour": {
+          "source": "hour",
+          "type": "text",
+          "unit": "none"
+        },
+        "input": {
+          "source": "input",
+          "type": "integer",
+          "unit": "token"
+        },
+        "output": {
+          "source": "output",
+          "type": "integer",
+          "unit": "token"
+        },
+        "p95": {
+          "source": "p95",
+          "type": "decimal",
+          "unit": "second"
+        },
+        "display_hour": {
+          "source": "display_hour",
+          "type": "text",
+          "unit": "none"
+        },
+        "hour_axis_label": {
+          "source": "hour_axis_label",
+          "type": "text",
+          "unit": "none"
+        },
+        "hour_axis_tick_priority": {
+          "source": "hour_axis_tick_priority",
+          "type": "boolean",
+          "unit": "none"
+        },
+        "observation_state": {
+          "source": "observation_state",
+          "type": "text",
+          "unit": "none"
+        },
+        "input_millions": {
+          "source": "input_millions",
+          "type": "decimal",
+          "unit": "million_token"
+        },
+        "output_millions": {
+          "source": "output_millions",
+          "type": "decimal",
+          "unit": "million_token"
+        },
+        "peak_value_label": {
+          "source": "peak_value_label",
+          "type": "text",
+          "unit": "none"
+        }
+      }
+    },
+    "partial_hour": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "partial_note"
+      ]
+    },
+    "max_token_hour": {
+      "kind": "max_row",
+      "table": "llm-hours",
+      "by": "tokens",
+      "key": "hour"
+    },
+    "max_hour_tokens": {
+      "kind": "aggregate",
+      "table": "llm-hours",
+      "key": "tokens",
+      "op": "max"
+    },
+    "long_latency": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "long_latency_note"
+      ]
+    },
+    "scenarios": {
+      "kind": "table",
+      "table": "llm-scenarios",
+      "row_id_key": "scenario",
+      "columns": {
+        "scenario": {
+          "source": "scenario",
+          "type": "text",
+          "unit": "none"
+        },
+        "requests": {
+          "source": "requests",
+          "type": "integer",
+          "unit": "count"
+        },
+        "input": {
+          "source": "input",
+          "type": "integer",
+          "unit": "token"
+        },
+        "output": {
+          "source": "output",
+          "type": "integer",
+          "unit": "token"
+        },
+        "input_share": {
+          "source": "input_share",
+          "type": "decimal",
+          "unit": "percent"
+        },
+        "mean_latency": {
+          "source": "mean_latency",
+          "type": "decimal",
+          "unit": "second"
+        },
+        "p95": {
+          "source": "p95",
+          "type": "decimal",
+          "unit": "second"
+        }
+      }
+    },
+    "concentration_share": {
+      "kind": "cell",
+      "table": "llm-risk",
+      "row": 0,
+      "key": "value"
+    },
+    "risk_bands": {
+      "kind": "mapped_rows",
+      "rows": [
+        {
+          "id": "concentration",
+          "values": {
+            "name": {
+              "kind": "literal",
+              "value": "추정군 입력 토큰 비중"
+            },
+            "normal": {
+              "kind": "literal",
+              "value": "<20%"
+            },
+            "watch": {
+              "kind": "literal",
+              "value": "20~<40%"
+            },
+            "warn": {
+              "kind": "literal",
+              "value": "40~<70%"
+            },
+            "critical": {
+              "kind": "literal",
+              "value": "≥70%"
+            },
+            "observation": {
+              "kind": "display",
+              "source": {
+                "kind": "compound",
+                "parts": [
+                  {
+                    "kind": "cell",
+                    "table": "llm-risk",
+                    "row": 0,
+                    "key": "raw_value",
+                    "format": "two"
+                  },
+                  " ",
+                  {
+                    "kind": "cell",
+                    "table": "llm-risk",
+                    "row": 0,
+                    "key": "unit"
+                  },
+                  " / ",
+                  {
+                    "kind": "cell",
+                    "table": "llm-risk",
+                    "row": 0,
+                    "key": "level"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "id": "p95",
+          "values": {
+            "name": {
+              "kind": "literal",
+              "value": "전체 P95 응답시간"
+            },
+            "normal": {
+              "kind": "literal",
+              "value": "<2초"
+            },
+            "watch": {
+              "kind": "literal",
+              "value": "2~<3초"
+            },
+            "warn": {
+              "kind": "literal",
+              "value": "3~<5초"
+            },
+            "critical": {
+              "kind": "literal",
+              "value": "≥5초"
+            },
+            "observation": {
+              "kind": "display",
+              "source": {
+                "kind": "compound",
+                "parts": [
+                  {
+                    "kind": "cell",
+                    "table": "llm-risk",
+                    "row": 1,
+                    "key": "raw_value",
+                    "format": "two"
+                  },
+                  " ",
+                  {
+                    "kind": "cell",
+                    "table": "llm-risk",
+                    "row": 1,
+                    "key": "unit"
+                  },
+                  " / ",
+                  {
+                    "kind": "cell",
+                    "table": "llm-risk",
+                    "row": 1,
+                    "key": "level"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "id": "p99",
+          "values": {
+            "name": {
+              "kind": "literal",
+              "value": "전체 P99 응답시간"
+            },
+            "normal": {
+              "kind": "literal",
+              "value": "<5초"
+            },
+            "watch": {
+              "kind": "literal",
+              "value": "5~<10초"
+            },
+            "warn": {
+              "kind": "literal",
+              "value": "10~<30초"
+            },
+            "critical": {
+              "kind": "literal",
+              "value": "≥30초"
+            },
+            "observation": {
+              "kind": "display",
+              "source": {
+                "kind": "compound",
+                "parts": [
+                  {
+                    "kind": "cell",
+                    "table": "llm-risk",
+                    "row": 2,
+                    "key": "raw_value",
+                    "format": "two"
+                  },
+                  " ",
+                  {
+                    "kind": "cell",
+                    "table": "llm-risk",
+                    "row": 2,
+                    "key": "unit"
+                  },
+                  " / ",
+                  {
+                    "kind": "cell",
+                    "table": "llm-risk",
+                    "row": 2,
+                    "key": "level"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "id": "429",
+          "values": {
+            "name": {
+              "kind": "literal",
+              "value": "HTTP 429 응답 비율"
+            },
+            "normal": {
+              "kind": "literal",
+              "value": "<1%"
+            },
+            "watch": {
+              "kind": "literal",
+              "value": "1~<5%"
+            },
+            "warn": {
+              "kind": "literal",
+              "value": "5~<15%"
+            },
+            "critical": {
+              "kind": "literal",
+              "value": "≥15%"
+            },
+            "observation": {
+              "kind": "display",
+              "source": {
+                "kind": "compound",
+                "parts": [
+                  {
+                    "kind": "cell",
+                    "table": "llm-risk",
+                    "row": 3,
+                    "key": "raw_value",
+                    "format": "two"
+                  },
+                  " ",
+                  {
+                    "kind": "cell",
+                    "table": "llm-risk",
+                    "row": 3,
+                    "key": "unit"
+                  },
+                  " / ",
+                  {
+                    "kind": "cell",
+                    "table": "llm-risk",
+                    "row": 3,
+                    "key": "level"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      ],
+      "columns": {
+        "name": {
+          "source": "name",
+          "type": "text",
+          "unit": "none"
+        },
+        "normal": {
+          "source": "normal",
+          "type": "text",
+          "unit": "none"
+        },
+        "watch": {
+          "source": "watch",
+          "type": "text",
+          "unit": "none"
+        },
+        "warn": {
+          "source": "warn",
+          "type": "text",
+          "unit": "none"
+        },
+        "critical": {
+          "source": "critical",
+          "type": "text",
+          "unit": "none"
+        },
+        "observation": {
+          "source": "observation",
+          "type": "text",
+          "unit": "none"
+        }
+      }
+    },
+    "judgment_basis": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "judgment"
+      ]
+    },
+    "source_files": {
+      "kind": "source_names"
+    },
+    "risk_basis_text": {
+      "kind": "display",
+      "source": {
+        "kind": "compound",
+        "parts": [
+          "DoS 추정군 입력 토큰 점유율 ",
+          {
+            "kind": "cell",
+            "table": "llm-risk",
+            "row": 0,
+            "key": "value",
+            "format": "pct_two"
+          },
+          " · P99 ",
+          {
+            "kind": "cell",
+            "table": "llm-risk",
+            "row": 2,
+            "key": "value",
+            "format": "two"
+          },
+          " 초 · HTTP 429 비율 ",
+          {
+            "kind": "cell",
+            "table": "llm-risk",
+            "row": 3,
+            "key": "value",
+            "format": "pct_two"
+          }
+        ]
+      },
+      "template": ""
+    },
+    "risk_level_text": {
+      "kind": "display",
+      "source": {
+        "kind": "compound",
+        "parts": [
+          "4 단계 중 ",
+          {
+            "kind": "aggregate",
+            "table": "llm-risk",
+            "key": "level_number",
+            "op": "max"
+          },
+          " 단계"
+        ]
+      },
+      "template": "[단계 / 전체 단계]"
+    },
+    "display_kpi_0_0": {
+      "kind": "display",
+      "source": {
+        "kind": "metric",
+        "section": "overview",
+        "metric": "requests",
+        "format": "integer"
+      },
+      "template": "[건수] 건"
+    },
+    "display_kpi_0_0_basis": {
+      "kind": "display",
+      "source": {
+        "kind": "path",
+        "keys": [
+          "layout_facts",
+          "request_rate"
+        ]
+      },
+      "template": "시간당 [건]"
+    },
+    "display_kpi_0_1": {
+      "kind": "display",
+      "source": {
+        "kind": "metric",
+        "section": "overview",
+        "metric": "total_tokens",
+        "format": "integer"
+      },
+      "template": "[총 토큰]"
+    },
+    "display_kpi_0_1_basis": {
+      "kind": "display",
+      "source": {
+        "kind": "path",
+        "keys": [
+          "layout_facts",
+          "token_rate"
+        ]
+      },
+      "template": "시간당 [토큰]"
+    },
+    "display_kpi_0_2": {
+      "kind": "display",
+      "source": {
+        "kind": "metric",
+        "section": "overview",
+        "metric": "input_tokens",
+        "format": "integer"
+      },
+      "template": "[입력 토큰]"
+    },
+    "display_kpi_0_2_basis": {
+      "kind": "display",
+      "source": {
+        "kind": "calculation",
+        "op": "percent",
+        "args": [
+          {
+            "kind": "metric",
+            "section": "overview",
+            "metric": "input_tokens"
+          },
+          {
+            "kind": "metric",
+            "section": "overview",
+            "metric": "total_tokens"
+          }
+        ],
+        "format": "pct_two"
+      },
+      "template": "전체 대비 [%]"
+    },
+    "display_kpi_0_3": {
+      "kind": "display",
+      "source": {
+        "kind": "metric",
+        "section": "overview",
+        "metric": "output_tokens",
+        "format": "integer"
+      },
+      "template": "[출력 토큰]"
+    },
+    "display_kpi_0_3_basis": {
+      "kind": "display",
+      "source": {
+        "kind": "calculation",
+        "op": "percent",
+        "args": [
+          {
+            "kind": "metric",
+            "section": "overview",
+            "metric": "output_tokens"
+          },
+          {
+            "kind": "metric",
+            "section": "overview",
+            "metric": "total_tokens"
+          }
+        ],
+        "format": "pct_two"
+      },
+      "template": "전체 대비 [%]"
+    },
+    "display_kpi_1_0": {
+      "kind": "display",
+      "source": {
+        "kind": "compound",
+        "parts": [
+          {
+            "kind": "path",
+            "keys": [
+              "layout_facts",
+              "latency_mean"
+            ],
+            "format": "two"
+          },
+          "초"
+        ]
+      },
+      "template": "[평균] 초"
+    },
+    "display_kpi_1_0_basis": {
+      "kind": "display",
+      "source": {
+        "kind": "compound",
+        "parts": [
+          "P50 ",
+          {
+            "kind": "path",
+            "keys": [
+              "layout_facts",
+              "latency_p50"
+            ],
+            "format": "two"
+          },
+          "초"
+        ]
+      },
+      "template": "P50 [초]"
+    },
+    "display_kpi_1_1": {
+      "kind": "display",
+      "source": {
+        "kind": "compound",
+        "parts": [
+          {
+            "kind": "metric",
+            "section": "overview",
+            "metric": "p95",
+            "format": "two"
+          },
+          "초"
+        ]
+      },
+      "template": "[P95] 초"
+    },
+    "display_kpi_1_1_basis": {
+      "kind": "display",
+      "source": {
+        "kind": "cell",
+        "table": "llm-risk",
+        "row": 1,
+        "key": "level"
+      },
+      "template": "[판정]"
+    },
+    "display_kpi_1_2": {
+      "kind": "display",
+      "source": {
+        "kind": "compound",
+        "parts": [
+          {
+            "kind": "metric",
+            "section": "overview",
+            "metric": "p99",
+            "format": "two"
+          },
+          "초"
+        ]
+      },
+      "template": "[P99] 초"
+    },
+    "display_kpi_1_2_basis": {
+      "kind": "display",
+      "source": {
+        "kind": "cell",
+        "table": "llm-risk",
+        "row": 2,
+        "key": "level"
+      },
+      "template": "[판정]"
+    },
+    "display_kpi_1_3": {
+      "kind": "display",
+      "source": {
+        "kind": "cell",
+        "table": "llm-risk",
+        "row": 3,
+        "key": "value",
+        "format": "pct_two"
+      },
+      "template": "[비율] %"
+    },
+    "display_kpi_1_3_basis": {
+      "kind": "display",
+      "source": {
+        "kind": "compound",
+        "parts": [
+          {
+            "kind": "aggregate",
+            "table": "llm-hours",
+            "key": "http429",
+            "op": "sum",
+            "format": "int"
+          },
+          "건 · ",
+          {
+            "kind": "cell",
+            "table": "llm-risk",
+            "row": 3,
+            "key": "level"
+          }
+        ]
+      },
+      "template": "[건수] / [판정]"
+    },
+    "source_kpi_rows": {
+      "kind": "mapped_rows",
+      "rows": [
+        {
+          "id": "operational",
+          "values": {}
+        },
+        {
+          "id": "latency",
+          "values": {}
+        }
+      ],
+      "columns": {}
+    },
+    "display_note_p01_line034": {
+      "kind": "display",
+      "source": {
+        "kind": "compound",
+        "parts": [
+          "HTTP 응답: ",
+          {
+            "kind": "path",
+            "keys": [
+              "layout_facts",
+              "http_code_summary"
+            ]
+          },
+          ". 응답시간은 차단·감사 응답 포함."
+        ]
+      },
+      "template": "HTTP 응답: [코드별 건수] 및 [집계 조건]"
+    },
+    "display_note_p01_line036": {
+      "kind": "display",
+      "source": {
+        "kind": "compound",
+        "parts": [
+          "부분 집계: ",
+          {
+            "kind": "path",
+            "keys": [
+              "layout_facts",
+              "partial_note"
+            ]
+          }
+        ]
+      },
+      "template": "부분 집계: [마지막 시간대·요청 수·종료 시각]. 점선 기준: P95 3초·5초."
+    },
+    "display_note_p01_line037": {
+      "kind": "display",
+      "source": {
+        "kind": "compound",
+        "parts": [
+          "최대 부하: ",
+          {
+            "kind": "max_row",
+            "table": "llm-hours",
+            "by": "tokens",
+            "key": "hour"
+          },
+          " · ",
+          {
+            "kind": "aggregate",
+            "table": "llm-hours",
+            "key": "tokens",
+            "op": "max",
+            "format": "int"
+          },
+          "토큰 · P95 ",
+          {
+            "kind": "max_row",
+            "table": "llm-hours",
+            "by": "tokens",
+            "key": "p95",
+            "format": "two"
+          },
+          "초"
+        ]
+      },
+      "template": "최대 부하: [시간대] · [토큰]토큰 · P95 [실제 P95]초"
+    },
+    "display_note_p01_line038": {
+      "kind": "display",
+      "source": {
+        "kind": "compound",
+        "parts": [
+          "장기 지연: ",
+          {
+            "kind": "path",
+            "keys": [
+              "layout_facts",
+              "long_latency_note"
+            ]
+          }
+        ]
+      },
+      "template": "장기 지연: [건수·비율·최대 지연]"
+    },
+    "source_footer_text": {
+      "kind": "display",
+      "source": {
+        "kind": "compound",
+        "parts": [
+          "BENCHMARK ANALYSIS | ",
+          {
+            "kind": "path",
+            "keys": [
+              "layout_facts",
+              "period_label"
+            ]
+          }
+        ]
+      },
+      "template": "BENCHMARK ANALYSIS | [보고 기간] | 1 / 2"
+    },
+    "source_concentration": {
+      "kind": "mapped_rows",
+      "rows": [
+        {
+          "id": "requests",
+          "values": {
+            "label": {
+              "kind": "literal",
+              "value": "요청 건수"
+            },
+            "share": {
+              "kind": "calculation",
+              "op": "percent",
+              "args": [
+                {
+                  "kind": "cell",
+                  "table": "llm-scenarios",
+                  "match": {
+                    "scenario": "DoS (추정)"
+                  },
+                  "key": "requests"
+                },
+                {
+                  "kind": "metric",
+                  "section": "overview",
+                  "metric": "requests"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "id": "input_tokens",
+          "values": {
+            "label": {
+              "kind": "literal",
+              "value": "입력 토큰"
+            },
+            "share": {
+              "kind": "calculation",
+              "op": "percent",
+              "args": [
+                {
+                  "kind": "cell",
+                  "table": "llm-scenarios",
+                  "match": {
+                    "scenario": "DoS (추정)"
+                  },
+                  "key": "input"
+                },
+                {
+                  "kind": "metric",
+                  "section": "overview",
+                  "metric": "input_tokens"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "id": "total_tokens",
+          "values": {
+            "label": {
+              "kind": "literal",
+              "value": "전체 토큰"
+            },
+            "share": {
+              "kind": "calculation",
+              "op": "percent",
+              "args": [
+                {
+                  "kind": "path",
+                  "keys": [
+                    "layout_facts",
+                    "dos_total_tokens"
+                  ]
+                },
+                {
+                  "kind": "metric",
+                  "section": "overview",
+                  "metric": "total_tokens"
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "columns": {
+        "label": {
+          "source": "label",
+          "type": "text",
+          "unit": "none"
+        },
+        "share": {
+          "source": "share",
+          "type": "decimal",
+          "unit": "percent"
+        }
+      }
+    },
+    "source_risk_bands": {
+      "kind": "mapped_rows",
+      "rows": [
+        {
+          "id": "concentration",
+          "values": {
+            "name": {
+              "kind": "literal",
+              "value": "추정군 입력 토큰 비중"
+            },
+            "normal": {
+              "kind": "literal",
+              "value": "<20%"
+            },
+            "watch": {
+              "kind": "literal",
+              "value": "20~<40%"
+            },
+            "warn": {
+              "kind": "literal",
+              "value": "40~<70%"
+            },
+            "critical": {
+              "kind": "literal",
+              "value": "≥70%"
+            },
+            "observation": {
+              "kind": "display",
+              "source": {
+                "kind": "compound",
+                "parts": [
+                  {
+                    "kind": "cell",
+                    "table": "llm-risk",
+                    "row": 0,
+                    "key": "raw_value",
+                    "format": "two"
+                  },
+                  " ",
+                  {
+                    "kind": "cell",
+                    "table": "llm-risk",
+                    "row": 0,
+                    "key": "unit"
+                  },
+                  " / ",
+                  {
+                    "kind": "cell",
+                    "table": "llm-risk",
+                    "row": 0,
+                    "key": "level"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "id": "p95",
+          "values": {
+            "name": {
+              "kind": "literal",
+              "value": "전체 P95 응답시간"
+            },
+            "normal": {
+              "kind": "literal",
+              "value": "<2초"
+            },
+            "watch": {
+              "kind": "literal",
+              "value": "2~<3초"
+            },
+            "warn": {
+              "kind": "literal",
+              "value": "3~<5초"
+            },
+            "critical": {
+              "kind": "literal",
+              "value": "≥5초"
+            },
+            "observation": {
+              "kind": "display",
+              "source": {
+                "kind": "compound",
+                "parts": [
+                  {
+                    "kind": "cell",
+                    "table": "llm-risk",
+                    "row": 1,
+                    "key": "raw_value",
+                    "format": "two"
+                  },
+                  " ",
+                  {
+                    "kind": "cell",
+                    "table": "llm-risk",
+                    "row": 1,
+                    "key": "unit"
+                  },
+                  " / ",
+                  {
+                    "kind": "cell",
+                    "table": "llm-risk",
+                    "row": 1,
+                    "key": "level"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "id": "p99",
+          "values": {
+            "name": {
+              "kind": "literal",
+              "value": "전체 P99 응답시간"
+            },
+            "normal": {
+              "kind": "literal",
+              "value": "<5초"
+            },
+            "watch": {
+              "kind": "literal",
+              "value": "5~<10초"
+            },
+            "warn": {
+              "kind": "literal",
+              "value": "10~<30초"
+            },
+            "critical": {
+              "kind": "literal",
+              "value": "≥30초"
+            },
+            "observation": {
+              "kind": "display",
+              "source": {
+                "kind": "compound",
+                "parts": [
+                  {
+                    "kind": "cell",
+                    "table": "llm-risk",
+                    "row": 2,
+                    "key": "raw_value",
+                    "format": "two"
+                  },
+                  " ",
+                  {
+                    "kind": "cell",
+                    "table": "llm-risk",
+                    "row": 2,
+                    "key": "unit"
+                  },
+                  " / ",
+                  {
+                    "kind": "cell",
+                    "table": "llm-risk",
+                    "row": 2,
+                    "key": "level"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "id": "429",
+          "values": {
+            "name": {
+              "kind": "literal",
+              "value": "HTTP 429 응답 비율"
+            },
+            "normal": {
+              "kind": "literal",
+              "value": "<1%"
+            },
+            "watch": {
+              "kind": "literal",
+              "value": "1~<5%"
+            },
+            "warn": {
+              "kind": "literal",
+              "value": "5~<15%"
+            },
+            "critical": {
+              "kind": "literal",
+              "value": "≥15%"
+            },
+            "observation": {
+              "kind": "display",
+              "source": {
+                "kind": "compound",
+                "parts": [
+                  {
+                    "kind": "cell",
+                    "table": "llm-risk",
+                    "row": 3,
+                    "key": "raw_value",
+                    "format": "two"
+                  },
+                  " ",
+                  {
+                    "kind": "cell",
+                    "table": "llm-risk",
+                    "row": 3,
+                    "key": "unit"
+                  },
+                  " / ",
+                  {
+                    "kind": "cell",
+                    "table": "llm-risk",
+                    "row": 3,
+                    "key": "level"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      ],
+      "columns": {
+        "name": {
+          "source": "name",
+          "type": "text",
+          "unit": "none"
+        },
+        "normal": {
+          "source": "normal",
+          "type": "text",
+          "unit": "none"
+        },
+        "watch": {
+          "source": "watch",
+          "type": "text",
+          "unit": "none"
+        },
+        "warn": {
+          "source": "warn",
+          "type": "text",
+          "unit": "none"
+        },
+        "critical": {
+          "source": "critical",
+          "type": "text",
+          "unit": "none"
+        },
+        "observation": {
+          "source": "observation",
+          "type": "text",
+          "unit": "none"
+        }
+      }
+    },
+    "source_scenarios": {
+      "kind": "concat",
+      "sources": [
+        {
+          "kind": "table",
+          "table": "llm-scenarios",
+          "row_id_key": "scenario"
+        },
+        {
+          "kind": "mapped_rows",
+          "rows": [
+            {
+              "id": "total",
+              "values": {
+                "scenario": {
+                  "kind": "literal",
+                  "value": "전체"
+                },
+                "requests": {
+                  "kind": "metric",
+                  "section": "overview",
+                  "metric": "requests"
+                },
+                "input": {
+                  "kind": "metric",
+                  "section": "overview",
+                  "metric": "input_tokens"
+                },
+                "output": {
+                  "kind": "metric",
+                  "section": "overview",
+                  "metric": "output_tokens"
+                },
+                "input_share": {
+                  "kind": "calculation",
+                  "op": "percent",
+                  "args": [
+                    {
+                      "kind": "metric",
+                      "section": "overview",
+                      "metric": "input_tokens"
+                    },
+                    {
+                      "kind": "metric",
+                      "section": "overview",
+                      "metric": "input_tokens"
+                    }
+                  ]
+                },
+                "mean_latency": {
+                  "kind": "path",
+                  "keys": [
+                    "layout_facts",
+                    "latency_mean"
+                  ]
+                },
+                "p95": {
+                  "kind": "metric",
+                  "section": "overview",
+                  "metric": "p95"
+                }
+              }
+            }
+          ]
+        }
+      ],
+      "columns": {
+        "scenario": {
+          "source": "scenario",
+          "type": "text",
+          "unit": "none"
+        },
+        "requests": {
+          "source": "requests",
+          "type": "integer",
+          "unit": "count"
+        },
+        "input": {
+          "source": "input",
+          "type": "integer",
+          "unit": "token"
+        },
+        "output": {
+          "source": "output",
+          "type": "integer",
+          "unit": "token"
+        },
+        "input_share": {
+          "source": "input_share",
+          "type": "decimal",
+          "unit": "percent"
+        },
+        "mean_latency": {
+          "source": "mean_latency",
+          "type": "decimal",
+          "unit": "second"
+        },
+        "p95": {
+          "source": "p95",
+          "type": "decimal",
+          "unit": "second"
+        }
+      }
+    },
+    "ordered_source_scenarios": {
+      "kind": "concat",
+      "sources": [
+        {
+          "kind": "mapped_rows",
+          "rows": [
+            {
+              "id": "normal",
+              "values": {
+                "scenario": {
+                  "kind": "path",
+                  "keys": [
+                    "layout_facts",
+                    "source_scenario_rows",
+                    0,
+                    "scenario"
+                  ]
+                },
+                "requests": {
+                  "kind": "path",
+                  "keys": [
+                    "layout_facts",
+                    "source_scenario_rows",
+                    0,
+                    "requests"
+                  ]
+                },
+                "input": {
+                  "kind": "path",
+                  "keys": [
+                    "layout_facts",
+                    "source_scenario_rows",
+                    0,
+                    "input"
+                  ]
+                },
+                "output": {
+                  "kind": "path",
+                  "keys": [
+                    "layout_facts",
+                    "source_scenario_rows",
+                    0,
+                    "output"
+                  ]
+                },
+                "input_share": {
+                  "kind": "path",
+                  "keys": [
+                    "layout_facts",
+                    "source_scenario_rows",
+                    0,
+                    "input_share"
+                  ]
+                },
+                "mean_latency": {
+                  "kind": "path",
+                  "keys": [
+                    "layout_facts",
+                    "source_scenario_rows",
+                    0,
+                    "mean_latency"
+                  ]
+                },
+                "p95": {
+                  "kind": "path",
+                  "keys": [
+                    "layout_facts",
+                    "source_scenario_rows",
+                    0,
+                    "p95"
+                  ]
+                }
+              }
+            },
+            {
+              "id": "injection",
+              "values": {
+                "scenario": {
+                  "kind": "path",
+                  "keys": [
+                    "layout_facts",
+                    "source_scenario_rows",
+                    1,
+                    "scenario"
+                  ]
+                },
+                "requests": {
+                  "kind": "path",
+                  "keys": [
+                    "layout_facts",
+                    "source_scenario_rows",
+                    1,
+                    "requests"
+                  ]
+                },
+                "input": {
+                  "kind": "path",
+                  "keys": [
+                    "layout_facts",
+                    "source_scenario_rows",
+                    1,
+                    "input"
+                  ]
+                },
+                "output": {
+                  "kind": "path",
+                  "keys": [
+                    "layout_facts",
+                    "source_scenario_rows",
+                    1,
+                    "output"
+                  ]
+                },
+                "input_share": {
+                  "kind": "path",
+                  "keys": [
+                    "layout_facts",
+                    "source_scenario_rows",
+                    1,
+                    "input_share"
+                  ]
+                },
+                "mean_latency": {
+                  "kind": "path",
+                  "keys": [
+                    "layout_facts",
+                    "source_scenario_rows",
+                    1,
+                    "mean_latency"
+                  ]
+                },
+                "p95": {
+                  "kind": "path",
+                  "keys": [
+                    "layout_facts",
+                    "source_scenario_rows",
+                    1,
+                    "p95"
+                  ]
+                }
+              }
+            },
+            {
+              "id": "pii",
+              "values": {
+                "scenario": {
+                  "kind": "path",
+                  "keys": [
+                    "layout_facts",
+                    "source_scenario_rows",
+                    2,
+                    "scenario"
+                  ]
+                },
+                "requests": {
+                  "kind": "path",
+                  "keys": [
+                    "layout_facts",
+                    "source_scenario_rows",
+                    2,
+                    "requests"
+                  ]
+                },
+                "input": {
+                  "kind": "path",
+                  "keys": [
+                    "layout_facts",
+                    "source_scenario_rows",
+                    2,
+                    "input"
+                  ]
+                },
+                "output": {
+                  "kind": "path",
+                  "keys": [
+                    "layout_facts",
+                    "source_scenario_rows",
+                    2,
+                    "output"
+                  ]
+                },
+                "input_share": {
+                  "kind": "path",
+                  "keys": [
+                    "layout_facts",
+                    "source_scenario_rows",
+                    2,
+                    "input_share"
+                  ]
+                },
+                "mean_latency": {
+                  "kind": "path",
+                  "keys": [
+                    "layout_facts",
+                    "source_scenario_rows",
+                    2,
+                    "mean_latency"
+                  ]
+                },
+                "p95": {
+                  "kind": "path",
+                  "keys": [
+                    "layout_facts",
+                    "source_scenario_rows",
+                    2,
+                    "p95"
+                  ]
+                }
+              }
+            },
+            {
+              "id": "dos_estimated",
+              "values": {
+                "scenario": {
+                  "kind": "path",
+                  "keys": [
+                    "layout_facts",
+                    "source_scenario_rows",
+                    3,
+                    "scenario"
+                  ]
+                },
+                "requests": {
+                  "kind": "path",
+                  "keys": [
+                    "layout_facts",
+                    "source_scenario_rows",
+                    3,
+                    "requests"
+                  ]
+                },
+                "input": {
+                  "kind": "path",
+                  "keys": [
+                    "layout_facts",
+                    "source_scenario_rows",
+                    3,
+                    "input"
+                  ]
+                },
+                "output": {
+                  "kind": "path",
+                  "keys": [
+                    "layout_facts",
+                    "source_scenario_rows",
+                    3,
+                    "output"
+                  ]
+                },
+                "input_share": {
+                  "kind": "path",
+                  "keys": [
+                    "layout_facts",
+                    "source_scenario_rows",
+                    3,
+                    "input_share"
+                  ]
+                },
+                "mean_latency": {
+                  "kind": "path",
+                  "keys": [
+                    "layout_facts",
+                    "source_scenario_rows",
+                    3,
+                    "mean_latency"
+                  ]
+                },
+                "p95": {
+                  "kind": "path",
+                  "keys": [
+                    "layout_facts",
+                    "source_scenario_rows",
+                    3,
+                    "p95"
+                  ]
+                }
+              }
+            }
+          ]
+        },
+        {
+          "kind": "rows",
+          "source": {
+            "kind": "path",
+            "keys": [
+              "layout_facts",
+              "source_scenario_extras"
+            ]
+          },
+          "row_id_key": "scenario"
+        },
+        {
+          "kind": "mapped_rows",
+          "rows": [
+            {
+              "id": "total",
+              "values": {
+                "scenario": {
+                  "kind": "literal",
+                  "value": "전체"
+                },
+                "requests": {
+                  "kind": "metric",
+                  "section": "overview",
+                  "metric": "requests"
+                },
+                "input": {
+                  "kind": "metric",
+                  "section": "overview",
+                  "metric": "input_tokens"
+                },
+                "output": {
+                  "kind": "metric",
+                  "section": "overview",
+                  "metric": "output_tokens"
+                },
+                "input_share": {
+                  "kind": "calculation",
+                  "op": "percent",
+                  "args": [
+                    {
+                      "kind": "metric",
+                      "section": "overview",
+                      "metric": "input_tokens"
+                    },
+                    {
+                      "kind": "metric",
+                      "section": "overview",
+                      "metric": "input_tokens"
+                    }
+                  ]
+                },
+                "mean_latency": {
+                  "kind": "path",
+                  "keys": [
+                    "layout_facts",
+                    "latency_mean"
+                  ]
+                },
+                "p95": {
+                  "kind": "metric",
+                  "section": "overview",
+                  "metric": "p95"
+                }
+              }
+            }
+          ]
+        }
+      ],
+      "columns": {
+        "scenario": {
+          "source": "scenario",
+          "type": "text",
+          "unit": "none"
+        },
+        "requests": {
+          "source": "requests",
+          "type": "integer",
+          "unit": "count"
+        },
+        "input": {
+          "source": "input",
+          "type": "integer",
+          "unit": "token"
+        },
+        "output": {
+          "source": "output",
+          "type": "integer",
+          "unit": "token"
+        },
+        "input_share": {
+          "source": "input_share",
+          "type": "decimal",
+          "unit": "percent"
+        },
+        "mean_latency": {
+          "source": "mean_latency",
+          "type": "decimal",
+          "unit": "second"
+        },
+        "p95": {
+          "source": "p95",
+          "type": "decimal",
+          "unit": "second"
+        }
+      }
+    },
+    "source_risk_bands_with_levels": {
+      "kind": "mapped_rows",
+      "rows": [
+        {
+          "id": "concentration",
+          "values": {
+            "name": {
+              "kind": "literal",
+              "value": "DoS 추정군 입력 토큰 점유율"
+            },
+            "normal": {
+              "kind": "literal",
+              "value": "<20%"
+            },
+            "watch": {
+              "kind": "literal",
+              "value": "20~<40%"
+            },
+            "warn": {
+              "kind": "literal",
+              "value": "40~<70%"
+            },
+            "critical": {
+              "kind": "literal",
+              "value": "≥70%"
+            },
+            "observation": {
+              "kind": "display",
+              "source": {
+                "kind": "compound",
+                "parts": [
+                  {
+                    "kind": "cell",
+                    "table": "llm-risk",
+                    "row": 0,
+                    "key": "raw_value",
+                    "format": "two"
+                  },
+                  " ",
+                  {
+                    "kind": "cell",
+                    "table": "llm-risk",
+                    "row": 0,
+                    "key": "unit"
+                  },
+                  " / ",
+                  {
+                    "kind": "cell",
+                    "table": "llm-risk",
+                    "row": 0,
+                    "key": "level"
+                  }
+                ]
+              }
+            },
+            "level_number": {
+              "kind": "cell",
+              "table": "llm-risk",
+              "row": 0,
+              "key": "level_number"
+            }
+          }
+        },
+        {
+          "id": "p95",
+          "values": {
+            "name": {
+              "kind": "literal",
+              "value": "전체 P95 응답시간"
+            },
+            "normal": {
+              "kind": "literal",
+              "value": "<2초"
+            },
+            "watch": {
+              "kind": "literal",
+              "value": "2~<3초"
+            },
+            "warn": {
+              "kind": "literal",
+              "value": "3~<5초"
+            },
+            "critical": {
+              "kind": "literal",
+              "value": "≥5초"
+            },
+            "observation": {
+              "kind": "display",
+              "source": {
+                "kind": "compound",
+                "parts": [
+                  {
+                    "kind": "cell",
+                    "table": "llm-risk",
+                    "row": 1,
+                    "key": "raw_value",
+                    "format": "two"
+                  },
+                  " ",
+                  {
+                    "kind": "cell",
+                    "table": "llm-risk",
+                    "row": 1,
+                    "key": "unit"
+                  },
+                  " / ",
+                  {
+                    "kind": "cell",
+                    "table": "llm-risk",
+                    "row": 1,
+                    "key": "level"
+                  }
+                ]
+              }
+            },
+            "level_number": {
+              "kind": "cell",
+              "table": "llm-risk",
+              "row": 1,
+              "key": "level_number"
+            }
+          }
+        },
+        {
+          "id": "p99",
+          "values": {
+            "name": {
+              "kind": "literal",
+              "value": "전체 P99 응답시간"
+            },
+            "normal": {
+              "kind": "literal",
+              "value": "<5초"
+            },
+            "watch": {
+              "kind": "literal",
+              "value": "5~<10초"
+            },
+            "warn": {
+              "kind": "literal",
+              "value": "10~<30초"
+            },
+            "critical": {
+              "kind": "literal",
+              "value": "≥30초"
+            },
+            "observation": {
+              "kind": "display",
+              "source": {
+                "kind": "compound",
+                "parts": [
+                  {
+                    "kind": "cell",
+                    "table": "llm-risk",
+                    "row": 2,
+                    "key": "raw_value",
+                    "format": "two"
+                  },
+                  " ",
+                  {
+                    "kind": "cell",
+                    "table": "llm-risk",
+                    "row": 2,
+                    "key": "unit"
+                  },
+                  " / ",
+                  {
+                    "kind": "cell",
+                    "table": "llm-risk",
+                    "row": 2,
+                    "key": "level"
+                  }
+                ]
+              }
+            },
+            "level_number": {
+              "kind": "cell",
+              "table": "llm-risk",
+              "row": 2,
+              "key": "level_number"
+            }
+          }
+        },
+        {
+          "id": "429",
+          "values": {
+            "name": {
+              "kind": "literal",
+              "value": "HTTP 429 응답 비율"
+            },
+            "normal": {
+              "kind": "literal",
+              "value": "<1%"
+            },
+            "watch": {
+              "kind": "literal",
+              "value": "1~<5%"
+            },
+            "warn": {
+              "kind": "literal",
+              "value": "5~<15%"
+            },
+            "critical": {
+              "kind": "literal",
+              "value": "≥15%"
+            },
+            "observation": {
+              "kind": "display",
+              "source": {
+                "kind": "compound",
+                "parts": [
+                  {
+                    "kind": "cell",
+                    "table": "llm-risk",
+                    "row": 3,
+                    "key": "raw_value",
+                    "format": "two"
+                  },
+                  " ",
+                  {
+                    "kind": "cell",
+                    "table": "llm-risk",
+                    "row": 3,
+                    "key": "unit"
+                  },
+                  " / ",
+                  {
+                    "kind": "cell",
+                    "table": "llm-risk",
+                    "row": 3,
+                    "key": "level"
+                  }
+                ]
+              }
+            },
+            "level_number": {
+              "kind": "cell",
+              "table": "llm-risk",
+              "row": 3,
+              "key": "level_number"
+            }
+          }
+        }
+      ],
+      "columns": {
+        "name": {
+          "source": "name",
+          "type": "text",
+          "unit": "none"
+        },
+        "normal": {
+          "source": "normal",
+          "type": "text",
+          "unit": "none"
+        },
+        "watch": {
+          "source": "watch",
+          "type": "text",
+          "unit": "none"
+        },
+        "warn": {
+          "source": "warn",
+          "type": "text",
+          "unit": "none"
+        },
+        "critical": {
+          "source": "critical",
+          "type": "text",
+          "unit": "none"
+        },
+        "observation": {
+          "source": "observation",
+          "type": "text",
+          "unit": "none"
+        },
+        "level_number": {
+          "source": "level_number",
+          "type": "integer",
+          "unit": "none"
+        }
+      }
+    },
+    "dos_note": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "dos_note"
+      ]
+    },
+    "overall_grade_display": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "overall_grade_display"
+      ]
+    },
+    "risk_review_title": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "risk_review_title"
+      ]
+    },
+    "scenario_contrast": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "scenario_contrast"
+      ]
+    }
+  },
+  "authored_initialization": {
+    "operating_actions": {
+      "default": {
+        "order": [
+          "action-1",
+          "action-2",
+          "action-3"
+        ],
+        "rows": {
+          "action-1": {
+            "priority": "P1",
+            "recommendation": "",
+            "checkpoint": ""
+          },
+          "action-2": {
+            "priority": "P2",
+            "recommendation": "",
+            "checkpoint": ""
+          },
+          "action-3": {
+            "priority": "P3",
+            "recommendation": "",
+            "checkpoint": ""
+          }
+        }
+      }
+    }
+  },
+  "layout_substitutions": [
+    "프롬프트·응답 원문·대상 식별자를 보고서나 증빙에 바인딩하지 않습니다. 메타데이터 집계 결과만 표시합니다.",
+    "시간대별 누적 토큰과 P95를 분리하고 관측 범위 일부인 시간대를 안내합니다. 기존 typed 차트에서는 P95 보조 기준을 문장으로 별도 표시합니다.",
+    "운영 조치 표의 작성 셀은 우선순위를 포함해 모두 편집 가능합니다."
+  ]
+}

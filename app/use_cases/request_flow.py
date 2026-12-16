@@ -7,6 +7,7 @@ from typing import Any
 from app.bootstrap import Runtime
 from app.core.exceptions import require
 from app.modules import document, lifecycle, review, transcription
+from app.modules.document import company_documents
 from app.modules.settings import personal_templates
 from app.platform.database.store import UnitOfWork
 from app.platform.storage.files import (
@@ -16,10 +17,11 @@ from app.platform.storage.files import (
     read_snapshot,
     validate_stage,
 )
-from app.use_cases import pc_flow, settings_flow
+from app.use_cases import owner_backups, pc_flow, settings_flow, template_registrations
 
 VERIFICATION_OPERATIONS = {
     "importBackup",
+    "importOwnerBackup",
     "uploadContent",
     "putAudioChunk",
     "requestReview",
@@ -28,7 +30,8 @@ VERIFICATION_OPERATIONS = {
     "submitPcResult",
     "createMyTemplate",
     "createMyTemplateVersion",
-}
+    "createTemplateRegistration",
+} | company_documents.COMMANDS
 
 
 def needs_verification(op: str) -> bool:
@@ -38,12 +41,15 @@ def needs_verification(op: str) -> bool:
 @dataclass(frozen=True)
 class RequestPreparation:
     backup: dict | None = None
+    owner_backup: owner_backups.VerifiedOwnerBackup | None = None
     settings: dict | None = None
     upload: PreparedObject | None = None
     review: dict | None = None
     pc: dict | None = None
     document: tuple | None = None
     personal_template: personal_templates.VerifiedPersonalTemplate | None = None
+    template_source: template_registrations.SourceUpload | None = None
+    company_document: company_documents.VerifiedDocument | None = None
 
 
 def verification_context(
@@ -56,6 +62,16 @@ def verification_context(
     app: Runtime,
 ) -> Any:
     """Read and validate database-owned context before remote file work."""
+    if op in company_documents.COMMANDS:
+        _, source = company_documents.prepare_context(
+            u, op, actor, path["company_id"], body
+        )
+        return source
+    if op == "createTemplateRegistration":
+        require("source_upload_id" in body and not body["example_upload_ids"])
+        return template_registrations.original_upload(
+            u, actor, body["source_upload_id"], body["owner"]
+        )
     if op == "uploadContent":
         validate_stage(u, actor, path["upload_id"], body)
         return None
@@ -70,6 +86,8 @@ def verification_context(
         return review.file_verification_context(u, actor, body, path, app, op)
     if op == "importBackup":
         return lifecycle.backup_uploads(u, actor, body)
+    if op == "importOwnerBackup":
+        return owner_backups.backup_uploads(u, actor, body)
     if op in {"createMyTemplate", "createMyTemplateVersion"}:
         if op == "createMyTemplateVersion":
             personal_templates.owned_personal_template(u, actor, path["template_id"])
@@ -88,9 +106,19 @@ def verify_request(
     context: Any,
 ) -> RequestPreparation:
     """Perform external file verification without holding a DB transaction."""
+    if op in company_documents.COMMANDS:
+        return RequestPreparation(
+            company_document=company_documents.verify(app, context)
+        )
     if op == "importBackup":
         return RequestPreparation(
             backup=lifecycle.verify_backup_uploads(app, actor, context)
+        )
+    if op == "importOwnerBackup":
+        return RequestPreparation(owner_backup=owner_backups.verify(app, context))
+    if op == "createTemplateRegistration":
+        return RequestPreparation(
+            template_source=template_registrations.verify_upload(app.storage, context)
         )
     if op == "uploadContent":
         return RequestPreparation(upload=prepare_object(app.storage, body))
@@ -132,6 +160,18 @@ def execute_prepared(
     prepared: RequestPreparation,
 ) -> tuple[bool, Any]:
     """Run operations that need verified external files or PC results."""
+    if op in company_documents.COMMANDS:
+        require(prepared.company_document is not None)
+        return True, operation(
+            u,
+            actor,
+            body,
+            path,
+            query,
+            app,
+            operation_id=op,
+            verified=prepared.company_document,
+        )
     if op == "importBackup":
         return True, lifecycle.import_backup(
             u,
@@ -141,6 +181,11 @@ def execute_prepared(
             query,
             app,
             verified=prepared.backup,
+        )
+    if op == "importOwnerBackup":
+        require(prepared.owner_backup is not None)
+        return True, operation(
+            u, actor, body, path, query, app, verified=prepared.owner_backup
         )
     if op == "uploadContent":
         require(prepared.upload is not None)
@@ -158,6 +203,10 @@ def execute_prepared(
     if op == "submitPcResult":
         return True, pc_flow.result(
             u, actor, body, path, query, app, prepared=prepared.pc
+        )
+    if op == "createTemplateRegistration":
+        return True, operation(
+            u, actor, body, path, query, app, verified=prepared.template_source
         )
     if op in {"createMyTemplate", "createMyTemplateVersion"}:
         return True, operation(

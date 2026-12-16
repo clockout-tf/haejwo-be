@@ -11,6 +11,7 @@ import pytest
 from fastapi.encoders import jsonable_encoder
 from jsonschema import Draft202012Validator, FormatChecker
 
+from app.core.config import Config
 from app.core.contracts import CONTRACT, resolve
 from app.core.exceptions import AppError
 from app.modules.auth.service import token_digest
@@ -33,6 +34,23 @@ from app.use_cases.pc_flow import result as submit_pc_result
 from app.use_cases.workflow_flow import reconcile_unknown
 from app.workers.reconciliation import reconcile_due
 from scripts.seed import seed
+
+
+def _test_config() -> Config:
+    return Config(
+        _env_file=None,
+        _secrets_dir=None,
+        app_env="test",
+        use_test_adapters=True,
+    )
+
+
+def _test_app() -> SimpleNamespace:
+    return SimpleNamespace(config=_test_config())
+
+
+def _test_runtime(engine, **dependencies) -> SimpleNamespace:
+    return SimpleNamespace(engine=engine, config=_test_config(), **dependencies)
 
 
 @pytest.fixture
@@ -207,7 +225,7 @@ def test_PC_저장_대조는_소유자만_요청하고_새_쓰기없이_확인�
                 {"resolution": "request_reconciliation"},
                 {"job_id": case["job"]["id"]},
                 {},
-                SimpleNamespace(),
+                _test_app(),
             )
         assert error.value.status == 404
         assert len(u.rows("pc_commands", job_id=case["job"]["id"])) == 1
@@ -218,7 +236,7 @@ def test_PC_저장_대조는_소유자만_요청하고_새_쓰기없이_확인�
             {"resolution": "request_reconciliation"},
             {"job_id": case["job"]["id"]},
             {},
-            SimpleNamespace(),
+            _test_app(),
         )
         assert result["status"] == "unknown"
         commands = u.rows("pc_commands", job_id=case["job"]["id"])
@@ -278,7 +296,7 @@ def test_PC_대조_재시도는_누락된_오류코드를_정상화하고_응답
             {"resolution": "request_reconciliation"},
             {"job_id": job["id"]},
             {},
-            SimpleNamespace(),
+            _test_app(),
         )
         assert result["status"] == "unknown"
         validate_job_response(result)
@@ -329,7 +347,7 @@ def test_자동_수동_PC_대조_중복을_차단한다(pc_storage_case, order):
     engine, case = pc_storage_case
     job_id = case["job"]["id"]
     owner = case["ids"]["author"]
-    runtime = SimpleNamespace(engine=engine)
+    runtime = _test_runtime(engine)
     barrier = Barrier(2)
 
     with engine.begin() as connection:
@@ -396,7 +414,7 @@ def test_자동_수동_PC_대조_중복을_차단한다(pc_storage_case, order):
             {"device_id": case["device"]["id"]},
             {"command_id": check_id},
             {},
-            None,
+            _test_app(),
         )
         assert acquired["claim_token"]
 
@@ -409,7 +427,7 @@ def test_자동_수동_PC_대조_중복을_차단한다(pc_storage_case, order):
                 {"device_id": case["device"]["id"]},
                 {"command_id": check_id},
                 {},
-                None,
+                _test_app(),
             )
         assert error.value.status == 409
         assert error.value.info["code"] == "PC_COMMAND_CONFLICT"
@@ -515,7 +533,7 @@ def test_matching_reconciliation_confirms_external_result(pc_storage_case):
                 {"resolution": "request_reconciliation"},
                 {"job_id": case["job"]["id"]},
                 {},
-                SimpleNamespace(),
+                _test_app(),
             )
 
         assert error.value.status == 409
@@ -629,7 +647,7 @@ def test_late_result_cannot_use_expired_or_completed_write_claim(pc_storage_case
                 {"device_id": case["device"]["id"], "claim_token": "late-token"},
                 {"command_id": command["id"]},
                 {},
-                None,
+                _test_app(),
             )
 
 
@@ -677,7 +695,7 @@ def test_late_write_response_after_verified_check_is_rejected(pc_storage_case):
                 },
                 {"command_id": case["original"]["id"]},
                 {},
-                None,
+                _test_app(),
             )
 
 
@@ -685,7 +703,7 @@ def test_획득한_PC_쓰기_실행권이_만료되면_unknown_전환후_지연�
     pc_storage_case, tmp_path
 ):
     engine, case = pc_storage_case
-    runtime = SimpleNamespace(storage=LocalStorage(tmp_path))
+    runtime = SimpleNamespace(config=_test_config(), storage=LocalStorage(tmp_path))
     with engine.begin() as connection:
         u = UnitOfWork(connection)
         command = u.get("pc_commands", case["original"]["id"])
@@ -712,7 +730,7 @@ def test_획득한_PC_쓰기_실행권이_만료되면_unknown_전환후_지연�
             {"device_id": case["device"]["id"]},
             {"command_id": command["id"]},
             {},
-            None,
+            _test_app(),
         )
         late_token = acquired["claim_token"]
         u.change(
@@ -751,7 +769,7 @@ def test_획득한_PC_쓰기_실행권이_만료되면_unknown_전환후_지연�
                 },
                 {"command_id": command["id"]},
                 {},
-                None,
+                _test_app(),
             )
 
 
@@ -760,7 +778,7 @@ def test_PC_저장_불명확_대조를_30초_2분_10분에_최대_세번_자동�
 ):
     assert RECONCILE_DELAYS == (30, 120, 600)
     engine, case = pc_storage_case
-    runtime = SimpleNamespace(engine=engine)
+    runtime = _test_runtime(engine)
     with engine.begin() as connection:
         u = UnitOfWork(connection)
         job = u.get("jobs", case["job"]["id"])
@@ -800,7 +818,7 @@ def test_PC_저장_불명확_대조를_30초_2분_10분에_최대_세번_자동�
                 {"device_id": case["device"]["id"]},
                 {"command_id": check["id"]},
                 {},
-                None,
+                _test_app(),
             )
             submit_pc_result(
                 u,
@@ -813,7 +831,7 @@ def test_PC_저장_불명확_대조를_30초_2분_10분에_최대_세번_자동�
                 },
                 {"command_id": check["id"]},
                 {},
-                None,
+                _test_app(),
             )
             updated = u.get("jobs", case["job"]["id"])
             next_delay = (
@@ -909,7 +927,7 @@ def test_PC_백업_일부성공_재개는_완료파일을_건너뛰고_미완료
             u.get("storage_tasks", case["task"]["id"]),
             u.get("report_revisions", case["revision_id"]),
             u.get("sources", case["source"]["id"]),
-            SimpleNamespace(storage=None),
+            SimpleNamespace(storage=None, config=_test_config()),
             verified,
         )
 
@@ -1007,7 +1025,7 @@ def test_PC_JSON_unknown_대조후_성공한_PDF_JSON은_건너뛰고_manifest�
             u.get("storage_tasks", case["task"]["id"]),
             u.get("report_revisions", case["revision_id"]),
             u.get("sources", case["source"]["id"]),
-            SimpleNamespace(storage=None),
+            SimpleNamespace(storage=None, config=_test_config()),
             verified,
         )
         initial_writes = {
@@ -1030,7 +1048,7 @@ def test_PC_JSON_unknown_대조후_성공한_PDF_JSON은_건너뛰고_manifest�
                 {"device_id": case["device"]["id"]},
                 {"command_id": command_id},
                 {},
-                None,
+                _test_app(),
             )
             submit_pc_result(
                 u,
@@ -1043,7 +1061,7 @@ def test_PC_JSON_unknown_대조후_성공한_PDF_JSON은_건너뛰고_manifest�
                 },
                 {"command_id": command_id},
                 {},
-                None,
+                _test_app(),
             )
 
     def matched_file(role):
@@ -1073,7 +1091,7 @@ def test_PC_JSON_unknown_대조후_성공한_PDF_JSON은_건너뛰고_manifest�
         u.change("jobs", {"id": job["id"]}, next_reconcile_at=u.timestamp)
         u.change("devices", {"id": case["device"]["id"]}, last_seen_at=u.timestamp)
 
-    reconcile_due(SimpleNamespace(engine=engine))
+    reconcile_due(_test_runtime(engine))
 
     with engine.begin() as connection:
         u = UnitOfWork(connection)

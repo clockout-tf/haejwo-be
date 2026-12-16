@@ -23,7 +23,7 @@ from app.platform.database.store import UnitOfWork
 from app.platform.storage.files import LocalStorage, prepare_object, sha
 from app.workers.engine import execute
 from tests.fixtures.adapters import TestAdapters as FixtureAdapters
-from tests.fixtures.pdf_fonts import nanum_font_paths
+from tests.fixtures.pdf_fonts import pdf_font_paths
 
 
 @pytest.fixture
@@ -420,7 +420,7 @@ def test_합성_wav_청크는_실제_worker와_고정_단어집_버전으로_전
     database, postgres_database_url, tmp_path
 ):
     pytest.importorskip("av", reason="`uv sync --locked --extra models`가 필요합니다")
-    regular, bold = nanum_font_paths()
+    regular, bold = pdf_font_paths()
     config = Config(
         _env_file=None,
         app_env="test",
@@ -557,7 +557,7 @@ def test_실제_한국어_webm_전사와_worker_실패를_저장한다(
     )
     from app.platform.speech_recognition import FasterWhisperAdapter
 
-    regular, bold = nanum_font_paths()
+    regular, bold = pdf_font_paths()
     config = Config(
         _env_file=None,
         app_env="test",
@@ -686,7 +686,7 @@ def test_stt_models_extra가_없으면_worker가_재시도없이_실패를_노�
     from app.modules.workflow.service import job_dto
     from app.platform.speech_recognition import FasterWhisperAdapter
 
-    regular, bold = nanum_font_paths()
+    regular, bold = pdf_font_paths()
     runtime = Runtime(
         Config(
             _env_file=None,
@@ -795,7 +795,7 @@ def test_stt_models_extra가_없으면_worker가_재시도없이_실패를_노�
 def test_실패한_전사_job_재시도는_연결된_입력만_복구한다(
     database, postgres_database_url, tmp_path
 ):
-    regular, bold = nanum_font_paths()
+    regular, bold = pdf_font_paths()
     runtime = Runtime(
         Config(
             _env_file=None,
@@ -907,7 +907,7 @@ def test_실패한_전사_job_재시도는_연결된_입력만_복구한다(
 def test_제외한_녹음의_실패한_전사_job은_재시도하지_않는다(
     database, postgres_database_url, tmp_path
 ):
-    regular, bold = nanum_font_paths()
+    regular, bold = pdf_font_paths()
     runtime = Runtime(
         Config(
             _env_file=None,

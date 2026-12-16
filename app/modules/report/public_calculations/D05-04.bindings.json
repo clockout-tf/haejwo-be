@@ -1,0 +1,471 @@
+{
+  "template_key": "D05-04",
+  "format": "layout-bindings-v1",
+  "source": {
+    "form_sha256": "ecfb2c0e38038c1f05344ff0d4f2d4747a42458ec28b2e19ce976317cbe1ead4",
+    "pdf_sha256": "2ec69c74bc61450ac0a2e74daf0187c4d8b70be1622af692c223f66908073be7",
+    "reference_pages": 1,
+    "reference_table_count": 1
+  },
+  "fields": {
+    "period_label": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "period_label"
+      ]
+    },
+    "coverage": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "coverage"
+      ]
+    },
+    "pairs": {
+      "kind": "metric",
+      "section": "overview",
+      "metric": "pairs"
+    },
+    "support": {
+      "kind": "metric",
+      "section": "overview",
+      "metric": "support"
+    },
+    "learners": {
+      "kind": "metric",
+      "section": "overview",
+      "metric": "users"
+    },
+    "pre_completion": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "near_complete"
+      ]
+    },
+    "support_share": {
+      "kind": "calculation",
+      "op": "percent",
+      "args": [
+        {
+          "kind": "metric",
+          "section": "overview",
+          "metric": "support"
+        },
+        {
+          "kind": "metric",
+          "section": "overview",
+          "metric": "pairs"
+        }
+      ]
+    },
+    "week_points": {
+      "kind": "table",
+      "table": "risk-weekly",
+      "row_id_key": "label",
+      "columns": {
+        "label": {
+          "source": "label",
+          "type": "text",
+          "unit": "none"
+        },
+        "count": {
+          "source": "count",
+          "type": "integer",
+          "unit": "count"
+        }
+      },
+      "extension_columns": {
+        "value_label": {
+          "type": "text",
+          "unit": "none",
+          "source": {
+            "kind": "display",
+            "source": {
+              "kind": "row",
+              "key": "count",
+              "format": "integer"
+            }
+          }
+        }
+      }
+    },
+    "risk_states": {
+      "kind": "mapped_rows",
+      "rows": [
+        {
+          "id": "record",
+          "values": {
+            "label": {
+              "kind": "literal",
+              "value": "기록 확인"
+            },
+            "count": {
+              "kind": "cell",
+              "table": "risk",
+              "row": null,
+              "key": "count",
+              "match": {
+                "label": "기록 확인"
+              }
+            },
+            "rule": {
+              "kind": "literal",
+              "value": "최고 진도 100% 이상, 수료 미확인"
+            }
+          }
+        },
+        {
+          "id": "near_complete",
+          "values": {
+            "label": {
+              "kind": "literal",
+              "value": "수료 직전 정체"
+            },
+            "count": {
+              "kind": "cell",
+              "table": "risk",
+              "row": null,
+              "key": "count",
+              "match": {
+                "label": "수료 직전 정체"
+              }
+            },
+            "rule": {
+              "kind": "literal",
+              "value": "최근 진도 90% 이상, 7일 이상 무활동"
+            }
+          }
+        },
+        {
+          "id": "middle",
+          "values": {
+            "label": {
+              "kind": "literal",
+              "value": "중간 정체"
+            },
+            "count": {
+              "kind": "cell",
+              "table": "risk",
+              "row": null,
+              "key": "count",
+              "match": {
+                "label": "중간 정체"
+              }
+            },
+            "rule": {
+              "kind": "literal",
+              "value": "최근 진도 25% 이상 90% 미만, 14일 이상 무활동"
+            }
+          }
+        },
+        {
+          "id": "early",
+          "values": {
+            "label": {
+              "kind": "literal",
+              "value": "초기 정체"
+            },
+            "count": {
+              "kind": "cell",
+              "table": "risk",
+              "row": null,
+              "key": "count",
+              "match": {
+                "label": "초기 정체"
+              }
+            },
+            "rule": {
+              "kind": "literal",
+              "value": "최근 진도 25% 미만, 14일 이상 무활동"
+            }
+          }
+        },
+        {
+          "id": "complete",
+          "values": {
+            "label": {
+              "kind": "literal",
+              "value": "수료 확인"
+            },
+            "count": {
+              "kind": "cell",
+              "table": "risk",
+              "row": null,
+              "key": "count",
+              "match": {
+                "label": "수료 확인"
+              }
+            },
+            "rule": {
+              "kind": "literal",
+              "value": "수료 이벤트 확인"
+            }
+          }
+        },
+        {
+          "id": "observe",
+          "values": {
+            "label": {
+              "kind": "literal",
+              "value": "관찰"
+            },
+            "count": {
+              "kind": "cell",
+              "table": "risk",
+              "row": null,
+              "key": "count",
+              "match": {
+                "label": "관찰"
+              }
+            },
+            "rule": {
+              "kind": "literal",
+              "value": "상기 조건 미해당"
+            }
+          }
+        }
+      ],
+      "columns": {
+        "label": {
+          "source": "label",
+          "type": "text",
+          "unit": "none"
+        },
+        "count": {
+          "source": "count",
+          "type": "integer",
+          "unit": "count"
+        },
+        "rule": {
+          "source": "rule",
+          "type": "text",
+          "unit": "none"
+        }
+      }
+    },
+    "source_files": {
+      "kind": "source_names"
+    },
+    "support_share_caption": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "support_share_caption"
+      ]
+    },
+    "risk_state_chart": {
+      "kind": "mapped_rows",
+      "rows": [
+        {
+          "id": "middle",
+          "values": {
+            "label": {
+              "kind": "literal",
+              "value": "중간"
+            },
+            "count": {
+              "kind": "cell",
+              "table": "risk",
+              "row": null,
+              "key": "count",
+              "match": {
+                "label": "중간 정체"
+              }
+            },
+            "rule": {
+              "kind": "literal",
+              "value": "최근 진도 25% 이상 90% 미만, 14일 이상 무활동"
+            }
+          }
+        },
+        {
+          "id": "early",
+          "values": {
+            "label": {
+              "kind": "literal",
+              "value": "초기"
+            },
+            "count": {
+              "kind": "cell",
+              "table": "risk",
+              "row": null,
+              "key": "count",
+              "match": {
+                "label": "초기 정체"
+              }
+            },
+            "rule": {
+              "kind": "literal",
+              "value": "최근 진도 25% 미만, 14일 이상 무활동"
+            }
+          }
+        },
+        {
+          "id": "near_complete",
+          "values": {
+            "label": {
+              "kind": "literal",
+              "value": "수료 직전"
+            },
+            "count": {
+              "kind": "cell",
+              "table": "risk",
+              "row": null,
+              "key": "count",
+              "match": {
+                "label": "수료 직전 정체"
+              }
+            },
+            "rule": {
+              "kind": "literal",
+              "value": "최근 진도 90% 이상, 7일 이상 무활동"
+            }
+          }
+        },
+        {
+          "id": "record",
+          "values": {
+            "label": {
+              "kind": "literal",
+              "value": "기록 확인"
+            },
+            "count": {
+              "kind": "cell",
+              "table": "risk",
+              "row": null,
+              "key": "count",
+              "match": {
+                "label": "기록 확인"
+              }
+            },
+            "rule": {
+              "kind": "literal",
+              "value": "최고 진도 100% 이상, 수료 미확인"
+            }
+          }
+        },
+        {
+          "id": "complete",
+          "values": {
+            "label": {
+              "kind": "literal",
+              "value": "수료"
+            },
+            "count": {
+              "kind": "cell",
+              "table": "risk",
+              "row": null,
+              "key": "count",
+              "match": {
+                "label": "수료 확인"
+              }
+            },
+            "rule": {
+              "kind": "literal",
+              "value": "수료 이벤트 확인"
+            }
+          }
+        },
+        {
+          "id": "observe",
+          "values": {
+            "label": {
+              "kind": "literal",
+              "value": "관찰"
+            },
+            "count": {
+              "kind": "cell",
+              "table": "risk",
+              "row": null,
+              "key": "count",
+              "match": {
+                "label": "관찰"
+              }
+            },
+            "rule": {
+              "kind": "literal",
+              "value": "상기 조건 미해당"
+            }
+          }
+        }
+      ],
+      "columns": {
+        "label": {
+          "source": "label",
+          "type": "text",
+          "unit": "none"
+        },
+        "count": {
+          "source": "count",
+          "type": "integer",
+          "unit": "count"
+        },
+        "rule": {
+          "source": "rule",
+          "type": "text",
+          "unit": "none"
+        }
+      }
+    }
+  },
+  "authored_initialization": {
+    "action_suggestions": {
+      "default": {
+        "order": [
+          "record",
+          "near_complete",
+          "middle",
+          "early",
+          "complete",
+          "observe"
+        ],
+        "rows": {
+          "record": {
+            "action": "원천 수료 기록 검증"
+          },
+          "near_complete": {
+            "action": "수료 안내"
+          },
+          "middle": {
+            "action": "이어보기 안내"
+          },
+          "early": {
+            "action": "학습 방법 안내"
+          },
+          "complete": {
+            "action": "중복 독려 제외"
+          },
+          "observe": {
+            "action": "지속 관찰"
+          }
+        }
+      }
+    },
+    "diagnosis": {
+      "default": "",
+      "optional_suggestion": {
+        "kind": "path",
+        "keys": [
+          "layout_facts",
+          "diagnosis"
+        ]
+      }
+    },
+    "operations": {
+      "default": "",
+      "optional_suggestion": {
+        "kind": "path",
+        "keys": [
+          "layout_facts",
+          "operation"
+        ]
+      }
+    }
+  },
+  "layout_substitutions": [
+    "원본 3열의 판정 조건과 화살표 뒤 조치 문장을 잠금·작성 4열로 분리합니다.",
+    "원본 주별 추이와 상태 분포를 별도 그래프로 표시합니다."
+  ]
+}

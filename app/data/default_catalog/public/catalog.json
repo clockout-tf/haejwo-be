@@ -1,0 +1,305 @@
+{
+  "format_version": 1,
+  "templates": [
+    {
+      "template_key": "D01-02",
+      "version": 2,
+      "title": "밀크T 원픽짤강 질문형 시리즈 기획안",
+      "catalog_visibility": "official",
+      "definition_file": "D01-02.json",
+      "definition_sha256": "1d3128cfbeb6ebbd267dc7c1d67ff1bfe6e1a4a7276626780ace0663fe6cfc52",
+      "source_file": "D01-02.pdf",
+      "source_sha256": "5b22b742bcd3b5c3af36d9fa4f5c56ffe1e74da4ee92206feff65ae5ca9806ca"
+    },
+    {
+      "template_key": "D03-01",
+      "version": 3,
+      "title": "금융 거래 기간 종합 내부 보고서",
+      "catalog_visibility": "official",
+      "definition_file": "D03-01.json",
+      "definition_sha256": "f96fecdfb1b4d6ff1a668287116a3a0f9466918191ba0addea9174b1afcc0bfe",
+      "source_file": "D03-01.pdf",
+      "source_sha256": "d16ae3050afeab44d47a7fec666768901fd5c827f41b4e99f3b1dcf6c2a86d25"
+    },
+    {
+      "template_key": "D03-02",
+      "version": 2,
+      "title": "금융 거래 월간 내부 보고서",
+      "catalog_visibility": "official",
+      "definition_file": "D03-02.json",
+      "definition_sha256": "88b06fa9926b454a113e9739dd5166d86df16d5833db7ed0aba08cef6c9804b7",
+      "source_file": "D03-02.pdf",
+      "source_sha256": "1750ba380cbf87e48d13b5004f6a862e501182b8e95a23e22b17cf35a84c884d"
+    },
+    {
+      "template_key": "D04-01",
+      "version": 3,
+      "title": "하루의 투자 Morning Brief",
+      "catalog_visibility": "official",
+      "definition_file": "D04-01.json",
+      "definition_sha256": "e4f67fe1273f02d2588eaf82f768e9c524b561b4f52fa7f97cd8b5bc688c744f",
+      "source_file": "D04-01.pdf",
+      "source_sha256": "2e8404bb2dd450773c612ef7998e9f28bdae5900e8c2c19a574e799c2532b002"
+    },
+    {
+      "template_key": "D04-02",
+      "version": 3,
+      "title": "주간 투자 이슈",
+      "catalog_visibility": "official",
+      "definition_file": "D04-02.json",
+      "definition_sha256": "be13c7a2fc2c2319b117b007010b3d57b3312bd033a2895c0030616c7a12fcc9",
+      "source_file": "D04-02.pdf",
+      "source_sha256": "2b8002d7661740a56e4a2f0176384f58a46b8d46815a989584026b8bab57fcac"
+    },
+    {
+      "template_key": "D04-03",
+      "version": 3,
+      "title": "기업 업데이트",
+      "catalog_visibility": "template_only",
+      "definition_file": "D04-03.json",
+      "definition_sha256": "2adfe6d56b90ee8263fd724b945b4da53baaef60201ab478d1a93a4c673f0d24",
+      "source_file": "D04-03.pdf",
+      "source_sha256": "a40fe2f571275e892e2d956ac64a3abe5811e1e3f72e5d12fa0b2c811b61f957"
+    },
+    {
+      "template_key": "D04-04",
+      "version": 3,
+      "title": "산업·기업 비교",
+      "catalog_visibility": "official",
+      "definition_file": "D04-04.json",
+      "definition_sha256": "8c339b675d9d7148f545e4dd7d548ae01714fec12c8822b561221e912f8fc532",
+      "source_file": "D04-04.pdf",
+      "source_sha256": "353537c4037bf8c4916a38faacc09d3d896ce7ed41a39137d999fa18f1fc5ad4"
+    },
+    {
+      "template_key": "D04-05",
+      "version": 3,
+      "title": "보유 종목 위험 요인",
+      "catalog_visibility": "official",
+      "definition_file": "D04-05.json",
+      "definition_sha256": "d25102b32d45f4f7d3f799b4d2e4121d4b8a91a1810fadc167ae0fd38d21f2b2",
+      "source_file": "D04-05.pdf",
+      "source_sha256": "89eca962ac10bbb584bc6408fb32a74375af6df322deb10a16b03b56d2fb9feb"
+    },
+    {
+      "template_key": "D05-01",
+      "version": 2,
+      "title": "교육 성과 및 운영 현황 보고서",
+      "catalog_visibility": "official",
+      "definition_file": "D05-01.json",
+      "definition_sha256": "5c992fdb745dcaff03998f8e5322af2bc5155efcad0cd054d69491ea0f28dbb9",
+      "source_file": "D05-01.pdf",
+      "source_sha256": "a257317aa29f4d8dec2b6ea8986fb063d40d22f7462c1fe072f62566ec520e86"
+    },
+    {
+      "template_key": "D05-02",
+      "version": 2,
+      "title": "교육 과정별 성과 분석 보고서",
+      "catalog_visibility": "official",
+      "definition_file": "D05-02.json",
+      "definition_sha256": "82633986de4338b60aef7930c67254cb56654f2860d97848ab8154019f4426b6",
+      "source_file": "D05-02.pdf",
+      "source_sha256": "3dc38dbe8886e1e73d8ee1390e21cc943ecabeaaa0f9d66edbc5d7345cd5231b"
+    },
+    {
+      "template_key": "D05-03",
+      "version": 2,
+      "title": "조직별 교육 성과 분석 보고서",
+      "catalog_visibility": "official",
+      "definition_file": "D05-03.json",
+      "definition_sha256": "97aca2c29839f44aba185f90bf0fcd15de1d89c5ed1f77fd4699b21cf689613f",
+      "source_file": "D05-03.pdf",
+      "source_sha256": "6104dd12381cd1cb704e95d0c73b85e0cce9a9f96b8caa7f7f11f5911adb9e55"
+    },
+    {
+      "template_key": "D05-04",
+      "version": 2,
+      "title": "학습 정체 및 위험군 관리 보고서",
+      "catalog_visibility": "official",
+      "definition_file": "D05-04.json",
+      "definition_sha256": "e7634fd18aed09a93eb8149d1680c5a72d4b53797f0bbbf2b4f0f9727d66439c",
+      "source_file": "D05-04.pdf",
+      "source_sha256": "2ec69c74bc61450ac0a2e74daf0187c4d8b70be1622af692c223f66908073be7"
+    },
+    {
+      "template_key": "D05-05",
+      "version": 2,
+      "title": "데이터 수집 이상 및 운영 안정성 보고서",
+      "catalog_visibility": "official",
+      "definition_file": "D05-05.json",
+      "definition_sha256": "9106231c77204cd1b89f405342535cdeb114d0d17ed06f8bf9aed982548e6013",
+      "source_file": "D05-05.pdf",
+      "source_sha256": "1c5bbe5b3e8d8e612cfcf3016017c33b189aee3cc0c040c5d5a472f6fe47326d"
+    },
+    {
+      "template_key": "D06-01",
+      "version": 3,
+      "title": "전시 부스 방문·체류 행동 분석",
+      "catalog_visibility": "official",
+      "definition_file": "D06-01.json",
+      "definition_sha256": "c44c249bd939dd47fd15e1b781a09672eaa8f25cc5973d5e39f4c6f1554686fc",
+      "source_file": "D06-01.pdf",
+      "source_sha256": "39a6472cb8dcc4937f07dc8eb3aec5440e17ac16cd830c9389da975132166459"
+    },
+    {
+      "template_key": "D06-02",
+      "version": 2,
+      "title": "참가기업용 부스 성과 리포트",
+      "catalog_visibility": "official",
+      "definition_file": "D06-02.json",
+      "definition_sha256": "564344c9d515e167be21413f200ea392fb3e5a2b59f9def77135cfa0276773bc",
+      "source_file": "D06-02.pdf",
+      "source_sha256": "6e857fab7e442f9c8ee3101430c1a29b7737500b54eb7c88af133dca861d068d"
+    },
+    {
+      "template_key": "D07-01",
+      "version": 2,
+      "title": "12시간 장애 관리 보고서",
+      "catalog_visibility": "official",
+      "definition_file": "D07-01.json",
+      "definition_sha256": "d6d52d82393d1d67d2bef32f0906c5af3a5b76a6f03bfb15c668d1f49fc6c9e3",
+      "source_file": "D07-01.pdf",
+      "source_sha256": "d6a0c6ce7649004f133499bfc0d09271d43ca96d9c77bda389f9ca9c9c24f6df"
+    },
+    {
+      "template_key": "D07-02",
+      "version": 2,
+      "title": "GPU 용량 및 증설 판단 보고서",
+      "catalog_visibility": "official",
+      "definition_file": "D07-02.json",
+      "definition_sha256": "7fdd931c4344e129fd0b68f6b3d5a0e60b65776b1018fab0f87026e526d366ec",
+      "source_file": "D07-02.pdf",
+      "source_sha256": "88d36c42bb3b58aab34b2adc695779cf559e6a0c96017ba461982a84c93c142f"
+    },
+    {
+      "template_key": "D08-01",
+      "version": 2,
+      "title": "서버 벤치마크 EDA 보고서",
+      "catalog_visibility": "official",
+      "definition_file": "D08-01.json",
+      "definition_sha256": "2c36281b124aada668d786f14f8b1130b1d7f2b2e862404eeadb7d711b31e6de",
+      "source_file": "D08-01.pdf",
+      "source_sha256": "9c7e73eb2de332885ef991f5ee7f9052f189dccdad9b3f20b5500d6a71e521df"
+    },
+    {
+      "template_key": "D08-02",
+      "version": 2,
+      "title": "소프트웨어 배포 성능 보고서",
+      "catalog_visibility": "official",
+      "definition_file": "D08-02.json",
+      "definition_sha256": "69626d8ad7e160684d857a55aad1ff71280616636da558d62e1f784cf5857bcf",
+      "source_file": "D08-02.pdf",
+      "source_sha256": "1ddbb4b5574b1d9b333ef8ed74d9b62167cbb346a14d135c22fdebaf07b2b506"
+    },
+    {
+      "template_key": "D08-03",
+      "version": 3,
+      "title": "서버 성능 이상 탐지 보고서",
+      "catalog_visibility": "official",
+      "definition_file": "D08-03.json",
+      "definition_sha256": "93781727305e5014280bed55ff3f9ad851f42634ecc1f875279e04412209220d",
+      "source_file": "D08-03.pdf",
+      "source_sha256": "52748dbfd17decf625a63b02600c281fa5450926446e4f12ff0a1220ca43cad1"
+    },
+    {
+      "template_key": "D09-01",
+      "version": 2,
+      "title": "강의 수요 및 콘텐츠 편성 전략",
+      "catalog_visibility": "official",
+      "definition_file": "D09-01.json",
+      "definition_sha256": "8938eb3bfded2de00bdc8e7422ebe3368c599cfeaf5acec6cf8eeea4e7df5968",
+      "source_file": "D09-01.pdf",
+      "source_sha256": "855c207db97c4fa39c012e5aed4a235f5462001cc6ff73163ea2dd698f0c239c"
+    },
+    {
+      "template_key": "D09-02",
+      "version": 2,
+      "title": "학습자 이탈 및 재참여 전략",
+      "catalog_visibility": "official",
+      "definition_file": "D09-02.json",
+      "definition_sha256": "711572ce6b8e6b9bf5d5d110924714c92f4aa601d3fa0ff44f45413c547ce4e8",
+      "source_file": "D09-02.pdf",
+      "source_sha256": "b97e07fc24ea05cce748db702982123d363e76107a370a8df5628920dabe20eb"
+    },
+    {
+      "template_key": "D10-01",
+      "version": 2,
+      "title": "접근 감사 로그 EDA 보고서",
+      "catalog_visibility": "official",
+      "definition_file": "D10-01.json",
+      "definition_sha256": "5674693b3df221e513aa7ccedc4bc8699da24f01fb670db48cbaca72a49d84e9",
+      "source_file": "D10-01.pdf",
+      "source_sha256": "021fc7935efe0f1c8dc18afedfa85924879c69e4e4f92c09ce923f8f78beb769"
+    },
+    {
+      "template_key": "D10-02",
+      "version": 2,
+      "title": "일일 접근 위험도 보고서",
+      "catalog_visibility": "official",
+      "definition_file": "D10-02.json",
+      "definition_sha256": "572d82920ffba37e6166bcd948ab93fee834b3e12dc1ae676c14e6ee450be1a3",
+      "source_file": "D10-02.pdf",
+      "source_sha256": "12c887a28895f510ab3c81932dad1fa9f9f5154b756cf085839f70f1fbdffe77"
+    },
+    {
+      "template_key": "D10-03",
+      "version": 2,
+      "title": "월간 접근 위험도 보고서",
+      "catalog_visibility": "official",
+      "definition_file": "D10-03.json",
+      "definition_sha256": "9927250d086360852df61e6510c8223f31ab421aa61fb5052287d611dd6d634c",
+      "source_file": "D10-03.pdf",
+      "source_sha256": "8fe8ac09eb75dc141b743c1af5f2e3a99865caa386d2b92de7fb250c4936c903"
+    },
+    {
+      "template_key": "D10-04",
+      "version": 2,
+      "title": "분기 접근 위험도 보고서",
+      "catalog_visibility": "official",
+      "definition_file": "D10-04.json",
+      "definition_sha256": "9f755a43df789aa8a845ee7efce6204db416137dd07d578b3f9224530286412a",
+      "source_file": "D10-04.pdf",
+      "source_sha256": "54f48ae8636b86428e3588c33a3b72d8e3932c23f4fe0950b781543b08076e01"
+    },
+    {
+      "template_key": "D11-01",
+      "version": 3,
+      "title": "비용 개요 보고서",
+      "catalog_visibility": "official",
+      "definition_file": "D11-01.json",
+      "definition_sha256": "f7d7f633082097cdda36c528ec59fb4e9a85464fe675b889785f5d18774a8af3",
+      "source_file": "D11-01.pdf",
+      "source_sha256": "a424760ac4253678a4243c3a697964b406b4917d3ef9c8a81d627e5f0c4787dc"
+    },
+    {
+      "template_key": "D11-02",
+      "version": 2,
+      "title": "이상 비용 분석 보고서",
+      "catalog_visibility": "official",
+      "definition_file": "D11-02.json",
+      "definition_sha256": "73618cf354a925ef9212e7d3caa96090b8f35a542fd51fe48aefe23559612b90",
+      "source_file": "D11-02.pdf",
+      "source_sha256": "836bfc8ca37862256ab7da01ad9d89b6d3b4333de13b35ea6e654f0c2fe4b716"
+    },
+    {
+      "template_key": "D11-03",
+      "version": 2,
+      "title": "비용 최적화 보고서",
+      "catalog_visibility": "official",
+      "definition_file": "D11-03.json",
+      "definition_sha256": "1506ad33fb44a440c18c4310f7ff506f6c6d9912713c3054499abade4367a2a3",
+      "source_file": "D11-03.pdf",
+      "source_sha256": "b0169b5d6f0f44830f0c1d5d9b66bb167eb7ca2c6ce8722958ccae274cf23fe7"
+    },
+    {
+      "template_key": "D13-01",
+      "version": 2,
+      "title": "일일 LLM 리소스 사용량 및 성능 보고서",
+      "catalog_visibility": "official",
+      "definition_file": "D13-01.json",
+      "definition_sha256": "31b718a173567daa6e66c54a327dc5154a1ad3c8397e4bcf4e5e146e21c30696",
+      "source_file": "D13-01.pdf",
+      "source_sha256": "6ba73e5ea97f1c4d97947b23825f74d41022a7230b04a972f3aae7bfc660e099"
+    }
+  ]
+}

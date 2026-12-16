@@ -185,6 +185,7 @@ def preview_response(u: UnitOfWork, row: Row) -> Row:
 def preview(
     u: UnitOfWork, actor: str, body: Row, path: Row, query: Row, app: Runtime
 ) -> Row:
+    require("owner" not in body, "INVALID_STATE")
     items = impact(u, actor, body["target_kind"], body["target_id"], body["scope"])
     spec = dict(body)
     if body["target_kind"] == "account":
@@ -216,15 +217,19 @@ def disconnect_rows(
 ) -> None:
     if kind == "integration":
         from app.modules.auth import disconnect_integration
+        from app.modules.delivery import block_company_deliveries
         from app.modules.settings import disable_integration_channels
 
         disconnect_integration(u, id, a, deletion_id)
+        block_company_deliveries(u, a, integration_id=id)
         disable_integration_channels(u, id)
     else:
+        from app.modules.delivery import block_company_pc_storage
         from app.modules.settings import disconnect_source
         from app.modules.workflow import disconnect_source_commands
 
         disconnect_source(u, id, a)
+        block_company_pc_storage(u, a, source_id=id)
         disconnect_source_commands(u, id)
 
 
@@ -316,7 +321,13 @@ def confirm(u: UnitOfWork, a: str, b: Row, p: Row, q: Row, app: Runtime) -> Row:
             disconnect_rows(u, "integration", integration_id, a)
         for source_id in user_source_ids(u, a):
             disconnect_rows(u, "source", source_id, a)
-        begin_withdrawal(u, a)
+        company_ids = begin_withdrawal(u, a)
+        from app.modules.report import cancel_run_edits
+        from app.modules.workflow import pause_company_assignee_runs
+
+        for company_id in company_ids:
+            for run_id in pause_company_assignee_runs(u, company_id, a):
+                cancel_run_edits(u, run_id)
         from app.modules.lifecycle.purge import detach_account_participation
 
         detach_account_participation(u, a)

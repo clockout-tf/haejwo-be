@@ -54,6 +54,7 @@ from app.modules.auth import (
     revoke_session,
     touch_session,
 )
+from app.modules.document import company_documents
 from app.modules.lifecycle import deletion
 from app.modules.workflow import pc
 from app.platform.database.commands import (
@@ -73,9 +74,11 @@ from app.platform.storage.files import (
 )
 from app.use_cases import (
     auth_flow,
+    company_flow,
     delivery_flow,
     document_flow,
     input_flow,
+    owner_backups,
     pc_flow,
     reminder_flow,
     report_flow,
@@ -84,6 +87,7 @@ from app.use_cases import (
     service_ops_flow,
     settings_flow,
     support_flow,
+    template_registration_flow,
     transcription_flow,
     workflow_flow,
 )
@@ -91,14 +95,17 @@ from app.use_cases import (
 MODULES = [
     dashboard_api,
     auth_flow,
+    company_flow,
     pc_flow,
     document_flow,
     input_flow,
+    owner_backups,
     workflow_flow,
     report_flow,
     reminder_flow,
     delivery_flow,
     settings_flow,
+    template_registration_flow,
     review_flow,
     support_flow,
     service_ops_flow,
@@ -139,7 +146,7 @@ NO_KEY = PUBLIC | {
     "lookupOpsUser",
     "adminLookupMember",
 }
-LOOKUP_OPERATIONS = {"adminLookupMember", "lookupReviewer"}
+LOOKUP_OPERATIONS = {"adminLookupMember", "lookupReviewer", "lookupCompanyMember"}
 
 
 def command_digest(body: Any, path: dict[str, Any], query: dict[str, Any]) -> str:
@@ -186,15 +193,27 @@ def create_app(config: Config | None = None) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(app):
-        if not hasattr(app.state, "runtime"):
-            app.state.runtime = (
-                ApiRuntime(config)
-                if config.api_surface is ApiSurface.OPERATOR
-                else Runtime(config)
-            )
-        yield
-        app.state.runtime.telemetry.shutdown()
-        app.state.runtime.engine.dispose()
+        try:
+            if not hasattr(app.state, "runtime"):
+                app.state.runtime = (
+                    ApiRuntime(config)
+                    if config.api_surface is ApiSurface.OPERATOR
+                    else Runtime(config)
+                )
+            if config.api_surface is ApiSurface.MEMBER and (
+                config.app_env != "test" or config.install_default_catalog_in_test
+            ):
+                from app.use_cases.default_catalog import ensure_default_catalog
+
+                await run_in_threadpool(ensure_default_catalog, app.state.runtime)
+            yield
+        finally:
+            runtime = getattr(app.state, "runtime", None)
+            if runtime is not None:
+                try:
+                    runtime.telemetry.shutdown()
+                finally:
+                    runtime.engine.dispose()
 
     app = FastAPI(
         title="해줘 backend",
@@ -288,6 +307,7 @@ def create_app(config: Config | None = None) -> FastAPI:
             "request failed exception=%s", type(exc).__name__
         )
         e = AppError("INTERNAL_ERROR", 500, owner="backend")
+        request.scope["haejwo_error_code"] = e.info["code"]
         try:
             await run_in_threadpool(audit_backup_failure, audit_engine, request, 500)
             await run_in_threadpool(audit_ops_failure, audit_engine, request, 500)
@@ -352,7 +372,13 @@ def create_app(config: Config | None = None) -> FastAPI:
                     u = UnitOfWork(conn)
                     owner = authenticate_request(u, cookie, expected_user)["id"]
                     snapshot = ref_snapshot(
-                        u, file_access(u, owner, path["file_ref_id"])
+                        u,
+                        file_access(
+                            u,
+                            owner,
+                            path["file_ref_id"],
+                            allow_pc_output=pc.company_pc_enabled(rt),
+                        ),
                     )
                 prepared_request = request_flow.RequestPreparation(
                     document=fetch_refs(rt.storage, [snapshot])
@@ -423,6 +449,11 @@ def create_app(config: Config | None = None) -> FastAPI:
                             participants = support_flow.reply_participants(
                                 u, actor, path
                             )
+                        elif op in company_flow.OPERATIONS:
+                            participants = company_flow.lock_participants(
+                                u, op, actor, body, path
+                            )
+                            query["_locked_user_ids"] = participants
                         elif op == "adminAddTeamMember":
                             auth.admin(u, actor, path["org_id"])
                             participants = [actor, path["user_id"]]
@@ -442,6 +473,10 @@ def create_app(config: Config | None = None) -> FastAPI:
                             elif op == "createOpsSupportReply":
                                 current_participants = support_flow.reply_participants(
                                     u, actor, path
+                                )
+                            elif op in company_flow.OPERATIONS:
+                                current_participants = company_flow.lock_participants(
+                                    u, op, actor, body, path
                                 )
                             elif op == "adminAddTeamMember":
                                 current_participants = participants
@@ -548,17 +583,32 @@ def create_app(config: Config | None = None) -> FastAPI:
                                 ref = value.get("integration_id")
                             if op == "startWorkflow":
                                 ref = value["workflow"]["id"]
+                            if op in company_documents.COMMANDS:
+                                ref = value["version_id"]
                             # UUID result 참조만 저장한다.
                             try:
                                 ref = str(UUID(ref)) if ref else None
                             except ValueError:
                                 ref = None
                             context = None
+                            if op == "previewOpsCompanyRetirement":
+                                ref = value["company_id"]
+                                context = jsonable_encoder(value)
+                            if op == "previewCompanyAssetDelete":
+                                ref = value["resource"]["id"]
+                                context = jsonable_encoder(
+                                    {**value, "company_id": path["company_id"]}
+                                )
+                            if op == "deleteCompanyAsset":
+                                ref = value["deletion_id"]
                             if op == "importBackup":
                                 # Only status and authorized resource IDs are
                                 # returned, never uploaded bytes or body.
                                 context = value
                                 ref = value["revision_id"] or value["report_id"]
+                            if op == "importOwnerBackup":
+                                context = value
+                                ref = value["revision_id"]
                             record_command(
                                 u, actor, op, key, request_digest, ref, status, context
                             )
@@ -670,14 +720,21 @@ def create_app(config: Config | None = None) -> FastAPI:
                     actor = authenticate_request(
                         u, cookie, request.headers.get("X-Haejwo-User")
                     )["id"]
-                    if op == "adminLookupMember":
+                    if op in {"adminLookupMember", "lookupCompanyMember"}:
                         require_mutation_csrf(
                             request,
                             cookie,
                             expected_origin=rt.config.origin,
                             session_secret=rt.config.session_secret,
                         )
-                        auth.authorize_admin_member_lookup(u, actor, path["org_id"])
+                        if op == "lookupCompanyMember":
+                            from app.modules.auth import companies
+
+                            companies.authorize(
+                                u, path["company_id"], actor, admin=True
+                            )
+                        else:
+                            auth.authorize_admin_member_lookup(u, actor, path["org_id"])
                     else:
                         auth.authorize_reviewer_lookup(u, actor, query["nickname"])
                 return actor

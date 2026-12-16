@@ -19,7 +19,12 @@ def dashboard(
     query: dict[str, Any],
     runtime: Runtime,
 ) -> dict[str, Any]:
-    return dashboard_flow.dashboard(u, actor)
+    return dashboard_flow.dashboard(
+        u,
+        actor,
+        include_company_contexts=True,
+        enforce_catalog=True,
+    )
 
 
 def sync(

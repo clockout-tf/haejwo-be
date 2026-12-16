@@ -8,6 +8,7 @@ import pytest
 import sqlalchemy as sa
 
 from app.core.adapters import JsonObject
+from app.core.config import Config
 from app.core.exceptions import AppError
 from app.modules.document import service as document
 from app.modules.document.extraction import ExtractedDocument
@@ -24,18 +25,26 @@ from app.workers.engine import execute as execute_job
 from scripts.seed import seed
 
 
+def _test_config(**overrides: str) -> Config:
+    return Config(
+        _env_file=None,
+        _secrets_dir=None,
+        app_env="test",
+        use_test_adapters=True,
+        **overrides,
+    )
+
+
 @pytest.fixture
 def input_case(postgres_database_url, tmp_path):
     engine = create_engine(postgres_database_url)
     metadata.create_all(engine)
     ids = seed(engine)
     storage = LocalStorage(tmp_path / "objects")
-    app = SimpleNamespace(
-        command_key="input-readiness-test",
-        config=SimpleNamespace(
-            generation_model="test-generation", review_model="test-review"
-        ),
+    config = _test_config(
+        generation_model="test-generation", review_model="test-review"
     )
+    app = SimpleNamespace(command_key="input-readiness-test", config=config)
     with engine.begin() as connection:
         u = UnitOfWork(connection)
         created = workflow.start(
@@ -94,9 +103,10 @@ class CollectionAdapter:
 @pytest.fixture
 def collection_case(postgres_database_url, tmp_path):
     engine = create_engine(postgres_database_url)
-    telemetry = Telemetry(
-        SimpleNamespace(app_env="test", otel_exporter_otlp_endpoint="")
+    config = _test_config(
+        generation_model="test-generation", review_model="test-review"
     )
+    telemetry = Telemetry(config)
     try:
         metadata.create_all(engine)
         ids = seed(engine)
@@ -106,11 +116,7 @@ def collection_case(postgres_database_url, tmp_path):
             engine=engine,
             adapters=adapter,
             storage=storage,
-            config=SimpleNamespace(
-                use_test_adapters=True,
-                generation_model="test-generation",
-                review_model="test-review",
-            ),
+            config=config,
             telemetry=telemetry,
             search=SimpleNamespace(),
             command_key="start",

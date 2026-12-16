@@ -4,13 +4,14 @@ version = "0.1.0"
 description = "해줘 백엔드 MVP 1차 구현"
 requires-python = ">=3.14.10,<3.15"
 dependencies = [
+  "polars==1.44.2",
   "fastapi==0.165.0", "starlette==1.10.0", "uvicorn==0.54.0",
   "pydantic==2.14.4", "pydantic-settings==2.16.3", "SQLAlchemy[asyncio]==2.0.58",
   "alembic==1.20.1", "psycopg[binary]==3.3.9", "celery[redis]==5.7.0",
-  "kombu==5.7.0", "redis==8.2.0", "python-multipart==0.0.34", "authlib==1.9.10",
+  "kombu==5.7.0", "redis==8.2.0", "python-multipart==0.0.34", "joserfc==1.8.0",
   "itsdangerous==2.2.0", "httpx2==2.16.2", "openai==3.60.0", "boto3==1.44.12",
   "elasticsearch==9.5.1", "pdfplumber==0.11.11", "python-docx==1.2.0", "reportlab==5.1.2",
-  "PyYAML==6.0.3", "jsonschema[format]==4.26.0",
+  "PyYAML==6.0.3", "jsonschema[format]==4.26.0", "fonttools==4.69.1",
 ]
 [project.optional-dependencies]
 models = ["faster-whisper==1.2.1"]

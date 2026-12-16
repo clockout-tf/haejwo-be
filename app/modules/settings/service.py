@@ -6,18 +6,22 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from app.core.contracts import dto, page, validate_recipients
 from app.core.exceptions import AppError, require
+from app.core.template_payload import public_template_schema as public_template_schema
 from app.modules.auth import (
     active_member_user_ids,
     active_user_by_id,
     admin,
+    authorize_company,
+    company_workflow_scopes,
     integration,
     owned_integration,
 )
 from app.modules.settings.template_assets import (
     has_personal_template_originals,
-    template_by_id,
+    new_template_allowed,
+    template_in_scope,
 )
-from app.modules.settings.template_definition import PRIVATE_TEMPLATE_KEYS
+from app.modules.settings.template_assets import template_by_id as template_by_id
 from app.platform.database.store import UnitOfWork
 
 if TYPE_CHECKING:
@@ -208,46 +212,115 @@ def time_value(s: str) -> datetime:
     return datetime.fromisoformat(s.replace("Z", "+00:00"))
 
 
-def template_if_enabled(u: UnitOfWork, template_id: str, owner_id: str) -> dict | None:
+def template_if_enabled(
+    u: UnitOfWork,
+    template_id: str,
+    owner_id: str,
+    *,
+    company_id: str | None = None,
+    enforce_catalog: bool = True,
+    require_latest_public_version: bool = False,
+) -> dict | None:
     """사용자가 선택할 수 있는 활성 공용 또는 본인 양식을 반환한다."""
     template = u.one("report_templates", id=template_id, enabled=True)
     if (
         template
-        and template["owner_id"] in {None, owner_id}
+        and template_in_scope(template, owner_id, company_id)
+        and new_template_allowed(template, enforce_catalog=enforce_catalog)
         and (
-            template["owner_id"] is None or has_personal_template_originals(u, template)
+            not require_latest_public_version
+            or template["owner_id"] is not None
+            or template["owner_company_id"] is not None
+            or _is_latest_public_template_version(u, template)
+        )
+        and (
+            (template["owner_id"] is None and template["owner_company_id"] is None)
+            or has_personal_template_originals(u, template)
         )
     ):
         return template
     return None
 
 
-def public_template_schema(schema: dict) -> dict:
-    """Exclude the private rendering definition from public data and generation."""
-    return {
-        key: value for key, value in schema.items() if key not in PRIVATE_TEMPLATE_KEYS
-    }
+def _is_latest_public_template_version(u: UnitOfWork, template: dict) -> bool:
+    versions = u.rows(
+        "report_templates",
+        template_key=template["template_key"],
+        owner_id=None,
+        owner_company_id=None,
+    )
+    return bool(versions) and template["version"] == max(
+        row["version"] for row in versions
+    )
 
 
 def _template_response(row: dict) -> dict:
     public_schema = public_template_schema(row["schema"])
+    if public_schema.get("definition_format") == "flow_v2":
+        from app.core.contracts import digest
+
+        definition_digest = digest(public_schema)
+        editor_definition = {
+            key: public_schema[key]
+            for key in ("authored_schema", "fields", "document_spec", "scope_schema")
+        }
+        return dto(
+            "Template",
+            row,
+            definition_format="flow_v2",
+            catalog_visibility=public_schema["catalog_visibility"],
+            owner=public_schema["owner"],
+            title=public_schema["title"],
+            schema={},
+            definition_digest=definition_digest,
+            editor_definition={
+                **editor_definition,
+                "definition_digest": definition_digest,
+            },
+        )
     return dto(
         "Template",
-        row,
+        {key: row[key] for key in ("id", "template_key", "version")},
         schema=public_schema,
         title=public_schema.get("title", row["template_key"]),
     )
 
 
-def enabled_templates(u: UnitOfWork, owner_id: str) -> list[dict]:
+def enabled_templates(
+    u: UnitOfWork,
+    owner_id: str,
+    *,
+    include_company: bool = False,
+    enforce_catalog: bool = True,
+) -> list[dict]:
+    public_versions = u.rows("report_templates", owner_id=None, owner_company_id=None)
+    latest_public_versions = {}
+    for row in public_versions:
+        latest_public_versions[row["template_key"]] = max(
+            row["version"], latest_public_versions.get(row["template_key"], 0)
+        )
     rows = [
-        *u.rows("report_templates", enabled=True, owner_id=None),
+        *u.rows("report_templates", enabled=True, owner_id=None, owner_company_id=None),
         *u.rows("report_templates", enabled=True, owner_id=owner_id),
     ]
+    if include_company:
+        for company_id in company_workflow_scopes(u, owner_id):
+            rows.extend(
+                u.rows("report_templates", enabled=True, owner_company_id=company_id)
+            )
     return [
         _template_response(row)
         for row in rows
-        if row["owner_id"] is None or has_personal_template_originals(u, row)
+        if new_template_allowed(row, enforce_catalog=enforce_catalog)
+        and (
+            row["owner_id"] is not None
+            or row["owner_company_id"] is not None
+            or row["version"] == latest_public_versions.get(row["template_key"])
+        )
+        and (
+            (row["owner_id"] is None and row["owner_company_id"] is None)
+            or has_personal_template_originals(u, row)
+        )
     ]
 
 
@@ -274,7 +347,14 @@ def update_settings(
         )
         template_id = defaults.get("template_id")
         require(
-            not template_id or template_if_enabled(u, template_id, a) is not None,
+            not template_id
+            or template_if_enabled(
+                u,
+                template_id,
+                a,
+                enforce_catalog=True,
+            )
+            is not None,
             "RESOURCE_NOT_FOUND",
             404,
         )
@@ -395,8 +475,14 @@ def delete_absence(
 def get_template(
     u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime
 ) -> dict:
-    row = template_by_id(u, p["template_id"], a)
-    require(row["enabled"], "RESOURCE_NOT_FOUND", 404)
+    row = u.get("report_templates", p["template_id"])
+    company_id = row["owner_company_id"]
+    if company_id:
+        authorize_company(u, company_id, a)
+    row = template_if_enabled(
+        u, p["template_id"], a, company_id=company_id, enforce_catalog=True
+    )
+    require(row is not None, "RESOURCE_NOT_FOUND", 404)
     return _template_response(row)
 
 

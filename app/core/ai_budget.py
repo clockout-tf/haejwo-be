@@ -6,7 +6,9 @@ from app.core.exceptions import AppError as AppError
 from app.core.exceptions import require
 
 LIMIT = 300_000
+INPUT_LIMIT = 64_000
 OUTPUT_LIMIT = 8000
+GENERATION_OUTPUT_LIMIT = 12_000
 
 AIUsageRole: TypeAlias = Literal["generation", "review"]
 JSONScalar: TypeAlias = str | int | float | bool | None
@@ -39,6 +41,28 @@ class JobIdentity(TypedDict):
     attempt_id: str
 
 
+def estimate_input_bytes(
+    payload: dict[str, JSONValue],
+    schema: dict[str, JSONValue],
+    instruction: str,
+) -> int:
+    import json
+
+    return (
+        len(json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode())
+        + len(json.dumps(schema).encode())
+        + len(instruction.encode())
+        + 4096
+    )
+
+
+def request_input_limit(config: AIConfig, *, role: AIUsageRole) -> int:
+    context = (
+        config.review_ai_context_limit if role == "review" else config.ai_context_limit
+    )
+    return min(INPUT_LIMIT, context - OUTPUT_LIMIT)
+
+
 def budget_cost(input_tokens: int, output_tokens: int, pricing: PricingSnapshot) -> int:
     require(
         type(input_tokens) is int
@@ -64,8 +88,6 @@ def estimate_request(
     *,
     role: AIUsageRole | None = None,
 ) -> tuple[int, int, PricingSnapshot]:
-    import json
-
     # Upper-bound estimate; no model tokenizer or pricing guesses.
     require(
         model in {config.generation_model, config.review_model},
@@ -103,13 +125,8 @@ def estimate_request(
         "AI_PROVIDER_CONFIG_UNAVAILABLE",
         503,
     )
-    estimate = (
-        len(json.dumps(payload, ensure_ascii=False).encode())
-        + len(json.dumps(schema).encode())
-        + len(instruction.encode())
-        + 4096
-    )
-    require(estimate <= min(64000, context - OUTPUT_LIMIT), "AI_INPUT_LIMIT", 422)
+    estimate = estimate_input_bytes(payload, schema, instruction)
+    require(estimate <= request_input_limit(config, role=role), "AI_INPUT_LIMIT", 422)
     pricing = {
         "model": model,
         "input_price": input_price,
@@ -117,5 +134,16 @@ def estimate_request(
         "estimate_basis": "utf8_bytes_with_schema_and_instruction",
         "context_limit": context,
     }
-    require(budget_cost(estimate, OUTPUT_LIMIT, pricing) <= LIMIT, "AI_COST_LIMIT")
-    return estimate, OUTPUT_LIMIT, pricing
+    if review:
+        output_limit = OUTPUT_LIMIT
+    else:
+        context_output_limit = context - estimate
+        cost_output_limit = (LIMIT * 1_000_000 - estimate * input_price) // output_price
+        output_limit = min(
+            GENERATION_OUTPUT_LIMIT,
+            context_output_limit,
+            cost_output_limit,
+        )
+    require(output_limit >= OUTPUT_LIMIT, "AI_COST_LIMIT")
+    require(budget_cost(estimate, output_limit, pricing) <= LIMIT, "AI_COST_LIMIT")
+    return estimate, output_limit, pricing

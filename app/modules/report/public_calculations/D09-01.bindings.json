@@ -1,0 +1,430 @@
+{
+  "template_key": "D09-01",
+  "format": "layout-bindings-v1",
+  "source": {
+    "form_sha256": "48a8692f85e28f83e180e4ca8e7d58db3846d0f1897d446b22b56591aaf41b0e",
+    "pdf_sha256": "855c207db97c4fa39c012e5aed4a235f5462001cc6ff73163ea2dd698f0c239c",
+    "reference_pages": 2,
+    "reference_table_count": 3
+  },
+  "fields": {
+    "demand_axis_label": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "demand_axis_label"
+      ]
+    },
+    "starts_header": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "starts_header"
+      ]
+    },
+    "analysis_period": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "period"
+      ]
+    },
+    "start_change": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "start_change"
+      ]
+    },
+    "start_basis": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "start_basis"
+      ]
+    },
+    "share_label": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "share_label"
+      ]
+    },
+    "share_change": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "share_change"
+      ]
+    },
+    "share_basis": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "share_basis"
+      ]
+    },
+    "suspected_basis": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "suspected_basis"
+      ]
+    },
+    "suspected_rate": {
+      "kind": "metric",
+      "section": "overview",
+      "metric": "suspected"
+    },
+    "demand_intervals": {
+      "kind": "table",
+      "table": "demand",
+      "row_id_key": "label",
+      "columns": {
+        "label": {
+          "source": "label",
+          "type": "text",
+          "unit": "none"
+        },
+        "low": {
+          "source": "low",
+          "type": "decimal",
+          "unit": "percent_point"
+        },
+        "high": {
+          "source": "high",
+          "type": "decimal",
+          "unit": "percent_point"
+        },
+        "point": {
+          "source": "point",
+          "type": "decimal",
+          "unit": "percent_point"
+        }
+      }
+    },
+    "demand_summary_facts": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "demand_interpretation"
+      ]
+    },
+    "demand_method_basis": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "demand_caption"
+      ]
+    },
+    "demand_bubbles": {
+      "kind": "table",
+      "table": "demand-outcome",
+      "row_id_keys": [
+        "track",
+        "kind"
+      ],
+      "eligibility": "observed 30-day cohort and comparison period; no fixed-point count",
+      "columns": {
+        "label": {
+          "source": "label",
+          "type": "text",
+          "unit": "none"
+        },
+        "track": {
+          "source": "track",
+          "type": "text",
+          "unit": "none"
+        },
+        "kind": {
+          "source": "kind",
+          "type": "text",
+          "unit": "none"
+        },
+        "x": {
+          "source": "x",
+          "type": "decimal",
+          "unit": "percent_point"
+        },
+        "y": {
+          "source": "y",
+          "type": "decimal",
+          "unit": "percent"
+        },
+        "size": {
+          "source": "size",
+          "type": "integer",
+          "unit": "count"
+        },
+        "cohort": {
+          "source": "cohort",
+          "type": "integer",
+          "unit": "count"
+        },
+        "suspected": {
+          "source": "suspected",
+          "type": "integer",
+          "unit": "count"
+        }
+      }
+    },
+    "bubble_observation_basis": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "scatter_caption"
+      ]
+    },
+    "programming_rows": {
+      "kind": "rows",
+      "source": {
+        "kind": "path",
+        "keys": [
+          "layout_facts",
+          "programming"
+        ]
+      },
+      "row_id_keys": [
+        "track",
+        "kind"
+      ],
+      "unique_rows": true,
+      "columns": {
+        "label": {
+          "source": "label",
+          "type": "text",
+          "unit": "none"
+        },
+        "starts": {
+          "source": "starts",
+          "type": "text",
+          "unit": "none"
+        },
+        "change_text": {
+          "source": "change_text",
+          "type": "text",
+          "unit": "none"
+        },
+        "rate_text": {
+          "source": "rate_text",
+          "type": "text",
+          "unit": "none"
+        }
+      },
+      "extension_columns": {
+        "direction": {
+          "source": "direction",
+          "type": "text",
+          "unit": "none"
+        }
+      }
+    },
+    "progress_distribution": {
+      "kind": "table",
+      "table": "suspected-progress",
+      "row_id_key": "label",
+      "columns": {
+        "label": {
+          "source": "label",
+          "type": "text",
+          "unit": "none"
+        },
+        "count": {
+          "source": "count",
+          "type": "integer",
+          "unit": "count"
+        },
+        "share": {
+          "source": "share",
+          "type": "decimal",
+          "unit": "percent"
+        }
+      }
+    },
+    "progress_basis": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "progress_note"
+      ]
+    },
+    "revision_candidates": {
+      "kind": "rows",
+      "source": {
+        "kind": "path",
+        "keys": [
+          "layout_facts",
+          "candidates"
+        ]
+      },
+      "row_id_key": "id",
+      "columns": {
+        "label": {
+          "source": "label",
+          "type": "text",
+          "unit": "none"
+        },
+        "type": {
+          "source": "type",
+          "type": "text",
+          "unit": "none"
+        },
+        "rate_text": {
+          "source": "rate_text",
+          "type": "text",
+          "unit": "none"
+        },
+        "comment": {
+          "source": "comment",
+          "type": "text",
+          "unit": "none"
+        }
+      }
+    },
+    "plan_basis": {
+      "kind": "rows",
+      "source": {
+        "kind": "path",
+        "keys": [
+          "layout_facts",
+          "plans"
+        ]
+      },
+      "row_id_key": "basis",
+      "row_id_transform": "content_id_before_separator",
+      "columns": {
+        "basis": {
+          "source": "basis",
+          "type": "text",
+          "unit": "none"
+        },
+        "content_id": {
+          "source": "content_id",
+          "type": "text",
+          "unit": "none"
+        },
+        "track": {
+          "source": "track",
+          "type": "text",
+          "unit": "none"
+        },
+        "content_type": {
+          "source": "content_type",
+          "type": "text",
+          "unit": "none"
+        }
+      }
+    }
+  },
+  "authored_initialization": {
+    "program_proposal": {
+      "default": "",
+      "optional_suggestion": {
+        "kind": "path",
+        "keys": [
+          "layout_facts",
+          "proposal"
+        ]
+      }
+    },
+    "figure_1_caption": {
+      "default": "",
+      "optional_suggestion": {
+        "kind": "path",
+        "keys": [
+          "layout_facts",
+          "demand_caption"
+        ]
+      }
+    },
+    "demand_interpretation": {
+      "default": ""
+    },
+    "figure_2_caption": {
+      "default": ""
+    },
+    "analysis_basis_explanation": {
+      "default": ""
+    },
+    "programming_directions": {
+      "default": {
+        "order": [],
+        "rows": {}
+      },
+      "optional_suggestion": {
+        "row_source": "programming_rows",
+        "source": {
+          "kind": "path",
+          "keys": [
+            "layout_facts",
+            "programming"
+          ]
+        },
+        "column": "direction"
+      }
+    },
+    "figure_3_caption": {
+      "default": ""
+    },
+    "next_plan_title": {
+      "default": {
+        "order": [],
+        "rows": {}
+      },
+      "optional_suggestion": {
+        "row_source": "plan_basis",
+        "source": {
+          "kind": "path",
+          "keys": [
+            "layout_facts",
+            "plans"
+          ]
+        },
+        "column": "title"
+      }
+    },
+    "next_plan_composition": {
+      "default": {
+        "order": [],
+        "rows": {}
+      },
+      "optional_suggestion": {
+        "row_source": "plan_basis",
+        "source": {
+          "kind": "path",
+          "keys": [
+            "layout_facts",
+            "plans"
+          ]
+        },
+        "column": "composition"
+      }
+    },
+    "execution_and_evaluation": {
+      "default": "",
+      "optional_suggestion": {
+        "kind": "path",
+        "keys": [
+          "layout_facts",
+          "execution"
+        ]
+      }
+    },
+    "limitations": {
+      "default": "",
+      "optional_suggestion": {
+        "kind": "path",
+        "keys": [
+          "layout_facts",
+          "planning_note"
+        ]
+      }
+    }
+  },
+  "layout_substitutions": [
+    "Bubble x is actual share change, y is 30-day suspected interruption, size is comparison-month starts, series is track/type.",
+    "Preserve 0/1/N eligible rows with their own x/y/size and cohort evidence. No count padding.",
+    "Keep the overall reference rate as a separate fact from the authored caption. The source also draws reference lines at x=0 and overall y.",
+    "Plan basis remains a locked fact; editable title and composition overlay use the same eligible source-row IDs."
+  ]
+}

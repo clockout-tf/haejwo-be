@@ -8,10 +8,22 @@ from typing import TYPE_CHECKING
 
 from app.core.contracts import digest, dto, page
 from app.core.exceptions import require
+from app.modules import workflow
+from app.modules.auth import authorize_company, user_by_id
 from app.modules.lifecycle.signing import ManifestSigner
-from app.modules.report import backup_snapshot, owned_revision, revision_access
+from app.modules.report import (
+    backup_snapshot,
+    commit_outputs,
+    has_output,
+    missing_outputs,
+    output_snapshot,
+    owned_revision,
+    render_outputs,
+    revision_access,
+    revision_by_id,
+)
 from app.modules.workflow import register_job
-from app.platform.database.store import uid
+from app.platform.database.store import UnitOfWork, uid
 from app.platform.storage.files import (
     create_ref,
     file_dto_for_id,
@@ -22,7 +34,6 @@ from app.platform.storage.files import (
 
 if TYPE_CHECKING:
     from app.bootstrap import Runtime
-    from app.platform.database.store import UnitOfWork
     from app.platform.storage.files import PreparedObject
 
 Row = dict[str, object]
@@ -31,15 +42,18 @@ Row = dict[str, object]
 def record_backup_check(
     u: UnitOfWork,
     package_id: str,
-    owner_id: str,
+    owner_id: str | None,
     source_id: str,
     revision: Row,
     facts: Row,
+    *,
+    company_id: str | None = None,
 ) -> Row:
     return u.add(
         "backup_checks",
         package_id=package_id,
         owner_id=owner_id,
+        owner_company_id=company_id,
         source_id=source_id,
         document_id=revision["report_id"],
         revision_id=revision["id"],
@@ -53,21 +67,59 @@ def update_backup_check(u: UnitOfWork, check_id: str, facts: Row) -> None:
 
 
 def backup_package_for_revision(
-    u: UnitOfWork, revision_id: str, owner_id: str
+    u: UnitOfWork,
+    revision_id: str,
+    owner_id: str | None,
+    *,
+    company_id: str | None = None,
 ) -> Row | None:
     """보고서 소유자 기준으로 현재 사용 가능한 백업 패키지를 찾는다."""
-    return u.one("backup_packages", revision_id=revision_id, owner_id=owner_id)
+    return u.one(
+        "backup_packages",
+        revision_id=revision_id,
+        owner_id=owner_id,
+        owner_company_id=company_id,
+    )
 
 
-def owned_backup_package(u: UnitOfWork, package_id: str, owner_id: str) -> Row:
+def owned_backup_package(
+    u: UnitOfWork,
+    package_id: str,
+    owner_id: str | None,
+    *,
+    company_id: str | None = None,
+) -> Row:
     """소유자의 백업 패키지에 접근한다."""
+    if company_id:
+        row = u.get("backup_packages", package_id)
+        require(
+            row["owner_id"] is None and row["owner_company_id"] == company_id,
+            "RESOURCE_NOT_FOUND",
+            404,
+        )
+        return row
+    require(owner_id is not None, "RESOURCE_NOT_FOUND", 404)
     return u.owner("backup_packages", package_id, owner_id)
 
 
 def owned_backup_check(
-    u: UnitOfWork, check_id: str, owner_id: str, *, lock: bool = False
+    u: UnitOfWork,
+    check_id: str,
+    owner_id: str | None,
+    *,
+    company_id: str | None = None,
+    lock: bool = False,
 ) -> Row:
     """소유자의 백업 검사 결과를 조회하고 필요하면 잠근다."""
+    if company_id:
+        row = u.get("backup_checks", check_id, lock=lock)
+        require(
+            row["owner_id"] is None and row["owner_company_id"] == company_id,
+            "RESOURCE_NOT_FOUND",
+            404,
+        )
+        return row
+    require(owner_id is not None, "RESOURCE_NOT_FOUND", 404)
     return u.owner("backup_checks", check_id, owner_id, lock=lock)
 
 
@@ -102,47 +154,112 @@ def backup_dto(u: UnitOfWork, r: Row) -> Row:
 
 
 def prepare(u: UnitOfWork, a: str, b: Row, p: Row, q: Row, app: Runtime) -> Row:
-    v = revision_access(u, p["revision_id"], a, True)
-    j = register_job(u, "prepare_backup", v["id"], a, workflow_id=v["workflow_id"])
+    v = _backup_revision(u, p["revision_id"], a)
+    j = register_job(
+        u,
+        "prepare_backup",
+        v["id"],
+        a,
+        workflow_id=v["workflow_id"],
+        run_id=v["run_id"] if v["owner_company_id"] else None,
+    )
     return {"job_id": j["id"], "status": j["status"]}
+
+
+def _backup_revision(u: UnitOfWork, revision_id: str, actor: str) -> Row:
+    revision = revision_by_id(u, revision_id)
+    if company_id := revision["owner_company_id"]:
+        _authorize_company_backup(u, company_id, actor)
+        return revision
+    return revision_access(u, revision_id, actor, True)
+
+
+def _authorize_company_backup(u: UnitOfWork, company_id: str, actor: str) -> None:
+    authorize_company(u, company_id, actor, admin=True)
+
+
+def _ensure_company_pdf(runtime: Runtime, job: Row) -> None:
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        workflow.live_job(u, job)
+        if has_output(u, job["target_id"], "full"):
+            return
+        snapshot = output_snapshot(u, job, runtime.config.max_report_recipients)
+        missing = missing_outputs(u, snapshot)
+    with workflow.renewal(runtime, job):
+        rendered = render_outputs(runtime, snapshot, missing)
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        workflow.live_job(u, job)
+        commit_outputs(u, job, runtime, snapshot, rendered)
+
+
+def _package_revision(u: UnitOfWork, job: Row, revision_id: str, *, lock=False) -> Row:
+    if company_id := job.get("owner_company_id"):
+        revision = revision_by_id(u, revision_id, lock=lock)
+        require(revision["owner_company_id"] == company_id, "RESOURCE_NOT_FOUND", 404)
+        return revision
+    return owned_revision(u, revision_id, job["owner_id"], lock=lock)
 
 
 def ensure_package(runtime: Runtime, job: Row, revision_id: str) -> str:
     """Freeze facts, sign outside DB locks, then authorize and compare again."""
-    from app.modules.workflow import live_job, renewal
-    from app.platform.database.store import UnitOfWork
-
     owner_id = job["owner_id"]
+    company_id = job.get("owner_company_id")
+    actor = owner_id or job["actor_user_id"]
+    owner = {"owner_id": owner_id, "owner_company_id": company_id}
+    config = runtime.config
+    if company_id:
+        if job["kind"] == "prepare_backup":
+            _ensure_company_pdf(runtime, job)
+        else:
+            with runtime.engine.begin() as conn:
+                require(
+                    has_output(UnitOfWork(conn), revision_id, "full"),
+                    "BACKUP_INVALID",
+                    422,
+                )
     with runtime.engine.begin() as conn:
         u = UnitOfWork(conn)
-        live_job(u, job)
-        owned_revision(u, revision_id, owner_id)
-        previous = u.one("backup_packages", revision_id=revision_id, owner_id=owner_id)
+        workflow.live_job(u, job)
+        _package_revision(u, job, revision_id)
+        previous = u.one("backup_packages", revision_id=revision_id, **owner)
         if previous:
             return previous["id"]
-        snapshot = backup_snapshot(u, revision_id, owner_id)
+        snapshot = backup_snapshot(
+            u,
+            revision_id,
+            owner_id,
+            company_id=company_id,
+        )
     pdf_snapshot, data, facts = snapshot
-    with renewal(runtime, job):
-        read_snapshot(runtime.storage, pdf_snapshot)
-        manifest, signature = ManifestSigner(runtime.config).sign(facts)
+    with workflow.renewal(runtime, job):
+        if pdf_snapshot is not None:
+            read_snapshot(runtime.storage, pdf_snapshot)
+        manifest, signature = ManifestSigner(config).sign(facts)
         raw = json.dumps(
             {"manifest": manifest, "signature": signature}, sort_keys=True
         ).encode()
         prepared_json = prepare_object(runtime.storage, data)
         prepared_manifest = prepare_object(runtime.storage, raw)
-        read_snapshot(runtime.storage, pdf_snapshot)
+        if pdf_snapshot is not None:
+            read_snapshot(runtime.storage, pdf_snapshot)
     with runtime.engine.begin() as conn:
         u = UnitOfWork(conn)
-        from app.modules.auth import user_by_id
-
-        user_by_id(u, owner_id, lock=True)
-        live_job(u, job)
-        owned_revision(u, revision_id, owner_id, lock=True)
-        previous = u.one("backup_packages", revision_id=revision_id, owner_id=owner_id)
+        user_by_id(u, actor, lock=True)
+        workflow.live_job(u, job)
+        revision = _package_revision(u, job, revision_id, lock=True)
+        previous = u.one("backup_packages", revision_id=revision_id, **owner)
         if previous:
             return previous["id"]
         require(
-            backup_snapshot(u, revision_id, owner_id) == snapshot,
+            backup_snapshot(
+                u,
+                revision_id,
+                owner_id,
+                company_id=company_id,
+            )
+            == snapshot,
             "BACKUP_INVALID",
             422,
             "서명 중 백업 대상이 변경되었습니다.",
@@ -153,34 +270,44 @@ def ensure_package(runtime: Runtime, job: Row, revision_id: str) -> str:
             422,
         )
         pid = uid()
+        expires_at = revision["expires_at"] if company_id else None
         jr = create_ref(
             u,
             runtime.storage,
-            owner_id,
+            actor,
             "backup_json",
             pid,
             "report.json",
             "application/json",
             data,
             prepared=prepared_json,
+            company_id=company_id,
+            expires_at=expires_at,
         )
         mr = create_ref(
             u,
             runtime.storage,
-            owner_id,
+            actor,
             "backup_manifest",
             pid,
             "manifest.json",
             "application/json",
             raw,
             prepared=prepared_manifest,
+            company_id=company_id,
+            expires_at=expires_at,
         )
         return u.add(
             "backup_packages",
             id=pid,
             revision_id=revision_id,
-            owner_id=owner_id,
-            pdf_ref_id=pdf_snapshot[0],
+            **owner,
+            **(
+                {"owner_kind": "company", "expires_at": expires_at}
+                if company_id
+                else {}
+            ),
+            pdf_ref_id=pdf_snapshot[0] if pdf_snapshot is not None else None,
             json_ref_id=jr["id"],
             manifest_ref_id=mr["id"],
             schema_version=manifest["schema_version"],
@@ -190,34 +317,50 @@ def ensure_package(runtime: Runtime, job: Row, revision_id: str) -> str:
 
 
 def execute_prepare(runtime: Runtime, job: Row) -> None:
-    from app.modules.workflow import success
-    from app.platform.database.store import UnitOfWork
-
     result = ensure_package(runtime, job, job["target_id"])
     with runtime.engine.begin() as conn:
         u = UnitOfWork(conn)
-        u.owner("backup_packages", result, job["owner_id"])
-        success(u, job, result)
+        row = u.get("backup_packages", result)
+        require(
+            row["owner_id"] == job["owner_id"]
+            and row["owner_company_id"] == job.get("owner_company_id")
+        )
+        workflow.success(u, job, result)
 
 
 def list_backups(u: UnitOfWork, a: str, b: Row, p: Row, q: Row, app: Runtime) -> Row:
-    v = revision_access(u, p["revision_id"], a, True)
+    v = _backup_revision(u, p["revision_id"], a)
     return page(
         [
             backup_dto(u, r)
-            for r in u.rows("backup_packages", revision_id=v["id"], owner_id=a)
+            for r in u.rows(
+                "backup_packages",
+                revision_id=v["id"],
+                owner_id=v["owner_id"],
+                owner_company_id=v["owner_company_id"],
+            )
         ],
         q,
     )
 
 
 def get_backup(u: UnitOfWork, a: str, b: Row, p: Row, q: Row, app: Runtime) -> Row:
-    return backup_dto(u, u.owner("backup_packages", p["backup_id"], a))
+    row = u.get("backup_packages", p["backup_id"])
+    if company_id := row["owner_company_id"]:
+        _authorize_company_backup(u, company_id, a)
+    else:
+        require(row["owner_id"] == a, "RESOURCE_NOT_FOUND", 404)
+    return backup_dto(u, row)
 
 
 def list_checks(u: UnitOfWork, a: str, b: Row, p: Row, q: Row, app: Runtime) -> Row:
-    v = revision_access(u, p["revision_id"], a, True)
-    choice = u.one("backup_preservation_choices", owner_id=a, revision_id=v["id"])
+    v = revision_access(u, p["revision_id"], a)
+    scope = (
+        {"owner_id": None, "owner_company_id": v["owner_company_id"]}
+        if v["owner_company_id"]
+        else {"owner_id": a, "owner_company_id": None}
+    )
+    choice = u.one("backup_preservation_choices", revision_id=v["id"], **scope)
     return page(
         [
             dto(
@@ -229,27 +372,35 @@ def list_checks(u: UnitOfWork, a: str, b: Row, p: Row, q: Row, app: Runtime) -> 
                 if choice
                 else None,
             )
-            for r in u.rows("backup_checks", revision_id=v["id"], owner_id=a)
+            for r in u.rows("backup_checks", revision_id=v["id"], **scope)
         ],
         q,
     )
 
 
 def pdf_only(u: UnitOfWork, a: str, b: Row, p: Row, q: Row, app: Runtime) -> Row:
-    v = revision_access(u, p["revision_id"], a, True)
+    v = revision_access(u, p["revision_id"], a)
+    company_id = v["owner_company_id"]
+    if company_id:
+        _authorize_company_backup(u, company_id, a)
+    scope = (
+        {"owner_id": None, "owner_company_id": company_id}
+        if company_id
+        else {"owner_id": a, "owner_company_id": None}
+    )
     require(
         b["confirmed"]
         and any(
             r["pdf_presence"] == "present" and r["byte_match"] == "match"
-            for r in u.rows("backup_checks", owner_id=a, revision_id=v["id"])
+            for r in u.rows("backup_checks", revision_id=v["id"], **scope)
         ),
         "BACKUP_INVALID",
         422,
     )
-    r = u.one("backup_preservation_choices", owner_id=a, revision_id=v["id"]) or u.add(
+    r = u.one("backup_preservation_choices", revision_id=v["id"], **scope) or u.add(
         "backup_preservation_choices",
-        owner_id=a,
         revision_id=v["id"],
+        **scope,
         choice="pdf_only",
         chosen_at=u.timestamp,
     )
@@ -266,7 +417,10 @@ OPERATIONS = {
 
 
 def check_backup(u: UnitOfWork, a: str, b: Row, p: Row, q: Row, app: Runtime) -> Row:
-    v = revision_access(u, b["revision_id"], a, True)
+    v = revision_access(u, b["revision_id"], a)
+    company_id = v["owner_company_id"]
+    if company_id:
+        require(v["run_id"] is not None, "INVALID_STATE")
     from app.modules.settings import owned_source
 
     for sid in b["source_ids"]:
@@ -282,6 +436,7 @@ def check_backup(u: UnitOfWork, a: str, b: Row, p: Row, q: Row, app: Runtime) ->
         v["id"],
         a,
         workflow_id=v["workflow_id"],
+        run_id=v["run_id"] if company_id else None,
         input_ref={"source_ids": b["source_ids"]},
         effect_key=f"check_backup:{v['id']}:{app.command_key}",
     )
@@ -311,6 +466,7 @@ def backup_uploads(
         len({row["id"] for row in uploads}) == 3
         and all(
             row["purpose"] == "backup"
+            and row["owner_company_id"] is None
             and row["status"] == "staged"
             and row["staged_object_key"]
             and row["sha256"]
@@ -490,7 +646,7 @@ def import_backup(
     require(not other or other["id"] == data["report_id"], "BACKUP_CONFLICT")
     from app.modules.settings import template_if_enabled
 
-    template = template_if_enabled(u, template_id, a)
+    template = template_if_enabled(u, template_id, a, enforce_catalog=False)
     # 과거 양식이 더 이상 존재하지 않으면 내용 재등록은 가능하지만 검토·재생성에는 사용할 수 없다.
     template_id = template["id"] if template else None
     try:

@@ -3,24 +3,29 @@
 from app.bootstrap import Runtime
 from app.modules import report, review
 from app.platform.database.store import UnitOfWork
+from app.use_cases import personal_completion
 
 
 def _report_access_context(
     u: UnitOfWork, report_id: str, actor: str
 ) -> tuple[dict, bool]:
     row = report.report_by_id(u, report_id)
-    return row, row["owner_id"] != actor and review.can_review_workflow(
+    assigned = row["owner_id"] != actor and review.can_review_workflow(
         u, row["workflow_id"], actor
     )
+    return row, assigned and not row["owner_company_id"]
 
 
 def _revision_access_context(
     u: UnitOfWork, revision_id: str, actor: str
 ) -> tuple[dict, bool]:
     row = report.revision_by_id(u, revision_id)
-    return row, row["owner_id"] != actor and review.can_review_workflow(
+    assigned = row["owner_id"] != actor and review.can_review_workflow(
         u, row["workflow_id"], actor
     )
+    if assigned and row["owner_company_id"]:
+        assigned = review.has_revision_review(u, revision_id, actor)
+    return row, assigned
 
 
 def get_report(u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime) -> dict:
@@ -86,7 +91,14 @@ def start_edit(u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime) -
     )
 
 
+def finalize_personal(
+    u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime
+) -> dict:
+    return personal_completion.finalize(u, a, p["report_id"], b)
+
+
 OPERATIONS = {
+    "finalizePersonalReport": finalize_personal,
     "getReport": get_report,
     "getRevision": get_revision,
     "listReportRevisions": list_revisions,

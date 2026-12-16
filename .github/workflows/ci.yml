@@ -28,12 +28,8 @@ jobs:
           persist-credentials: false
 
       # Python 3.14.10 / uv 0.13.10은 Dockerfile, 패키지는 uv.lock을 따른다.
-      - name: 검증 이미지 빌드
-        run: >-
-          docker build --platform linux/amd64
-          --build-arg INSTALL_DEV=1 --build-arg INSTALL_MODELS=0
-          --build-arg INSTALL_OBSERVABILITY=0
-          --tag haejwo-be:ci .
+      - name: 검증 이미지 빌드 및 카탈로그 자산·비밀정보 검사
+        run: python3 scripts/check_docker_context.py
 
       - name: CPU 이미지 의존성 확인
         run: >-
@@ -158,9 +154,12 @@ jobs:
 
           git clone --depth 1 git@github.com:clockout-tf/haejwo-infra.git infra
           cd infra
-          for f in apps/haejwo-api/kustomization.yaml apps/haejwo-workers/kustomization.yaml; do
-            sed -i -E "s|^(    newTag: ).*|\1${TAG}|; s|^(    digest: ).*|\1${DIGEST}|" "$f"
-          done
+          IMAGE="ghcr.io/${GITHUB_REPOSITORY,,}"
+          docker run --rm --network none --user "$(id -u):$(id -g)" \
+            -v "$PWD:/infra" \
+            -v "$GITHUB_WORKSPACE/scripts/ci:/scripts:ro" \
+            -w /infra "$IMAGE:$TAG" \
+            python /scripts/update_infra_image_manifests.py "$TAG" "$DIGEST"
           if git diff --quiet; then echo "변경 없음"; exit 0; fi
           git -c user.name="haejwo-be-ci" -c user.email="haejwo-be-ci@users.noreply.github.com" \
             commit -am "chore(deploy): BE 이미지 ${TAG}" \

@@ -1,0 +1,658 @@
+{
+  "template_key": "D09-02",
+  "format": "layout-bindings-v1",
+  "source": {
+    "form_sha256": "6e3a7d0897a10b459559969a8238eae65136fdc8d5ee915a7ba17b08fad08eb2",
+    "pdf_sha256": "b97e07fc24ea05cce748db702982123d363e76107a370a8df5628920dabe20eb",
+    "reference_pages": 2,
+    "reference_table_count": 3
+  },
+  "fields": {
+    "period": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "period"
+      ]
+    },
+    "cutoff": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "reference_date"
+      ]
+    },
+    "retention_rate": {
+      "kind": "calculation",
+      "op": "percent",
+      "args": [
+        {
+          "kind": "cell",
+          "table": "retention-stack",
+          "row": 0,
+          "key": "retained"
+        },
+        {
+          "kind": "cell",
+          "table": "retention-stack",
+          "row": 0,
+          "key": "population"
+        }
+      ]
+    },
+    "retained": {
+      "kind": "cell",
+      "table": "retention-stack",
+      "row": 0,
+      "key": "retained"
+    },
+    "prior_population": {
+      "kind": "cell",
+      "table": "retention-stack",
+      "row": 0,
+      "key": "population"
+    },
+    "incomplete": {
+      "kind": "metric",
+      "section": "overview",
+      "metric": "incomplete"
+    },
+    "learners": {
+      "kind": "metric",
+      "section": "overview",
+      "metric": "users"
+    },
+    "campaign_primary": {
+      "kind": "metric",
+      "section": "overview",
+      "metric": "p1"
+    },
+    "retained_cohort": {
+      "kind": "table",
+      "table": "retention-stack",
+      "row_id_key": "label",
+      "columns": {
+        "label": {
+          "source": "label",
+          "type": "text",
+          "unit": "none"
+        },
+        "retained": {
+          "source": "retained",
+          "type": "integer",
+          "unit": "count"
+        },
+        "lost": {
+          "source": "lost",
+          "type": "integer",
+          "unit": "count"
+        }
+      }
+    },
+    "candidate_cohorts": {
+      "kind": "table",
+      "table": "campaign",
+      "row_id_key": "label",
+      "columns": {
+        "label": {
+          "source": "label",
+          "type": "text",
+          "unit": "none"
+        },
+        "count": {
+          "source": "count",
+          "type": "integer",
+          "unit": "count"
+        },
+        "rule": {
+          "source": "rule",
+          "type": "text",
+          "unit": "none"
+        }
+      },
+      "extension_columns": {
+        "target_label": {
+          "source": "target_label",
+          "type": "text",
+          "unit": "none"
+        },
+        "value_label": {
+          "source": "value_label",
+          "type": "text",
+          "unit": "none"
+        },
+        "rule_display": {
+          "source": "rule_display",
+          "type": "text",
+          "unit": "none"
+        }
+      }
+    },
+    "other_observations": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "other_note"
+      ]
+    },
+    "operations_period": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "period"
+      ]
+    },
+    "backtest": {
+      "kind": "table",
+      "table": "campaign-backtest",
+      "row_id_key": "label",
+      "columns": {
+        "label": {
+          "source": "label",
+          "type": "text",
+          "unit": "none"
+        },
+        "low": {
+          "source": "low",
+          "type": "decimal",
+          "unit": "percent"
+        },
+        "high": {
+          "source": "high",
+          "type": "decimal",
+          "unit": "percent"
+        },
+        "point": {
+          "source": "point",
+          "type": "decimal",
+          "unit": "percent"
+        },
+        "count": {
+          "source": "count",
+          "type": "integer",
+          "unit": "count"
+        },
+        "resumed": {
+          "source": "resumed",
+          "type": "integer",
+          "unit": "count"
+        }
+      },
+      "extension_columns": {
+        "display_label": {
+          "source": "display_label",
+          "type": "text",
+          "unit": "none"
+        },
+        "value_label": {
+          "source": "value_label",
+          "type": "text",
+          "unit": "none"
+        }
+      }
+    },
+    "trial_items": {
+      "kind": "mapped_rows",
+      "rows": [
+        {
+          "id": "design",
+          "values": {
+            "item": {
+              "kind": "literal",
+              "value": "실험 설계"
+            }
+          }
+        },
+        {
+          "id": "primary",
+          "values": {
+            "item": {
+              "kind": "literal",
+              "value": "주 지표"
+            }
+          }
+        },
+        {
+          "id": "secondary",
+          "values": {
+            "item": {
+              "kind": "literal",
+              "value": "보조 지표"
+            }
+          }
+        },
+        {
+          "id": "sample",
+          "values": {
+            "item": {
+              "kind": "literal",
+              "value": "실험 규모"
+            }
+          }
+        },
+        {
+          "id": "expansion",
+          "values": {
+            "item": {
+              "kind": "literal",
+              "value": "확대 조건"
+            }
+          }
+        }
+      ],
+      "columns": {
+        "item": {
+          "source": "item",
+          "type": "text",
+          "unit": "none"
+        }
+      }
+    },
+    "analysis_basis": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "analysis_note"
+      ]
+    },
+    "source_trial_items": {
+      "kind": "mapped_rows",
+      "rows": [
+        {
+          "id": "design",
+          "values": {
+            "item": {
+              "kind": "literal",
+              "value": "실험 설계"
+            },
+            "guidance": {
+              "kind": "literal",
+              "value": "P1 대상 학습자 단위 1:1 배정 검토. 기존 운영 유지군과 이어하기 안내군 비교."
+            }
+          }
+        },
+        {
+          "id": "primary",
+          "values": {
+            "item": {
+              "kind": "literal",
+              "value": "주 지표"
+            },
+            "guidance": {
+              "kind": "literal",
+              "value": "7일 내 선정 강의 재개율"
+            }
+          }
+        },
+        {
+          "id": "secondary",
+          "values": {
+            "item": {
+              "kind": "literal",
+              "value": "보조 지표"
+            },
+            "guidance": {
+              "kind": "literal",
+              "value": "30일 내 선정 강의 완료율, 수신 거부 및 불만 지표"
+            }
+          }
+        },
+        {
+          "id": "sample",
+          "values": {
+            "item": {
+              "kind": "literal",
+              "value": "실험 규모"
+            },
+            "guidance": {
+              "kind": "literal",
+              "value": ""
+            }
+          }
+        },
+        {
+          "id": "expansion",
+          "values": {
+            "item": {
+              "kind": "literal",
+              "value": "확대 조건"
+            },
+            "guidance": {
+              "kind": "literal",
+              "value": ""
+            }
+          }
+        }
+      ],
+      "columns": {
+        "item": {
+          "source": "item",
+          "type": "text",
+          "unit": "none"
+        },
+        "guidance": {
+          "source": "guidance",
+          "type": "text",
+          "unit": "none"
+        }
+      }
+    },
+    "source_campaign_schedule": {
+      "kind": "mapped_rows",
+      "rows": [
+        {
+          "id": "before",
+          "values": {
+            "stage": {
+              "kind": "literal",
+              "value": "발송 전"
+            },
+            "plan": {
+              "kind": "literal",
+              "value": "최신 로그·수료·수신 동의 확인, 활동 중인 학습자 제외"
+            },
+            "owner": {
+              "kind": "literal",
+              "value": "교육 운영팀"
+            }
+          }
+        },
+        {
+          "id": "d0",
+          "values": {
+            "stage": {
+              "kind": "literal",
+              "value": "D0"
+            },
+            "plan": {
+              "kind": "literal",
+              "value": "선호 채널로 이어보기 링크 1 개 안내. 수신 중지·나중에 받기 선택 제공."
+            },
+            "owner": {
+              "kind": "literal",
+              "value": "CRM 팀"
+            }
+          }
+        },
+        {
+          "id": "d3",
+          "values": {
+            "stage": {
+              "kind": "literal",
+              "value": "D3"
+            },
+            "plan": {
+              "kind": "literal",
+              "value": "활동 및 반응이 없고 동의가 유지될 때만 1 회 재안내"
+            },
+            "owner": {
+              "kind": "literal",
+              "value": "CRM 팀"
+            }
+          }
+        },
+        {
+          "id": "d7_to_30",
+          "values": {
+            "stage": {
+              "kind": "literal",
+              "value": "D7~30"
+            },
+            "plan": {
+              "kind": "literal",
+              "value": "재개·수료 시 즉시 발송 중지. 재개율·완료율 및 수신 거부 추적."
+            },
+            "owner": {
+              "kind": "literal",
+              "value": "운영·분석팀"
+            }
+          }
+        }
+      ],
+      "columns": {
+        "stage": {
+          "source": "stage",
+          "type": "text",
+          "unit": "none"
+        },
+        "plan": {
+          "source": "plan",
+          "type": "text",
+          "unit": "none"
+        },
+        "owner": {
+          "source": "owner",
+          "type": "text",
+          "unit": "none"
+        }
+      }
+    },
+    "campaign_note": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "campaign_note"
+      ]
+    },
+    "backtest_note": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "backtest_note"
+      ]
+    },
+    "retention_segments": {
+      "kind": "table",
+      "table": "retention-segments",
+      "row_id_key": "id",
+      "columns": {
+        "label": {
+          "source": "label",
+          "type": "text",
+          "unit": "none"
+        },
+        "count": {
+          "source": "count",
+          "type": "integer",
+          "unit": "count"
+        }
+      },
+      "extension_columns": {
+        "display_label": {
+          "source": "display_label",
+          "type": "text",
+          "unit": "none"
+        }
+      }
+    },
+    "retention_population_caption": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "retention_population_caption"
+      ]
+    },
+    "retention_reference_caption": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "retention_reference_caption"
+      ]
+    }
+  },
+  "authored_initialization": {
+    "proposal": {
+      "default": "",
+      "optional_suggestion": {
+        "kind": "path",
+        "keys": [
+          "layout_facts",
+          "proposal"
+        ]
+      }
+    },
+    "retention_caption": {
+      "default": "",
+      "optional_suggestion": {
+        "kind": "path",
+        "keys": [
+          "layout_facts",
+          "retention_note"
+        ]
+      }
+    },
+    "selection_paragraph": {
+      "default": "",
+      "optional_suggestion": {
+        "kind": "path",
+        "keys": [
+          "layout_facts",
+          "eligibility"
+        ]
+      }
+    },
+    "campaign_caption": {
+      "default": ""
+    },
+    "operating_checks": {
+      "default": ""
+    },
+    "campaign_schedule": {
+      "default": {
+        "order": [
+          "before",
+          "d0",
+          "d3",
+          "d7_to_30"
+        ],
+        "rows": {
+          "before": {
+            "stage": "발송 전",
+            "plan": "최신 로그·수료·수신 동의 확인, 활동 중인 학습자 제외",
+            "owner": "교육 운영팀"
+          },
+          "d0": {
+            "stage": "D0",
+            "plan": "선호 채널로 이어보기 링크 1 개 안내. 수신 중지·나중에 받기 선택 제공.",
+            "owner": "CRM 팀"
+          },
+          "d3": {
+            "stage": "D3",
+            "plan": "활동 및 반응이 없고 동의가 유지될 때만 1 회 재안내",
+            "owner": "CRM 팀"
+          },
+          "d7_to_30": {
+            "stage": "D7~30",
+            "plan": "재개·수료 시 즉시 발송 중지. 재개율·완료율 및 수신 거부 추적.",
+            "owner": "운영·분석팀"
+          }
+        }
+      }
+    },
+    "message_draft": {
+      "default": ""
+    },
+    "backtest_caption": {
+      "default": ""
+    },
+    "trial_plan": {
+      "default": {
+        "order": [
+          "design",
+          "primary",
+          "secondary",
+          "sample",
+          "expansion"
+        ],
+        "rows": {
+          "design": {
+            "plan": ""
+          },
+          "primary": {
+            "plan": ""
+          },
+          "secondary": {
+            "plan": ""
+          },
+          "sample": {
+            "plan": ""
+          },
+          "expansion": {
+            "plan": ""
+          }
+        }
+      },
+      "per_row_suggestions": {
+        "design": {
+          "plan": {
+            "kind": "path",
+            "keys": [
+              "layout_facts",
+              "experiment_plan",
+              0
+            ]
+          }
+        },
+        "primary": {
+          "plan": {
+            "kind": "path",
+            "keys": [
+              "layout_facts",
+              "experiment_plan",
+              1
+            ]
+          }
+        },
+        "secondary": {
+          "plan": {
+            "kind": "path",
+            "keys": [
+              "layout_facts",
+              "experiment_plan",
+              2
+            ]
+          }
+        },
+        "sample": {
+          "plan": {
+            "kind": "path",
+            "keys": [
+              "layout_facts",
+              "experiment_plan",
+              3
+            ]
+          }
+        },
+        "expansion": {
+          "plan": {
+            "kind": "path",
+            "keys": [
+              "layout_facts",
+              "experiment_plan",
+              4
+            ]
+          }
+        }
+      }
+    },
+    "execution_timeline": {
+      "default": "",
+      "optional_suggestion": {
+        "kind": "path",
+        "keys": [
+          "layout_facts",
+          "schedule"
+        ]
+      }
+    },
+    "analysis_limits": {
+      "default": "사후 관측 재개율과 실제 개입 효과를 구분합니다. 발송·실험·효과 측정은 운영 기록을 확인합니다."
+    }
+  },
+  "layout_substitutions": [
+    "선정 설명 문단 이후 그래프와 표가 문단 높이에 맞춰 이동합니다.",
+    "retention-stack은 선택된 인접 달 쌍의 첫째 달 인원 population, 다음 달 중복 retained 및 차이 lost를 제공합니다. 한 달만 있거나 인접 달 쌍이 없으면 차트 행을 비우고 두 KPI 건수와 유지율은 미관측으로 둡니다.",
+    "기존 계산의 first/last 행 결합은 세 달 이상에 틀린 분모를 붙일 수 있으므로 인접 두 달을 동일한 쌍으로 재계산합니다.",
+    "실험 규모 문장은 가정 기반 기획안이며 표의 편집 가능한 제안입니다. 실제 7일 검증 수치와 Wilson 구간은 별도 잠금표에 표시합니다."
+  ]
+}

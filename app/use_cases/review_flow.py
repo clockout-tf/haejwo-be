@@ -28,10 +28,10 @@ def mutation_users(
         request, revision, _ = review.review_access(
             u, path["review_id"], actor, True, lock=False
         )
-        users.add(revision["owner_id"])
+        users.add(review.review_author(u, revision))
         workflow_id = revision["workflow_id"]
     elif operation in {"setReviewer", "requestReview"}:
-        parent = report.report_access(u, path["report_id"], actor, True, lock=False)
+        parent = report.review_report_access(u, path["report_id"], actor, lock=False)
         workflow_id = parent["workflow_id"]
         if operation == "setReviewer":
             users.add(body["reviewer_id"])
@@ -42,7 +42,13 @@ def mutation_users(
             u, path["report_id"], actor, True, lock=False
         )["workflow_id"]
     elif operation == "endRun":
-        workflow_id = workflow.owned_run(u, path["run_id"], actor)["workflow_id"]
+        run = workflow.run_access(u, path["run_id"], actor)
+        require(
+            actor == (run["assignee_user_id"] or run["owner_id"]),
+            "RESOURCE_NOT_FOUND",
+            404,
+        )
+        workflow_id = run["workflow_id"]
     else:
         return users
     users.update(review.participant_ids_for_workflow(u, workflow_id))
@@ -100,13 +106,18 @@ def approve(
         u, actor, body, path, query, app, verified=verified
     )
     # Missing Gmail permission blocks the delivery later, not the approval itself.
-    try:
-        integration_id = integration(u, revision["owner_id"], "gmail_send")["id"]
-    except AppError as error:
-        if error.info["code"] != "OAUTH_SCOPE_REQUIRED":
-            raise
-        integration_id = None
-    for recipient in revision["delivery_config"]["recipients"]:
+    recipients = revision["delivery_config"]["recipients"]
+    integration_id = None
+    company_sender = approval["snapshot"].get("sender")
+    if company_sender:
+        integration_id = company_sender["integration_id"]
+    elif recipients:
+        try:
+            integration_id = integration(u, revision["owner_id"], "gmail_send")["id"]
+        except AppError as error:
+            if error.info["code"] != "OAUTH_SCOPE_REQUIRED":
+                raise
+    for recipient in recipients:
         delivery.register_approved_delivery(
             u,
             approval["id"],
@@ -114,9 +125,17 @@ def approve(
             recipient,
             report.audience(recipient),
             integration_id,
+            sender_id=company_sender["user_id"] if company_sender else None,
         )
+    pc_sender = approval["snapshot"].get("pc_sender")
     for source_id in revision["delivery_config"]["output_source_ids"]:
-        delivery.register_approved_storage(u, approval["id"], revision, source_id)
+        delivery.register_approved_storage(
+            u,
+            approval["id"],
+            revision,
+            source_id,
+            sender_id=pc_sender["user_id"] if pc_sender else None,
+        )
     review.finish_approval(u, approval, revision, parent, request)
     reminder.complete(u, "review", request["id"])
     return approval_dto(u, approval)

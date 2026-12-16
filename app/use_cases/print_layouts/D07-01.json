@@ -1,0 +1,526 @@
+{
+  "source_sha256": "d6a0c6ce7649004f133499bfc0d09271d43ca96d9c77bda389f9ca9c9c24f6df",
+  "print_layout": {
+    "version": 1,
+    "page": {
+      "width_pt": 595.276,
+      "height_pt": 841.89,
+      "margin_left_pt": 40.0,
+      "margin_right_pt": 40.0,
+      "margin_top_pt": 43.6,
+      "margin_bottom_pt": 35
+    },
+    "theme": {
+      "accent": "#1A2C40",
+      "default_font_size_pt": 9,
+      "body_line_height": 1.2,
+      "title_size_pt": 24.0,
+      "accent_band_height_pt": 7.0
+    },
+    "rows": [
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "source_p01_t0003"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "purpose"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "observation_range"
+            ]
+          }
+        ],
+        "rule_before": {
+          "color": "#DCE4EA",
+          "width_pt": 0.6499999761581421
+        }
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "coverage"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "suggestion",
+              "incident_summary"
+            ],
+            "background": "#F3F6F8",
+            "min_height_pt": 59.0,
+            "padding_pt": 13.0,
+            "corner_radius_pt": 5.0,
+            "left_rule_color": "#A83E43",
+            "left_rule_width_pt": 3.0
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 35.12,
+            "block_ids": [
+              "source_p01_t0005"
+            ]
+          },
+          {
+            "width_pct": 32.94,
+            "block_ids": [
+              "source_p01_t0006"
+            ]
+          },
+          {
+            "width_pct": 31.94,
+            "block_ids": [
+              "source_p01_t0007"
+            ]
+          }
+        ],
+        "gap_pt": 6,
+        "space_before_pt": 15.35
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 35.12,
+            "block_ids": [
+              "abnormal_rate"
+            ]
+          },
+          {
+            "width_pct": 32.94,
+            "block_ids": [
+              "error_rate"
+            ]
+          },
+          {
+            "width_pct": 31.94,
+            "block_ids": [
+              "p95"
+            ]
+          }
+        ],
+        "gap_pt": 6
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 35.12,
+            "block_ids": [
+              "requests",
+              "abnormal_count"
+            ]
+          },
+          {
+            "width_pct": 32.94,
+            "block_ids": [
+              "explicit_errors"
+            ]
+          },
+          {
+            "width_pct": 31.94,
+            "block_ids": [
+              "normal_p95"
+            ]
+          }
+        ],
+        "gap_pt": 6
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "source_p01_t0008"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "incident_priority_amounts"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "chart_incidents"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "http200_throttle"
+            ],
+            "background": "#F3F6F8",
+            "min_height_pt": 34.0,
+            "padding_pt": 10.0,
+            "corner_radius_pt": 4.0
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "source_p01_t0014"
+            ]
+          }
+        ],
+        "space_before_pt": 17.5
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "plan_policy",
+              "source_p01_t0016"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "shift_actions"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 50.0,
+            "block_ids": [
+              "report_followup",
+              "source_p01_t0036"
+            ]
+          },
+          {
+            "width_pct": 50.0,
+            "block_ids": [
+              "source_p01_t0037"
+            ]
+          }
+        ],
+        "gap_pt": 6,
+        "space_before_pt": 11.39
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "source_p01_t0038"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "label_constraint",
+              "source_constraints"
+            ]
+          }
+        ]
+      }
+    ],
+    "block_styles": {
+      "purpose": {
+        "space_after_pt": 0,
+        "foreground": "#637487",
+        "font_size_pt": 9.2
+      },
+      "observation_range": {
+        "space_after_pt": 0,
+        "foreground": "#637487",
+        "font_size_pt": 8.5
+      },
+      "coverage": {
+        "space_after_pt": 0,
+        "foreground": "#637487",
+        "font_size_pt": 8.5
+      },
+      "suggestion": {
+        "space_after_pt": 0,
+        "foreground": "#A83E43",
+        "font_size_pt": 15.0,
+        "bold": true,
+        "background": "#F3F6F8"
+      },
+      "incident_summary": {
+        "space_after_pt": 0,
+        "foreground": "#1A2C40",
+        "font_size_pt": 10.0,
+        "line_height": 1.4,
+        "background": "#F3F6F8"
+      },
+      "requests": {
+        "space_after_pt": 0,
+        "foreground": "#637487",
+        "font_size_pt": 8.5
+      },
+      "abnormal_rate": {
+        "space_after_pt": 0,
+        "foreground": "#1A2C40",
+        "font_size_pt": 22.0,
+        "line_height": 1.35,
+        "bold": true
+      },
+      "error_rate": {
+        "space_after_pt": 0,
+        "foreground": "#1A2C40",
+        "font_size_pt": 22.0,
+        "line_height": 1.35,
+        "bold": true
+      },
+      "p95": {
+        "space_after_pt": 0,
+        "foreground": "#1A2C40",
+        "font_size_pt": 22.0,
+        "line_height": 1.35,
+        "bold": true
+      },
+      "abnormal_count": {
+        "space_after_pt": 0,
+        "foreground": "#637487",
+        "font_size_pt": 8.5
+      },
+      "explicit_errors": {
+        "space_after_pt": 0,
+        "foreground": "#637487",
+        "font_size_pt": 8.5
+      },
+      "normal_p95": {
+        "space_after_pt": 0,
+        "foreground": "#637487",
+        "font_size_pt": 8.5
+      },
+      "chart_incidents": {
+        "space_after_pt": 0
+      },
+      "incident_priority_amounts": {
+        "space_after_pt": 0,
+        "foreground": "#637487",
+        "font_size_pt": 9,
+        "bold": false
+      },
+      "http200_throttle": {
+        "space_after_pt": 0,
+        "foreground": "#1A2C40",
+        "font_size_pt": 9.1,
+        "bold": true,
+        "background": "#F3F6F8"
+      },
+      "plan_policy": {
+        "space_after_pt": 0,
+        "foreground": "#637487",
+        "font_size_pt": 8.8
+      },
+      "shift_actions": {
+        "space_after_pt": 0
+      },
+      "report_followup": {
+        "space_after_pt": 0,
+        "foreground": "#1A2C40",
+        "font_size_pt": 9.3,
+        "bold": true
+      },
+      "source_constraints": {
+        "space_after_pt": 0,
+        "foreground": "#637487",
+        "font_size_pt": 8.1,
+        "line_height": 1.33
+      },
+      "label_constraint": {
+        "space_after_pt": 0,
+        "foreground": "#637487",
+        "font_size_pt": 8.1,
+        "line_height": 1.33
+      },
+      "source_p01_t0005": {
+        "space_after_pt": 0,
+        "foreground": "#637487",
+        "font_size_pt": 9.0
+      },
+      "source_p01_t0006": {
+        "space_after_pt": 0,
+        "foreground": "#637487",
+        "font_size_pt": 9.0
+      },
+      "source_p01_t0007": {
+        "space_after_pt": 0,
+        "foreground": "#637487",
+        "font_size_pt": 9.0
+      },
+      "source_p01_t0003": {
+        "space_after_pt": 0,
+        "foreground": "#1A2C40",
+        "font_size_pt": 24.0,
+        "line_height": 1.35,
+        "bold": true
+      },
+      "source_p01_t0008": {
+        "space_after_pt": 0,
+        "foreground": "#147C81",
+        "font_size_pt": 10.0,
+        "bold": true
+      },
+      "source_p01_t0014": {
+        "space_after_pt": 0,
+        "foreground": "#147C81",
+        "font_size_pt": 10.0,
+        "bold": true
+      },
+      "source_p01_t0016": {
+        "space_after_pt": 0,
+        "foreground": "#637487",
+        "font_size_pt": 8.8
+      },
+      "source_p01_t0036": {
+        "space_after_pt": 0,
+        "foreground": "#1A2C40",
+        "font_size_pt": 9.3,
+        "bold": true
+      },
+      "source_p01_t0037": {
+        "space_after_pt": 0,
+        "foreground": "#1A2C40",
+        "font_size_pt": 9.3
+      },
+      "source_p01_t0038": {
+        "space_after_pt": 0,
+        "foreground": "#1A2C40",
+        "font_size_pt": 9.3
+      }
+    },
+    "tables": {
+      "incident_priority_amounts": {
+        "row_rule": "horizontal",
+        "border_width_pt": 0.5
+      },
+      "shift_actions": {
+        "row_rule": "horizontal",
+        "border_width_pt": 0.5,
+        "header_background": "#1A2B3F",
+        "header_foreground": "#FFFFFF",
+        "title_style": {
+          "font_size_pt": 13.0,
+          "foreground": "#1a2c40",
+          "bold": true
+        }
+      }
+    },
+    "charts": {
+      "chart_incidents": {
+        "height_pt": 110.0,
+        "palette": [
+          "#007F83"
+        ]
+      }
+    },
+    "show_section_rule": false,
+    "header_style": {
+      "border_style": "none",
+      "font_size_pt": 9.0,
+      "foreground": "#147c81"
+    },
+    "footer_style": {
+      "border_style": "solid",
+      "border_color": "#DCE4EA",
+      "border_width_pt": 0.6499999761581421
+    },
+    "page_number_format": "page_total",
+    "title_block_id": "source_p01_t0003",
+    "header_text": "INFRASTRUCTURE / 01 INCIDENT CONTROL",
+    "header_align": "left",
+    "block_layouts": {
+      "observation_range": {
+        "min_height_pt": 11.0
+      },
+      "coverage": {
+        "min_height_pt": 29.97
+      },
+      "suggestion": {
+        "min_height_pt": 17.75
+      },
+      "incident_summary": {
+        "min_height_pt": 27.0
+      },
+      "requests": {
+        "min_height_pt": 26.67
+      },
+      "abnormal_rate": {
+        "min_height_pt": 50.65
+      },
+      "error_rate": {
+        "min_height_pt": 69.02
+      },
+      "p95": {
+        "min_height_pt": 69.02
+      },
+      "abnormal_count": {
+        "min_height_pt": 26.67
+      },
+      "explicit_errors": {
+        "min_height_pt": 45.04
+      },
+      "normal_p95": {
+        "min_height_pt": 45.04
+      },
+      "http200_throttle": {
+        "min_height_pt": 24.46
+      },
+      "source_constraints": {
+        "min_height_pt": 48.99
+      }
+    },
+    "header_right_text": "01 / 01",
+    "header_right_style": {
+      "font_size_pt": 9.0,
+      "foreground": "#637487"
+    }
+  }
+}

@@ -5,7 +5,9 @@ from app.core.contracts import page
 from app.core.exceptions import AppError, require
 from app.modules import delivery, document, reminder, report, review, settings, workflow
 from app.modules.document import reauthorized
+from app.modules.report.domain_calculations import validate_scope
 from app.platform.database.store import UnitOfWork
+from app.use_cases import company_flow
 from app.use_cases.input_flow import run_dto, try_generation
 
 
@@ -25,11 +27,11 @@ def end_run(u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime) -> d
 def start_workflow(
     u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime
 ) -> dict:
-    created = workflow.start(u, a, b, p, q, app)
+    created = workflow.start(u, a, b, p, q, app, validate_scope=validate_scope)
     w, run = created["workflow"], created["run"]
     return {
         "workflow": workflow.workflow_dto(u, w),
-        "run": run_dto(u, run),
+        "run": run_dto(u, run, actor=a),
     }
 
 
@@ -47,6 +49,7 @@ def list_workflows(
     u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime
 ) -> dict:
     rows = workflow.workflows_for_owner(u, a)
+    rows.extend(workflow.workflows_for_company_member(u, a))
     rows.extend(
         workflow.workflow_by_id(u, assignment["workflow_id"])
         for assignment in review.assignments_for_reviewer(u, a)
@@ -85,13 +88,17 @@ def get_run(u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime) -> d
             a,
             reviewer_assigned=owner != a,
         ),
+        actor=a,
     )
 
 
 def list_runs(u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime) -> dict:
     authorized_read(u, p["workflow_id"], a)
     return page(
-        [run_dto(u, row) for row in workflow.runs_for_workflow(u, p["workflow_id"])],
+        [
+            run_dto(u, row, actor=a)
+            for row in workflow.runs_for_workflow(u, p["workflow_id"])
+        ],
         q,
     )
 
@@ -167,7 +174,9 @@ def retry_job(u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime) ->
     return result
 
 
-def activate_waiting_edit(u: UnitOfWork, run: dict) -> bool:
+def activate_waiting_edit(u: UnitOfWork, run: dict, app: Runtime) -> bool:
+    if run.get("owner_company_id"):
+        return company_flow.activate_waiting_run(u, run, app)
     edit_id = workflow.activate_waiting_edit(u, run, report.waiting_edit_for_run)
     if edit_id:
         report.activate_waiting_session(u, edit_id)
@@ -182,7 +191,11 @@ def input_recovery(u: UnitOfWork, owner: str, workflow_id: str, run_id: str) -> 
 def schedule_tick(u: UnitOfWork, app: Runtime) -> None:
     workflow.register_occurrences(u)
     workflow.activate_occurrences(
-        u, app, activate_waiting_edit, try_generation, input_recovery
+        u,
+        app,
+        lambda unit, run: activate_waiting_edit(unit, run, app),
+        try_generation,
+        input_recovery,
     )
 
 

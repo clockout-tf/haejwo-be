@@ -1,0 +1,356 @@
+{
+  "source_sha256": "2b8002d7661740a56e4a2f0176384f58a46b8d46815a989584026b8bab57fcac",
+  "print_layout": {
+    "version": 1,
+    "page": {
+      "width_pt": 595.304,
+      "height_pt": 841.89,
+      "margin_top_pt": 48.05,
+      "margin_right_pt": 51.054,
+      "margin_bottom_pt": 41,
+      "margin_left_pt": 51
+    },
+    "theme": {
+      "accent": "#007E78",
+      "foreground": "#202C2E",
+      "muted": "#647675",
+      "default_font_size_pt": 9,
+      "body_line_height": 1.35,
+      "title_size_pt": 27
+    },
+    "header_text": "INVESTLENS   RESEARCH / DOCUMENT INTELLIGENCE",
+    "kicker": "R-01 / WEEKLY RESEARCH",
+    "footer_text": "InvestLens Research  |  자료: investment_documents_dataset.json  |  미검증 샘플 · 내부 검토용",
+    "rows": [
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "source_document_title"
+            ]
+          }
+        ],
+        "space_before_pt": 4.75
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "b_weekly_title"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "flow": "inline",
+            "inline_space_after_pt": 2,
+            "block_ids": [
+              "b_report_date",
+              "cutoff_gap",
+              "b_publish_cutoff_label",
+              "weekly_range",
+              "b_period_start",
+              "weekly_dash",
+              "b_period_end",
+              "weekly_suffix"
+            ]
+          }
+        ],
+        "space_before_pt": 5
+      },
+      {
+        "gap_pt": 19.95,
+        "regions": [
+          {
+            "width_pct": 25.74,
+            "background": "#EEF5F2",
+            "padding_pt": 20.75,
+            "padding_x_pt": 8.9,
+            "min_height_pt": 520.55,
+            "label": "WEEK IN REVIEW",
+            "block_ids": [
+              "b_document_count",
+              "b_previous_document_count",
+              "b_target_companies",
+              "b_main_theme",
+              "b_document_judgment",
+              "b_previous_theme",
+              "b_scope_note"
+            ],
+            "label_style": {
+              "foreground": "#164C49",
+              "space_after_pt": 9.4
+            }
+          },
+          {
+            "width_pct": 74.26,
+            "padding_pt": 9.58,
+            "padding_x_pt": 0,
+            "block_ids": [
+              "b_weekly_summary",
+              "b_documents",
+              "b_meeting_agenda",
+              "b_comparison_basis"
+            ]
+          }
+        ],
+        "space_before_pt": 0,
+        "rule_before": {
+          "color": "#007E78",
+          "width_pt": 1.25,
+          "space_after_pt": 20.35
+        }
+      }
+    ],
+    "block_styles": {
+      "source_document_title": {
+        "font_size_pt": 27,
+        "bold": true,
+        "line_height": 1.35,
+        "space_after_pt": 9.4,
+        "foreground": "#007E78"
+      },
+      "b_weekly_title": {
+        "font_size_pt": 15,
+        "bold": true,
+        "space_after_pt": 9,
+        "foreground": "#202C2E"
+      },
+      "b_report_date": {
+        "font_size_pt": 9,
+        "foreground": "#647675",
+        "bold": false,
+        "space_after_pt": 2
+      },
+      "b_period_start": {
+        "font_size_pt": 9,
+        "foreground": "#647675",
+        "bold": false,
+        "space_after_pt": 2
+      },
+      "b_period_end": {
+        "font_size_pt": 9,
+        "foreground": "#647675",
+        "bold": false,
+        "space_after_pt": 2
+      },
+      "b_document_count": {
+        "font_size_pt": 26,
+        "foreground": "#007E78",
+        "line_height": 1.35,
+        "space_after_pt": 1.55,
+        "bold": true
+      },
+      "b_previous_document_count": {
+        "font_size_pt": 8,
+        "foreground": "#647675",
+        "space_after_pt": 12
+      },
+      "b_target_companies": {
+        "font_size_pt": 9,
+        "space_after_pt": 13.55
+      },
+      "b_main_theme": {
+        "font_size_pt": 9,
+        "line_height": 1.9556,
+        "space_after_pt": 9
+      },
+      "b_document_judgment": {
+        "font_size_pt": 9,
+        "line_height": 1.9556,
+        "space_after_pt": 9
+      },
+      "b_previous_theme": {
+        "font_size_pt": 9,
+        "line_height": 1.9556,
+        "space_after_pt": 9
+      },
+      "b_scope_note": {
+        "font_size_pt": 8,
+        "foreground": "#647675",
+        "line_height": 1.70625,
+        "space_after_pt": 8
+      },
+      "b_weekly_summary": {
+        "font_size_pt": 10,
+        "space_after_pt": 14,
+        "line_height": 2.07
+      },
+      "b_documents": {
+        "font_size_pt": 9,
+        "padding_pt": 5,
+        "padding_x_pt": 4.8,
+        "space_after_pt": 3,
+        "vertical_align": "middle",
+        "min_row_height_pt": 40.4
+      },
+      "b_meeting_agenda": {
+        "font_size_pt": 10,
+        "space_after_pt": 6,
+        "line_height": 2.07,
+        "paragraph_gap_pt": 6
+      },
+      "b_comparison_basis": {
+        "font_size_pt": 8,
+        "foreground": "#647675",
+        "bold": false,
+        "space_after_pt": 4,
+        "line_height": 1.70625
+      },
+      "weekly_range": {
+        "font_size_pt": 9,
+        "foreground": "#647675",
+        "bold": false,
+        "space_after_pt": 2
+      },
+      "weekly_dash": {
+        "font_size_pt": 9,
+        "foreground": "#647675",
+        "bold": false,
+        "space_after_pt": 2
+      },
+      "weekly_suffix": {
+        "font_size_pt": 9,
+        "foreground": "#647675",
+        "bold": false,
+        "space_after_pt": 2
+      },
+      "cutoff_gap": {
+        "font_size_pt": 9,
+        "foreground": "#647675",
+        "bold": false,
+        "space_after_pt": 2
+      },
+      "b_publish_cutoff_label": {
+        "font_size_pt": 9,
+        "foreground": "#647675",
+        "bold": false,
+        "space_after_pt": 2
+      }
+    },
+    "tables": {
+      "b_documents": {
+        "header_background": "#EEF5F2",
+        "header_foreground": "#164C49",
+        "border_color": "#C9D8D5",
+        "border_width_pt": 0.5,
+        "space_after_pt": 16,
+        "top_rule": true,
+        "row_rule": "horizontal",
+        "column_groups": [
+          {
+            "id": "source",
+            "title": "일자 / 기업",
+            "column_ids": [
+              "published",
+              "company",
+              "doc_id"
+            ],
+            "width_pct": 27.41
+          },
+          {
+            "id": "theme",
+            "title": "주 테마·핵심 변수",
+            "column_ids": [
+              "theme"
+            ],
+            "width_pct": 42.75
+          },
+          {
+            "id": "judgment",
+            "title": "문서상 판단",
+            "column_ids": [
+              "judgment"
+            ],
+            "width_pct": 29.84
+          }
+        ],
+        "header_style": {
+          "vertical_align": "middle",
+          "min_row_height_pt": 24.35
+        },
+        "title_style": {
+          "font_size_pt": 11.5,
+          "bold": true,
+          "foreground": "#202C2E",
+          "space_after_pt": 5.375
+        }
+      }
+    },
+    "page_number_format": "padded_page",
+    "footer_align": "left",
+    "footer_style": {
+      "border_style": "solid",
+      "text_align": "left"
+    },
+    "label_styles": {
+      "b_weekly_summary": {
+        "font_size_pt": 11.5,
+        "bold": true,
+        "foreground": "#202C2E",
+        "line_height": 1.45,
+        "space_after_pt": 6.7
+      },
+      "b_meeting_agenda": {
+        "font_size_pt": 11.5,
+        "bold": true,
+        "foreground": "#202C2E",
+        "line_height": 1.45,
+        "space_after_pt": 6
+      },
+      "b_scope_note": {
+        "font_size_pt": 9,
+        "bold": true,
+        "foreground": "#164C49",
+        "line_height": 1.45,
+        "space_after_pt": 8.15
+      },
+      "b_target_companies": {
+        "foreground": "#164C49",
+        "bold": true,
+        "font_size_pt": 9,
+        "line_height": 1.45,
+        "space_after_pt": 5.8
+      },
+      "b_main_theme": {
+        "foreground": "#164C49",
+        "bold": true,
+        "font_size_pt": 9,
+        "line_height": 1.45,
+        "space_after_pt": 5.8
+      },
+      "b_document_judgment": {
+        "foreground": "#164C49",
+        "bold": true,
+        "font_size_pt": 9,
+        "line_height": 1.45,
+        "space_after_pt": 5.8
+      },
+      "b_previous_theme": {
+        "foreground": "#164C49",
+        "bold": true,
+        "font_size_pt": 9,
+        "line_height": 1.45,
+        "space_after_pt": 5.8
+      }
+    },
+    "header_brand_style": {
+      "foreground": "#164C49",
+      "line_height": 1.3135
+    },
+    "header_style": {
+      "border_color": "#C9D8D5",
+      "border_width_pt": 0.6,
+      "space_after_pt": 19.101,
+      "line_height": 1.2999
+    },
+    "show_section_rule": false,
+    "title_block_id": "source_document_title"
+  },
+  "definition_sha256": "be13c7a2fc2c2319b117b007010b3d57b3312bd033a2895c0030616c7a12fcc9"
+}

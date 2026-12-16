@@ -1,0 +1,275 @@
+{
+  "template_key": "D05-05",
+  "format": "layout-bindings-v1",
+  "source": {
+    "form_sha256": "b70b8b4bb4a2fbf99555ab96eed859b6844fa138a4fad58a116baaa6be9ba307",
+    "pdf_sha256": "1c5bbe5b3e8d8e612cfcf3016017c33b189aee3cc0c040c5d5a472f6fe47326d",
+    "reference_pages": 1,
+    "reference_table_count": 1
+  },
+  "fields": {
+    "period_label": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "period_label"
+      ]
+    },
+    "coverage": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "coverage"
+      ]
+    },
+    "clean": {
+      "kind": "metric",
+      "section": "overview",
+      "metric": "clean"
+    },
+    "noisy": {
+      "kind": "metric",
+      "section": "overview",
+      "metric": "noisy"
+    },
+    "days": {
+      "kind": "metric",
+      "section": "overview",
+      "metric": "days"
+    },
+    "gaps": {
+      "kind": "metric",
+      "section": "overview",
+      "metric": "gaps"
+    },
+    "daily_counts": {
+      "kind": "table",
+      "table": "daily",
+      "row_id_key": "label",
+      "columns": {
+        "label": {
+          "source": "label",
+          "type": "text",
+          "unit": "none"
+        },
+        "noisy": {
+          "source": "noisy",
+          "type": "integer",
+          "unit": "count"
+        },
+        "count": {
+          "source": "count",
+          "type": "integer",
+          "unit": "count"
+        }
+      },
+      "extension_columns": {
+        "observation_state": {
+          "type": "text",
+          "unit": "none",
+          "source": "observation_state"
+        },
+        "observation_note": {
+          "type": "text",
+          "unit": "none",
+          "source": "observation_note"
+        },
+        "calendar_date": {
+          "source": "calendar_date",
+          "type": "text",
+          "unit": "none"
+        }
+      }
+    },
+    "quality_rows": {
+      "kind": "mapped_rows",
+      "rows": [
+        {
+          "id": "no_log",
+          "values": {
+            "label": {
+              "kind": "literal",
+              "value": "무로그일"
+            },
+            "value": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "quality_rows",
+                0,
+                "value"
+              ]
+            },
+            "interpretation": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "quality_rows",
+                0,
+                "interpretation"
+              ]
+            }
+          }
+        },
+        {
+          "id": "daily_p50",
+          "values": {
+            "label": {
+              "kind": "literal",
+              "value": "관측일 일별 중앙값"
+            },
+            "value": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "quality_rows",
+                1,
+                "value"
+              ]
+            },
+            "interpretation": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "quality_rows",
+                1,
+                "interpretation"
+              ]
+            }
+          }
+        },
+        {
+          "id": "daily_range",
+          "values": {
+            "label": {
+              "kind": "literal",
+              "value": "관측일 최소~최대"
+            },
+            "value": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "quality_rows",
+                2,
+                "value"
+              ]
+            },
+            "interpretation": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "quality_rows",
+                2,
+                "interpretation"
+              ]
+            }
+          }
+        },
+        {
+          "id": "noisy_unique",
+          "values": {
+            "label": {
+              "kind": "literal",
+              "value": "Noisy 고유 이벤트"
+            },
+            "value": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "quality_rows",
+                3,
+                "value"
+              ]
+            },
+            "interpretation": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "quality_rows",
+                3,
+                "interpretation"
+              ]
+            }
+          }
+        },
+        {
+          "id": "end_gap",
+          "values": {
+            "label": {
+              "kind": "literal",
+              "value": "월말 무로그 구간"
+            },
+            "value": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "quality_rows",
+                4,
+                "value"
+              ]
+            },
+            "interpretation": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "quality_rows",
+                4,
+                "interpretation"
+              ]
+            }
+          }
+        }
+      ],
+      "columns": {
+        "label": {
+          "source": "label",
+          "type": "text",
+          "unit": "none"
+        },
+        "value": {
+          "source": "value",
+          "type": "text",
+          "unit": "none"
+        },
+        "interpretation": {
+          "source": "interpretation",
+          "type": "text",
+          "unit": "none"
+        }
+      }
+    },
+    "diagnosis": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "diagnosis"
+      ]
+    },
+    "source_files": {
+      "kind": "source_names"
+    },
+    "observed_days_caption": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "observed_days_caption"
+      ]
+    }
+  },
+  "authored_initialization": {
+    "operations": {
+      "default": "",
+      "optional_suggestion": {
+        "kind": "path",
+        "keys": [
+          "layout_facts",
+          "operation"
+        ]
+      }
+    }
+  },
+  "layout_substitutions": [
+    "Clean과 Noisy를 같은 날짜 축의 두 계열로 표시합니다. Clean 0인 날짜는 무로그일 표에서도 확인할 수 있습니다.",
+    "Noisy 역할의 key_columns는 빈 배열입니다. 중복 event_id를 제거하면 원본 품질 지표가 달라집니다."
+  ]
+}

@@ -5,6 +5,7 @@ from app.modules.delivery.service import (
     OPERATIONS,
     accepted_messages_for_approval,
     approval_effect_ids,
+    block_company_deliveries,
     confirm,
     finalize_send,
     prepare_send,
@@ -22,6 +23,7 @@ from app.modules.delivery.service import (
     withdraw_recipient,
 )
 from app.modules.delivery.storage_jobs import (
+    block_company_pc_storage,
     execute_check,
     execute_store,
     mark_pc_write_unknown,
@@ -41,6 +43,8 @@ __all__ = [
     "OPERATIONS",
     "accepted_messages_for_approval",
     "approval_effect_ids",
+    "block_company_deliveries",
+    "block_company_pc_storage",
     "confirm",
     "execute_check",
     "execute_store",

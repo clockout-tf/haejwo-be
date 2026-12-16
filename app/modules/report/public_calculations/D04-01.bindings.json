@@ -1,0 +1,922 @@
+{
+  "template_key": "D04-01",
+  "format": "layout-bindings-v1",
+  "source": {
+    "form_sha256": "61349cadec6cf4b261504311c86288155e1c71b9cf55383b12de64aad0dfe65a",
+    "pdf_sha256": "2e8404bb2dd450773c612ef7998e9f28bdae5900e8c2c19a574e799c2532b002",
+    "reference_pages": 2,
+    "reference_table_count": 1
+  },
+  "fields": {
+    "report_date": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "content_fields",
+        "p01_line005"
+      ]
+    },
+    "calendar_period": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "content_fields",
+        "p01_line006"
+      ]
+    },
+    "calendar": {
+      "kind": "mapped_rows",
+      "rows": [
+        {
+          "id": "week_1",
+          "values": {
+            "d0": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "content_fields",
+                "calendar_0"
+              ]
+            },
+            "d1": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "content_fields",
+                "calendar_1"
+              ]
+            },
+            "d2": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "content_fields",
+                "calendar_2"
+              ]
+            },
+            "d3": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "content_fields",
+                "calendar_3"
+              ]
+            },
+            "d4": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "content_fields",
+                "calendar_4"
+              ]
+            },
+            "d5": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "content_fields",
+                "calendar_5"
+              ]
+            },
+            "d6": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "content_fields",
+                "calendar_6"
+              ]
+            }
+          }
+        },
+        {
+          "id": "week_2",
+          "values": {
+            "d0": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "content_fields",
+                "calendar_7"
+              ]
+            },
+            "d1": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "content_fields",
+                "calendar_8"
+              ]
+            },
+            "d2": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "content_fields",
+                "calendar_9"
+              ]
+            },
+            "d3": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "content_fields",
+                "calendar_10"
+              ]
+            },
+            "d4": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "content_fields",
+                "calendar_11"
+              ]
+            },
+            "d5": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "content_fields",
+                "calendar_12"
+              ]
+            },
+            "d6": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "content_fields",
+                "calendar_13"
+              ]
+            }
+          }
+        },
+        {
+          "id": "week_3",
+          "values": {
+            "d0": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "content_fields",
+                "calendar_14"
+              ]
+            },
+            "d1": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "content_fields",
+                "calendar_15"
+              ]
+            },
+            "d2": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "content_fields",
+                "calendar_16"
+              ]
+            },
+            "d3": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "content_fields",
+                "calendar_17"
+              ]
+            },
+            "d4": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "content_fields",
+                "calendar_18"
+              ]
+            },
+            "d5": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "content_fields",
+                "calendar_19"
+              ]
+            },
+            "d6": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "content_fields",
+                "calendar_20"
+              ]
+            }
+          }
+        },
+        {
+          "id": "week_4",
+          "values": {
+            "d0": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "content_fields",
+                "calendar_21"
+              ]
+            },
+            "d1": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "content_fields",
+                "calendar_22"
+              ]
+            },
+            "d2": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "content_fields",
+                "calendar_23"
+              ]
+            },
+            "d3": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "content_fields",
+                "calendar_24"
+              ]
+            },
+            "d4": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "content_fields",
+                "calendar_25"
+              ]
+            },
+            "d5": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "content_fields",
+                "calendar_26"
+              ]
+            },
+            "d6": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "content_fields",
+                "calendar_27"
+              ]
+            }
+          }
+        },
+        {
+          "id": "week_5",
+          "values": {
+            "d0": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "content_fields",
+                "calendar_28"
+              ]
+            },
+            "d1": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "content_fields",
+                "calendar_29"
+              ]
+            },
+            "d2": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "content_fields",
+                "calendar_30"
+              ]
+            },
+            "d3": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "content_fields",
+                "calendar_31"
+              ]
+            },
+            "d4": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "content_fields",
+                "calendar_32"
+              ]
+            },
+            "d5": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "content_fields",
+                "calendar_33"
+              ]
+            },
+            "d6": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "content_fields",
+                "calendar_34"
+              ]
+            }
+          }
+        },
+        {
+          "id": "week_6",
+          "values": {
+            "d0": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "content_fields",
+                "calendar_35"
+              ]
+            },
+            "d1": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "content_fields",
+                "calendar_36"
+              ]
+            },
+            "d2": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "content_fields",
+                "calendar_37"
+              ]
+            },
+            "d3": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "content_fields",
+                "calendar_38"
+              ]
+            },
+            "d4": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "content_fields",
+                "calendar_39"
+              ]
+            },
+            "d5": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "content_fields",
+                "calendar_40"
+              ]
+            },
+            "d6": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "content_fields",
+                "calendar_41"
+              ]
+            }
+          }
+        }
+      ],
+      "columns": {
+        "d0": {
+          "source": "d0",
+          "type": "text",
+          "unit": "none"
+        },
+        "d1": {
+          "source": "d1",
+          "type": "text",
+          "unit": "none"
+        },
+        "d2": {
+          "source": "d2",
+          "type": "text",
+          "unit": "none"
+        },
+        "d3": {
+          "source": "d3",
+          "type": "text",
+          "unit": "none"
+        },
+        "d4": {
+          "source": "d4",
+          "type": "text",
+          "unit": "none"
+        },
+        "d5": {
+          "source": "d5",
+          "type": "text",
+          "unit": "none"
+        },
+        "d6": {
+          "source": "d6",
+          "type": "text",
+          "unit": "none"
+        }
+      }
+    },
+    "document_count": {
+      "kind": "metric",
+      "section": "overview",
+      "metric": "docs"
+    },
+    "company_theme_caption": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "morning_brief",
+        "company_theme_caption"
+      ]
+    },
+    "coverage_window_start": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "content_fields",
+        "p01_line050"
+      ]
+    },
+    "coverage_window_end": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "content_fields",
+        "p01_line051"
+      ]
+    },
+    "market_observation": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "content_fields",
+        "p01_line053"
+      ]
+    },
+    "source_authority": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "content_fields",
+        "p01_line055"
+      ]
+    },
+    "source_timezone": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "content_fields",
+        "p01_line056"
+      ]
+    },
+    "analysis_reference": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "content_fields",
+        "p02_line005"
+      ]
+    },
+    "source_documents": {
+      "kind": "table",
+      "table": "documents",
+      "row_id_key": "source_id",
+      "columns": {
+        "source_id": {
+          "source": "source_id",
+          "type": "text",
+          "unit": "none"
+        },
+        "published": {
+          "source": "published",
+          "type": "text",
+          "unit": "none"
+        },
+        "company": {
+          "source": "company",
+          "type": "text",
+          "unit": "none"
+        },
+        "theme": {
+          "source": "theme",
+          "type": "text",
+          "unit": "none"
+        },
+        "judgment": {
+          "source": "judgment",
+          "type": "text",
+          "unit": "none"
+        },
+        "summary": {
+          "source": "summary",
+          "type": "text",
+          "unit": "none"
+        }
+      }
+    },
+    "source_reference_cards": {
+      "kind": "table",
+      "table": "documents",
+      "row_id_key": "source_id",
+      "columns": {
+        "source_id": {
+          "source": "source_id",
+          "type": "text",
+          "unit": "none"
+        },
+        "published": {
+          "source": "published",
+          "type": "text",
+          "unit": "none"
+        },
+        "company": {
+          "source": "company",
+          "type": "text",
+          "unit": "none"
+        },
+        "theme": {
+          "source": "theme",
+          "type": "text",
+          "unit": "none"
+        },
+        "judgment": {
+          "source": "judgment",
+          "type": "text",
+          "unit": "none"
+        },
+        "summary": {
+          "source": "summary",
+          "type": "text",
+          "unit": "none"
+        },
+        "company_theme": {
+          "source": {
+            "kind": "compound",
+            "parts": [
+              {
+                "kind": "row",
+                "key": "company"
+              },
+              {
+                "kind": "literal",
+                "value": " | "
+              },
+              {
+                "kind": "row",
+                "key": "theme"
+              }
+            ]
+          },
+          "type": "text",
+          "unit": "none"
+        }
+      },
+      "extension_columns": {
+        "reference": {
+          "source": "reference",
+          "type": "text",
+          "unit": "none"
+        }
+      }
+    },
+    "daily_comparison_documents": {
+      "kind": "rows",
+      "source": {
+        "kind": "path",
+        "keys": [
+          "layout_facts",
+          "daily_comparison_documents"
+        ]
+      },
+      "row_id_key": "source_id",
+      "row_id_transform": "identity",
+      "columns": {
+        "source_id": {
+          "source": "source_id",
+          "type": "text",
+          "unit": "none"
+        },
+        "published": {
+          "source": "published",
+          "type": "text",
+          "unit": "none"
+        },
+        "short_date": {
+          "source": "short_date",
+          "type": "text",
+          "unit": "none"
+        },
+        "judgment": {
+          "source": "judgment",
+          "type": "text",
+          "unit": "none"
+        },
+        "variables": {
+          "source": "variables",
+          "type": "text",
+          "unit": "none"
+        },
+        "reference": {
+          "source": "reference",
+          "type": "text",
+          "unit": "none"
+        },
+        "common_variables": {
+          "source": "common_variables",
+          "type": "text",
+          "unit": "none"
+        }
+      }
+    },
+    "daily_prior_documents": {
+      "kind": "rows",
+      "source": {
+        "kind": "path",
+        "keys": [
+          "layout_facts",
+          "daily_prior_documents"
+        ]
+      },
+      "row_id_key": "source_id",
+      "row_id_transform": "identity",
+      "columns": {
+        "source_id": {
+          "source": "source_id",
+          "type": "text",
+          "unit": "none"
+        },
+        "published": {
+          "source": "published",
+          "type": "text",
+          "unit": "none"
+        },
+        "short_date": {
+          "source": "short_date",
+          "type": "text",
+          "unit": "none"
+        },
+        "judgment": {
+          "source": "judgment",
+          "type": "text",
+          "unit": "none"
+        },
+        "variables": {
+          "source": "variables",
+          "type": "text",
+          "unit": "none"
+        },
+        "reference": {
+          "source": "reference",
+          "type": "text",
+          "unit": "none"
+        },
+        "common_variables": {
+          "source": "common_variables",
+          "type": "text",
+          "unit": "none"
+        }
+      }
+    },
+    "calendar_source": {
+      "kind": "rows",
+      "source": {
+        "kind": "path",
+        "keys": [
+          "layout_facts",
+          "content_fields",
+          "calendar_weeks"
+        ]
+      },
+      "row_id_key": "id",
+      "row_id_transform": "identity",
+      "columns": {
+        "d0": {
+          "source": "d0",
+          "type": "text",
+          "unit": "none"
+        },
+        "d1": {
+          "source": "d1",
+          "type": "text",
+          "unit": "none"
+        },
+        "d2": {
+          "source": "d2",
+          "type": "text",
+          "unit": "none"
+        },
+        "d3": {
+          "source": "d3",
+          "type": "text",
+          "unit": "none"
+        },
+        "d4": {
+          "source": "d4",
+          "type": "text",
+          "unit": "none"
+        },
+        "d5": {
+          "source": "d5",
+          "type": "text",
+          "unit": "none"
+        },
+        "d6": {
+          "source": "d6",
+          "type": "text",
+          "unit": "none"
+        }
+      }
+    },
+    "calendar_selected_day": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "content_fields",
+        "calendar_selected_day"
+      ]
+    },
+    "calendar_source_period": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "content_fields",
+        "calendar_source_period"
+      ]
+    }
+  },
+  "authored_initialization": {
+    "research_headline": {
+      "default": "",
+      "optional_suggestion": {
+        "kind": "path",
+        "keys": [
+          "draft_values",
+          "p01_line061"
+        ]
+      }
+    },
+    "research_narrative": {
+      "default": "",
+      "optional_suggestion": {
+        "kind": "path",
+        "keys": [
+          "draft_values",
+          "p01_line062"
+        ]
+      }
+    },
+    "coverage_status": {
+      "default": "",
+      "optional_suggestion": {
+        "kind": "path",
+        "keys": [
+          "draft_values",
+          "p01_t0019"
+        ]
+      }
+    },
+    "coverage_description": {
+      "default": "",
+      "optional_suggestion": {
+        "kind": "path",
+        "keys": [
+          "draft_values",
+          "p01_line058"
+        ]
+      }
+    },
+    "companies_and_themes": {
+      "default": "",
+      "optional_suggestion": {
+        "kind": "path",
+        "keys": [
+          "draft_values",
+          "p01_t0022"
+        ]
+      }
+    },
+    "agenda": {
+      "default": "",
+      "optional_suggestion": {
+        "kind": "path",
+        "keys": [
+          "draft_values",
+          "p01_t0023"
+        ]
+      }
+    },
+    "research_topic": {
+      "default": "",
+      "optional_suggestion": {
+        "kind": "path",
+        "keys": [
+          "draft_values",
+          "p02_line004"
+        ]
+      }
+    },
+    "morning_notes_heading": {
+      "default": {
+        "order": [],
+        "rows": {}
+      }
+    },
+    "morning_notes_interpretation": {
+      "default": {
+        "order": [],
+        "rows": {}
+      }
+    },
+    "morning_notes_check": {
+      "default": {
+        "order": [],
+        "rows": {}
+      }
+    },
+    "request_materials": {
+      "default": {
+        "order": [
+          "company_theme",
+          "results"
+        ],
+        "rows": {
+          "company_theme": {
+            "item": "기업·테마 검증",
+            "evidence": "발행 기관·공시·IR 원문"
+          },
+          "results": {
+            "item": "실적 근거 확인",
+            "evidence": "사업부 실적·수요·원가 자료"
+          }
+        }
+      }
+    },
+    "company_theme_notes": {
+      "default": {
+        "order": [],
+        "rows": {}
+      },
+      "optional_suggestion": {
+        "kind": "path",
+        "keys": [
+          "draft_values",
+          "company_theme_notes"
+        ]
+      }
+    },
+    "agenda_notes": {
+      "default": {
+        "order": [],
+        "rows": {}
+      },
+      "optional_suggestion": {
+        "kind": "path",
+        "keys": [
+          "draft_values",
+          "agenda_notes"
+        ]
+      }
+    },
+    "comparison_variables": {
+      "default": {
+        "order": [],
+        "rows": {}
+      },
+      "optional_suggestion": {
+        "kind": "path",
+        "keys": [
+          "draft_values",
+          "comparison_variables"
+        ]
+      }
+    }
+  },
+  "layout_substitutions": [
+    "The original first and second card slots yield one source row and one authored overlay row per input document.",
+    "Calendar values retain the original 42 positions but are bound to six semantic week rows, not coordinates."
+  ],
+  "source_authored_rows": {
+    "comparison_variables": {
+      "source": "daily_comparison_documents",
+      "columns": {
+        "variables": "variables"
+      }
+    }
+  }
+}

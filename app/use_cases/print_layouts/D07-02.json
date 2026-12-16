@@ -1,0 +1,1203 @@
+{
+  "source_sha256": "88d36c42bb3b58aab34b2adc695779cf559e6a0c96017ba461982a84c93c142f",
+  "print_layout": {
+    "version": 1,
+    "page": {
+      "width_pt": 595.276,
+      "height_pt": 841.89,
+      "margin_left_pt": 40.0,
+      "margin_right_pt": 40.0,
+      "margin_top_pt": 43.6,
+      "margin_bottom_pt": 35
+    },
+    "theme": {
+      "accent": "#1A2C40",
+      "default_font_size_pt": 9,
+      "body_line_height": 1.2,
+      "title_size_pt": 24.0,
+      "accent_band_height_pt": 7.0
+    },
+    "rows": [
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "source_p01_t0003"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "capacity_purpose"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "observation_range"
+            ]
+          }
+        ],
+        "rule_before": {
+          "color": "#DCE4EA",
+          "width_pt": 0.6499999761581421
+        }
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "coverage_note"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "decision_title",
+              "decision_text"
+            ],
+            "background": "#F3F6F8",
+            "min_height_pt": 59.0,
+            "padding_pt": 13.0,
+            "corner_radius_pt": 5.0,
+            "left_rule_color": "#A75B22",
+            "left_rule_width_pt": 3.0
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 35.12,
+            "block_ids": [
+              "source_p01_t0005"
+            ]
+          },
+          {
+            "width_pct": 32.94,
+            "block_ids": [
+              "source_p01_t0007"
+            ]
+          },
+          {
+            "width_pct": 31.94,
+            "block_ids": [
+              "source_p01_t0008"
+            ]
+          }
+        ],
+        "gap_pt": 6,
+        "space_before_pt": 15.35
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 35.12,
+            "block_ids": [
+              "gpu_p50"
+            ]
+          },
+          {
+            "width_pct": 32.94,
+            "block_ids": [
+              "gpu_high_abnormal"
+            ]
+          },
+          {
+            "width_pct": 31.94,
+            "block_ids": [
+              "normal_p95"
+            ]
+          }
+        ],
+        "gap_pt": 6
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 34.97,
+            "block_ids": [
+              "request_grain"
+            ]
+          },
+          {
+            "width_pct": 33.09,
+            "block_ids": [
+              "high_abnormal",
+              "high_count"
+            ]
+          },
+          {
+            "width_pct": 31.94,
+            "block_ids": [
+              "not_service_slo",
+              "source_p01_t0009"
+            ]
+          }
+        ],
+        "gap_pt": 6
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "hour_heading",
+              "source_p01_t0010"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "hour_note"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 50.86,
+            "block_ids": [
+              "hour_count"
+            ]
+          },
+          {
+            "width_pct": 49.14,
+            "block_ids": [
+              "hour_gpu_p50"
+            ]
+          }
+        ],
+        "gap_pt": 6
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 50.86,
+            "block_ids": [
+              "hour_normal_input_p50"
+            ]
+          },
+          {
+            "width_pct": 49.14,
+            "block_ids": [
+              "hour_adjusted_exceed_rate"
+            ]
+          }
+        ],
+        "gap_pt": 6
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "hour_comparison"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "token_adjustment_note"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "gate_basis",
+              "source_p01_t0028"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "source_p01_t0030"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "capacity_gate"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "incidents_and_capacity",
+              "source_p01_t0044"
+            ]
+          }
+        ],
+        "space_before_pt": 11.26
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "performance_evidence"
+            ]
+          }
+        ],
+        "page_break_before": true,
+        "header_right_text": "02 / 02"
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "performance_purpose",
+              "source_p02_t0004"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "pearson_groups",
+              "source_p02_t0005"
+            ]
+          }
+        ],
+        "rule_before": {
+          "color": "#DCE4EA",
+          "width_pt": 0.6499999761581421
+        }
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "all_request_count",
+              "normal_request_count"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 51.57,
+            "block_ids": [
+              "source_p02_t0007"
+            ]
+          },
+          {
+            "width_pct": 48.43,
+            "block_ids": [
+              "source_p02_t0020"
+            ]
+          }
+        ],
+        "gap_pt": 6
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 25.0,
+            "block_ids": [
+              "source_p02_t0008"
+            ]
+          },
+          {
+            "width_pct": 25.0,
+            "block_ids": [
+              "source_p02_t0009"
+            ]
+          },
+          {
+            "width_pct": 25.0,
+            "block_ids": [
+              "source_p02_t0010"
+            ]
+          },
+          {
+            "width_pct": 25.0,
+            "block_ids": [
+              "source_p02_t0011"
+            ]
+          }
+        ],
+        "gap_pt": 6
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 25.0,
+            "block_ids": [
+              "source_p02_t0012"
+            ]
+          },
+          {
+            "width_pct": 25.0,
+            "block_ids": [
+              "source_p02_t0013"
+            ]
+          },
+          {
+            "width_pct": 25.0,
+            "block_ids": [
+              "source_p02_t0021"
+            ]
+          },
+          {
+            "width_pct": 25.0,
+            "block_ids": [
+              "source_p02_t0022"
+            ]
+          }
+        ],
+        "gap_pt": 6
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 25.0,
+            "block_ids": [
+              "source_p02_t0023"
+            ]
+          },
+          {
+            "width_pct": 25.0,
+            "block_ids": [
+              "source_p02_t0024"
+            ]
+          },
+          {
+            "width_pct": 25.0,
+            "block_ids": [
+              "source_p02_t0025"
+            ]
+          },
+          {
+            "width_pct": 25.0,
+            "block_ids": [
+              "source_p02_t0026"
+            ]
+          }
+        ],
+        "gap_pt": 6
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 59.92,
+            "block_ids": [
+              "pearson_all"
+            ]
+          },
+          {
+            "width_pct": 40.08,
+            "block_ids": [
+              "pearson_normal"
+            ]
+          }
+        ],
+        "gap_pt": 6
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 55.84,
+            "block_ids": [
+              "source_p02_t0014"
+            ]
+          },
+          {
+            "width_pct": 44.16,
+            "block_ids": [
+              "source_p02_t0027"
+            ]
+          }
+        ],
+        "gap_pt": 6
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 55.84,
+            "block_ids": [
+              "source_p02_t0015"
+            ]
+          },
+          {
+            "width_pct": 44.16,
+            "block_ids": [
+              "source_p02_t0028"
+            ]
+          }
+        ],
+        "gap_pt": 6
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 55.84,
+            "block_ids": [
+              "source_p02_t0016"
+            ]
+          },
+          {
+            "width_pct": 44.16,
+            "block_ids": [
+              "source_p02_t0029"
+            ]
+          }
+        ],
+        "gap_pt": 6
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 54.44,
+            "block_ids": [
+              "source_p02_t0017"
+            ]
+          },
+          {
+            "width_pct": 45.56,
+            "block_ids": [
+              "source_p02_t0030"
+            ]
+          }
+        ],
+        "gap_pt": 6
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 55.51,
+            "block_ids": [
+              "source_p02_t0018"
+            ]
+          },
+          {
+            "width_pct": 44.49,
+            "block_ids": [
+              "source_p02_t0031"
+            ]
+          }
+        ],
+        "gap_pt": 6
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 54.28,
+            "block_ids": [
+              "source_p02_t0019"
+            ]
+          },
+          {
+            "width_pct": 45.72,
+            "block_ids": [
+              "source_p02_t0032"
+            ]
+          }
+        ],
+        "gap_pt": 6
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "correlation_note"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "causality_limit"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "source_p02_t0033"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "token_latency"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "token_adjustment_formula",
+              "source_p02_t0041"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "source_p02_t0042"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "source_p02_t0043"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "additional_checks"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "sizing_formula"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "source_p02_t0054"
+            ]
+          }
+        ]
+      }
+    ],
+    "block_styles": {
+      "capacity_purpose": {
+        "space_after_pt": 0,
+        "foreground": "#637487",
+        "font_size_pt": 9.2
+      },
+      "observation_range": {
+        "space_after_pt": 0,
+        "foreground": "#637487",
+        "font_size_pt": 8.5
+      },
+      "coverage_note": {
+        "space_after_pt": 0,
+        "foreground": "#637487",
+        "font_size_pt": 8.5
+      },
+      "decision_title": {
+        "space_after_pt": 0,
+        "foreground": "#A75B22",
+        "font_size_pt": 15.0,
+        "bold": true,
+        "background": "#F3F6F8"
+      },
+      "decision_text": {
+        "space_after_pt": 0,
+        "foreground": "#1A2C40",
+        "font_size_pt": 10.0,
+        "line_height": 1.4,
+        "background": "#F3F6F8"
+      },
+      "gpu_p50": {
+        "space_after_pt": 0,
+        "foreground": "#1A2C40",
+        "font_size_pt": 22.0,
+        "line_height": 1.35,
+        "bold": true
+      },
+      "request_grain": {
+        "space_after_pt": 0,
+        "foreground": "#637487",
+        "font_size_pt": 8.5
+      },
+      "gpu_high_abnormal": {
+        "space_after_pt": 0,
+        "foreground": "#1A2C40",
+        "font_size_pt": 22.0,
+        "line_height": 1.35,
+        "bold": true
+      },
+      "high_abnormal": {
+        "space_after_pt": 0,
+        "foreground": "#637487",
+        "font_size_pt": 8.5
+      },
+      "high_count": {
+        "space_after_pt": 0,
+        "foreground": "#637487",
+        "font_size_pt": 8.5
+      },
+      "normal_p95": {
+        "space_after_pt": 0,
+        "foreground": "#1A2C40",
+        "font_size_pt": 22.0,
+        "line_height": 1.35,
+        "bold": true
+      },
+      "not_service_slo": {
+        "space_after_pt": 0,
+        "foreground": "#637487",
+        "font_size_pt": 8.5
+      },
+      "hour_heading": {
+        "space_after_pt": 0,
+        "foreground": "#1A2C40",
+        "font_size_pt": 13.0,
+        "bold": true
+      },
+      "hour_note": {
+        "space_after_pt": 0,
+        "foreground": "#637487",
+        "font_size_pt": 8.8
+      },
+      "hour_count": {
+        "space_after_pt": 0
+      },
+      "hour_gpu_p50": {
+        "space_after_pt": 0
+      },
+      "hour_normal_input_p50": {
+        "space_after_pt": 0
+      },
+      "hour_adjusted_exceed_rate": {
+        "space_after_pt": 0
+      },
+      "hour_comparison": {
+        "space_after_pt": 0,
+        "foreground": "#1A2C40",
+        "font_size_pt": 9.3
+      },
+      "token_adjustment_note": {
+        "space_after_pt": 0,
+        "foreground": "#1A2C40",
+        "font_size_pt": 9.3
+      },
+      "gate_basis": {
+        "space_after_pt": 0,
+        "foreground": "#1A2C40",
+        "font_size_pt": 13.0,
+        "bold": true
+      },
+      "capacity_gate": {
+        "space_after_pt": 0
+      },
+      "incidents_and_capacity": {
+        "space_after_pt": 0,
+        "foreground": "#637487",
+        "font_size_pt": 8.4
+      },
+      "performance_evidence": {
+        "space_after_pt": 0,
+        "foreground": "#1A2C40",
+        "font_size_pt": 24.0,
+        "line_height": 1.35,
+        "bold": true
+      },
+      "performance_purpose": {
+        "space_after_pt": 0,
+        "foreground": "#637487",
+        "font_size_pt": 9.2
+      },
+      "pearson_groups": {
+        "space_after_pt": 0,
+        "foreground": "#1A2C40",
+        "font_size_pt": 13.0,
+        "bold": true
+      },
+      "all_request_count": {
+        "space_after_pt": 0,
+        "foreground": "#637487",
+        "font_size_pt": 8.8
+      },
+      "normal_request_count": {
+        "space_after_pt": 0,
+        "foreground": "#637487",
+        "font_size_pt": 8.8
+      },
+      "pearson_all": {
+        "space_after_pt": 0,
+        "foreground": "#FFFFFF",
+        "font_size_pt": 8.5,
+        "bold": true,
+        "background": "#F7FAFB"
+      },
+      "pearson_normal": {
+        "space_after_pt": 0,
+        "foreground": "#FFFFFF",
+        "font_size_pt": 8.5,
+        "bold": true,
+        "background": "#F7FAFB"
+      },
+      "correlation_note": {
+        "space_after_pt": 0,
+        "foreground": "#1A2C40",
+        "font_size_pt": 9.5,
+        "bold": true
+      },
+      "causality_limit": {
+        "space_after_pt": 0,
+        "foreground": "#1A2C40",
+        "font_size_pt": 9.5
+      },
+      "token_latency": {
+        "space_after_pt": 0
+      },
+      "token_adjustment_formula": {
+        "space_after_pt": 0,
+        "font_size_pt": 8.6
+      },
+      "additional_checks": {
+        "space_after_pt": 0
+      },
+      "sizing_formula": {
+        "space_after_pt": 0,
+        "foreground": "#637487",
+        "font_size_pt": 8.2
+      },
+      "report_range": {
+        "space_after_pt": 0,
+        "foreground": "#637487",
+        "font_size_pt": 8
+      },
+      "source_p01_t0005": {
+        "space_after_pt": 0,
+        "foreground": "#637487",
+        "font_size_pt": 9.0
+      },
+      "source_p01_t0007": {
+        "space_after_pt": 0,
+        "foreground": "#637487",
+        "font_size_pt": 9.0
+      },
+      "source_p01_t0008": {
+        "space_after_pt": 0,
+        "foreground": "#637487",
+        "font_size_pt": 9.0
+      },
+      "source_p01_t0003": {
+        "space_after_pt": 0,
+        "foreground": "#1A2C40",
+        "font_size_pt": 24.0,
+        "line_height": 1.35,
+        "bold": true
+      },
+      "source_p01_t0009": {
+        "space_after_pt": 0,
+        "foreground": "#637487",
+        "font_size_pt": 8.5
+      },
+      "source_p01_t0010": {
+        "space_after_pt": 0,
+        "foreground": "#147C81",
+        "font_size_pt": 10.0,
+        "bold": true
+      },
+      "source_p01_t0028": {
+        "space_after_pt": 0,
+        "foreground": "#147C81",
+        "font_size_pt": 10.0,
+        "bold": true
+      },
+      "source_p01_t0030": {
+        "space_after_pt": 0,
+        "foreground": "#637487",
+        "font_size_pt": 8.8
+      },
+      "source_p01_t0044": {
+        "space_after_pt": 0,
+        "foreground": "#637487",
+        "font_size_pt": 8.4
+      },
+      "source_p02_t0004": {
+        "space_after_pt": 0,
+        "foreground": "#637487",
+        "font_size_pt": 9.2
+      },
+      "source_p02_t0005": {
+        "space_after_pt": 0,
+        "foreground": "#147C81",
+        "font_size_pt": 10.0,
+        "bold": true
+      },
+      "source_p02_t0007": {
+        "space_after_pt": 0,
+        "foreground": "#1A2C40",
+        "font_size_pt": 10.3,
+        "bold": true
+      },
+      "source_p02_t0008": {
+        "space_after_pt": 0,
+        "foreground": "#637487",
+        "font_size_pt": 8
+      },
+      "source_p02_t0009": {
+        "space_after_pt": 0,
+        "foreground": "#637487",
+        "font_size_pt": 8
+      },
+      "source_p02_t0010": {
+        "space_after_pt": 0,
+        "foreground": "#637487",
+        "font_size_pt": 8
+      },
+      "source_p02_t0011": {
+        "space_after_pt": 0,
+        "foreground": "#637487",
+        "font_size_pt": 8
+      },
+      "source_p02_t0012": {
+        "space_after_pt": 0,
+        "foreground": "#637487",
+        "font_size_pt": 8
+      },
+      "source_p02_t0013": {
+        "space_after_pt": 0,
+        "foreground": "#637487",
+        "font_size_pt": 8
+      },
+      "source_p02_t0014": {
+        "space_after_pt": 0,
+        "foreground": "#637487",
+        "font_size_pt": 8
+      },
+      "source_p02_t0015": {
+        "space_after_pt": 0,
+        "foreground": "#637487",
+        "font_size_pt": 8
+      },
+      "source_p02_t0016": {
+        "space_after_pt": 0,
+        "foreground": "#637487",
+        "font_size_pt": 8
+      },
+      "source_p02_t0017": {
+        "space_after_pt": 0,
+        "foreground": "#637487",
+        "font_size_pt": 8
+      },
+      "source_p02_t0018": {
+        "space_after_pt": 0,
+        "foreground": "#637487",
+        "font_size_pt": 8
+      },
+      "source_p02_t0019": {
+        "space_after_pt": 0,
+        "foreground": "#637487",
+        "font_size_pt": 8
+      },
+      "source_p02_t0020": {
+        "space_after_pt": 0,
+        "foreground": "#1A2C40",
+        "font_size_pt": 10.3,
+        "bold": true
+      },
+      "source_p02_t0021": {
+        "space_after_pt": 0,
+        "foreground": "#637487",
+        "font_size_pt": 8
+      },
+      "source_p02_t0022": {
+        "space_after_pt": 0,
+        "foreground": "#637487",
+        "font_size_pt": 8
+      },
+      "source_p02_t0023": {
+        "space_after_pt": 0,
+        "foreground": "#637487",
+        "font_size_pt": 8
+      },
+      "source_p02_t0024": {
+        "space_after_pt": 0,
+        "foreground": "#637487",
+        "font_size_pt": 8
+      },
+      "source_p02_t0025": {
+        "space_after_pt": 0,
+        "foreground": "#637487",
+        "font_size_pt": 8
+      },
+      "source_p02_t0026": {
+        "space_after_pt": 0,
+        "foreground": "#637487",
+        "font_size_pt": 8
+      },
+      "source_p02_t0027": {
+        "space_after_pt": 0,
+        "foreground": "#637487",
+        "font_size_pt": 8
+      },
+      "source_p02_t0028": {
+        "space_after_pt": 0,
+        "foreground": "#637487",
+        "font_size_pt": 8
+      },
+      "source_p02_t0029": {
+        "space_after_pt": 0,
+        "foreground": "#637487",
+        "font_size_pt": 8
+      },
+      "source_p02_t0030": {
+        "space_after_pt": 0,
+        "foreground": "#637487",
+        "font_size_pt": 8
+      },
+      "source_p02_t0031": {
+        "space_after_pt": 0,
+        "foreground": "#637487",
+        "font_size_pt": 8
+      },
+      "source_p02_t0032": {
+        "space_after_pt": 0,
+        "foreground": "#637487",
+        "font_size_pt": 8
+      },
+      "source_p02_t0033": {
+        "space_after_pt": 0,
+        "foreground": "#147C81",
+        "font_size_pt": 10.0,
+        "bold": true
+      },
+      "source_p02_t0041": {
+        "space_after_pt": 0,
+        "foreground": "#637487",
+        "font_size_pt": 8.6
+      },
+      "source_p02_t0042": {
+        "space_after_pt": 0,
+        "foreground": "#637487",
+        "font_size_pt": 8.6
+      },
+      "source_p02_t0043": {
+        "space_after_pt": 0,
+        "foreground": "#147C81",
+        "font_size_pt": 10.0,
+        "bold": true
+      },
+      "source_p02_t0054": {
+        "space_after_pt": 0,
+        "foreground": "#637487",
+        "font_size_pt": 8.2
+      }
+    },
+    "tables": {
+      "capacity_gate": {
+        "row_rule": "horizontal",
+        "border_width_pt": 0.5,
+        "column_widths_pct": {
+          "stage": 12.88,
+          "criterion": 44.12,
+          "decision": 43.01
+        },
+        "header_background": "#1A2B3F",
+        "header_foreground": "#FFFFFF",
+        "title_style": {
+          "font_size_pt": 13.0,
+          "foreground": "#1a2c40",
+          "bold": true
+        }
+      },
+      "additional_checks": {
+        "row_rule": "horizontal",
+        "border_width_pt": 0.5,
+        "column_widths_pct": {
+          "team": 11.81,
+          "verification": 88.19
+        },
+        "header_background": "#1A2B3F",
+        "header_foreground": "#FFFFFF",
+        "title_style": {
+          "font_size_pt": 13.0,
+          "foreground": "#1a2c40",
+          "bold": true
+        }
+      }
+    },
+    "charts": {
+      "hour_count": {
+        "height_pt": 100.0,
+        "palette": [
+          "#007F83"
+        ]
+      },
+      "hour_gpu_p50": {
+        "height_pt": 100.0,
+        "palette": [
+          "#007F83"
+        ]
+      },
+      "hour_normal_input_p50": {
+        "height_pt": 100.0,
+        "palette": [
+          "#007F83"
+        ]
+      },
+      "hour_adjusted_exceed_rate": {
+        "height_pt": 100.0,
+        "palette": [
+          "#007F83"
+        ]
+      },
+      "pearson_all": {
+        "height_pt": 60
+      },
+      "pearson_normal": {
+        "height_pt": 60
+      },
+      "token_latency": {
+        "height_pt": 129.0,
+        "palette": [
+          "#167F82"
+        ],
+        "render_mode": "horizontal_bar"
+      }
+    },
+    "show_section_rule": false,
+    "header_style": {
+      "border_style": "none",
+      "font_size_pt": 9.0,
+      "foreground": "#147c81"
+    },
+    "footer_style": {
+      "border_style": "solid",
+      "border_color": "#DCE4EA",
+      "border_width_pt": 0.6499999761581421
+    },
+    "page_number_format": "page_total",
+    "title_block_id": "source_p01_t0003",
+    "header_text": "INFRASTRUCTURE / 02 CAPACITY REVIEW",
+    "header_align": "left",
+    "block_layouts": {
+      "observation_range": {
+        "min_height_pt": 11.0
+      },
+      "coverage_note": {
+        "min_height_pt": 29.97
+      },
+      "decision_title": {
+        "min_height_pt": 17.75
+      },
+      "decision_text": {
+        "min_height_pt": 27.0
+      },
+      "gpu_p50": {
+        "min_height_pt": 50.65
+      },
+      "gpu_high_abnormal": {
+        "min_height_pt": 69.02
+      },
+      "high_abnormal": {
+        "min_height_pt": 45.04
+      },
+      "high_count": {
+        "min_height_pt": 45.04
+      },
+      "normal_p95": {
+        "min_height_pt": 69.02
+      },
+      "hour_note": {
+        "min_height_pt": 238.07
+      },
+      "hour_comparison": {
+        "min_height_pt": 12.61
+      },
+      "token_adjustment_note": {
+        "min_height_pt": 27.56
+      },
+      "all_request_count": {
+        "min_height_pt": 14.22
+      },
+      "normal_request_count": {
+        "min_height_pt": 14.22
+      },
+      "correlation_note": {
+        "min_height_pt": 12.57
+      },
+      "report_range": {
+        "min_height_pt": 14
+      }
+    },
+    "footer_block_ids": [
+      "report_range"
+    ],
+    "header_right_text": "01 / 02",
+    "header_right_style": {
+      "font_size_pt": 9.0,
+      "foreground": "#637487"
+    }
+  }
+}

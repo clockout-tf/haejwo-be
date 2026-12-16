@@ -44,7 +44,7 @@ from app.use_cases import (
 from app.use_cases.review_flow import commit_edit
 from app.workers.engine import execute
 from tests.api_contract_checks import assert_error, assert_success
-from tests.fixtures.pdf_fonts import nanum_font_paths
+from tests.fixtures.pdf_fonts import pdf_font_paths
 from tests.fixtures.template_assets import seed_template_assets
 
 
@@ -516,7 +516,7 @@ def test_설정의_낮아진_수신자상한은_저장때_적용된다(postgres_
 
 
 def _runtime(tmp_path, database_url):
-    regular, bold = nanum_font_paths()
+    regular, bold = pdf_font_paths()
     config = Config(
         _env_file=None,
         app_env="test",
@@ -937,7 +937,6 @@ def test_승인_http는_고정_pdf를_한_번만_자동_전달한다(review_http
 
 def test_미가입_수신자는_가입후_새로운_전달본만_조회한다(review_http_case, monkeypatch):
     import httpx2
-    from authlib.jose import jwt
 
     runtime, seeded, outputs, _, post = review_http_case
     email = seeded["config"]["recipients"][0]["email"]
@@ -1007,8 +1006,7 @@ def test_미가입_수신자는_가입후_새로운_전달본만_조회한다(re
             return {"fixture": True}
 
     class Claims(dict):
-        def validate(self):
-            pass
+        pass
 
     class OAuthResponse:
         status_code = 200
@@ -1039,10 +1037,10 @@ def test_미가입_수신자는_가입후_새로운_전달본만_조회한다(re
             httpx2, "get", lambda *args, **kwargs: OAuthResponse({"keys": []})
         )
         oauth_stubs.setattr(
-            jwt,
-            "decode",
-            lambda *args, **kwargs: Claims(
-                sub=str(uuid4()), email=email, email_verified=True
+            oauth,
+            "_validated_google_id_token",
+            lambda _token, _keys, _client_id, nonce: Claims(
+                sub=str(uuid4()), email=email, email_verified=True, nonce=nonce
             ),
         )
         with TestClient(signup_app) as signup_client:
@@ -1759,7 +1757,7 @@ def test_postgresql_수정후_새_출력으로_새_버전_검토요청을_완료
     metadata.create_all(engine)
     app = SimpleNamespace(
         config=Config(_env_file=None),
-        renderer=PdfRenderer(*nanum_font_paths()),
+        renderer=PdfRenderer(*pdf_font_paths()),
         storage=LocalStorage(tmp_path),
     )
     seeded = _seed_report(engine, storage=app.storage)

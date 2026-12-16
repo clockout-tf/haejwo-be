@@ -1,0 +1,331 @@
+{
+  "source_sha256": "a40fe2f571275e892e2d956ac64a3abe5811e1e3f72e5d12fa0b2c811b61f957",
+  "print_layout": {
+    "version": 1,
+    "page": {
+      "width_pt": 595.304,
+      "height_pt": 841.89,
+      "margin_left_pt": 51.1,
+      "margin_right_pt": 51.1,
+      "margin_top_pt": 53.71,
+      "margin_bottom_pt": 35
+    },
+    "theme": {
+      "accent": "#164C49",
+      "default_font_size_pt": 9,
+      "body_line_height": 1.2,
+      "title_size_pt": 27.0
+    },
+    "rows": [
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "source_p01_t0004"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "company_context"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "b_interpretation"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "scope_display"
+            ]
+          }
+        ]
+      },
+      {
+        "gap_pt": 20.0,
+        "regions": [
+          {
+            "width_pct": 25.76,
+            "padding_pt": 8.85,
+            "min_height_pt": 527.45,
+            "background": "#EEF5F2",
+            "block_ids": [
+              "source_p01_t0005",
+              "b_document_count",
+              "document_year_caption",
+              "source_p01_t0006",
+              "latest_published_display",
+              "source_p01_t0007",
+              "judgment_change_display",
+              "source_p01_t0008",
+              "latest_judgment",
+              "source_p01_t0009",
+              "price_data_note",
+              "source_p01_t0010",
+              "source_basis_note"
+            ]
+          },
+          {
+            "width_pct": 74.24,
+            "block_ids": [
+              "source_p01_t0012",
+              "b_assessment",
+              "source_p01_t0013",
+              "b_documents",
+              "source_p01_t0014",
+              "b_comparisons",
+              "source_p01_t0018",
+              "b_follow_up"
+            ]
+          }
+        ],
+        "rule_before": {
+          "color": "#007E78",
+          "width_pt": 1.25
+        }
+      }
+    ],
+    "block_styles": {
+      "company_context": {
+        "space_after_pt": 0,
+        "foreground": "#007E78",
+        "font_size_pt": 27.0,
+        "line_height": 1.35,
+        "bold": true
+      },
+      "b_document_count": {
+        "space_after_pt": 0,
+        "foreground": "#007E78",
+        "font_size_pt": 26.0,
+        "line_height": 1.35,
+        "bold": true,
+        "background": "#EEF5F2"
+      },
+      "b_assessment": {
+        "space_after_pt": 0,
+        "foreground": "#202C2E",
+        "font_size_pt": 10.0,
+        "line_height": 2.07
+      },
+      "b_documents": {
+        "space_after_pt": 0,
+        "foreground": "#007E78",
+        "font_size_pt": 9,
+        "bold": false
+      },
+      "b_interpretation": {
+        "space_after_pt": 0,
+        "foreground": "#202C2E",
+        "font_size_pt": 15.0,
+        "bold": true
+      },
+      "b_follow_up": {
+        "space_after_pt": 0,
+        "foreground": "#202C2E",
+        "font_size_pt": 10.0,
+        "line_height": 2.07
+      },
+      "source_p01_t0004": {
+        "space_after_pt": 0,
+        "foreground": "#007E78",
+        "font_size_pt": 9.0,
+        "bold": true
+      },
+      "source_p01_t0005": {
+        "space_after_pt": 0,
+        "foreground": "#164C49",
+        "font_size_pt": 9.0,
+        "bold": true,
+        "background": "#EEF5F2"
+      },
+      "source_p01_t0006": {
+        "space_after_pt": 0,
+        "foreground": "#164C49",
+        "font_size_pt": 9.0,
+        "bold": true,
+        "background": "#EEF5F2"
+      },
+      "source_p01_t0007": {
+        "space_after_pt": 0,
+        "foreground": "#164C49",
+        "font_size_pt": 9.0,
+        "bold": true,
+        "background": "#EEF5F2"
+      },
+      "source_p01_t0008": {
+        "space_after_pt": 0,
+        "foreground": "#164C49",
+        "font_size_pt": 9.0,
+        "bold": true,
+        "background": "#EEF5F2"
+      },
+      "source_p01_t0009": {
+        "space_after_pt": 0,
+        "foreground": "#164C49",
+        "font_size_pt": 9.0,
+        "bold": true,
+        "background": "#EEF5F2"
+      },
+      "source_p01_t0010": {
+        "space_after_pt": 0,
+        "foreground": "#164C49",
+        "font_size_pt": 9.0,
+        "bold": true,
+        "background": "#EEF5F2"
+      },
+      "source_p01_t0012": {
+        "space_after_pt": 0,
+        "foreground": "#202C2E",
+        "font_size_pt": 11.5,
+        "bold": true
+      },
+      "source_p01_t0013": {
+        "space_after_pt": 0,
+        "foreground": "#202C2E",
+        "font_size_pt": 11.5,
+        "bold": true
+      },
+      "source_p01_t0014": {
+        "space_after_pt": 0,
+        "foreground": "#202C2E",
+        "font_size_pt": 11.5,
+        "bold": true
+      },
+      "source_p01_t0018": {
+        "space_after_pt": 0,
+        "foreground": "#202C2E",
+        "font_size_pt": 11.5,
+        "bold": true
+      },
+      "b_comparisons": {
+        "space_after_pt": 0,
+        "foreground": "#202C2E",
+        "font_size_pt": 9
+      },
+      "scope_display": {
+        "space_after_pt": 0,
+        "foreground": "#647675",
+        "font_size_pt": 9
+      },
+      "document_year_caption": {
+        "space_after_pt": 0,
+        "foreground": "#647675",
+        "font_size_pt": 8
+      },
+      "latest_published_display": {
+        "space_after_pt": 0,
+        "foreground": "#202C2E",
+        "font_size_pt": 9
+      },
+      "judgment_change_display": {
+        "space_after_pt": 0,
+        "foreground": "#202C2E",
+        "font_size_pt": 9
+      },
+      "latest_judgment": {
+        "space_after_pt": 0,
+        "foreground": "#202C2E",
+        "font_size_pt": 9
+      },
+      "price_data_note": {
+        "space_after_pt": 0,
+        "foreground": "#202C2E",
+        "font_size_pt": 9
+      },
+      "source_basis_note": {
+        "space_after_pt": 0,
+        "foreground": "#647675",
+        "font_size_pt": 8
+      }
+    },
+    "tables": {
+      "b_documents": {
+        "row_rule": "horizontal",
+        "border_width_pt": 0.5,
+        "hidden_column_ids": [
+          "doc_id"
+        ]
+      },
+      "b_comparisons": {
+        "row_rule": "horizontal",
+        "border_width_pt": 0.5,
+        "column_widths_pct": {
+          "period": 24.2,
+          "change": 35.5,
+          "task": 40.3
+        }
+      }
+    },
+    "charts": {},
+    "show_section_rule": false,
+    "header_style": {
+      "border_style": "solid",
+      "border_color": "#C9D8D5",
+      "border_width_pt": 0.6000000238418579,
+      "font_size_pt": 11.0,
+      "foreground": "#164c49"
+    },
+    "footer_style": {
+      "border_style": "solid",
+      "border_color": "#C9D8D5",
+      "border_width_pt": 0.5
+    },
+    "title_block_id": "company_context",
+    "header_text": "INVESTLENS",
+    "header_align": "left",
+    "block_layouts": {
+      "b_document_count": {
+        "min_height_pt": 38.53
+      },
+      "b_assessment": {
+        "min_height_pt": 71.86
+      },
+      "b_interpretation": {
+        "min_height_pt": 35.66
+      },
+      "b_follow_up": {
+        "min_height_pt": 121.62
+      },
+      "scope_display": {
+        "min_height_pt": 36
+      },
+      "document_year_caption": {
+        "min_height_pt": 23
+      },
+      "latest_published_display": {
+        "min_height_pt": 44
+      },
+      "judgment_change_display": {
+        "min_height_pt": 26
+      },
+      "latest_judgment": {
+        "min_height_pt": 26
+      },
+      "price_data_note": {
+        "min_height_pt": 26
+      }
+    },
+    "header_right_text": "   RESEARCH  /  DOCUMENT INTELLIGENCE",
+    "header_right_style": {
+      "font_size_pt": 8.0,
+      "foreground": "#647675"
+    },
+    "footer_text": "InvestLens Research  |  자료: 제공 투자 문서  |  미검증 · 내부 검토용"
+  }
+}

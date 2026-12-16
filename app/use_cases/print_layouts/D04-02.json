@@ -1,0 +1,83 @@
+{
+  "source_sha256": "2b8002d7661740a56e4a2f0176384f58a46b8d46815a989584026b8bab57fcac",
+  "print_layout": {
+    "version": 1,
+    "page": {
+      "width_pt": 595.304,
+      "height_pt": 841.89,
+      "margin_top_pt": 52,
+      "margin_right_pt": 51.054,
+      "margin_bottom_pt": 41,
+      "margin_left_pt": 51
+    },
+    "theme": {
+      "accent": "#007E78",
+      "foreground": "#202C2E",
+      "muted": "#647675",
+      "default_font_size_pt": 9,
+      "body_line_height": 1.35,
+      "title_size_pt": 27
+    },
+    "header_text": "INVESTLENS   RESEARCH / DOCUMENT INTELLIGENCE",
+    "kicker": "R-01 / WEEKLY RESEARCH",
+    "footer_text": "INVESTLENS RESEARCH  |  내부 검토용",
+    "rows": [
+      {"regions": [{"width_pct": 100, "block_ids": ["b_weekly_title"]}]},
+      {
+        "gap_pt": 14,
+        "regions": [
+          {"width_pct": 33, "block_ids": ["b_report_date"]},
+          {"width_pct": 33, "block_ids": ["b_period_start"]},
+          {"width_pct": 34, "block_ids": ["b_period_end"]}
+        ]
+      },
+      {
+        "gap_pt": 19.95,
+        "regions": [
+          {
+            "width_pct": 25.74,
+            "background": "#EEF5F2",
+            "min_height_pt": 520.55,
+            "padding_pt": 8.9,
+            "label": "WEEK IN REVIEW",
+            "block_ids": [
+              "b_document_count", "b_previous_document_count", "b_target_companies",
+              "b_main_theme", "b_document_judgment", "b_previous_theme", "b_scope_note"
+            ]
+          },
+          {"width_pct": 74.26, "block_ids": ["b_weekly_summary", "b_documents", "b_meeting_agenda"]}
+        ]
+      }
+    ],
+    "block_styles": {
+      "b_weekly_title": {"font_size_pt": 15, "bold": true, "space_after_pt": 9},
+      "b_report_date": {"font_size_pt": 8, "foreground": "#647675", "space_after_pt": 2},
+      "b_period_start": {"font_size_pt": 8, "foreground": "#647675", "space_after_pt": 2},
+      "b_period_end": {"font_size_pt": 8, "foreground": "#647675", "space_after_pt": 2},
+      "b_document_count": {"font_size_pt": 8, "foreground": "#647675", "space_after_pt": 12},
+      "b_previous_document_count": {"font_size_pt": 8, "foreground": "#647675", "space_after_pt": 12},
+      "b_target_companies": {"font_size_pt": 9, "space_after_pt": 4},
+      "b_main_theme": {"font_size_pt": 9, "space_after_pt": 4},
+      "b_document_judgment": {"font_size_pt": 9, "space_after_pt": 20},
+      "b_previous_theme": {"font_size_pt": 9, "space_after_pt": 14},
+      "b_scope_note": {"font_size_pt": 8, "foreground": "#647675", "space_after_pt": 8},
+      "b_weekly_summary": {"font_size_pt": 10, "space_after_pt": 24},
+      "b_documents": {"font_size_pt": 9, "padding_pt": 4.8, "space_after_pt": 3, "vertical_align": "top", "min_row_height_pt": 34},
+      "b_meeting_agenda": {"font_size_pt": 10, "space_after_pt": 6}
+    },
+    "tables": {
+      "b_documents": {
+        "header_background": "#EEF5F2",
+        "header_foreground": "#164C49",
+        "border_color": "#C9D8D5",
+        "border_width_pt": 0.5,
+        "row_rule": "horizontal",
+        "column_groups": [
+          {"id": "source", "title": "일자 / 기업", "column_ids": ["published", "company", "doc_id"], "width_pct": 27.41},
+          {"id": "theme", "title": "주 테마·핵심 변수", "column_ids": ["theme"], "width_pct": 42.75},
+          {"id": "judgment", "title": "문서상 판단", "column_ids": ["judgment"], "width_pct": 29.84}
+        ]
+      }
+    }
+  }
+}

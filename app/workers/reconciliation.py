@@ -22,6 +22,7 @@ from app.modules.workflow import (
 )
 from app.modules.workflow import (
     due_reconciliation_ids,
+    job_actor,
     job_attempt_for_lease,
     lock_unknown_job,
     record_reconciled_job,
@@ -36,7 +37,7 @@ def prepare(
     u: UnitOfWork, job: dict[str, Any], runtime: Runtime
 ) -> tuple[Any, ...] | None:
     attempt = job_attempt_for_lease(u, job["id"], job["lease_epoch"])
-    if not attempt or not is_active_user(u, job["owner_id"]):
+    if not attempt or not is_active_user(u, job_actor(job)):
         return None
     if job["kind"] == "send_support_email":
         return (

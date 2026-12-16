@@ -233,9 +233,12 @@ def test_인증_파일_경로_오류를_노출하지_않는다(tmp_path, monkeyp
     def fail_resolution(*_args, **_kwargs):
         raise OSError(str(path))
 
-    monkeypatch.setattr(Path, "resolve", fail_resolution)
-    with pytest.raises(ValueError) as exc:
-        validate_secret_path(str(path), tmp_path)
+    original_resolve = Path.resolve
+    with monkeypatch.context() as local_patch:
+        local_patch.setattr(Path, "resolve", fail_resolution)
+        with pytest.raises(ValueError) as exc:
+            validate_secret_path(str(path), tmp_path)
+    assert Path.resolve is original_resolve
     assert str(path) not in str(exc.value)
 
 

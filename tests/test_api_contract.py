@@ -42,7 +42,7 @@ def test_최신_api_계약의_서비스_운영_경로를_모두_구현한다():
         if "operationId" in operation
     }
 
-    assert spec["info"]["version"] == "1.13.6"
+    assert spec["info"]["version"] == CONTRACT["info"]["version"]
     assert (
         "getOpsUserAiUsage"
         == CONTRACT["paths"]["/ops/users/{user_id}/ai-usage"]["get"]["operationId"]
@@ -74,7 +74,8 @@ def test_최신_api_계약에_팀관리자_구성원_경로를_반영한다():
         for operation in methods.values()
         if isinstance(operation, dict) and "operationId" in operation
     ]
-    assert len(all_operations) == 153
+    assert len(all_operations) == 197
+    assert "resumeCompanyRun" in operation_ids
 
 
 def test_본인_닉네임_조회는_실제로_발생하는_오류만_계약한다():
@@ -121,6 +122,20 @@ def test_운영_Google_콜백은_303_리다이렉트_응답을_계약한다():
     assert "200" not in responses
     assert "Location" in responses["303"]["headers"]
     assert "Set-Cookie" in responses["303"]["headers"]
+
+
+def test_Google_로그인_취소는_검증된_303_리다이렉트로_계약한다():
+    operation = CONTRACT["paths"]["/auth/google/callback"]["get"]
+    response = operation["responses"]["303"]
+
+    assert "error=access_denied" in operation["description"]
+    assert "oauth=cancelled" in operation["description"]
+    assert "OAUTH_STATE_INVALID" in operation["x-error-codes"]["400"]
+    assert "OAUTH_STATE_INVALID" in operation["x-ui-error-action"]
+    assert "oauth=cancelled" in operation["x-ui-error-action"]
+    assert "oauth=cancelled" in response["description"]
+    assert "Location" in response["headers"]
+    assert "세션 쿠키를 발급하지 않는다" in response["description"]
 
 
 def test_sse_입장_429_및_503_응답은_상태_본문_헤더_계약을_노출한다():

@@ -1,0 +1,545 @@
+{
+  "source_sha256": "6e857fab7e442f9c8ee3101430c1a29b7737500b54eb7c88af133dca861d068d",
+  "print_layout": {
+    "version": 1,
+    "page": {
+      "width_pt": 595.276,
+      "height_pt": 841.89,
+      "margin_left_pt": 40.0,
+      "margin_right_pt": 40.0,
+      "margin_top_pt": 42.92,
+      "margin_bottom_pt": 35
+    },
+    "theme": {
+      "accent": "#006E70",
+      "default_font_size_pt": 9,
+      "body_line_height": 1.2,
+      "title_size_pt": 24.0,
+      "foreground": "#172D3D",
+      "muted": "#516674",
+      "accent_band_height_pt": 6
+    },
+    "rows": [
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "b_zone_name"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "flow": "inline",
+            "block_ids": [
+              "b_zone_id",
+              "source_meta_separator",
+              "b_zone_type",
+              "source_meta_separator2",
+              "b_period_start",
+              "source_meta_range",
+              "b_period_end",
+              "source_meta_suffix"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 33.333,
+            "background": "#F0F4F6",
+            "min_height_pt": 77,
+            "padding_pt": 10,
+            "block_ids": [
+              "b_unique_devices"
+            ],
+            "corner_radius_pt": 5
+          },
+          {
+            "width_pct": 33.333,
+            "background": "#F0F4F6",
+            "min_height_pt": 77,
+            "padding_pt": 10,
+            "block_ids": [
+              "b_reach_pct"
+            ],
+            "corner_radius_pt": 5
+          },
+          {
+            "width_pct": 33.333,
+            "background": "#F0F4F6",
+            "min_height_pt": 77,
+            "padding_pt": 10,
+            "block_ids": [
+              "b_total_visits",
+              "source_enter_note"
+            ],
+            "corner_radius_pt": 5
+          }
+        ],
+        "gap_pt": 10,
+        "space_before_pt": 12
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 33.333,
+            "background": "#F0F4F6",
+            "min_height_pt": 77,
+            "padding_pt": 10,
+            "block_ids": [
+              "b_mean_dwell_min"
+            ],
+            "corner_radius_pt": 5
+          },
+          {
+            "width_pct": 33.333,
+            "background": "#F0F4F6",
+            "min_height_pt": 77,
+            "padding_pt": 10,
+            "block_ids": [
+              "b_dwell_ge_5min_pct"
+            ],
+            "corner_radius_pt": 5
+          },
+          {
+            "width_pct": 33.333,
+            "background": "#F0F4F6",
+            "min_height_pt": 77,
+            "padding_pt": 10,
+            "block_ids": [
+              "b_same_day_revisit_pct"
+            ],
+            "corner_radius_pt": 5
+          }
+        ],
+        "gap_pt": 10,
+        "space_before_pt": 10
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "b_benchmarks"
+            ]
+          }
+        ],
+        "space_before_pt": 18
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "daily_peer"
+            ]
+          }
+        ],
+        "space_before_pt": 12
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "background": "#E6F2F0",
+            "padding_pt": 12,
+            "min_height_pt": 60,
+            "block_ids": [
+              "b_relative_position_title",
+              "b_relative_position_text"
+            ],
+            "corner_radius_pt": 5,
+            "left_rule_color": "#007F83",
+            "left_rule_width_pt": 3
+          }
+        ],
+        "space_before_pt": 10
+      },
+      {
+        "page_break_before": true,
+        "header_right_text": "02 / INSIGHT & ACTION",
+        "regions": [
+          {
+            "width_pct": 100,
+            "flow": "inline",
+            "block_ids": [
+              "source_detail_zone",
+              "source_detail_suffix"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "source_p02_line003_guidance"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "hourly_visits"
+            ]
+          }
+        ],
+        "space_before_pt": 12
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 34,
+            "block_ids": [
+              "b_peak_hour"
+            ]
+          },
+          {
+            "width_pct": 33,
+            "block_ids": [
+              "b_peak_entries"
+            ]
+          },
+          {
+            "width_pct": 33,
+            "block_ids": [
+              "b_max_concurrent"
+            ]
+          }
+        ],
+        "space_before_pt": 8
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "dwell_chart"
+            ]
+          }
+        ],
+        "space_before_pt": 18
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "source_action_heading"
+            ]
+          }
+        ],
+        "space_before_pt": 14
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "background": "#E6F2F0",
+            "padding_pt": 12,
+            "min_height_pt": 118,
+            "block_ids": [
+              "b_action_title",
+              "b_hypothesis",
+              "b_validation_metric"
+            ],
+            "corner_radius_pt": 5,
+            "left_rule_color": "#007F83",
+            "left_rule_width_pt": 3
+          }
+        ],
+        "space_before_pt": 20
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "flow": "inline",
+            "block_ids": [
+              "source_rules_prefix",
+              "source_rules_entrance",
+              "source_rules_suffix"
+            ]
+          }
+        ],
+        "space_before_pt": 12
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "limits"
+            ]
+          }
+        ],
+        "space_before_pt": 12
+      }
+    ],
+    "block_styles": {
+      "b_zone_name": {
+        "foreground": "#172D3D",
+        "font_size_pt": 24.0,
+        "bold": true
+      },
+      "b_zone_id": {
+        "foreground": "#516674",
+        "font_size_pt": 8,
+        "space_after_pt": 0
+      },
+      "b_zone_type": {
+        "foreground": "#516674",
+        "font_size_pt": 8,
+        "space_after_pt": 0
+      },
+      "b_period_start": {
+        "foreground": "#516674",
+        "font_size_pt": 8,
+        "space_after_pt": 0
+      },
+      "b_period_end": {
+        "foreground": "#516674",
+        "font_size_pt": 8,
+        "space_after_pt": 0
+      },
+      "b_unique_devices": {
+        "foreground": "#006E70",
+        "font_size_pt": 23.0,
+        "bold": true,
+        "space_after_pt": 0
+      },
+      "b_reach_pct": {
+        "foreground": "#006E70",
+        "font_size_pt": 23.0,
+        "bold": true,
+        "space_after_pt": 0
+      },
+      "b_total_visits": {
+        "foreground": "#006E70",
+        "font_size_pt": 23.0,
+        "bold": true,
+        "space_after_pt": 0
+      },
+      "b_mean_dwell_min": {
+        "foreground": "#006E70",
+        "font_size_pt": 23.0,
+        "bold": true,
+        "space_after_pt": 0
+      },
+      "b_dwell_ge_5min_pct": {
+        "foreground": "#006E70",
+        "font_size_pt": 23.0,
+        "bold": true,
+        "space_after_pt": 0
+      },
+      "b_same_day_revisit_pct": {
+        "foreground": "#006E70",
+        "font_size_pt": 23.0,
+        "bold": true,
+        "space_after_pt": 0
+      },
+      "b_relative_position_title": {
+        "foreground": "#172D3D",
+        "font_size_pt": 12.0,
+        "bold": true
+      },
+      "b_relative_position_text": {
+        "foreground": "#172D3D",
+        "font_size_pt": 10.0
+      },
+      "b_peak_hour": {
+        "foreground": "#172D3D",
+        "font_size_pt": 10.0,
+        "bold": true
+      },
+      "b_peak_entries": {
+        "foreground": "#172D3D",
+        "font_size_pt": 10.0,
+        "bold": true
+      },
+      "b_max_concurrent": {
+        "foreground": "#172D3D",
+        "font_size_pt": 10.0,
+        "bold": true
+      },
+      "b_action_title": {
+        "foreground": "#006E70",
+        "font_size_pt": 13.0,
+        "bold": true
+      },
+      "b_hypothesis": {
+        "foreground": "#172D3D",
+        "font_size_pt": 10.1,
+        "bold": true
+      },
+      "b_validation_metric": {
+        "foreground": "#172D3D",
+        "font_size_pt": 10.1,
+        "bold": true
+      },
+      "limits": {
+        "foreground": "#516674",
+        "font_size_pt": 9.2
+      },
+      "b_benchmarks": {
+        "font_size_pt": 9,
+        "padding_pt": 4,
+        "min_row_height_pt": 25,
+        "space_after_pt": 3
+      },
+      "source_detail_zone": {
+        "font_size_pt": 24,
+        "bold": true,
+        "foreground": "#172D3D",
+        "space_after_pt": 8
+      },
+      "source_detail_suffix": {
+        "font_size_pt": 24,
+        "bold": true,
+        "foreground": "#172D3D",
+        "space_after_pt": 8
+      },
+      "source_rules_prefix": {
+        "font_size_pt": 8,
+        "foreground": "#516674"
+      },
+      "source_rules_entrance": {
+        "font_size_pt": 8,
+        "foreground": "#516674"
+      },
+      "source_rules_suffix": {
+        "font_size_pt": 8,
+        "foreground": "#516674"
+      },
+      "source_p02_line003_guidance": {
+        "font_size_pt": 9,
+        "foreground": "#526777",
+        "space_after_pt": 4
+      }
+    },
+    "tables": {
+      "b_benchmarks": {
+        "row_rule": "horizontal",
+        "border_width_pt": 0.5,
+        "header_background": "#162D3D",
+        "header_foreground": "#FFFFFF",
+        "alternate_background": "#F0F4F6",
+        "border_color": "#D8E2E7",
+        "title_style": {
+          "font_size_pt": 14,
+          "bold": true,
+          "foreground": "#172D3D",
+          "space_after_pt": 7
+        },
+        "hidden_column_ids": [
+          "unit"
+        ],
+        "column_widths_pct": {
+          "label": 34,
+          "value": 22,
+          "median": 28,
+          "difference": 16
+        }
+      }
+    },
+    "charts": {
+      "daily_peer": {
+        "height_pt": 149,
+        "palette": [
+          "#006E70",
+          "#8DA0AA"
+        ],
+        "title_style": {
+          "font_size_pt": 14,
+          "bold": true,
+          "foreground": "#172D3D",
+          "space_after_pt": 7
+        },
+        "show_legend": true,
+        "line_styles": [
+          "solid",
+          "dashed"
+        ],
+        "subtitle": "당일 부스 고유 기기 / 당일 전체 입장 기기 × 100",
+        "subtitle_style": {
+          "font_size_pt": 8,
+          "foreground": "#516674"
+        }
+      },
+      "hourly_visits": {
+        "height_pt": 139,
+        "palette": [
+          "#007F83"
+        ],
+        "title_style": {
+          "font_size_pt": 14,
+          "bold": true,
+          "foreground": "#172D3D",
+          "space_after_pt": 7
+        },
+        "show_legend": false,
+        "subtitle": "7일 누적 ENTER / 피크 시간대 강조",
+        "subtitle_style": {
+          "font_size_pt": 8,
+          "foreground": "#516674"
+        }
+      },
+      "dwell_chart": {
+        "height_pt": 20,
+        "render_mode": "composition_bar",
+        "point_colors": {
+          "lt2": "#8DA0AA",
+          "2_5": "#436F9A",
+          "5_10": "#006E70",
+          "gte10": "#174E56"
+        },
+        "title_style": {
+          "font_size_pt": 14,
+          "bold": true,
+          "foreground": "#172D3D",
+          "space_after_pt": 7
+        },
+        "show_legend": true
+      }
+    },
+    "title_block_id": "b_zone_name",
+    "header_text": "참가기업용 부스 성과 리포트",
+    "show_section_rule": false,
+    "header_style": {
+      "font_size_pt": 9,
+      "bold": true,
+      "foreground": "#006E70",
+      "border_color": "#D8E2E7",
+      "border_width_pt": 0.5
+    },
+    "footer_style": {
+      "font_size_pt": 8,
+      "foreground": "#516674",
+      "border_color": "#D8E2E7",
+      "border_width_pt": 0.5
+    },
+    "header_right_text": "01 / PERFORMANCE",
+    "header_right_style": {
+      "font_size_pt": 8,
+      "foreground": "#516674"
+    },
+    "page_number_format": "padded_page_total",
+    "footer_block_ids": [
+      "source_footer_prefix",
+      "source_footer_start",
+      "source_footer_range",
+      "source_footer_end",
+      "source_footer_suffix"
+    ]
+  }
+}

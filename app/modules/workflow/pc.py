@@ -12,6 +12,7 @@ from app.core.exceptions import AppError as AppError
 from app.core.exceptions import require
 from app.modules.auth import token_digest
 from app.modules.settings import device_for_user, owned_source
+from app.modules.workflow.jobs import _valid_company_assignment, job_actor
 from app.modules.workflow.service import register_job
 from app.platform.database.store import utc
 
@@ -63,7 +64,7 @@ def queue_external_command(
 ) -> dict:
     require(action in {"read", "write", "check"})
     require(
-        source["user_id"] == job["owner_id"]
+        source["user_id"] == job_actor(job)
         and source["status"] == "active"
         and source["device_id"] is not None,
         "SOURCE_ACCESS_FAILED",
@@ -71,7 +72,7 @@ def queue_external_command(
     )
     return u.add(
         "pc_commands",
-        owner_id=job["owner_id"],
+        owner_id=job_actor(job),
         job_id=job["id"],
         device_id=source["device_id"],
         source_id=source["id"],
@@ -111,18 +112,26 @@ def cancel_failed_reads(
 
 
 def disconnect_source_commands(u: UnitOfWork, source_id: str) -> None:
-    for command in u.rows("pc_commands", source_id=source_id):
-        if command["status"] in {"pending", "claimed"}:
-            status = (
-                "unknown"
-                if command["action"] == "write" and command["status"] == "claimed"
-                else "cancelled"
-            )
+    _revoke_commands(u, u.rows("pc_commands", source_id=source_id))
+
+
+def revoke_company_pc_commands(u: UnitOfWork, job_id: str) -> None:
+    """Preserve completed effects and mark any claimed write as unconfirmed."""
+    _revoke_commands(u, u.rows("pc_commands", job_id=job_id, lock=True))
+
+
+def _revoke_commands(u: UnitOfWork, commands: list[dict]) -> None:
+    for command in commands:
+        status = command["status"]
+        if status in {"pending", "claimed"}:
             u.change(
                 "pc_commands",
                 {"id": command["id"]},
-                status=status,
+                status="unknown"
+                if status == "claimed" and command["action"] == "write"
+                else "cancelled",
                 claim_token_digest=None,
+                claim_until=None,
             )
 
 
@@ -232,11 +241,32 @@ def active_device(u: UnitOfWork, a: str, device: str) -> dict:
     return d
 
 
-def claimable(u: UnitOfWork, command: dict) -> bool:
+def company_pc_enabled(app: Runtime) -> bool:
+    config = getattr(app, "config", None)
+    return bool(config.use_test_adapters and config.app_env in {"test", "development"})
+
+
+def _command_job(
+    u: UnitOfWork, command: dict, *, allow_company: bool, lock: bool = False
+) -> dict | None:
+    job = u.one("jobs", id=command["job_id"])
+    if not job or job_actor(job) != command["owner_id"]:
+        return None
+    if job["owner_company_id"] and not (
+        allow_company
+        and job["kind"] == "store_backup"
+        and job["input_ref"].get("test_pc_delivery_only")
+        and _valid_company_assignment(u, job, lock=lock)
+    ):
+        return None
+    return job
+
+
+def claimable(u: UnitOfWork, command: dict, *, allow_company: bool = False) -> bool:
     if command["status"] != "pending" or not command["source_id"]:
         return False
     source = owned_source(u, command["owner_id"], command["source_id"])
-    job = u.one("jobs", id=command["job_id"], owner_id=command["owner_id"])
+    job = _command_job(u, command, allow_company=allow_company)
     if (
         not source
         or not job
@@ -260,21 +290,38 @@ def pc_command_dto(u: UnitOfWork, command_id: str) -> dict:
     return dto("PcCommand", u.get("pc_commands", command_id))
 
 
-def pending_commands(u: UnitOfWork, actor: str, **filters: str) -> list[dict]:
+def pending_commands(
+    u: UnitOfWork, actor: str, *, allow_company: bool = False, **filters: str
+) -> list[dict]:
     return [
         dto("PcCommand", row)
         for row in u.rows("pc_commands", owner_id=actor, status="pending", **filters)
-        if claimable(u, row)
+        if claimable(u, row, allow_company=allow_company)
     ]
 
 
 def listing(u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime) -> dict:
     active_device(u, a, p["device_id"])
-    return page(pending_commands(u, a, device_id=p["device_id"]), q)
+    return page(
+        pending_commands(
+            u, a, device_id=p["device_id"], allow_company=company_pc_enabled(app)
+        ),
+        q,
+    )
+
+
+def _authorize_command_job(
+    u: UnitOfWork, actor: str, command_id: str, app: Runtime
+) -> dict:
+    original = u.owner("pc_commands", command_id, actor)
+    job = _command_job(u, original, allow_company=company_pc_enabled(app), lock=True)
+    require(job is not None, "RESOURCE_NOT_FOUND", 404)
+    return job
 
 
 def claim(u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime) -> dict:
     active_device(u, a, b["device_id"])
+    j = _authorize_command_job(u, a, p["command_id"], app)
     c = u.owner("pc_commands", p["command_id"], a, lock=True)
     s = owned_source(u, a, c["source_id"])
     require(
@@ -283,9 +330,15 @@ def claim(u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime) -> dic
         and c["status"] == "pending",
         "PC_COMMAND_CONFLICT",
     )
-    j = u.owner("jobs", c["job_id"], a)
-    require(claimable(u, c), "PC_COMMAND_CONFLICT")
-    r = u.owner("workflow_runs", j["run_id"], a) if j["run_id"] else None
+    require(
+        claimable(u, c, allow_company=bool(j["owner_company_id"])),
+        "PC_COMMAND_CONFLICT",
+    )
+    r = (
+        u.owner("workflow_runs", j["run_id"], a)
+        if j["run_id"] and not j["owner_company_id"]
+        else None
+    )
     require(not r or r["status"] not in {"ended", "approved"}, "INVALID_STATE")
     token = secrets.token_urlsafe(32)
     u.change(
@@ -317,6 +370,7 @@ def authorize_result(
     u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime
 ) -> tuple[dict, dict, dict]:
     active_device(u, a, b["device_id"])
+    j = _authorize_command_job(u, a, p["command_id"], app)
     c = u.owner("pc_commands", p["command_id"], a, lock=True)
     require(
         c["status"] == "claimed"
@@ -329,8 +383,27 @@ def authorize_result(
     )
     s = owned_source(u, a, c["source_id"])
     require(s["status"] == "active", "PC_PERMISSION_REVOKED")
-    j = u.owner("jobs", c["job_id"], a)
     return c, s, j
+
+
+def claimed_company_storage_file(u: UnitOfWork, actor: str, ref: dict) -> bool:
+    """Only the currently authorized PC command can fetch its approved file."""
+    for command in u.rows(
+        "pc_commands", owner_id=actor, action="write", status="claimed"
+    ):
+        if (
+            command["target"].get("file_ref_id") != ref["id"]
+            or utc(command["claim_until"]) <= u.timestamp
+        ):
+            continue
+        job = _command_job(u, command, allow_company=True)
+        if not job or job["owner_company_id"] != ref["owner_company_id"]:
+            continue
+        source = owned_source(u, actor, command["source_id"])
+        device = device_for_user(u, actor, command["device_id"])
+        if source["status"] == "active" and device and device["revoked_at"] is None:
+            return True
+    return False
 
 
 def finish_collection_command(

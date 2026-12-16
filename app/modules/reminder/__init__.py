@@ -18,6 +18,7 @@ from app.modules.reminder.service import (
     request_dto,
     requests_for_subject,
     set_preference,
+    team_confirmation_access,
     tick,
 )
 
@@ -39,5 +40,6 @@ __all__ = [
     "refresh_confirmations",
     "request_dto",
     "set_preference",
+    "team_confirmation_access",
     "tick",
 ]

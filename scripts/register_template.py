@@ -57,13 +57,129 @@ def main():
         action="store_true",
         help="Confirm removal of the exact unlinked object selected above",
     )
+    parser.add_argument(
+        "--flow-pdf", type=Path, help="Original PDF for a verified public flow"
+    )
+    parser.add_argument(
+        "--catalog-policy", type=Path, help="Catalog policy and original PDF SHA-256"
+    )
+    parser.add_argument(
+        "--flow-cases",
+        type=Path,
+        help="Independent product fixture cases for the public flow",
+    )
+    parser.add_argument(
+        "--flow-version",
+        type=int,
+        default=1,
+        help="Published version of a verified public flow (legacy default: v1)",
+    )
+    parser.add_argument(
+        "--reference-layout",
+        action="store_true",
+        help="Use the reviewed layout for this verified source on this new flow version",
+    )
+    parser.add_argument(
+        "--native-flow",
+        action="store_true",
+        help="Verify the approved native MD/DOCX and register the next flow version in the local test environment",
+    )
+    parser.add_argument(
+        "--native-source-layout",
+        action="store_true",
+        help="Preserve approved native DOCX grids in a separate source-layout version; requires --native-flow",
+    )
+    parser.add_argument(
+        "--native-source-version",
+        type=int,
+        help="Explicit new source-layout version; requires --native-source-layout",
+    )
     args = parser.parse_args()
+    if args.native_source_version is not None and not args.native_source_layout:
+        parser.error("--native-source-version requires --native-source-layout")
+    if args.native_source_layout and not args.native_flow:
+        parser.error("--native-source-layout requires --native-flow")
     config = Config()
     config.validate_runtime()
-    if args.definition.stat().st_size > 131072:
-        parser.error("Template definition exceeds 128 KiB")
+    flow = bool(args.flow_pdf or args.catalog_policy or args.flow_cases)
+    if args.reference_layout and not flow:
+        parser.error("--reference-layout requires a verified public flow")
+    definition_limit = 512 if flow else 128
+    if args.definition.stat().st_size > definition_limit * 1024:
+        parser.error(f"Template definition exceeds {definition_limit} KiB")
     try:
         data = json.loads(args.definition.read_text(encoding="utf-8"))
+        if args.native_flow:
+            if (
+                flow
+                or args.cleanup_unlinked
+                or args.confirm_cleanup
+                or not (args.markdown and args.docx)
+            ):
+                parser.error(
+                    "--native-flow requires the approved --markdown and --docx"
+                )
+            if config.app_env != "test" or config.uses_real_ai:
+                parser.error("--native-flow requires local test adapters")
+            if not isinstance(data, dict) or set(data) != {
+                "template_key",
+                "version",
+                "schema",
+            }:
+                parser.error("Expected template_key, version, schema")
+            from app.bootstrap import Runtime
+            from app.use_cases.native_flow_templates import register_native_flow
+
+            runtime = Runtime(config)
+            try:
+                result = register_native_flow(
+                    runtime,
+                    data,
+                    _read_asset(parser, args.markdown),
+                    _read_asset(parser, args.docx),
+                    source_layout=args.native_source_layout,
+                    source_version=args.native_source_version,
+                )
+            finally:
+                runtime.telemetry.shutdown()
+                runtime.engine.dispose()
+            print(
+                json.dumps(
+                    {key: result[key] for key in ("id", "template_key", "version")}
+                )
+            )
+            return
+        if flow:
+            if not all((args.flow_pdf, args.catalog_policy, args.flow_cases)) or any(
+                (args.markdown, args.docx, args.cleanup_unlinked, args.confirm_cleanup)
+            ):
+                parser.error(
+                    "Supply --flow-pdf, --catalog-policy, and --flow-cases together"
+                )
+            from app.bootstrap import Runtime
+            from app.use_cases.public_flow_templates import register_verified
+
+            runtime = Runtime(config)
+            try:
+                result = register_verified(
+                    runtime,
+                    data,
+                    _read_asset(parser, args.flow_pdf),
+                    json.loads(args.catalog_policy.read_text()),
+                    args.flow_cases,
+                    version=args.flow_version,
+                    reference_layout=args.reference_layout,
+                )
+            finally:
+                runtime.telemetry.shutdown()
+                runtime.engine.dispose()
+            print(
+                json.dumps(
+                    {key: result[key] for key in ("id", "template_key", "version")},
+                    ensure_ascii=False,
+                )
+            )
+            return
         if not isinstance(data, dict) or set(data) != {
             "template_key",
             "version",
@@ -119,7 +235,7 @@ def main():
                 )
     except AppError as error:
         parser.error(f"Template operation failed ({error.info['code']})")
-    except OSError, ValueError:
+    except OSError, ValueError, KeyError, TypeError:
         parser.error("Invalid template definition or source file")
     if args.cleanup_unlinked:
         output = result

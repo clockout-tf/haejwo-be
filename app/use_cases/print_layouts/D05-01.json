@@ -1,0 +1,303 @@
+{
+  "source_sha256": "a257317aa29f4d8dec2b6ea8986fb063d40d22f7462c1fe072f62566ec520e86",
+  "print_layout": {
+    "version": 1,
+    "page": {
+      "width_pt": 595.304,
+      "height_pt": 841.89,
+      "margin_left_pt": 46.85,
+      "margin_right_pt": 46.85,
+      "margin_top_pt": 45.3,
+      "margin_bottom_pt": 35
+    },
+    "theme": {
+      "accent": "#163B5C",
+      "default_font_size_pt": 9,
+      "body_line_height": 1.35,
+      "title_size_pt": 12
+    },
+    "rows": [
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "b_report_title"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "b_coverage"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 26.25,
+            "block_ids": [
+              "b_active_users",
+              "b_active_users_note"
+            ],
+            "background": "#F0F5FA",
+            "padding_pt": 7.5,
+            "min_height_pt": 61.45
+          },
+          {
+            "width_pct": 24.7,
+            "block_ids": [
+              "b_sessions",
+              "b_org_course_note"
+            ],
+            "background": "#F0F5FA",
+            "padding_pt": 7.5,
+            "min_height_pt": 61.45
+          },
+          {
+            "width_pct": 24.7,
+            "block_ids": [
+              "b_completed_sessions",
+              "b_completed_sessions_note"
+            ],
+            "background": "#F0F5FA",
+            "padding_pt": 7.5,
+            "min_height_pt": 61.45
+          },
+          {
+            "width_pct": 24.35,
+            "block_ids": [
+              "b_completion_rate",
+              "b_completion_rate_note"
+            ],
+            "background": "#F0F5FA",
+            "padding_pt": 7.5,
+            "min_height_pt": 61.45
+          }
+        ],
+        "gap_pt": 0,
+        "space_before_pt": 3
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "weekly_sessions"
+            ]
+          }
+        ],
+        "space_before_pt": 13
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "week_rule"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "b_weeks"
+            ]
+          }
+        ],
+        "space_before_pt": 12
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "b_month_total"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "b_diagnosis"
+            ]
+          }
+        ],
+        "space_before_pt": 3
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "b_operations"
+            ]
+          }
+        ]
+      },
+      {
+        "regions": [
+          {
+            "width_pct": 100,
+            "block_ids": [
+              "b_session_note"
+            ]
+          }
+        ]
+      }
+    ],
+    "block_styles": {
+      "b_report_title": {
+        "foreground": "#163B5C",
+        "font_size_pt": 23,
+        "bold": true,
+        "space_after_pt": 0
+      },
+      "b_coverage": {
+        "foreground": "#52657B",
+        "font_size_pt": 9.5,
+        "space_after_pt": 0
+      },
+      "b_active_users": {
+        "foreground": "#163B5C",
+        "font_size_pt": 19,
+        "bold": true,
+        "space_after_pt": 0
+      },
+      "b_sessions": {
+        "foreground": "#163B5C",
+        "font_size_pt": 19,
+        "bold": true,
+        "space_after_pt": 0
+      },
+      "b_completed_sessions": {
+        "foreground": "#163B5C",
+        "font_size_pt": 19,
+        "bold": true,
+        "space_after_pt": 0
+      },
+      "b_completion_rate": {
+        "foreground": "#163B5C",
+        "font_size_pt": 19,
+        "bold": true,
+        "space_after_pt": 0
+      },
+      "b_active_users_note": {
+        "foreground": "#52657B",
+        "font_size_pt": 8,
+        "space_after_pt": 0
+      },
+      "b_org_course_note": {
+        "foreground": "#52657B",
+        "font_size_pt": 8,
+        "space_after_pt": 0
+      },
+      "b_completed_sessions_note": {
+        "foreground": "#52657B",
+        "font_size_pt": 8,
+        "space_after_pt": 0
+      },
+      "b_completion_rate_note": {
+        "foreground": "#52657B",
+        "font_size_pt": 8,
+        "space_after_pt": 0
+      },
+      "week_rule": {
+        "foreground": "#52657B",
+        "font_size_pt": 8.5
+      },
+      "b_diagnosis": {
+        "foreground": "#24374B",
+        "font_size_pt": 10
+      },
+      "b_operations": {
+        "foreground": "#163B5C",
+        "font_size_pt": 10,
+        "bold": true
+      },
+      "b_session_note": {
+        "foreground": "#52657B",
+        "font_size_pt": 8.5
+      },
+      "b_source_names": {
+        "foreground": "#52657B",
+        "font_size_pt": 8
+      },
+      "weekly_sessions": {
+        "border_color": "#E8EDEF",
+        "border_width_pt": 0.5
+      }
+    },
+    "tables": {
+      "b_weeks": {
+        "row_rule": "horizontal",
+        "border_width_pt": 0.5,
+        "column_widths_pct": {
+          "period": 20.04,
+          "events": 15.55,
+          "sessions": 14.39,
+          "users": 16.96,
+          "completed": 14.97,
+          "rate": 18.1
+        },
+        "header_background": "#E3EDF6",
+        "header_foreground": "#163B5C",
+        "title_style": {
+          "foreground": "#163B5C",
+          "font_size_pt": 12.5,
+          "bold": true
+        }
+      },
+      "b_month_total": {
+        "row_rule": "horizontal",
+        "border_width_pt": 0.5,
+        "continuation_of": "b_weeks",
+        "suppress_title": true,
+        "suppress_header": true
+      }
+    },
+    "charts": {
+      "weekly_sessions": {
+      "height_pt": 165.85,
+        "inner_title": "주별 학습 이용량",
+        "inner_title_style": {
+          "foreground": "#163B5C",
+          "font_size_pt": 8.5,
+          "bold": true,
+          "text_align": "left"
+        },
+        "title_style": {
+          "foreground": "#163B5C",
+          "font_size_pt": 12.5,
+          "bold": true
+        },
+        "y_label_position": "top-left",
+        "show_legend": false
+      }
+    },
+    "header_text": "SMARTWORK / MONTHLY REPORT",
+    "header_align": "right",
+    "header_style": {
+      "border_style": "none"
+    },
+    "footer_style": {
+      "border_style": "none"
+    },
+    "show_section_rule": false,
+  "title_block_id": "b_period_label",
+  "footer_block_ids": [
+    "b_source_names"
+  ]
+  }
+}

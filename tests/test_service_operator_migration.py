@@ -181,8 +181,12 @@ def test_기존_시도의_확인된_소유자만_귀속하고_권한_제약을_�
         )
         historical_user["id"] = str(historical_user["id"])
         assert historical_user == original_user
-        assert u.get("jobs", job["id"]) == original_job
-        preserved_attempt = u.get("job_attempts", attempt["id"])
+        with monkeypatch.context() as historical:
+            # Read the old column set at the intermediate revision. The new
+            # attribution is verified independently below using the 0013 column.
+            historical.setattr(store, "metadata", historical_schema.metadata)
+            assert u.get("jobs", job["id"]) == original_job
+            preserved_attempt = u.get("job_attempts", attempt["id"])
         assert {
             key: preserved_attempt[key] for key in original_attempt
         } == original_attempt

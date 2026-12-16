@@ -1,0 +1,937 @@
+{
+  "template_key": "D03-01",
+  "format": "layout-bindings-v1",
+  "source": {
+    "form_sha256": "c30ae632ffc7919c4a2b885d584335a71de645014841ba2003178aea4b1d2711",
+    "pdf_sha256": "d16ae3050afeab44d47a7fec666768901fd5c827f41b4e99f3b1dcf6c2a86d25",
+    "reference_pages": 3,
+    "reference_table_count": 2
+  },
+  "fields": {
+    "observation_span": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "subtitle"
+      ]
+    },
+    "customers": {
+      "kind": "metric",
+      "section": "annual",
+      "metric": "customers"
+    },
+    "transactions": {
+      "kind": "metric",
+      "section": "annual",
+      "metric": "transactions"
+    },
+    "observed_months": {
+      "kind": "aggregate",
+      "table": "period-months",
+      "key": "month",
+      "op": "count"
+    },
+    "income": {
+      "kind": "calculation",
+      "op": "divide",
+      "args": [
+        {
+          "kind": "path",
+          "keys": [
+            "verification",
+            "raw_metrics",
+            "income"
+          ]
+        },
+        100000000
+      ]
+    },
+    "income_count": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "income_count"
+      ]
+    },
+    "expense": {
+      "kind": "calculation",
+      "op": "divide",
+      "args": [
+        {
+          "kind": "path",
+          "keys": [
+            "verification",
+            "raw_metrics",
+            "expense"
+          ]
+        },
+        100000000
+      ]
+    },
+    "expense_count": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "expense_count"
+      ]
+    },
+    "annual_kpis": {
+      "kind": "table",
+      "table": "annual-kpis",
+      "row_id_key": "year",
+      "columns": {
+        "year": {
+          "source": "year",
+          "type": "text",
+          "unit": "none"
+        },
+        "transactions": {
+          "source": "transactions",
+          "type": "integer",
+          "unit": "count"
+        },
+        "customers": {
+          "source": "customers",
+          "type": "integer",
+          "unit": "count"
+        },
+        "income": {
+          "source": "income",
+          "type": "decimal",
+          "unit": "ten_thousand_won_assumed"
+        },
+        "expense": {
+          "source": "expense",
+          "type": "decimal",
+          "unit": "ten_thousand_won_assumed"
+        },
+        "net": {
+          "source": "net",
+          "type": "decimal",
+          "unit": "ten_thousand_won_assumed"
+        },
+        "consumption": {
+          "source": "consumption",
+          "type": "decimal",
+          "unit": "ten_thousand_won_assumed"
+        },
+        "savings": {
+          "source": "savings",
+          "type": "decimal",
+          "unit": "ten_thousand_won_assumed"
+        },
+        "goal_users": {
+          "source": "goal_users",
+          "type": "integer",
+          "unit": "count"
+        },
+        "net_change": {
+          "source": "net_change",
+          "type": "decimal",
+          "unit": "percent"
+        }
+      }
+    },
+    "annual_changes": {
+      "kind": "mapped_rows",
+      "rows": [
+        {
+          "id": "transactions",
+          "values": {
+            "metric": {
+              "kind": "literal",
+              "value": "거래 건수"
+            },
+            "change": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "annual_changes",
+                "transactions"
+              ]
+            }
+          }
+        },
+        {
+          "id": "customers",
+          "values": {
+            "metric": {
+              "kind": "literal",
+              "value": "고객"
+            },
+            "change": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "annual_changes",
+                "customers"
+              ]
+            }
+          }
+        },
+        {
+          "id": "income",
+          "values": {
+            "metric": {
+              "kind": "literal",
+              "value": "입금"
+            },
+            "change": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "annual_changes",
+                "income"
+              ]
+            }
+          }
+        },
+        {
+          "id": "expense",
+          "values": {
+            "metric": {
+              "kind": "literal",
+              "value": "출금"
+            },
+            "change": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "annual_changes",
+                "expense"
+              ]
+            }
+          }
+        },
+        {
+          "id": "net",
+          "values": {
+            "metric": {
+              "kind": "literal",
+              "value": "순흐름"
+            },
+            "change": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "annual_changes",
+                "net"
+              ]
+            }
+          }
+        },
+        {
+          "id": "consumption",
+          "values": {
+            "metric": {
+              "kind": "literal",
+              "value": "소비성 출금"
+            },
+            "change": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "annual_changes",
+                "consumption"
+              ]
+            }
+          }
+        },
+        {
+          "id": "savings",
+          "values": {
+            "metric": {
+              "kind": "literal",
+              "value": "저축·투자 출금"
+            },
+            "change": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "annual_changes",
+                "savings"
+              ]
+            }
+          }
+        },
+        {
+          "id": "goal_users",
+          "values": {
+            "metric": {
+              "kind": "literal",
+              "value": "목표 고객"
+            },
+            "change": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "annual_changes",
+                "goal_users"
+              ]
+            }
+          }
+        }
+      ],
+      "columns": {
+        "metric": {
+          "source": "metric",
+          "type": "text",
+          "unit": "none"
+        },
+        "change": {
+          "source": "change",
+          "type": "decimal",
+          "unit": "percent"
+        }
+      }
+    },
+    "cashflow_points": {
+      "kind": "table",
+      "table": "period-months",
+      "row_id_key": "month",
+      "columns": {
+        "month": {
+          "source": "month",
+          "type": "text",
+          "unit": "none"
+        },
+        "income": {
+          "source": {
+            "kind": "calculation",
+            "op": "divide",
+            "args": [
+              {
+                "kind": "row",
+                "key": "income"
+              },
+              100
+            ]
+          },
+          "type": "decimal",
+          "unit": "million_won_assumed"
+        },
+        "expense": {
+          "source": {
+            "kind": "calculation",
+            "op": "divide",
+            "args": [
+              {
+                "kind": "row",
+                "key": "expense"
+              },
+              100
+            ]
+          },
+          "type": "decimal",
+          "unit": "million_won_assumed"
+        }
+      }
+    },
+    "cashflow_facts": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "cashflow_facts"
+      ]
+    },
+    "customer_product_facts": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "customer_product_facts"
+      ]
+    },
+    "annual_quality": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "annual_quality"
+      ]
+    },
+    "index_title": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "index_title"
+      ]
+    },
+    "monthly_bundle_index": {
+      "kind": "table",
+      "table": "period-months",
+      "row_id_key": "month",
+      "columns": {
+        "month": {
+          "source": "month",
+          "type": "text",
+          "unit": "none"
+        },
+        "transactions": {
+          "source": "transactions",
+          "type": "integer",
+          "unit": "count"
+        },
+        "customers": {
+          "source": "customers",
+          "type": "integer",
+          "unit": "count"
+        },
+        "income": {
+          "source": "income",
+          "type": "decimal",
+          "unit": "ten_thousand_won_assumed"
+        },
+        "expense": {
+          "source": "expense",
+          "type": "decimal",
+          "unit": "ten_thousand_won_assumed"
+        },
+        "net": {
+          "source": "net",
+          "type": "decimal",
+          "unit": "ten_thousand_won_assumed"
+        },
+        "goals": {
+          "source": "goals",
+          "type": "integer",
+          "unit": "count"
+        },
+        "bundle_page": {
+          "source": {
+            "kind": "indexed",
+            "source": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "index_pages"
+              ]
+            },
+            "match_field": "month",
+            "index_from_table": "period-months",
+            "index_key": "month"
+          },
+          "type": "integer",
+          "unit": "count"
+        }
+      }
+    },
+    "index_note": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "index_note"
+      ]
+    },
+    "coverage_note": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "coverage_note"
+      ]
+    },
+    "input_note": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "input_note"
+      ]
+    },
+    "rounding_note": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "rounding_note"
+      ]
+    },
+    "tag_note": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "tag_note"
+      ]
+    },
+    "availability_note": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "availability_note"
+      ]
+    },
+    "comparison_note": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "comparison_note"
+      ]
+    },
+    "color_note": {
+      "kind": "path",
+      "keys": [
+        "layout_facts",
+        "color_note"
+      ]
+    },
+    "source_annual_kpis": {
+      "kind": "mapped_rows",
+      "rows": [
+        {
+          "id": "header",
+          "values": {
+            "label": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "source_annual_kpi_rows",
+                0,
+                "label"
+              ]
+            },
+            "earlier": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "source_annual_kpi_rows",
+                0,
+                "earlier"
+              ]
+            },
+            "later": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "source_annual_kpi_rows",
+                0,
+                "later"
+              ]
+            },
+            "change": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "source_annual_kpi_rows",
+                0,
+                "change"
+              ]
+            }
+          }
+        },
+        {
+          "id": "transactions",
+          "values": {
+            "label": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "source_annual_kpi_rows",
+                1,
+                "label"
+              ]
+            },
+            "earlier": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "source_annual_kpi_rows",
+                1,
+                "earlier"
+              ]
+            },
+            "later": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "source_annual_kpi_rows",
+                1,
+                "later"
+              ]
+            },
+            "change": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "source_annual_kpi_rows",
+                1,
+                "change"
+              ]
+            }
+          }
+        },
+        {
+          "id": "customers",
+          "values": {
+            "label": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "source_annual_kpi_rows",
+                2,
+                "label"
+              ]
+            },
+            "earlier": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "source_annual_kpi_rows",
+                2,
+                "earlier"
+              ]
+            },
+            "later": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "source_annual_kpi_rows",
+                2,
+                "later"
+              ]
+            },
+            "change": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "source_annual_kpi_rows",
+                2,
+                "change"
+              ]
+            }
+          }
+        },
+        {
+          "id": "income",
+          "values": {
+            "label": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "source_annual_kpi_rows",
+                3,
+                "label"
+              ]
+            },
+            "earlier": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "source_annual_kpi_rows",
+                3,
+                "earlier"
+              ]
+            },
+            "later": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "source_annual_kpi_rows",
+                3,
+                "later"
+              ]
+            },
+            "change": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "source_annual_kpi_rows",
+                3,
+                "change"
+              ]
+            }
+          }
+        },
+        {
+          "id": "expense",
+          "values": {
+            "label": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "source_annual_kpi_rows",
+                4,
+                "label"
+              ]
+            },
+            "earlier": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "source_annual_kpi_rows",
+                4,
+                "earlier"
+              ]
+            },
+            "later": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "source_annual_kpi_rows",
+                4,
+                "later"
+              ]
+            },
+            "change": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "source_annual_kpi_rows",
+                4,
+                "change"
+              ]
+            }
+          }
+        },
+        {
+          "id": "consumption",
+          "values": {
+            "label": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "source_annual_kpi_rows",
+                5,
+                "label"
+              ]
+            },
+            "earlier": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "source_annual_kpi_rows",
+                5,
+                "earlier"
+              ]
+            },
+            "later": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "source_annual_kpi_rows",
+                5,
+                "later"
+              ]
+            },
+            "change": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "source_annual_kpi_rows",
+                5,
+                "change"
+              ]
+            }
+          }
+        },
+        {
+          "id": "savings",
+          "values": {
+            "label": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "source_annual_kpi_rows",
+                6,
+                "label"
+              ]
+            },
+            "earlier": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "source_annual_kpi_rows",
+                6,
+                "earlier"
+              ]
+            },
+            "later": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "source_annual_kpi_rows",
+                6,
+                "later"
+              ]
+            },
+            "change": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "source_annual_kpi_rows",
+                6,
+                "change"
+              ]
+            }
+          }
+        },
+        {
+          "id": "net",
+          "values": {
+            "label": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "source_annual_kpi_rows",
+                7,
+                "label"
+              ]
+            },
+            "earlier": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "source_annual_kpi_rows",
+                7,
+                "earlier"
+              ]
+            },
+            "later": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "source_annual_kpi_rows",
+                7,
+                "later"
+              ]
+            },
+            "change": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "source_annual_kpi_rows",
+                7,
+                "change"
+              ]
+            }
+          }
+        },
+        {
+          "id": "goal_users",
+          "values": {
+            "label": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "source_annual_kpi_rows",
+                8,
+                "label"
+              ]
+            },
+            "earlier": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "source_annual_kpi_rows",
+                8,
+                "earlier"
+              ]
+            },
+            "later": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "source_annual_kpi_rows",
+                8,
+                "later"
+              ]
+            },
+            "change": {
+              "kind": "path",
+              "keys": [
+                "layout_facts",
+                "source_annual_kpi_rows",
+                8,
+                "change"
+              ]
+            }
+          }
+        }
+      ],
+      "columns": {
+        "label": {
+          "source": "label",
+          "type": "text",
+          "unit": "none"
+        },
+        "earlier": {
+          "source": "earlier",
+          "type": "text",
+          "unit": "none"
+        },
+        "later": {
+          "source": "later",
+          "type": "text",
+          "unit": "none"
+        },
+        "change": {
+          "source": "change",
+          "type": "text",
+          "unit": "none"
+        }
+      }
+    },
+    "input_files": {
+      "kind": "source_names"
+    }
+  },
+  "authored_initialization": {
+    "executive_summary": {
+      "default": "",
+      "optional_suggestion": {
+        "kind": "root",
+        "key": "summary"
+      }
+    },
+    "cashflow_advice": {
+      "default": ""
+    },
+    "product_advice": {
+      "default": ""
+    },
+    "management_interpretation": {
+      "default": "",
+      "optional_suggestion": {
+        "kind": "literal",
+        "value": "입출금, 순흐름, 고객 활동 변화와 주요 변동 카테고리 확인."
+      }
+    },
+    "service_interpretation": {
+      "default": "",
+      "optional_suggestion": {
+        "kind": "literal",
+        "value": "소비성 출금과 거래처를 바탕으로 리포트·예산 기능 개선 가설을 검토합니다."
+      }
+    },
+    "marketing_interpretation": {
+      "default": "",
+      "optional_suggestion": {
+        "kind": "literal",
+        "value": "동의를 확인한 뒤 목표 태그 관측 고객의 기능 안내 후보군을 검토합니다."
+      }
+    },
+    "product_interpretation": {
+      "default": "",
+      "optional_suggestion": {
+        "kind": "literal",
+        "value": "저축·투자 및 목표 연계 거래를 바탕으로 상품 수요 조사 가설을 검토합니다."
+      }
+    },
+    "data_interpretation": {
+      "default": "",
+      "optional_suggestion": {
+        "kind": "literal",
+        "value": "잔액 불일치, 태그 미기록, 수집 범위를 원천 자료와 대조합니다."
+      }
+    },
+    "operating_limits": {
+      "default": "",
+      "optional_suggestion": {
+        "kind": "path",
+        "keys": [
+          "layout_facts",
+          "proposal_note"
+        ]
+      }
+    }
+  },
+  "layout_substitutions": [
+    "The original year-by-metric matrix becomes one typed row per observed year plus its explicit annual comparison values.",
+    "Monthly index uses dynamic source rows and marks original combined-bundle page numbers separately from the current PDF pagination."
+  ]
+}

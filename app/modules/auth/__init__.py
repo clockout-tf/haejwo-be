@@ -1,5 +1,23 @@
 """인증 모듈의 모듈 간 공개 기능."""
 
+from app.modules.auth.companies import (
+    active_company_authorization_matches,
+    company_authorization_revision,
+    company_workflow_scopes,
+    lock_purge_company,
+    remove_company_memberships,
+    require_team_member,
+    team_for_company,
+)
+from app.modules.auth.companies import (
+    authorize as authorize_company,
+)
+from app.modules.auth.companies import (
+    bump_revision as bump_company_revision,
+)
+from app.modules.auth.companies import (
+    check_revision as check_company_revision,
+)
 from app.modules.auth.credentials import (
     credential_guard,
     credential_guard_on,
@@ -81,6 +99,7 @@ from app.modules.auth.service import (
     service_team_usage_groups,
     team_backup_summary,
     team_member_result,
+    team_resource_admin,
     token_digest,
     touch_session,
     user_by_email,
@@ -94,6 +113,16 @@ from app.modules.auth.service import (
 OPERATIONS = {**OPERATIONS, **NICKNAME_OPERATIONS}
 
 __all__ = [
+    "active_company_authorization_matches",
+    "authorize_company",
+    "bump_company_revision",
+    "check_company_revision",
+    "company_authorization_revision",
+    "company_workflow_scopes",
+    "lock_purge_company",
+    "remove_company_memberships",
+    "require_team_member",
+    "team_for_company",
     "RETENTION",
     "begin_withdrawal",
     "OPERATIONS",
@@ -163,6 +192,7 @@ __all__ = [
     "service_team_usage_groups",
     "team_backup_summary",
     "team_member_result",
+    "team_resource_admin",
     "token_digest",
     "touch_session",
     "revoke_session",
