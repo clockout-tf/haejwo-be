@@ -3,8 +3,6 @@
 import sqlalchemy as sa
 from alembic import op
 
-from app.platform.database.schema import metadata
-
 revision = "0041_company_run_resume"
 down_revision = "0040_flow_verification_metadata"
 branch_labels = None
@@ -25,16 +23,24 @@ def upgrade() -> None:
         if name not in columns:
             op.add_column("workflow_runs", sa.Column(name, kind, nullable=True))
 
-    table = sa.Table("workflow_runs", sa.MetaData(), autoload_with=connection)
-    minimum_fields = {"id", "created_at", "expires_at", "access_state"}
-    cleared = sa.and_(
-        *(
-            table.c[column.name].is_(None)
-            for column in metadata.tables["workflow_runs"].c
-            if column.name in table.c and column.name not in minimum_fields
-        )
+    # Revision 0041's complete workflow_runs column set, including the three
+    # resume fields added above. Do not derive historical DDL from current ERD.
+    minimum_check = (
+        "access_state <> 'purged' OR "
+        "(workflow_id IS NULL AND owner_id IS NULL AND kind IS NULL "
+        "AND status IS NULL AND template_id IS NULL "
+        "AND settings_snapshot IS NULL AND period_start IS NULL "
+        "AND period_end IS NULL AND deadline_at IS NULL "
+        "AND queue_at IS NULL AND queue_order IS NULL "
+        "AND blocked_stage IS NULL AND input_selection_closed_at IS NULL "
+        "AND state_version IS NULL AND selection_finalized_at IS NULL "
+        "AND generation_input_snapshot IS NULL AND work_context IS NULL "
+        "AND completion_policy IS NULL AND scope_values IS NULL "
+        "AND owner_kind IS NULL AND owner_company_id IS NULL "
+        "AND assignee_user_id IS NULL AND assignment_epoch IS NULL "
+        "AND resume_status IS NULL AND resume_blocked_stage IS NULL "
+        "AND resume_slot_held IS NULL)"
     )
-    minimum_check = sa.or_(table.c.access_state != "purged", cleared)
     present = {
         check["name"]
         for check in sa.inspect(connection).get_check_constraints("workflow_runs")
@@ -44,12 +50,7 @@ def upgrade() -> None:
     op.create_check_constraint(
         "ck7_workflow_runs_minimum",
         "workflow_runs",
-        str(
-            minimum_check.compile(
-                dialect=connection.dialect,
-                compile_kwargs={"literal_binds": True},
-            )
-        ),
+        minimum_check,
     )
 
 
