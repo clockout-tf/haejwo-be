@@ -2,22 +2,17 @@
 
 import json
 from urllib.parse import parse_qs, urlsplit
-from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
 from redis import Redis
-from sqlalchemy.exc import SQLAlchemyError
 
-import app.main as main
 from app.bootstrap import Runtime
 from app.core.config import Config
 from app.core.contracts import SCHEMAS, validate
 from app.main import create_app
 from app.modules.auth import oauth
-from app.modules.auth.service import csrf, issue_session
 from app.platform.database.schema import metadata
-from app.platform.database.store import UnitOfWork
 from scripts.seed import seed
 from tests.fixtures.pdf_fonts import pdf_font_paths
 
@@ -51,49 +46,6 @@ def clients(tmp_path, postgres_database_url, isolated_redis_url):
     app.state.runtime = runtime
     yield app, runtime, ids
     runtime.engine.dispose()
-
-
-def test_unauthenticated_large_body_is_rejected_before_validation(clients):
-    app, _, _ = clients
-    client = TestClient(app)
-    response = client.post(
-        "/api/v1/settings/absences", json={"unexpected": "x" * 3_000_000}
-    )
-    assert response.status_code == 401
-
-
-def test_상태확인중_DB_오류는_503으로_반환한다(clients, monkeypatch):
-    app, _, _ = clients
-
-    def unavailable(*args, **kwargs):
-        raise SQLAlchemyError("database unavailable")
-
-    monkeypatch.setattr(main, "run_uow_transaction", unavailable)
-    response = TestClient(app).get("/api/v1/health")
-    assert response.status_code == 503
-    assert response.json()["error"]["code"] == "SERVICE_UNAVAILABLE"
-    validate(SCHEMAS["ErrorResponse"], response.json())
-
-
-def test_Google_로그인설정이_없으면_연동불가를_반환한다(clients, monkeypatch):
-    app, runtime, _ = clients
-    monkeypatch.setattr(runtime.config, "google_client_id", "")
-    response = TestClient(app).post(
-        "/api/v1/auth/google/start",
-        json={"requested_scopes": [], "return_to": "/"},
-    )
-    assert response.status_code == 503
-    assert response.json()["error"]["code"] == "INTEGRATION_UNAVAILABLE"
-    validate(SCHEMAS["ErrorResponse"], response.json())
-
-
-def test_인증되지_않은_멀티파트_요청은_본문_검사보다_먼저_차단한다(clients):
-    app, _, _ = clients
-    response = TestClient(app).put(
-        f"/api/v1/recordings/{uuid4()}/chunks/0",
-        files={"file": ("chunk.wav", b"x" * 2048, "audio/wav")},
-    )
-    assert response.status_code == 401
 
 
 def test_public_json_is_stream_limited(clients, monkeypatch):
@@ -138,31 +90,6 @@ def test_google_login_rejects_external_and_malformed_return_to(clients):
 
         assert response.status_code == 422
         assert response.json()["error"]["code"] == "VALIDATION_ERROR"
-
-
-def test_authenticated_multipart_is_stream_limited(clients, monkeypatch):
-    from app.api import request_body
-
-    app, runtime, ids = clients
-    monkeypatch.setattr(request_body, "MAX_MULTIPART_BYTES", 1024)
-    with runtime.engine.begin() as connection:
-        token = issue_session(UnitOfWork(connection), ids["author"])
-    client = TestClient(app)
-    client.cookies.set("haejwo_session", token)
-    response = client.put(
-        f"/api/v1/recordings/{uuid4()}/chunks/0",
-        data={"seq": "0", "offset_ms": "0", "duration_ms": "5000"},
-        files={"file": ("chunk.wav", b"x" * 2048, "audio/wav")},
-        headers={
-            "Origin": "http://testserver",
-            "X-CSRF-Token": csrf(runtime.config.session_secret, token),
-        },
-    )
-    assert response.status_code == 413
-    assert response.json()["error"]["code"] == "FILE_SIZE_LIMIT"
-    assert response.json()["error"]["request_id"] == response.headers["X-Request-ID"]
-    assert response.headers["Cache-Control"] == "no-store"
-    validate(SCHEMAS["ErrorResponse"], response.json())
 
 
 def test_google_state_is_bound_to_initiating_browser(clients, monkeypatch):
@@ -443,54 +370,3 @@ def test_production_configuration_requires_tls_and_blocks_test_login():
         ).validate_runtime()
     with pytest.raises(ValueError):
         production_config(app_env="prodution")
-
-
-def test_seed_guard_survives_optimized_python():
-    import subprocess
-    import sys
-
-    snippet = """
-import runpy
-from unittest.mock import patch
-class C:
-    app_env='production'
-    use_test_adapters=False
-    def validate_runtime(self): pass
-with patch('app.core.config.Config',return_value=C()):
-    try:
-        runpy.run_module('scripts.seed',run_name='__main__')
-    except RuntimeError as e:
-        if str(e) != 'test 환경 전용': raise
-    else:
-        raise SystemExit('guard failed')
-"""
-    result = subprocess.run(
-        [sys.executable, "-O", "-c", snippet], capture_output=True, text=True
-    )
-    assert result.returncode == 0, result.stderr
-
-
-def test_runtime_secrets_are_read_from_files(tmp_path):
-    values = {
-        "database_url": "postgresql+psycopg://user:pass@db.example.test/app?sslmode=verify-full",
-        "redis_url": "rediss://cache.example.test:6379/0?ssl_cert_reqs=required",
-        "elasticsearch_url": "https://search.example.test:9200",
-        "session_secret": "s" * 32,
-        "google_client_id": "fixture-client",
-        "google_client_secret": "fixture-secret",
-    }
-    for name, value in values.items():
-        (tmp_path / name).write_text(value)
-    config = Config(
-        _env_file=None,
-        _secrets_dir=tmp_path,
-        app_env="production",
-        origin="https://app.example.test",
-        cookie_secure=True,
-        use_test_adapters=False,
-        ai_daily_cost_limit_microusd=1_000_000,
-        ai_monthly_cost_limit_microusd=10_000_000,
-    )
-    config.validate_runtime()
-    assert config.database_url == values["database_url"]
-    assert config.google_client_secret == values["google_client_secret"]

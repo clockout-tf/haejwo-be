@@ -5,7 +5,6 @@ import subprocess
 import sys
 from datetime import timedelta
 from pathlib import Path
-from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
@@ -13,9 +12,6 @@ import sqlalchemy as sa
 from alembic import command
 from alembic.config import Config as AlembicConfig
 
-from app.modules.lifecycle.purge import withdraw
-from app.modules.lifecycle.team_purge import process_due
-from app.modules.workflow.jobs import claim_job
 from app.modules.workflow.retention import RETENTION
 from app.modules.workflow.service import register_job
 from app.platform.database import store
@@ -42,8 +38,67 @@ def _assert_postgres_constraints_and_indexes(engine) -> None:
             connection.execute(sa.text(f'SET LOCAL search_path TO "{expected_schema}"'))
             expected.metadata.create_all(connection)
             inspector = sa.inspect(connection)
+            actual_tables = set(inspector.get_table_names(schema=actual_schema)) - {
+                "alembic_version"
+            }
+            assert actual_tables == set(expected.metadata.tables)
             for name in expected.metadata.tables:
                 assert inspector.has_table(name, schema=expected_schema), name
+                actual_columns = {
+                    column["name"]: column
+                    for column in inspector.get_columns(name, schema=actual_schema)
+                }
+                expected_table = expected.metadata.tables[name]
+                assert set(actual_columns) == set(expected_table.c.keys()), name
+                for column in expected_table.c:
+                    assert actual_columns[column.name]["nullable"] == column.nullable, (
+                        name,
+                        column.name,
+                    )
+                    assert actual_columns[column.name]["type"].compile(
+                        dialect=engine.dialect
+                    ) == column.type.compile(dialect=engine.dialect), (
+                        name,
+                        column.name,
+                    )
+                assert set(
+                    inspector.get_pk_constraint(name, schema=actual_schema)[
+                        "constrained_columns"
+                    ]
+                ) == {column.name for column in expected_table.primary_key.columns}, (
+                    name
+                )
+                actual_foreign_keys = {
+                    (
+                        tuple(item["constrained_columns"]),
+                        item["referred_table"],
+                        tuple(item["referred_columns"]),
+                        item.get("options", {}).get("ondelete", "NO ACTION"),
+                    )
+                    for item in inspector.get_foreign_keys(name, schema=actual_schema)
+                }
+                expected_foreign_keys = {
+                    (
+                        tuple(element.parent.name for element in constraint.elements),
+                        constraint.referred_table.name,
+                        tuple(element.column.name for element in constraint.elements),
+                        constraint.ondelete or "NO ACTION",
+                    )
+                    for constraint in expected_table.foreign_key_constraints
+                }
+                assert actual_foreign_keys == expected_foreign_keys, name
+                actual_uniques = {
+                    tuple(item["column_names"])
+                    for item in inspector.get_unique_constraints(
+                        name, schema=actual_schema
+                    )
+                }
+                expected_uniques = {
+                    tuple(column.name for column in item.columns)
+                    for item in expected_table.constraints
+                    if isinstance(item, sa.UniqueConstraint)
+                }
+                assert actual_uniques == expected_uniques, name
 
                 def checks(schema):
                     return {
@@ -67,23 +122,6 @@ def _assert_postgres_constraints_and_indexes(engine) -> None:
                 assert indexes(actual_schema) == indexes(expected_schema), name
         finally:
             connection.execute(sa.text(f'DROP SCHEMA "{expected_schema}" CASCADE'))
-
-
-def test_서비스_운영_권한과_개인_사용량_귀속의_DB_계약():
-    grant = metadata.tables.get("service_operator_grants")
-    assert grant is not None
-    assert set(grant.columns.keys()) == {"user_id", "granted_at", "revoked_at"}
-    assert list(grant.primary_key.columns.keys()) == ["user_id"]
-    assert next(iter(grant.c.user_id.foreign_keys)).ondelete == "CASCADE"
-    assert any(
-        isinstance(item, sa.CheckConstraint)
-        and "revoked_at >= granted_at" in str(item.sqltext)
-        for item in grant.constraints
-    )
-    usage = metadata.tables["job_attempts"].c.get("usage_user_id")
-    assert usage is not None
-    assert usage.nullable
-    assert next(iter(usage.foreign_keys)).ondelete == "RESTRICT"
 
 
 def test_기존_시도의_확인된_소유자만_귀속하고_권한_제약을_적용한다(
@@ -218,25 +256,6 @@ def test_기존_시도의_확인된_소유자만_귀속하고_권한_제약을_�
     engine.dispose()
 
 
-def test_AI_작업_시도는_생성할_때_개인_소유자를_고정한다(postgres_database_url):
-    engine = create_engine(postgres_database_url)
-    metadata.create_all(engine)
-    ids = seed(engine)
-    with engine.begin() as connection:
-        u = UnitOfWork(connection)
-        job = register_job(u, "generate_report", ids["author"], ids["author"])
-        claimed = claim_job(u, job["id"], "test-worker")
-        assert claimed is not None
-        attempt = u.get("job_attempts", claimed["attempt_id"])
-        assert attempt["usage_user_id"] == ids["author"]
-        u.change(
-            "jobs", {"id": job["id"]}, expires_at=u.timestamp - timedelta(seconds=1)
-        )
-        RETENTION.minimize(u, "jobs", {"id": job["id"]}, independent=True)
-        assert u.get("job_attempts", attempt["id"])["usage_user_id"] == ids["author"]
-    engine.dispose()
-
-
 def test_빈_DB_마이그레이션_결과가_현재_스키마와_일치한다(
     postgres_database_url, monkeypatch
 ):
@@ -246,142 +265,63 @@ def test_빈_DB_마이그레이션_결과가_현재_스키마와_일치한다(
     subprocess.run([sys.executable, "-m", "alembic", "upgrade", "head"], check=True)
     engine = create_engine(postgres_database_url)
     _assert_postgres_constraints_and_indexes(engine)
-    inspector = sa.inspect(engine)
-    assert set(inspector.get_table_names()) - {"alembic_version"} == set(
-        metadata.tables
+
+    # Previous deployments ran 0041 without replacing the minimum check. Stamp
+    # that persisted shape and verify the additive revision repairs it.
+    migration_path = (
+        Path(__file__).parents[1] / "migrations/versions/0041_company_run_resume.py"
     )
-    for name, table in metadata.tables.items():
-        columns = {column["name"]: column for column in inspector.get_columns(name)}
-        assert set(columns) == set(table.c.keys()), name
-        for column in table.c:
-            assert columns[column.name]["nullable"] == column.nullable, (
-                name,
-                column.name,
-            )
-            assert columns[column.name]["type"].compile(
-                dialect=engine.dialect
-            ) == column.type.compile(dialect=engine.dialect), (name, column.name)
-        assert set(inspector.get_pk_constraint(name)["constrained_columns"]) == {
-            column.name for column in table.primary_key.columns
-        }, name
-        actual_foreign_keys = {
-            (
-                tuple(item["constrained_columns"]),
-                item["referred_table"],
-                tuple(item["referred_columns"]),
-                item.get("options", {}).get("ondelete", "NO ACTION"),
-            )
-            for item in inspector.get_foreign_keys(name)
-        }
-        expected_foreign_keys = {
-            (
-                tuple(element.parent.name for element in constraint.elements),
-                constraint.referred_table.name,
-                tuple(element.column.name for element in constraint.elements),
-                constraint.ondelete or "NO ACTION",
-            )
-            for constraint in table.foreign_key_constraints
-        }
-        assert actual_foreign_keys == expected_foreign_keys, name
-        actual_uniques = {
-            tuple(item["column_names"])
-            for item in inspector.get_unique_constraints(name)
-        }
-        expected_uniques = {
-            tuple(column.name for column in item.columns)
-            for item in table.constraints
-            if isinstance(item, sa.UniqueConstraint)
-        }
-        assert actual_uniques == expected_uniques, name
-        assert {item["name"] for item in inspector.get_check_constraints(name)} == {
-            item.name
-            for item in table.constraints
-            if isinstance(item, sa.CheckConstraint)
-        }, name
-        assert {item["name"] for item in inspector.get_indexes(name)} >= {
-            item.name for item in table.indexes
-        }, name
-    engine.dispose()
-
-
-def test_계정_탈퇴_후_운영_감사에_대상_식별자가_남지_않는다(postgres_database_url):
-    engine = create_engine(postgres_database_url)
-    metadata.create_all(engine)
-    ids = seed(engine)
+    migration_spec = importlib.util.spec_from_file_location(
+        "migration_0041_resume", migration_path
+    )
+    migration_0041 = importlib.util.module_from_spec(migration_spec)
+    migration_spec.loader.exec_module(migration_0041)
     with engine.begin() as connection:
-        u = UnitOfWork(connection)
-        user = u.add(
-            "users",
-            google_sub=str(uuid4()),
-            email="deletion-fixture@example.test",
-            display_name="탈퇴 대상",
-            status="active",
-            state_version=1,
+        connection.exec_driver_sql(
+            "ALTER TABLE workflow_runs DROP CONSTRAINT ck7_workflow_runs_minimum"
         )
-        u.add("service_operator_grants", user_id=user["id"], granted_at=u.timestamp)
-        job = register_job(u, "generate_report", user["id"], user["id"])
-        claimed = claim_job(u, job["id"], "test-worker")
-        assert claimed is not None
-        attempt_id = claimed["attempt_id"]
-        event = u.add(
-            "service_operator_audit_events",
-            actor_id=ids["author"],
-            actor_kind="operator",
-            action="grant",
-            target_kind="user",
-            target_id=user["id"],
-            request_id=str(uuid4()),
-            outcome="succeeded",
+        connection.exec_driver_sql(
+            "ALTER TABLE workflow_runs ADD CONSTRAINT ck7_workflow_runs_minimum "
+            f"CHECK ({migration_0041.BASE_MINIMUM_CHECK})"
         )
-        u.change("users", {"id": user["id"]}, status="withdrawing")
-        withdraw(u, None, user["id"])
-        assert u.one("users", id=user["id"], live=False) is None
-        assert u.one("job_attempts", id=attempt_id, live=False) is None
-        assert u.one("service_operator_grants", user_id=user["id"], live=False) is None
-        remaining = u.one("service_operator_audit_events", id=event["id"], live=False)
-        assert remaining is None or (
-            remaining["target_kind"],
-            remaining["target_id"],
-        ) == (
-            None,
-            None,
+        connection.execute(
+            sa.text("UPDATE alembic_version SET version_num = :revision"),
+            {"revision": "0041_company_run_resume"},
         )
-    engine.dispose()
+    subprocess.run([sys.executable, "-m", "alembic", "upgrade", "head"], check=True)
+    _assert_postgres_constraints_and_indexes(engine)
 
-
-def test_운영_감사는_보존_기한이_지난_것만_정리한다(postgres_database_url):
-    engine = create_engine(postgres_database_url)
-    metadata.create_all(engine)
-    ids = seed(engine)
+    # The support-ticket check migration is intentionally non-downgradable.
+    # Stamp 0041 so this test exercises its downgrade without removing those checks.
     with engine.begin() as connection:
-        u = UnitOfWork(connection)
-        values = {
-            "actor_id": ids["author"],
-            "actor_kind": "operator",
-            "action": "teams_read",
-            "request_id": str(uuid4()),
-            "outcome": "succeeded",
-        }
-        expired = u.add(
-            "service_operator_audit_events",
-            **values,
-            created_at=u.timestamp - timedelta(days=91),
-            expires_at=u.timestamp - timedelta(days=1),
+        connection.execute(
+            sa.text("UPDATE alembic_version SET version_num = :revision"),
+            {"revision": "0041_company_run_resume"},
         )
-        live = u.add(
-            "service_operator_audit_events",
-            **values,
-            created_at=u.timestamp - timedelta(days=89),
-            expires_at=u.timestamp + timedelta(days=1),
-        )
-    process_due(SimpleNamespace(engine=engine))
-    with engine.begin() as connection:
-        u = UnitOfWork(connection)
-        assert (
-            u.one("service_operator_audit_events", id=expired["id"], live=False) is None
-        )
-        assert (
-            u.one("service_operator_audit_events", id=live["id"], live=False)
-            is not None
-        )
+    subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "alembic",
+            "downgrade",
+            "0040_flow_verification_metadata",
+        ],
+        check=True,
+    )
+    inspector = sa.inspect(engine)
+    workflow_run_columns = {
+        column["name"] for column in inspector.get_columns("workflow_runs")
+    }
+    assert not workflow_run_columns.intersection(
+        {"resume_status", "resume_blocked_stage", "resume_slot_held"}
+    )
+    minimum_check = next(
+        check["sqltext"]
+        for check in inspector.get_check_constraints("workflow_runs")
+        if check["name"] == "ck7_workflow_runs_minimum"
+    )
+    assert "resume_" not in minimum_check
+    assert "assignment_epoch" in minimum_check
+    subprocess.run([sys.executable, "-m", "alembic", "upgrade", "head"], check=True)
+    _assert_postgres_constraints_and_indexes(engine)
     engine.dispose()

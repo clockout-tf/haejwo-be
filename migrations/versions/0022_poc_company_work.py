@@ -4,8 +4,6 @@ import sqlalchemy as sa
 from alembic import op
 from sqlalchemy.dialects.postgresql import JSONB
 
-from app.platform.database.schema import metadata
-
 revision = "0022_poc_company_work"
 down_revision = "0021_poc_completion_policy"
 branch_labels = None
@@ -14,11 +12,61 @@ depends_on = None
 
 def upgrade() -> None:
     connection = op.get_bind()
+    # These columns are fixed at revision 0022. Keep this DDL independent of
+    # current application metadata so a future ERD change cannot rewrite history.
+    checks = {
+        "workflows": {
+            "ck7_workflows_minimum": (
+                "access_state <> 'purged' OR "
+                "(owner_id IS NULL AND start_key IS NULL AND occurrence_id IS NULL "
+                "AND owner_kind IS NULL AND owner_company_id IS NULL "
+                "AND work_context IS NULL AND assignee_user_id IS NULL "
+                "AND created_by IS NULL)"
+            ),
+            "ck7_workflows_required": (
+                "access_state <> 'active' OR start_key IS NOT NULL"
+            ),
+            "ck_workflows_owner_scope": (
+                "access_state <> 'active' OR "
+                "((owner_id IS NOT NULL AND owner_company_id IS NULL AND "
+                "(owner_kind IS NULL OR owner_kind = 'user')) OR "
+                "(owner_id IS NULL AND owner_company_id IS NOT NULL "
+                "AND owner_kind IS NOT NULL AND owner_kind = 'company'))"
+            ),
+        },
+        "workflow_runs": {
+            "ck7_workflow_runs_minimum": (
+                "access_state <> 'purged' OR "
+                "(workflow_id IS NULL AND owner_id IS NULL AND kind IS NULL "
+                "AND status IS NULL AND template_id IS NULL "
+                "AND settings_snapshot IS NULL AND period_start IS NULL "
+                "AND period_end IS NULL AND deadline_at IS NULL "
+                "AND queue_at IS NULL AND queue_order IS NULL "
+                "AND blocked_stage IS NULL AND input_selection_closed_at IS NULL "
+                "AND state_version IS NULL AND selection_finalized_at IS NULL "
+                "AND generation_input_snapshot IS NULL AND work_context IS NULL "
+                "AND completion_policy IS NULL AND scope_values IS NULL "
+                "AND owner_kind IS NULL AND owner_company_id IS NULL "
+                "AND assignee_user_id IS NULL AND assignment_epoch IS NULL)"
+            ),
+            "ck7_workflow_runs_required": (
+                "access_state <> 'active' OR "
+                "(workflow_id IS NOT NULL AND kind IS NOT NULL "
+                "AND status IS NOT NULL AND settings_snapshot IS NOT NULL "
+                "AND period_start IS NOT NULL AND period_end IS NOT NULL "
+                "AND state_version IS NOT NULL)"
+            ),
+            "ck_workflow_runs_owner_scope": (
+                "access_state <> 'active' OR "
+                "((owner_id IS NOT NULL AND owner_company_id IS NULL AND "
+                "(owner_kind IS NULL OR owner_kind = 'user')) OR "
+                "(owner_id IS NULL AND owner_company_id IS NOT NULL "
+                "AND owner_kind IS NOT NULL AND owner_kind = 'company'))"
+            ),
+        },
+    }
     for name in ("workflows", "workflow_runs"):
-        column_names = [
-            column["name"] for column in sa.inspect(connection).get_columns(name)
-        ]
-        columns = set(column_names)
+        columns = {col["name"] for col in sa.inspect(connection).get_columns(name)}
         fields = {
             "owner_kind": (sa.Text(), None, None),
             "owner_company_id": (sa.Uuid(as_uuid=False), "companies", "RESTRICT"),
@@ -38,74 +86,18 @@ def upgrade() -> None:
                     f"fk_{name}_{field}", name, parent, [field], ["id"], ondelete=action
                 )
                 op.create_index(f"ix_{name}_{field}", name, [field])
-        column_names = [
-            column["name"] for column in sa.inspect(connection).get_columns(name)
-        ]
-        columns = set(column_names)
-        table = metadata.tables[name]
-        connection.execute(
-            table.update()
-            .where(table.c.owner_id.is_not(None), table.c.owner_kind.is_(None))
-            .values(owner_kind="user")
+        connection.exec_driver_sql(
+            f"UPDATE {name} SET owner_kind = 'user' "
+            "WHERE owner_id IS NOT NULL AND owner_kind IS NULL"
         )
-
-        cleared = sa.and_(
-            *(
-                table.c[column].is_(None)
-                for column in table.c.keys()
-                if column in columns
-                and column not in {"id", "created_at", "expires_at", "access_state"}
-            )
-        )
-        required_fields = (
-            ("start_key",)
-            if name == "workflows"
-            else (
-                "workflow_id",
-                "kind",
-                "status",
-                "settings_snapshot",
-                "period_start",
-                "period_end",
-                "state_version",
-            )
-        )
-        required = sa.and_(
-            *(table.c[column].is_not(None) for column in required_fields)
-        )
-        checks = {
-            f"ck7_{name}_required": str(
-                sa.or_(table.c.access_state != "active", required).compile(
-                    dialect=connection.dialect,
-                    compile_kwargs={"literal_binds": True},
-                )
-            ),
-            f"ck7_{name}_minimum": str(
-                sa.or_(table.c.access_state != "purged", cleared).compile(
-                    dialect=connection.dialect,
-                    compile_kwargs={"literal_binds": True},
-                )
-            ),
-            f"ck_{name}_owner_scope": (
-                "access_state <> 'active' OR "
-                "((owner_id IS NOT NULL AND owner_company_id IS NULL AND "
-                "(owner_kind IS NULL OR owner_kind = 'user')) OR "
-                "(owner_id IS NULL AND owner_company_id IS NOT NULL "
-                "AND owner_kind IS NOT NULL AND owner_kind = 'company'))"
-            ),
-        }
         present = {
             check["name"]
             for check in sa.inspect(connection).get_check_constraints(name)
         }
-        for key in (
-            f"ck7_{name}_required",
-            f"ck7_{name}_minimum",
-            f"ck_{name}_owner_scope",
-        ):
+        for key, condition in checks[name].items():
             if key in present:
                 op.drop_constraint(key, name, type_="check")
-            op.create_check_constraint(key, name, checks[key])
+            op.create_check_constraint(key, name, condition)
 
 
 def downgrade() -> None:

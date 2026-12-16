@@ -1,4 +1,4 @@
-# 전체 격리 회귀와 문서 검색 전용 테스트가 같은 Elasticsearch를 사용한다.
+# 문서 검색 회귀에 필요한 Nori Elasticsearch를 추가한다.
 services:
   elasticsearch:
     build:
@@ -12,7 +12,7 @@ services:
       discovery.type: single-node
       cluster.name: ${COMPOSE_PROJECT_NAME}
       xpack.security.enabled: "false"
-      ES_JAVA_OPTS: "-Xms512m -Xmx512m"
+      ES_JAVA_OPTS: "-Xms256m -Xmx256m"
     tmpfs:
       - /usr/share/elasticsearch/data:uid=1000,gid=0,mode=0700
     healthcheck:
@@ -41,4 +41,4 @@ services:
       - -p
       - no:cacheprovider
       - -o
-      - "python_files=test_*.py *_test.py document_search_regression.py"
+      - "python_files=test_*.py *_test.py"

@@ -38,6 +38,7 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+    user: "${HAEJWO_TEST_UID:-10001}:${HAEJWO_TEST_GID:-10001}"
     environment:
       APP_ENV: test
       HAEJWO_TEST_DATABASE_URL: postgresql+psycopg://haejwo_test:local-test-only@127.0.0.1:5432/haejwo_test
