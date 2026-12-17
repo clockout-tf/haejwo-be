@@ -17,7 +17,7 @@ _POLICY_TABLES = {
     "classification_requests",
     "classification_audit_events",
 }
-_HEAD_REVISION = "0044_owner_confirmation"
+_HEAD_REVISION = "0045_support_ticket_parity"
 _MAIN_MERGE_REVISION = "0043_merge_0042_heads"
 _RESUME_MINIMUM_CHECK = import_module(
     "migrations.versions.0042_resume_minimum_check"
