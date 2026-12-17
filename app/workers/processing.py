@@ -262,7 +262,12 @@ def prepare_call(
             "media": upload["media_type"],
         }
         if item["role_id"]:
-            template = settings.template_by_id(u, run["template_id"], run["owner_id"])
+            template = settings.template_by_id(
+                u,
+                run["template_id"],
+                run["owner_id"],
+                company_id=run["owner_company_id"],
+            )
             plan = template["schema"]["calculation_plan"]
             role = next(
                 (role for role in plan["input_roles"] if role["id"] == item["role_id"]),
