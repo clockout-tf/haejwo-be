@@ -66,6 +66,8 @@ class Config(BaseSettings):
     review_ai_output_price_microusd_per_million: int = 0
     ai_daily_cost_limit_microusd: int | None = Field(default=None, ge=1)
     ai_monthly_cost_limit_microusd: int | None = Field(default=None, ge=1)
+    ai_company_daily_cost_limit_microusd: int | None = Field(default=None, ge=1)
+    ai_company_monthly_cost_limit_microusd: int | None = Field(default=None, ge=1)
     stt_model: str = "large-v3-turbo"
     use_test_adapters: bool = False
     install_default_catalog_in_test: bool = False

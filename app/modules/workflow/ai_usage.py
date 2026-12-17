@@ -60,22 +60,33 @@ def reserve(
             spent += old["reserved_cost_microusd"]
     cost = budget_cost(input_estimate, output_limit, pricing)
     require(spent + cost <= LIMIT, "AI_COST_LIMIT")
-    require(
-        config.ai_daily_cost_limit_microusd is not None
-        and config.ai_monthly_cost_limit_microusd is not None,
-        "AI_PROVIDER_CONFIG_UNAVAILABLE",
-        503,
-    )
-    user_by_id(u, current["owner_id"], lock=True)
     daily_start, daily_end = _daily_period(u.timestamp)
     monthly_start, monthly_end = _monthly_period(u.timestamp)
-    daily_spent = _user_cost(u, current["owner_id"], daily_start, daily_end)
-    monthly_spent = _user_cost(u, current["owner_id"], monthly_start, monthly_end)
-    require(
-        daily_spent + cost <= config.ai_daily_cost_limit_microusd
-        and monthly_spent + cost <= config.ai_monthly_cost_limit_microusd,
-        "AI_COST_LIMIT",
-    )
+    if company_id := current.get("owner_company_id"):
+        _reserve_company_budget(
+            u,
+            attempt,
+            company_id,
+            current.get("actor_user_id"),
+            cost,
+            daily_start,
+            daily_end,
+            monthly_start,
+            monthly_end,
+            config,
+        )
+    else:
+        _reserve_user_budget(
+            u,
+            attempt,
+            current["owner_id"],
+            cost,
+            daily_start,
+            daily_end,
+            monthly_start,
+            monthly_end,
+            config,
+        )
     u.change(
         "job_attempts",
         {"id": attempt["id"]},
@@ -129,6 +140,95 @@ def _user_cost(
     return int(total)
 
 
+def _reserve_user_budget(
+    u: UnitOfWork,
+    attempt: dict,
+    user_id: str,
+    cost: int,
+    daily_start: datetime,
+    daily_end: datetime,
+    monthly_start: datetime,
+    monthly_end: datetime,
+    config: Config,
+) -> None:
+    require(
+        attempt["usage_user_id"] == user_id and attempt["usage_company_id"] is None,
+        "INVALID_STATE",
+    )
+    require(
+        config.ai_daily_cost_limit_microusd is not None
+        and config.ai_monthly_cost_limit_microusd is not None,
+        "AI_PROVIDER_CONFIG_UNAVAILABLE",
+        503,
+    )
+    user_by_id(u, user_id, lock=True)
+    daily_spent = _user_cost(u, user_id, daily_start, daily_end)
+    monthly_spent = _user_cost(u, user_id, monthly_start, monthly_end)
+    require(
+        daily_spent + cost <= config.ai_daily_cost_limit_microusd
+        and monthly_spent + cost <= config.ai_monthly_cost_limit_microusd,
+        "AI_COST_LIMIT",
+    )
+
+
+def _reserve_company_budget(
+    u: UnitOfWork,
+    attempt: dict,
+    company_id: str,
+    actor_user_id: str | None,
+    cost: int,
+    daily_start: datetime,
+    daily_end: datetime,
+    monthly_start: datetime,
+    monthly_end: datetime,
+    config: Config,
+) -> None:
+    daily_limit = config.ai_company_daily_cost_limit_microusd
+    monthly_limit = config.ai_company_monthly_cost_limit_microusd
+    require(
+        daily_limit is not None and monthly_limit is not None,
+        "AI_PROVIDER_CONFIG_UNAVAILABLE",
+        503,
+    )
+    require(
+        attempt["usage_company_id"] == company_id
+        and attempt["usage_user_id"] is None
+        and actor_user_id is not None
+        and attempt["usage_actor_user_id"] == actor_user_id,
+        "INVALID_STATE",
+    )
+    company = u.get("companies", company_id, lock=True)
+    require(company["status"] == "active", "RESOURCE_NOT_FOUND", 404)
+    daily_spent = _company_cost(u, company_id, daily_start, daily_end)
+    monthly_spent = _company_cost(u, company_id, monthly_start, monthly_end)
+    require(
+        daily_spent + cost <= daily_limit and monthly_spent + cost <= monthly_limit,
+        "AI_COST_LIMIT",
+    )
+
+
+def _company_cost(
+    u: UnitOfWork, company_id: str, period_start: datetime, period_end: datetime
+) -> int:
+    attempts = u.table("job_attempts")
+    charged_cost = sa.case(
+        (attempts.c.usage_state == "confirmed", attempts.c.actual_cost_microusd),
+        (
+            attempts.c.usage_state.in_(["reserved", "unknown"]),
+            attempts.c.reserved_cost_microusd,
+        ),
+        else_=0,
+    )
+    total = u.connection.execute(
+        sa.select(sa.func.coalesce(sa.func.sum(charged_cost), 0)).where(
+            attempts.c.usage_company_id == company_id,
+            attempts.c.started_at >= period_start,
+            attempts.c.started_at < period_end,
+        )
+    ).scalar_one()
+    return int(total)
+
+
 def request_started(u: UnitOfWork, job: JobIdentity) -> None:
     """Record the real provider boundary after all local setup has succeeded."""
     attempt = u.get("job_attempts", job["attempt_id"], lock=True)
@@ -158,6 +258,14 @@ def record_usage(
         attempt["job_id"] == job["id"] and attempt["lease_epoch"] == job["lease_epoch"],
         "INVALID_STATE",
     )
+    if attempt["usage_state"] == "confirmed":
+        same_response = (
+            attempt["actual_input_tokens"] == input_tokens
+            and attempt["actual_output_tokens"] == output_tokens
+            and attempt["provider_result_ref"] == provider_id
+        )
+        require(same_response, "INVALID_STATE")
+        return attempt["actual_cost_microusd"] <= attempt["reserved_cost_microusd"]
     require(attempt["usage_state"] == "reserved", "INVALID_STATE")
     values = {"provider_result_ref": provider_id}
     if (
