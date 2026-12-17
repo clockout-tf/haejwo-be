@@ -71,6 +71,26 @@ for name, spec in SPEC.items():
         )
     sa.Table(name, metadata, *cols, *(sa.UniqueConstraint(*u) for u in spec["unique"]))
 CHECKS = {
+    "classification_policies": [
+        "classification IN ('L1','L2','L3')",
+        "confirmation_state IN ('confirmed','unconfirmed')",
+        "policy_version >= 1",
+        "reassessment_state IN ('ready','pending','failed')",
+        "(owner_only_read AND classification = 'L3' AND sole_viewer_user_id IS NOT NULL) OR (NOT owner_only_read AND sole_viewer_user_id IS NULL)",
+    ],
+    "classification_source_defaults": [
+        "scope_type IN ('personal','company','organization')",
+        "classification_default IS NULL OR classification_default IN ('L1','L2','L3')",
+        "policy_version >= 1",
+    ],
+    "classification_requests": [
+        "requested_classification IN ('L1','L2','L3')",
+        "status IN ('pending','approved','rejected','expired','owner_confirmed')",
+    ],
+    "classification_audit_events": [
+        "policy_version >= 1",
+        "expires_at >= created_at + interval '180 days'",
+    ],
     "users": ["(nickname IS NULL) = (nickname_key IS NULL)"],
     "companies": [
         "status IN ('active','admin_vacant','retired')",
@@ -247,7 +267,7 @@ for name, checks in VALUE_CHECKS.items():
         )
 
 for name, table in metadata.tables.items():
-    if "expires_at" in table.c:
+    if "expires_at" in table.c and name != "classification_audit_events":
         sa.Index(f"ix_{name}_expires_at", table.c.expires_at)
     first_primary_column = next(iter(table.primary_key.columns), None)
     for col in table.c:
@@ -436,6 +456,34 @@ for name, condition in PRIMARY_SCOPE_CHECKS.items():
 @sa.event.listens_for(metadata, "after_create")
 def _create_owner_triggers(target, connection, *, tables, **kwargs):
     install_ownership_triggers(connection, {table.name for table in tables})
+    if (
+        "classification_audit_events" in {table.name for table in tables}
+        and connection.dialect.name == "postgresql"
+    ):
+        connection.exec_driver_sql(
+            """CREATE FUNCTION protect_classification_audit_events() RETURNS trigger
+            LANGUAGE plpgsql AS $$ BEGIN
+              IF TG_OP = 'UPDATE' THEN
+                IF pg_trigger_depth() > 1
+                  AND (OLD.actor_user_id IS NOT NULL AND NEW.actor_user_id IS NULL
+                    OR OLD.request_id IS NOT NULL AND NEW.request_id IS NULL)
+                  AND (to_jsonb(NEW) - ARRAY['actor_user_id', 'request_id'])
+                    = (to_jsonb(OLD) - ARRAY['actor_user_id', 'request_id']) THEN
+                  RETURN NEW;
+                END IF;
+                RAISE EXCEPTION 'classification audit events are append-only';
+              END IF;
+              IF OLD.expires_at > clock_timestamp() THEN
+                RAISE EXCEPTION 'classification audit event retention has not expired';
+              END IF;
+              RETURN OLD;
+            END $$"""
+        )
+        connection.exec_driver_sql(
+            """CREATE TRIGGER trg_classification_audit_events_append_only
+            BEFORE UPDATE OR DELETE ON classification_audit_events
+            FOR EACH ROW EXECUTE FUNCTION protect_classification_audit_events()"""
+        )
 
 
 for name in ("reports", "report_revisions", "jobs"):
@@ -508,6 +556,8 @@ COMPOSITE_INDEXES = {
     "requests": (("target_user_id", "status", "next_notify_at"),),
     "file_refs": (("blob_id", "access_state", "expires_at"),),
     "report_revisions": (("report_id", "version_no"),),
+    "classification_requests": (("status", "decision_due_at"),),
+    "classification_audit_events": (("expires_at",),),
 }
 for name, table in metadata.tables.items():
     indexes = list(COMPOSITE_INDEXES.get(name, ()))

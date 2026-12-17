@@ -8,6 +8,10 @@ RETENTION = RetentionOwner(
         {
             "command_keys",
             "minimum_audit_events",
+            "classification_policies",
+            "classification_source_defaults",
+            "classification_requests",
+            "classification_audit_events",
         }
     ),
 )
