@@ -10,6 +10,7 @@ from app.modules.auth import (
     company_authorization_revision,
     company_workflow_scopes,
     require_team_member,
+    service_team,
     user_by_id,
 )
 from app.modules.settings import (
@@ -73,6 +74,26 @@ def _usage_amounts(totals: AiUsageTotals) -> dict[str, int]:
     }
 
 
+def _authorize_company_work_context(
+    u: UnitOfWork,
+    row: dict,
+    company_id: str,
+    actor: str,
+    write: bool,
+) -> None:
+    if not write:
+        return
+    context = row.get("work_context")
+    if not context:
+        return
+    team_id = context.get("org_id") if context["kind"] in {"team", "company"} else None
+    if not team_id:
+        return
+    team = service_team(u, team_id)
+    require(team["company_id"] == company_id, "RESOURCE_NOT_FOUND", 404)
+    require_team_member(u, team_id, actor, company_id=company_id)
+
+
 if TYPE_CHECKING:
     from app.bootstrap import Runtime
 
@@ -99,6 +120,7 @@ def access(
     row = u.get("workflows", workflow_id)
     if company_id := row.get("owner_company_id"):
         _, member = authorize_company(u, company_id, actor, write=write)
+        _authorize_company_work_context(u, row, company_id, actor, write)
         if write:
             row = u.get("workflows", workflow_id)
             require(row["assignee_user_id"] == actor, "RESOURCE_NOT_FOUND", 404)
@@ -134,6 +156,7 @@ def run_access(
     row = u.get("workflow_runs", run_id)
     if company_id := row.get("owner_company_id"):
         _, member = authorize_company(u, company_id, actor, write=write)
+        _authorize_company_work_context(u, row, company_id, actor, write)
         if write:
             row = u.get("workflow_runs", run_id, lock=True)
             require(row["assignee_user_id"] == actor, "RESOURCE_NOT_FOUND", 404)
@@ -1112,7 +1135,24 @@ def start(
     user_by_id(u, a, lock=True)
     owner: dict = {"owner_id": a}
     if context is not None and context["kind"] == "team":
-        require_team_member(u, context["org_id"], a)
+        team = service_team(u, context["org_id"])
+        if team["company_id"]:
+            company_id = team["company_id"]
+            authorize_company(u, company_id, a, write=True)
+            require_team_member(u, context["org_id"], a, company_id=company_id)
+            require(
+                b["input_modes"] == ["direct"] and not b["source_ids"],
+                "INVALID_CONTENT",
+                422,
+            )
+            owner = {
+                "owner_id": None,
+                "owner_kind": "company",
+                "owner_company_id": company_id,
+                "assignee_user_id": a,
+            }
+        else:
+            require_team_member(u, context["org_id"], a)
         require(policy != "private_finalize")
     if context is not None and context["kind"] == "company":
         company_id = context["company_id"]
@@ -1131,7 +1171,9 @@ def start(
             "owner_company_id": company_id,
             "assignee_user_id": a,
         }
-    elif context is not None or policy is not None:
+    elif owner.get("owner_kind") != "company" and (
+        context is not None or policy is not None
+    ):
         owner["owner_kind"] = "user"
     require(not u.one("active_slots", owner_id=a), "ACTIVE_SLOT_BUSY")
     require(
@@ -1160,9 +1202,12 @@ def start(
     if is_flow:
         require(b["input_modes"] == ["direct"] and not b["source_ids"])
         if company_id:
+            calculation_mode = (
+                template["schema"].get("calculation_plan") or {"mode": "none"}
+            ).get("mode")
             require(
-                template["owner_company_id"] == company_id
-                and template["schema"]["calculation_plan"]["mode"] == "none"
+                template["owner_company_id"] in {None, company_id}
+                and calculation_mode in {"none", "declarative", "domain"}
                 and policy in {None, "independent_review"}
             )
         else:
