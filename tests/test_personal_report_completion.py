@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pytest
 
+from app.modules.classification import policy_summary
 from app.modules.settings.service import initialize
 from app.platform.database.store import UnitOfWork
 from app.use_cases.default_catalog import ensure_default_catalog
@@ -192,6 +193,13 @@ def test_기본_고정양식은_개인_확인후_승인과_전달없이_완료�
     work, report_id, revision = _create_personal_report(
         request, runtime, template["id"]
     )
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        input_item = u.one("input_items", run_id=work["run"]["id"])
+        document_version = u.get("document_versions", input_item["document_version_id"])
+        input_policy = policy_summary(u, "document", document_version["document_id"])
+    assert input_policy["current_classification"] == "L1"
+    assert input_policy["confirmation_state"] == "confirmed"
     if template_key == "expense_approval":
         run_before_confirmation = _call(
             request, "GET", f"/runs/{work['run']['id']}", 200
