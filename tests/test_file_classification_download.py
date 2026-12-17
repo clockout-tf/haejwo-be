@@ -96,7 +96,11 @@ def test_기존_승인_PDF도_다운로드_시점의_보고서_반출_정책을_
     template, definition = _company_form(request, runtime, company_id)
     _connect(runtime, users["alice"])
     approval, _ = _approve(
-        company_case, company_id, template, definition, ["archive@example.test"]
+        company_case,
+        company_id,
+        template,
+        definition,
+        ["archive@example.test"],
     )
     with runtime.engine.begin() as connection:
         u = UnitOfWork(connection)
