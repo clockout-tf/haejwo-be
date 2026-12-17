@@ -71,10 +71,11 @@ def create_personal_report(request, runtime, template_id, actor_id):
     token = COMMAND_KEY.set(str(uuid4()))
     try:
         with runtime.engine.begin() as connection:
+            # The blank synthetic fixture is explicitly classified L1 for this flow.
             attach_input(
                 UnitOfWork(connection),
                 actor_id,
-                {"upload_id": upload_id},
+                {"upload_id": upload_id, "initial_classification": "L1"},
                 {"input_id": input_item["id"]},
                 {},
                 runtime,
