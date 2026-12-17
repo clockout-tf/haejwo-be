@@ -345,6 +345,20 @@ def perform_call(
 ) -> Any:
     kind = j["kind"]
     p = prepared
+    if kind in {"generate_report", "check_report"}:
+        from app.modules.report import sensitive_guard
+
+        # 외부 AI 로 나가기 전에 높은 등급 값을 막는다. 시험 대역도 같은 길을 탄다.
+        checked = p["sources"] if generation_sources is None else generation_sources
+        if kind == "generate_report":
+            sensitive_guard.guard_sources(checked, point="ai_generate")
+        else:
+            sensitive_guard.scan(
+                sensitive_guard.body_blocks(p["body"]),
+                point="ai_check",
+                attack=sensitive_guard.has_directive(checked),
+            )
+            sensitive_guard.guard_sources(checked, point="ai_check")
     if kind == "generate_report":
         sources = p["sources"] if generation_sources is None else generation_sources
         if not j.get("ai_adapter_selected", False):
