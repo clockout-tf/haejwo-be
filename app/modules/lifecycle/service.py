@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -28,6 +29,7 @@ from app.platform.storage.files import (
     create_ref,
     file_dto_for_id,
     prepare_object,
+    queue_object_deletion,
     read_snapshot,
     sha,
 )
@@ -236,87 +238,109 @@ def ensure_package(runtime: Runtime, job: Row, revision_id: str) -> str:
             company_id=company_id,
         )
     pdf_snapshot, data, facts = snapshot
-    with workflow.renewal(runtime, job):
-        if pdf_snapshot is not None:
-            read_snapshot(runtime.storage, pdf_snapshot)
-        manifest, signature = ManifestSigner(config).sign(facts)
-        raw = json.dumps(
-            {"manifest": manifest, "signature": signature}, sort_keys=True
-        ).encode()
-        prepared_json = prepare_object(runtime.storage, data)
-        prepared_manifest = prepare_object(runtime.storage, raw)
-        if pdf_snapshot is not None:
-            read_snapshot(runtime.storage, pdf_snapshot)
-    with runtime.engine.begin() as conn:
-        u = UnitOfWork(conn)
-        user_by_id(u, actor, lock=True)
-        workflow.live_job(u, job)
-        revision = _package_revision(u, job, revision_id, lock=True)
-        previous = u.one("backup_packages", revision_id=revision_id, **owner)
-        if previous:
-            return previous["id"]
-        require(
-            backup_snapshot(
-                u,
-                revision_id,
-                owner_id,
-                company_id=company_id,
+    prepared_objects = []
+    try:
+        with workflow.renewal(runtime, job):
+            if pdf_snapshot is not None:
+                read_snapshot(runtime.storage, pdf_snapshot)
+            manifest, signature = ManifestSigner(config).sign(facts)
+            raw = json.dumps(
+                {"manifest": manifest, "signature": signature}, sort_keys=True
+            ).encode()
+            prepared_json = prepare_object(runtime.storage, data)
+            prepared_objects.append(prepared_json)
+            prepared_manifest = prepare_object(runtime.storage, raw)
+            prepared_objects.append(prepared_manifest)
+            if pdf_snapshot is not None:
+                read_snapshot(runtime.storage, pdf_snapshot)
+        with runtime.engine.begin() as conn:
+            u = UnitOfWork(conn)
+            user_by_id(u, actor, lock=True)
+            workflow.live_job(u, job)
+            revision = _package_revision(u, job, revision_id, lock=True)
+            from app.modules.classification import authorize_resource_access
+
+            authorize_resource_access(
+                u, actor, "report", revision["report_id"], "export"
             )
-            == snapshot,
-            "BACKUP_INVALID",
-            422,
-            "서명 중 백업 대상이 변경되었습니다.",
-        )
-        require(
-            all(manifest.get(key) == value for key, value in facts.items()),
-            "BACKUP_INVALID",
-            422,
-        )
-        pid = uid()
-        expires_at = revision["expires_at"] if company_id else None
-        jr = create_ref(
-            u,
-            runtime.storage,
-            actor,
-            "backup_json",
-            pid,
-            "report.json",
-            "application/json",
-            data,
-            prepared=prepared_json,
-            company_id=company_id,
-            expires_at=expires_at,
-        )
-        mr = create_ref(
-            u,
-            runtime.storage,
-            actor,
-            "backup_manifest",
-            pid,
-            "manifest.json",
-            "application/json",
-            raw,
-            prepared=prepared_manifest,
-            company_id=company_id,
-            expires_at=expires_at,
-        )
-        return u.add(
-            "backup_packages",
-            id=pid,
-            revision_id=revision_id,
-            **owner,
-            **(
-                {"owner_kind": "company", "expires_at": expires_at}
-                if company_id
-                else {}
-            ),
-            pdf_ref_id=pdf_snapshot[0] if pdf_snapshot is not None else None,
-            json_ref_id=jr["id"],
-            manifest_ref_id=mr["id"],
-            schema_version=manifest["schema_version"],
-            signature_ref=signature,
-            package_digest=sha(raw),
-        )["id"]
+            previous = u.one("backup_packages", revision_id=revision_id, **owner)
+            if previous:
+                for prepared in prepared_objects:
+                    queue_object_deletion(u, prepared.key)
+                return previous["id"]
+            require(
+                backup_snapshot(
+                    u,
+                    revision_id,
+                    owner_id,
+                    company_id=company_id,
+                )
+                == snapshot,
+                "BACKUP_INVALID",
+                422,
+                "서명 중 백업 대상이 변경되었습니다.",
+            )
+            require(
+                all(manifest.get(key) == value for key, value in facts.items()),
+                "BACKUP_INVALID",
+                422,
+            )
+            pid = uid()
+            expires_at = revision["expires_at"] if company_id else None
+            jr = create_ref(
+                u,
+                runtime.storage,
+                actor,
+                "backup_json",
+                pid,
+                "report.json",
+                "application/json",
+                data,
+                prepared=prepared_json,
+                company_id=company_id,
+                expires_at=expires_at,
+            )
+            mr = create_ref(
+                u,
+                runtime.storage,
+                actor,
+                "backup_manifest",
+                pid,
+                "manifest.json",
+                "application/json",
+                raw,
+                prepared=prepared_manifest,
+                company_id=company_id,
+                expires_at=expires_at,
+            )
+            return u.add(
+                "backup_packages",
+                id=pid,
+                revision_id=revision_id,
+                **owner,
+                **(
+                    {"owner_kind": "company", "expires_at": expires_at}
+                    if company_id
+                    else {}
+                ),
+                pdf_ref_id=pdf_snapshot[0] if pdf_snapshot is not None else None,
+                json_ref_id=jr["id"],
+                manifest_ref_id=mr["id"],
+                schema_version=manifest["schema_version"],
+                signature_ref=signature,
+                package_digest=sha(raw),
+            )["id"]
+    except Exception:
+        try:
+            with runtime.engine.begin() as conn:
+                u = UnitOfWork(conn)
+                for prepared in prepared_objects:
+                    queue_object_deletion(u, prepared.key)
+        except Exception:
+            logging.getLogger("haejwo").exception(
+                "backup temporary object cleanup could not be queued"
+            )
+        raise
 
 
 def execute_prepare(runtime: Runtime, job: Row) -> None:
