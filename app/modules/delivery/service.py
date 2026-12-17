@@ -344,6 +344,10 @@ def send_snapshot(u: UnitOfWork, job: Row) -> Row:
     require(message["status"] in {"pending", "retry_wait", "sending"})
     approval = approval_by_id(u, message["approval_id"])
     revision = revision_by_id(u, approval["revision_id"])
+    from app.modules.report import guard_delivery
+
+    # 렌더·발송 전에 막는다. 같은 승인본의 모든 메시지가 같은 판정을 받아 부분 발송이 없다.
+    guard_delivery(revision, point="send")
     owner = revision["owner_id"]
     if company_id := message["ownership_company_id"]:
         owner = message["sender_user_id"]
