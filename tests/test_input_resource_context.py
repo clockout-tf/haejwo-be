@@ -4,6 +4,7 @@ from uuid import uuid4
 
 import pytest
 
+from app.core.exceptions import AppError
 from app.modules.document import service as document
 from app.modules.document.extraction import ExtractedDocument
 from app.modules.transcription import service as transcription
@@ -213,3 +214,64 @@ def test_신규문서는_생성실행의_맥락을_고정한다(input_case, stor
         saved = u.get("documents", version["document_id"])
 
     assert saved["work_context"] == expected
+
+
+@pytest.mark.parametrize(
+    ("run_context", "workflow_context"),
+    [
+        (
+            {"kind": "personal", "org_id": "00000000-0000-0000-0000-000000000001"},
+            {"kind": "personal", "org_id": "00000000-0000-0000-0000-000000000001"},
+        ),
+        (
+            {
+                "kind": "personal",
+                "company_id": "00000000-0000-0000-0000-000000000001",
+            },
+            {
+                "kind": "personal",
+                "company_id": "00000000-0000-0000-0000-000000000001",
+            },
+        ),
+        (
+            {"kind": "team", "org_id": "00000000-0000-0000-0000-000000000001"},
+            {"kind": "personal"},
+        ),
+    ],
+    ids=["개인-조직혼합", "개인-회사혼합", "팀-개인불일치"],
+)
+def test_잘못된실행맥락은_문서저장을차단한다(input_case, run_context, workflow_context):
+    case = input_case
+    run_id = case["run"]["id"]
+    workflow_id = case["workflow"]["id"]
+    case["app"].storage = case["storage"]
+
+    with case["engine"].begin() as connection:
+        u = UnitOfWork(connection)
+        u.change("workflow_runs", {"id": run_id}, work_context=run_context)
+        u.change("workflows", {"id": workflow_id}, work_context=workflow_context)
+        run = u.get("workflow_runs", run_id)
+        item = u.add(
+            "input_items",
+            run_id=run_id,
+            input_key=f"invalid-context-{uuid4()}",
+            source_kind="direct",
+            client_filename="invalid-scope.txt",
+            status="acquiring",
+        )
+
+        with pytest.raises(AppError, match="CLASSIFICATION_DENIED"):
+            document.persist_document(
+                u,
+                case["app"],
+                item,
+                run,
+                b"invalid mixed context",
+                "invalid-scope.txt",
+                "text/plain",
+                prepared_text=ExtractedDocument("invalid mixed context", [], []),
+                initial_classification="L1",
+            )
+
+        assert u.rows("documents") == []
+        assert u.rows("classification_policies", resource_type="document") == []

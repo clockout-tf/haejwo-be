@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING, Literal
 
 from fastapi.responses import Response
 
-from app.core.contracts import dto, page
+from app.core.contracts import SCHEMAS, dto, page, validate
 from app.core.exceptions import AppError, require
 from app.modules.auth import SCOPES
 from app.modules.auth import active_google_integration as auth_active_google_integration
@@ -752,13 +752,38 @@ def _validate_run_context(u: UnitOfWork, run: dict) -> None:
     from app.modules import workflow
 
     work = workflow.workflow_by_id(u, workflow_id)
+    run_context = run.get("work_context")
+    workflow_context = work.get("work_context")
+    if run.get("owner_company_id") is None:
+        if run_context is None:
+            run_context = {"kind": "personal"}
+        if workflow_context is None:
+            workflow_context = {"kind": "personal"}
+    valid_contexts = _valid_work_context(
+        run_context, run.get("owner_company_id")
+    ) and _valid_work_context(workflow_context, work.get("owner_company_id"))
     require(
-        run.get("work_context") == work.get("work_context")
+        valid_contexts
+        and run_context == workflow_context
         and run.get("owner_id") == work.get("owner_id")
         and run.get("owner_company_id") == work.get("owner_company_id"),
         "CLASSIFICATION_DENIED",
         403,
     )
+
+
+def _valid_work_context(context: object, owner_company_id: str | None) -> bool:
+    if context is None:
+        return owner_company_id is None
+    try:
+        validate(SCHEMAS["WorkContext"], context)
+    except AppError:
+        return False
+    if not isinstance(context, dict):
+        return False
+    if context["kind"] == "company":
+        return context["company_id"] == owner_company_id
+    return owner_company_id is None
 
 
 def parse_source_modified_at(value: str | None) -> datetime | None:
