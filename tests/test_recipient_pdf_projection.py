@@ -7,6 +7,7 @@ from uuid import uuid4
 
 from pypdf import PdfReader
 
+from app.modules.classification import initialize_policy
 from app.modules.report import service as report
 from app.platform.database.store import UnitOfWork
 from app.platform.storage.files import create_ref
@@ -154,6 +155,7 @@ def test_승인된_수신자의_첨부_고정참조가_설정범위와_다르면
             latest_version_id=None,
             tracked=False,
         )
+        initialize_policy(u, "document", source_document["id"], "L1", owner_id)
         file_ref = create_ref(
             u,
             runtime.storage,
