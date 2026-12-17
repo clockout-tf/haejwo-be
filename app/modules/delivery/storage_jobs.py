@@ -90,6 +90,9 @@ def setup(
     task = u.get("storage_tasks", j["target_id"], lock=True)
     ap = approval_by_id(u, task["approval_id"])
     v = revision_by_id(u, ap["revision_id"], owner_id=j["owner_id"])
+    from app.modules.delivery.service import authorize_approved_snapshot
+
+    authorize_approved_snapshot(u, j)
     from app.modules.report import guard_delivery
 
     guard_delivery(v, point="storage")
@@ -463,6 +466,9 @@ def execute_store(
         live_job(u, j)
         task = u.get("storage_tasks", j["target_id"])
         ap = approval_by_id(u, task["approval_id"])
+        from app.modules.delivery.service import authorize_approved_snapshot
+
+        authorize_approved_snapshot(u, j)
         source = _output_source(u, j, task, ap)
         if j.get("owner_company_id"):
             require(company_pc_enabled(runtime))
