@@ -1,4 +1,4 @@
-"""기밀 정책 0044 마이그레이션과 ERD 메타데이터 parity."""
+"""기밀 정책과 현재 마이그레이션 head의 ERD 메타데이터 parity."""
 
 import sqlalchemy as sa
 from alembic import command
@@ -12,7 +12,7 @@ _POLICY_TABLES = {
     "classification_requests",
     "classification_audit_events",
 }
-_HEAD_REVISION = "0044_owner_confirmation"
+_HEAD_REVISION = "0045_support_ticket_parity"
 
 
 def test_empty_database_upgrades_to_head_without_duplicate_policy_tables(
