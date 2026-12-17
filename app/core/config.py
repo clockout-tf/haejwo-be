@@ -3,7 +3,7 @@ import re
 from pathlib import Path
 from typing import Literal, Self
 
-from pydantic import Field, model_validator
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from app.core.surface import ApiSurface
@@ -77,6 +77,16 @@ class Config(BaseSettings):
     cookie_secure: bool = True
     pdf_font_regular: str = str(PDF_FONT_DIRECTORY / "NotoSansKR-Regular.ttf")
     pdf_font_bold: str = str(PDF_FONT_DIRECTORY / "NotoSansKR-Bold.ttf")
+
+    @field_validator(
+        "ai_company_daily_cost_limit_microusd",
+        "ai_company_monthly_cost_limit_microusd",
+        mode="before",
+    )
+    @classmethod
+    def blank_company_ai_budget_is_unset(cls, value: object) -> object:
+        """빈 Compose 환경값은 미설정으로 처리한다."""
+        return None if value == "" else value
 
     @property
     def session_cookie_name(self) -> str:

@@ -334,6 +334,7 @@ def test_회사_예산_설정이_하나라도_없으면_예약하지_않는다(
 
     assert error.value.info["code"] == "AI_PROVIDER_CONFIG_UNAVAILABLE"
     assert error.value.status == 503
+    assert error.value.info["message"] == "회사 AI 일·월 예산 한도 설정이 필요합니다."
     assert _attempt(engine, job)["usage_state"] == "not_started"
 
 
@@ -353,6 +354,11 @@ def test_일간과_월간_한도를_각각_초과하면_예약하지_않는다(
         _reserve(engine, job, config)
 
     assert error.value.info["code"] == "AI_COST_LIMIT"
+    expected_period = "일간" if daily_limit < REQUEST_COST else "월간"
+    assert (
+        error.value.info["message"]
+        == f"회사 AI {expected_period} 예산 한도를 초과했습니다."
+    )
     assert _attempt(engine, job)["usage_state"] == "not_started"
 
 

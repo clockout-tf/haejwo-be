@@ -189,6 +189,7 @@ def _reserve_company_budget(
         daily_limit is not None and monthly_limit is not None,
         "AI_PROVIDER_CONFIG_UNAVAILABLE",
         503,
+        "회사 AI 일·월 예산 한도 설정이 필요합니다.",
     )
     require(
         attempt["usage_company_id"] == company_id
@@ -202,8 +203,14 @@ def _reserve_company_budget(
     daily_spent = _company_cost(u, company_id, daily_start, daily_end)
     monthly_spent = _company_cost(u, company_id, monthly_start, monthly_end)
     require(
-        daily_spent + cost <= daily_limit and monthly_spent + cost <= monthly_limit,
+        daily_spent + cost <= daily_limit,
         "AI_COST_LIMIT",
+        message="회사 AI 일간 예산 한도를 초과했습니다.",
+    )
+    require(
+        monthly_spent + cost <= monthly_limit,
+        "AI_COST_LIMIT",
+        message="회사 AI 월간 예산 한도를 초과했습니다.",
     )
 
 
