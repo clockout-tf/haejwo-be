@@ -10,6 +10,7 @@ import pytest
 from sqlalchemy.exc import DBAPIError
 
 from app.modules.auth import begin_withdrawal
+from app.modules.auth.service import SCOPES
 from app.modules.classification import initialize_policy
 from app.modules.classification.changes import request_policy_change
 from app.modules.lifecycle import service as backup_service
@@ -168,6 +169,90 @@ def _company_report_without_pdf(company_case):
         )
         u.change("reports", {"id": report["id"]}, latest_revision_id=revision["id"])
     return request, ids, runtime, company, report, revision
+
+
+def _company_backup_output_source(runtime, owner_id: str, company_id: str) -> str:
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        integration = u.add(
+            "integrations",
+            user_id=owner_id,
+            provider="google",
+            account_ref=f"backup-check-{company_id}",
+            granted_scopes=[SCOPES["drive_write"]],
+            encrypted_credentials={"fixture": True},
+            status="active",
+            expires_at=None,
+        )
+        source = u.add(
+            "sources",
+            user_id=owner_id,
+            kind="drive",
+            purpose="output",
+            integration_id=integration["id"],
+            device_id=None,
+            locator="test-folder",
+            status="active",
+        )
+    return source["id"]
+
+
+def test_비관리자_백업검사는_기존_회사패키지만_사용한다(company_case):
+    request, ids, runtime, company, _, revision = _company_report_without_pdf(
+        company_case
+    )
+    source_id = _company_backup_output_source(runtime, ids["bob"], company["id"])
+    response = request(
+        "bob",
+        "POST",
+        "/backup-checks",
+        json={"revision_id": revision["id"], "source_ids": [source_id]},
+    )
+    assert response.status_code == 202, response.text
+
+    assert not execute(runtime, response.json()["data"]["job_id"])
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        assert not u.rows("backup_packages", revision_id=revision["id"])
+        assert not u.rows("backup_checks", revision_id=revision["id"])
+        job = u.get("jobs", response.json()["data"]["job_id"])
+        assert job["status"] == "failed"
+        assert job["error_code"] == "BACKUP_INVALID"
+
+
+def test_백업검사_대기중_회사권한이_회수되면_기존패키지도_열지_않는다(company_case):
+    request, ids, runtime, company, _, revision = _company_report_without_pdf(
+        company_case
+    )
+    prepared = request(
+        "alice", "POST", f"/report-revisions/{revision['id']}/backups", json={}
+    )
+    assert prepared.status_code == 202, prepared.text
+    assert execute(runtime, prepared.json()["data"]["job_id"])
+    source_id = _company_backup_output_source(runtime, ids["bob"], company["id"])
+    checked = request(
+        "bob",
+        "POST",
+        "/backup-checks",
+        json={"revision_id": revision["id"], "source_ids": [source_id]},
+    )
+    assert checked.status_code == 202, checked.text
+
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        u.change(
+            "company_memberships",
+            {"company_id": company["id"], "user_id": ids["bob"]},
+            active=False,
+        )
+
+    assert not execute(runtime, checked.json()["data"]["job_id"])
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        assert u.one("backup_packages", revision_id=revision["id"]) is not None
+        assert not u.rows("backup_checks", revision_id=revision["id"])
+        job = u.get("jobs", checked.json()["data"]["job_id"])
+        assert job["status"] == "cancelled"
 
 
 def test_서명자료준비중_확인상태가바뀌면_백업참조를만들지않고_임시객체를정리한다(

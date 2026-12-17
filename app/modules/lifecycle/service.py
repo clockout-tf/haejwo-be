@@ -211,7 +211,7 @@ def _live_backup_job(
 ) -> Row:
     # Keep workflow's shared user→company order, also used by account withdrawal.
     workflow.live_job(u, job)
-    if company_id:
+    if company_id and job["kind"] != "check_backup":
         _authorize_company_backup(u, company_id, actor)
     return job
 
@@ -272,6 +272,8 @@ def ensure_package(
         authorize_resource_access(u, actor, "report", revision["report_id"], "export")
         policy_inputs = tuple(input_resources(u, "report", revision["report_id"]))
         previous = u.one("backup_packages", revision_id=revision_id, **owner)
+        if company_id and job["kind"] == "check_backup":
+            require(previous is not None, "BACKUP_INVALID", 422)
         if previous and finalize_job:
             workflow.success(u, job, previous["id"])
         return (
