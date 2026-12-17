@@ -1,4 +1,4 @@
-"""Review visibility and approval previews use current classification policy."""
+"""검토 조회와 승인 가능 표시의 현재 기밀 정책을 검증한다."""
 
 from datetime import timedelta
 
@@ -7,10 +7,12 @@ import pytest
 from app.core.contracts import digest
 from app.core.exceptions import AppError
 from app.modules.classification import (
+    authorize_delivery_boundary,
     authorize_report_review_read,
     authorize_resource_access,
     initialize_policy,
 )
+from app.modules.report import report_access
 from app.modules.review import service as review
 from app.platform.database.store import UnitOfWork
 from tests.test_company_workflows import _start_company_run
