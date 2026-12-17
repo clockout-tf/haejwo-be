@@ -5,6 +5,7 @@ import sys
 from pathlib import Path
 from uuid import uuid4
 
+import pytest
 import sqlalchemy as sa
 from alembic import command
 from alembic.config import Config as AlembicConfig
@@ -65,6 +66,14 @@ def test_기존가입자보존과_문의테이블및제약조건이관(postgres_
             )
         command.upgrade(AlembicConfig("alembic.ini"), "head")
         _assert_postgres_constraints_and_indexes(engine)
+        checks = {
+            check["name"]
+            for check in sa.inspect(engine).get_check_constraints("support_tickets")
+        }
+        assert {
+            "ck7_support_tickets_minimum",
+            "ck7_support_tickets_required",
+        } <= checks
         with engine.begin() as connection:
             user = UnitOfWork(connection).get("users", user_id)
             assert (user["id"], user["display_name"], user["state_version"]) == (
@@ -84,5 +93,18 @@ def test_기존가입자보존과_문의테이블및제약조건이관(postgres_
             "support_messages",
             "support_email_deliveries",
         } <= set(sa.inspect(engine).get_table_names())
+        invalid_active_ticket = sa.text(
+            "INSERT INTO support_tickets (id, created_at, expires_at, access_state) "
+            "VALUES (:id, now(), now() + interval '1 day', 'active')"
+        )
+        with pytest.raises(sa.exc.IntegrityError), engine.begin() as connection:
+            connection.execute(invalid_active_ticket, {"id": str(uuid4())})
+        invalid_purged_ticket = sa.text(
+            "INSERT INTO support_tickets "
+            "(id, type, status, updated_at, created_at, expires_at, access_state) "
+            "VALUES (:id, '이관 확인', 'open', now(), now(), now(), 'purged')"
+        )
+        with pytest.raises(sa.exc.IntegrityError), engine.begin() as connection:
+            connection.execute(invalid_purged_ticket, {"id": str(uuid4())})
     finally:
         engine.dispose()
