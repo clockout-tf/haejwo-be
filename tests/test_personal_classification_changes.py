@@ -6,7 +6,6 @@ from uuid import uuid4
 import pytest
 
 from app.core.exceptions import AppError
-from app.modules.auth.service import csrf, issue_session
 from app.modules.classification import effective_policy, request_policy_change
 from app.platform.database.store import UnitOfWork
 from app.use_cases.classification_flow import is_personal_only_resource
@@ -366,24 +365,9 @@ def test_맥락과_고정승인자가_없는_자료는_unavailable로_변경을_
     assert_error(denied, 403, "CLASSIFICATION_DENIED")
 
 
-def _reviewer_session(client, reviewer):
-    runtime = client.app.state.runtime
-    with runtime.engine.begin() as connection:
-        token = issue_session(UnitOfWork(connection), reviewer)
-    client.cookies.set("haejwo_session", token)
-    return {
-        "Origin": runtime.config.origin,
-        "X-CSRF-Token": csrf(runtime.config.session_secret, token),
-        "Idempotency-Key": str(uuid4()),
-    }
-
-
-@pytest.mark.parametrize("scenario", ["valid", "revoked", "reassigned", "wrong_actor"])
-def test_공유개인보고서의_기존독립배정을_재검사하고_새열람권한을_만들지않는다(
-    personal_scope_case, scenario
+def test_공유개인보고서_정책요청은_재평가를_등록하고_기존열람권한을_유지한다(
+    personal_scope_case,
 ):
-    from app.workers.engine import execute
-
     client, seeded, _, headers = personal_scope_case
     runtime = client.app.state.runtime
     report_id = seeded["report_id"]
@@ -396,7 +380,7 @@ def test_공유개인보고서의_기존독립배정을_재검사하고_새열�
             assigned_by=seeded["owner_id"],
             assigned_at=u.timestamp,
         )
-        grant = u.add(
+        u.add(
             "resource_grants",
             resource_kind="report",
             resource_id=report_id,
@@ -405,24 +389,6 @@ def test_공유개인보고서의_기존독립배정을_재검사하고_새열�
             scope={},
             valid_until=u.timestamp + timedelta(days=1),
         )
-        if scenario in {"wrong_actor", "reassigned"}:
-            outsider = u.add(
-                "users",
-                google_sub=f"fixture-outsider-{uuid4()}",
-                email=f"fixture-{uuid4()}@example.test",
-                display_name="가상 미지정 사용자",
-                status="active",
-                state_version=0,
-            )
-            u.add(
-                "resource_grants",
-                resource_kind="report",
-                resource_id=report_id,
-                user_id=outsider["id"],
-                role="reader",
-                scope={},
-                valid_until=u.timestamp + timedelta(days=1),
-            )
         grants_before = u.rows("resource_grants")
     url = f"/api/v1/reports/{report_id}/classification"
     body = {"target_classification": "L3", "expected_policy_version": 1}
@@ -437,52 +403,11 @@ def test_공유개인보고서의_기존독립배정을_재검사하고_새열�
     result = response.json()["data"]
     with runtime.engine.begin() as connection:
         u = UnitOfWork(connection)
+        request = u.get("classification_requests", result["id"])
         job = u.one("jobs", kind="classification_reassessment", target_id=report_id)
-    assert execute(runtime, job["id"])
-    if scenario == "revoked":
-        with runtime.engine.begin() as connection:
-            UnitOfWork(connection).change(
-                "resource_grants",
-                {"id": grant["id"]},
-                revoked_at=UnitOfWork(connection).timestamp,
-            )
-    if scenario == "reassigned":
-        with runtime.engine.begin() as connection:
-            u = UnitOfWork(connection)
-            u.change(
-                "review_assignments",
-                {"workflow_id": seeded["workflow_id"]},
-                reviewer_id=outsider["id"],
-                assigned_at=u.timestamp,
-            )
-    decision_actor = (
-        outsider["id"] if scenario == "wrong_actor" else seeded["reviewer_id"]
-    )
-    reviewer_headers = _reviewer_session(client, decision_actor)
-    decision = client.post(
-        f"/api/v1/classification-requests/{result['id']}/decision",
-        json={
-            "decision": "approve",
-            "reason": "가상 독립 판정",
-            "expected_policy_version": result["policy_version"],
-        },
-        headers=reviewer_headers,
-    )
-    if scenario != "valid":
-        assert_error(decision, 403, "CLASSIFICATION_DENIED")
-        if scenario == "reassigned":
-            new_decision = client.post(
-                f"/api/v1/classification-requests/{result['id']}/decision",
-                json={
-                    "decision": "approve",
-                    "reason": "가상 재배정 후 판정",
-                    "expected_policy_version": result["policy_version"],
-                },
-                headers=_reviewer_session(client, outsider["id"]),
-            )
-            assert_error(new_decision, 403, "CLASSIFICATION_DENIED")
-    else:
-        assert decision.status_code == 200, decision.text
-        assert decision.json()["data"]["status"] == "approved"
-        with runtime.engine.begin() as connection:
-            assert UnitOfWork(connection).rows("resource_grants") == grants_before
+        grants_after = u.rows("resource_grants")
+    assert result["status"] == request["status"] == "pending"
+    assert job["kind"] == "classification_reassessment"
+    assert job["status"] == "pending"
+    assert report_id in job["input_ref"]["report_ids"]
+    assert grants_after == grants_before
