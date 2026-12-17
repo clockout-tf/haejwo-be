@@ -179,6 +179,17 @@ def _request_dto(u: UnitOfWork, row: dict, *, can_decide: bool = False) -> dict:
     }
 
 
+def _request_is_decidable(u: UnitOfWork, actor: str, row: dict) -> bool:
+    if (
+        actor == row["requested_by"]
+        or row["status"] != "pending"
+        or row["decision_due_at"] <= u.timestamp
+    ):
+        return False
+    policy = effective_policy(u, row["resource_type"], row["resource_id"])
+    return policy.policy_version == row["expected_policy_version"]
+
+
 def _was_strengthening(row: dict) -> bool:
     previous = PolicySnapshot(**row["previous_policy"])
     return _stronger(
@@ -398,12 +409,7 @@ def replay_request(
     return _request_dto(
         u,
         row,
-        can_decide=(
-            decision_allowed
-            and actor != row["requested_by"]
-            and row["status"] == "pending"
-            and row["decision_due_at"] > u.timestamp
-        ),
+        can_decide=decision_allowed and _request_is_decidable(u, actor, row),
     )
 
 
@@ -440,12 +446,7 @@ def list_policy_requests(
             _request_dto(
                 u,
                 row,
-                can_decide=(
-                    can_decide
-                    and actor != row["requested_by"]
-                    and row["status"] == "pending"
-                    and row["decision_due_at"] > u.timestamp
-                ),
+                can_decide=can_decide and _request_is_decidable(u, actor, row),
             )
         )
     visible.sort(key=lambda item: item["id"])

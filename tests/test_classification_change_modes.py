@@ -313,7 +313,7 @@ def test_list_and_replay_use_current_request_decision_callback(classification_ca
                     "document", document_id, "L3", "confirmed", policy_version=2
                 )
             ),
-            expected_policy_version=3,
+            expected_policy_version=2,
             status="pending",
             reason="다른 요청",
             decision_due_at=uow.timestamp + timedelta(hours=24),
@@ -334,7 +334,7 @@ def test_list_and_replay_use_current_request_decision_callback(classification_ca
                     "document", document_id, "L3", "confirmed", policy_version=2
                 )
             ),
-            expected_policy_version=3,
+            expected_policy_version=2,
             status="rejected",
             reason="완료된 다른 요청",
             decision_due_at=uow.timestamp,
@@ -355,7 +355,7 @@ def test_list_and_replay_use_current_request_decision_callback(classification_ca
         )
         replayed = replay_request(
             UnitOfWork(connection),
-            users["reviewer"],
+            users["author"],
             other["id"],
             can_decide_request=can_decide,
         )
@@ -367,6 +367,7 @@ def test_list_and_replay_use_current_request_decision_callback(classification_ca
     assert by_id[own["id"]]["can_decide"] is False
     assert by_id[other["id"]]["can_decide"] is True
     assert replayed["id"] == other["id"]
+    assert replayed["can_decide"] is True
 
 
 def test_rejection_preserves_stronger_current_inherited_policy(classification_case):
@@ -501,6 +502,72 @@ def test_rejection_conflicts_with_intervening_direct_policy_update(classificatio
         policy = effective_policy(UnitOfWork(connection), "document", document_id)
     assert policy.policy_version == 3
     assert policy.classification == "L3"
+
+
+def test_policy_conflict_keeps_request_visible_but_clears_can_decide(
+    classification_case,
+):
+    engine, users, document_id = classification_case
+    _init(engine, users["author"], document_id)
+    with engine.begin() as connection:
+        request = request_policy_change(
+            UnitOfWork(connection),
+            users["author"],
+            "document",
+            document_id,
+            _body(1, "L3"),
+        )
+
+    def visible_requests():
+        with engine.begin() as connection:
+            return list_policy_requests(
+                UnitOfWork(connection),
+                users["reviewer"],
+                {"limit": 100},
+                can_decide_request=lambda _request: True,
+            )
+
+    current = visible_requests()
+    current_request = next(
+        item for item in current["items"] if item["id"] == request["id"]
+    )
+    assert current_request["can_decide"] is True
+
+    with engine.begin() as connection:
+        save_policy(
+            UnitOfWork(connection),
+            PolicySnapshot(
+                "document", document_id, "L3", "confirmed", policy_version=3
+            ),
+            users["author"],
+        )
+
+    stale = visible_requests()
+    stale_request = next(item for item in stale["items"] if item["id"] == request["id"])
+    assert stale_request["can_decide"] is False
+    with engine.begin() as connection:
+        replayed = replay_request(
+            UnitOfWork(connection),
+            users["reviewer"],
+            request["id"],
+            can_decide_request=lambda _request: True,
+        )
+    assert replayed["can_decide"] is False
+
+    with engine.begin() as connection:
+        with pytest.raises(AppError) as error:
+            decide_policy_request(
+                UnitOfWork(connection),
+                users["reviewer"],
+                request["id"],
+                {
+                    "decision": "approve",
+                    "reason": "현재 정책 충돌 확인",
+                    "expected_policy_version": request["policy_version"],
+                },
+                decision_authorizer=lambda _request: None,
+            )
+    assert error.value.status == 409
 
 
 def test_transcript_rejection_preserves_current_recording_restrictions(
