@@ -56,8 +56,8 @@ def reserve(
             spent += old["reserved_cost_microusd"]
     cost = budget_cost(input_estimate, output_limit, pricing)
     require(spent + cost <= LIMIT, "AI_COST_LIMIT")
-    daily_start, daily_end = _daily_period(u.timestamp)
-    monthly_start, monthly_end = _monthly_period(u.timestamp)
+    daily_start, daily_end = _daily_period(attempt["started_at"])
+    monthly_start, monthly_end = _monthly_period(attempt["started_at"])
     if company_id := current.get("owner_company_id"):
         _reserve_company_budget(
             u,

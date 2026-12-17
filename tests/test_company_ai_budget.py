@@ -514,6 +514,41 @@ def test_동시_다른_구성원_예약은_회사_잠금으로_한건만_허용�
     assert sorted(states) == ["not_started", "reserved"]
 
 
+@pytest.mark.parametrize("period", ["daily", "monthly"])
+def test_자정을_넘겨_예약해도_시도_시작일의_예산을_검사한다(
+    company_budget_case, period
+):
+    engine, config, actors, company_id, _, _ = company_budget_case
+    boundary = datetime(2026, 3, 2 if period == "daily" else 1, tzinfo=UTC)
+    started_at = boundary - timedelta(seconds=1)
+    _set_company_budget(
+        config,
+        company_id,
+        REQUEST_COST if period == "daily" else REQUEST_COST * 3,
+        REQUEST_COST if period == "monthly" else REQUEST_COST * 3,
+    )
+    _add_usage(
+        engine,
+        company_id,
+        actors[0],
+        state="confirmed",
+        cost=REQUEST_COST,
+        started_at=started_at,
+    )
+    job = _new_job(engine, company_id, actors[1])
+    with engine.begin() as connection:
+        UnitOfWork(connection).change(
+            "job_attempts", {"id": job["attempt_id"]}, started_at=started_at
+        )
+
+    with pytest.raises(AppError) as error:
+        _reserve(engine, job, config, timestamp=boundary)
+
+    assert error.value.info["code"] == "COMPANY_AI_BUDGET_EXCEEDED"
+    assert _attempt(engine, job)["usage_state"] == "not_started"
+    assert _attempt(engine, job)["reserved_cost_microusd"] is None
+
+
 def test_UTC_일월_경계이전의_예약은_새_기간에_합산하지_않는다(
     company_budget_case,
 ):
@@ -529,6 +564,10 @@ def test_UTC_일월_경계이전의_예약은_새_기간에_합산하지_않는�
     )
     job = _new_job(engine, company_id, actors[1])
 
+    with engine.begin() as connection:
+        UnitOfWork(connection).change(
+            "job_attempts", {"id": job["attempt_id"]}, started_at=boundary
+        )
     _reserve(engine, job, config, timestamp=boundary)
 
     assert _attempt(engine, job)["usage_state"] == "reserved"
