@@ -7,6 +7,7 @@ from fastapi.testclient import TestClient
 
 from app.main import create_app
 from app.modules.auth.service import csrf, issue_session
+from app.modules.classification import initialize_policy
 from app.modules.report import service as report_service
 from app.modules.workflow import register_job
 from app.platform.database.store import UnitOfWork
@@ -53,6 +54,7 @@ def _add_document_source(u, runtime, owner_id, title, source_text):
         source_modified_at=None,
     )
     u.change("documents", {"id": document["id"]}, latest_version_id=version["id"])
+    initialize_policy(u, "document", document["id"], "L1", owner_id)
     return {
         "kind": "document",
         "version_id": version["id"],
