@@ -665,7 +665,13 @@ def persist_document(
         )
         from app.modules.classification import create_from_source, initialize_policy
 
-        policy_scope = ("company" if company_id else "personal", company_id or owner)
+        context = run.get("work_context") or {}
+        if company_id:
+            policy_scope = ("company", company_id)
+        elif context.get("kind") == "team":
+            policy_scope = ("organization", context["org_id"])
+        else:
+            policy_scope = ("personal", owner)
         updated_by = run.get("assignee_user_id") or owner
         if initial_classification:
             initialize_policy(

@@ -36,8 +36,130 @@ def require_boundary(u: UnitOfWork, actor: str, row: dict) -> None:
     require(active_user_by_id(u, actor) is not None, "CLASSIFICATION_DENIED", 403)
     if row.get("owner_company_id"):
         companies.authorize(u, row["owner_company_id"], actor)
+        return
+    if row.get("owner_id") == actor:
+        return
+    require_independent_team_access(u, actor, row)
+
+
+def require_independent_team_access(u: UnitOfWork, actor: str, row: dict) -> None:
+    """Require the resource's explicit team context and the actor's live membership."""
+    owner_id = row.get("owner_id")
+    require(isinstance(owner_id, str), "CLASSIFICATION_DENIED", 403)
+    if "workflow_id" in row:
+        organization_id = _report_team_context(u, row, owner_id)
+    elif "run_id" in row:
+        organization_id = _recording_team_context(u, row, owner_id)
+    elif "source_id" in row:
+        organization_id = _document_team_context(u, row)
     else:
-        require(row.get("owner_id") == actor, "CLASSIFICATION_DENIED", 403)
+        require(False, "CLASSIFICATION_DENIED", 403)
+
+    organization = u.get("organizations", organization_id)
+    require(
+        organization.get("company_id") is None
+        and organization.get("retired_at") is None
+        and u.one(
+            "org_memberships",
+            org_id=organization_id,
+            user_id=actor,
+            active=True,
+        )
+        is not None,
+        "CLASSIFICATION_DENIED",
+        403,
+    )
+
+
+def _team_context_id(context: object) -> str | None:
+    if (
+        not isinstance(context, dict)
+        or set(context) != {"kind", "org_id"}
+        or context.get("kind") != "team"
+    ):
+        return None
+    organization_id = context.get("org_id")
+    try:
+        return str(UUID(organization_id))
+    except TypeError, ValueError, AttributeError:
+        require(False, "CLASSIFICATION_DENIED", 403)
+
+
+def _require_team_run_context(
+    u: UnitOfWork, run_id: str, expected_owner_id: str | None
+) -> str:
+    from app.modules import workflow
+
+    run = workflow.run_by_id(u, run_id)
+    work = workflow.workflow_by_id(u, run["workflow_id"])
+    context = run.get("work_context")
+    organization_id = _team_context_id(context)
+    require(
+        organization_id is not None
+        and run.get("owner_company_id") is None
+        and work.get("owner_company_id") is None
+        and run.get("owner_id") == work.get("owner_id")
+        and (expected_owner_id is None or run.get("owner_id") == expected_owner_id)
+        and work.get("work_context") == context,
+        "CLASSIFICATION_DENIED",
+        403,
+    )
+    return organization_id
+
+
+def _document_team_context(u: UnitOfWork, row: dict) -> str:
+    from app.modules import document, report
+
+    organization_id = _team_context_id(row.get("work_context"))
+    require(organization_id is not None, "CLASSIFICATION_DENIED", 403)
+    run_ids = document.resource_run_ids(u, "document", row["id"])
+    require(run_ids is not None, "CLASSIFICATION_DENIED", 403)
+    for run_id in run_ids:
+        require(
+            _require_team_run_context(u, run_id, None) == organization_id,
+            "CLASSIFICATION_DENIED",
+            403,
+        )
+        # A document reused by a report keeps its original context; report source
+        # references must not silently move it to a different organization.
+    version_ids = document.resource_version_ids(u, row["id"])
+    try:
+        report_run_ids = report.resource_run_ids(u, "document", version_ids)
+    except TypeError, ValueError, KeyError:
+        require(False, "CLASSIFICATION_DENIED", 403)
+    for run_id in report_run_ids:
+        require(
+            _require_team_run_context(u, run_id, None) == organization_id,
+            "CLASSIFICATION_DENIED",
+            403,
+        )
+    return organization_id
+
+
+def _report_team_context(u: UnitOfWork, row: dict, owner_id: str) -> str:
+    from app.modules import workflow
+
+    work = workflow.workflow_by_id(u, row["workflow_id"])
+    require(
+        work.get("owner_id") == owner_id and work.get("owner_company_id") is None,
+        "CLASSIFICATION_DENIED",
+        403,
+    )
+    organization_id = _team_context_id(work.get("work_context"))
+    require(organization_id is not None, "CLASSIFICATION_DENIED", 403)
+    runs = workflow.runs_for_workflow(u, work["id"])
+    require(bool(runs), "CLASSIFICATION_DENIED", 403)
+    for run in runs:
+        require(
+            _require_team_run_context(u, run["id"], owner_id) == organization_id,
+            "CLASSIFICATION_DENIED",
+            403,
+        )
+    return organization_id
+
+
+def _recording_team_context(u: UnitOfWork, row: dict, owner_id: str) -> str:
+    return _require_team_run_context(u, row["run_id"], owner_id)
 
 
 def resource_file_ids(u: UnitOfWork, kind: str, resource_id: str) -> set[str]:
