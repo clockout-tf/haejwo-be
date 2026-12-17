@@ -6,6 +6,8 @@ import pytest
 
 from app.core.exceptions import AppError
 from app.modules.classification import authorize_delivery_boundary, initialize_policy
+from app.modules.document import service as document_service
+from app.modules.document.extraction import ExtractedDocument
 from app.modules.report import service as report_service
 from app.platform.database.store import UnitOfWork
 from app.platform.storage.files import file_access
@@ -17,12 +19,13 @@ from tests.test_classification_team_context import (
     _set_team_context,
 )
 from tests.test_company_workflows import _start_company_run
-from tests.test_report_edit_conflicts import (
-    review_http_case as _review_http_case_fixture,  # noqa: F401
-)
 from tests.test_report_sensitive_delivery import _approve, _request
 
-pytest_plugins = ["tests.test_input_readiness"]
+pytest_plugins = [
+    "tests.test_input_readiness",
+    "tests.test_report_edit_conflicts",
+    "tests.test_company_workflows",
+]
 
 
 def test_독립조직_L2_수신자는_현재조직과_고정원본의_파일권한이_모두_있어야한다(
@@ -70,11 +73,71 @@ def _prepare_team_report(runtime, seeded, outputs, post, *, output_destination=F
             )
         u.change("workflows", {"id": seeded["workflow_id"]}, work_context=context)
         u.change("workflow_runs", {"id": seeded["run_id"]}, work_context=context)
+        run = u.get("workflow_runs", seeded["run_id"])
+        text = "가상 팀 공유 원본"
+        input_item = u.add(
+            "input_items",
+            run_id=seeded["run_id"],
+            input_key=f"team-delivery-input-{uuid4()}",
+            source_kind="direct",
+            client_filename="team-source.txt",
+            status="acquiring",
+        )
+        version = document_service.persist_document(
+            u,
+            runtime,
+            input_item,
+            run,
+            text.encode(),
+            "team-source.txt",
+            "text/plain",
+            prepared_text=ExtractedDocument(text, [], []),
+            initial_classification="L1",
+        )
+        document = u.get("documents", version["document_id"])
+        document_policy = u.one(
+            "classification_policies",
+            resource_type="document",
+            resource_id=document["id"],
+        )
+        u.change(
+            "classification_policies",
+            {"id": document_policy["id"]},
+            classification="L2",
+            confirmation_state="confirmed",
+        )
+        file_ref_id = version["file_ref_id"]
+        source_ref = {
+            "kind": "document",
+            "version_id": version["id"],
+            "locator": "본문",
+        }
+        revision_row = u.get("report_revisions", seeded["revision_id"])
+        body = revision_row["body"]
+        body["sections"][0]["source_refs"] = [source_ref]
+        u.change(
+            "report_revisions",
+            {"id": seeded["revision_id"]},
+            source_refs=[source_ref],
+            body=body,
+        )
+        u.add(
+            "resource_grants",
+            resource_kind="file_ref",
+            resource_id=file_ref_id,
+            user_id=seeded["reviewer_id"],
+            role="reader",
+            scope={},
+            valid_until=u.timestamp.replace(year=u.timestamp.year + 1),
+            revoked_at=None,
+        )
         edit = u.get("edit_sessions", seeded["edit_id"])
         draft = edit["draft_body"]
         draft["delivery_config"]["recipients"][0]["email"] = u.get(
             "users", seeded["reviewer_id"]
         )["email"]
+        draft["delivery_config"]["attachment_ref_ids"] = [file_ref_id]
+        draft["delivery_config"]["recipients"][0]["attachment_ref_ids"] = [file_ref_id]
         if output_destination:
             integration = u.add(
                 "integrations",
@@ -150,6 +213,8 @@ def _prepare_team_report(runtime, seeded, outputs, post, *, output_destination=F
             confirmation_state="confirmed",
         )
         [message] = u.rows("delivery_messages", approval_id=approval_id)
+        attachment_rows = u.rows("approval_files", approval_id=approval_id)
+        assert any(row["file_ref_id"] == file_ref_id for row in attachment_rows)
         [send_job] = u.rows("jobs", kind="send_message", target_id=message["id"])
         storage_tasks = u.rows("storage_tasks", approval_id=approval_id)
         store_jobs = (
@@ -157,14 +222,32 @@ def _prepare_team_report(runtime, seeded, outputs, post, *, output_destination=F
             if storage_tasks
             else []
         )
-    return current_seed, team["id"], send_job, store_jobs[0] if store_jobs else None
+    return (
+        current_seed,
+        team["id"],
+        send_job,
+        store_jobs[0] if store_jobs else None,
+        file_ref_id,
+    )
 
 
 def test_독립조직_L2_현재검토배정과_조직권한이_있는_수신자에게_전달한다(
     review_http_case, monkeypatch
 ):
     runtime, seeded, outputs, _, post = review_http_case
-    _, _, send_job, _ = _prepare_team_report(runtime, seeded, outputs, post)
+    _, team_id, send_job, _, _ = _prepare_team_report(runtime, seeded, outputs, post)
+    from app.modules.delivery.service import authorize_approved_snapshot
+
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        assert u.one(
+            "org_memberships",
+            org_id=team_id,
+            user_id=seeded["reviewer_id"],
+            active=True,
+        )
+        assert _can_read_report(u, seeded["reviewer_id"], seeded["report_id"])
+        authorize_approved_snapshot(u, u.get("jobs", send_job["id"]))
     calls = []
     actual_send = runtime.adapters.send
 
@@ -173,7 +256,11 @@ def test_독립조직_L2_현재검토배정과_조직권한이_있는_수신자�
         return actual_send(*args)
 
     monkeypatch.setattr(runtime.adapters, "send", send)
-    assert execute(runtime, send_job["id"])
+    result = execute(runtime, send_job["id"])
+    if not result:
+        with runtime.engine.begin() as connection:
+            failure = UnitOfWork(connection).get("jobs", send_job["id"])
+        pytest.fail(f"team delivery blocked: {failure.get('error_info')}")
     assert len(calls) == 1
     assert list((runtime.config.storage_dir.parent / "mailbox").glob("*.eml"))
 
@@ -182,6 +269,7 @@ def test_독립조직_L2_현재검토배정과_조직권한이_있는_수신자�
     ("deny", "expected_code"),
     [
         ("nonmember", "CLASSIFICATION_DENIED"),
+        ("revoked_grant", "RESOURCE_NOT_FOUND"),
         ("revoked_assignment", "RESOURCE_NOT_FOUND"),
         ("inactive_user", "CLASSIFICATION_DENIED"),
     ],
@@ -190,7 +278,9 @@ def test_독립조직_L2_현재수신권한이_없으면_외부발송하지_않�
     review_http_case, monkeypatch, deny: str, expected_code: str
 ):
     runtime, seeded, outputs, _, post = review_http_case
-    _, team_id, send_job, _ = _prepare_team_report(runtime, seeded, outputs, post)
+    _, team_id, send_job, _, file_ref_id = _prepare_team_report(
+        runtime, seeded, outputs, post
+    )
     recipient_id = seeded["reviewer_id"]
     with runtime.engine.begin() as connection:
         u = UnitOfWork(connection)
@@ -201,7 +291,20 @@ def test_독립조직_L2_현재수신권한이_없으면_외부발송하지_않�
                 active=False,
             )
         elif deny == "revoked_assignment":
-            u.remove("review_assignments", {"workflow_id": seeded["workflow_id"]})
+            u.remove("review_assignments", workflow_id=seeded["workflow_id"])
+        elif deny == "revoked_grant":
+            grants = u.rows(
+                "resource_grants", user_id=recipient_id, resource_id=file_ref_id
+            )
+            assert grants
+            for grant in grants:
+                u.change(
+                    "resource_grants",
+                    {"id": grant["id"]},
+                    revoked_at=u.timestamp,
+                )
+            with pytest.raises(AppError):
+                file_access(u, recipient_id, file_ref_id)
         else:
             u.change("users", {"id": recipient_id}, status="inactive")
     calls = []
@@ -222,10 +325,19 @@ def test_독립조직_L2_외부저장목적지가_하나라도_있으면_전달�
     review_http_case, first_effect, monkeypatch
 ):
     runtime, seeded, outputs, _, post = review_http_case
-    _, _, send_job, store_job = _prepare_team_report(
+    current_seed, team_id, send_job, store_job, _ = _prepare_team_report(
         runtime, seeded, outputs, post, output_destination=True
     )
     assert store_job is not None
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        assert _can_read_report(u, seeded["reviewer_id"], seeded["report_id"])
+        assert u.one(
+            "org_memberships",
+            org_id=team_id,
+            user_id=seeded["reviewer_id"],
+            active=True,
+        )
     calls = []
     monkeypatch.setattr(
         runtime.adapters, "send", lambda *args: calls.append(("send", args))
@@ -251,15 +363,25 @@ def test_독립조직_L2_외부저장목적지가_하나라도_있으면_전달�
         u = UnitOfWork(connection)
         assert u.get("jobs", send_job["id"])["status"] == "failed"
         assert u.get("jobs", store_job["id"])["status"] == "failed"
+        assert u.get("jobs", send_job["id"])["error_code"] == "CLASSIFICATION_DENIED"
+        assert u.get("jobs", store_job["id"])["error_code"] == "CLASSIFICATION_DENIED"
         task = u.get("storage_tasks", store_job["target_id"])
         assert u.rows("storage_items", storage_task_id=task["id"]) == []
+        assert u.rows("backup_packages", revision_id=current_seed["revision_id"]) == []
     assert calls == []
     assert not list((runtime.config.storage_dir.parent / "mailbox").glob("*.eml"))
 
 
-@pytest.mark.parametrize("deny", ["nonmember", "revoked_grant", "inactive_user"])
+@pytest.mark.parametrize(
+    ("deny", "expected_code"),
+    [
+        ("nonmember", "CLASSIFICATION_DENIED"),
+        ("revoked_grant", "RESOURCE_NOT_FOUND"),
+        ("inactive_user", "CLASSIFICATION_DENIED"),
+    ],
+)
 def test_독립조직_L2_수신권한이_철회되거나_없으면_전달을_거부한다(
-    input_case, deny: str
+    input_case, deny: str, expected_code: str
 ):
     case = input_case
     team_id = _set_team_context(case)
@@ -297,7 +419,7 @@ def test_독립조직_L2_수신권한이_철회되거나_없으면_전달을_거
                 ),
             )
 
-    assert error.value.status == 403
+    assert error.value.info["code"] == expected_code
 
 
 def test_독립조직_L2_수신목록에_불명확한_수신자가_섞이면_전체를_거부한다(input_case):
