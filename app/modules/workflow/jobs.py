@@ -418,6 +418,9 @@ def fail_job(u: UnitOfWork, j: dict, error: AppError) -> tuple[dict, str, dict] 
             "AI_PROVIDER_CONFIG_UNAVAILABLE",
             "AI_COST_LIMIT",
             "AI_INPUT_LIMIT",
+            "AI_POLICY_BLOCKED",
+            "COMPANY_AI_BUDGET_CONFIG_UNAVAILABLE",
+            "COMPANY_AI_BUDGET_EXCEEDED",
         }
         else "failed"
     )
