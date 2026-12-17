@@ -90,10 +90,11 @@ services:
         INSTALL_MODELS: 1
     entrypoint: ["/bin/sh", "-ec"]
     # 모델 캐시·로드가 성공하기 전에는 worker 프로세스를 시작하지 않는다.
-    command: >-
-      python scripts/check_stt_runtime.py --load-model &&
-      exec celery -A app.workers.celery_app:celery_app worker
-      --loglevel=INFO --queues stt --concurrency=1 --hostname=stt@%h
+    command:
+      - >-
+        python scripts/check_stt_runtime.py --load-model &&
+        exec celery -A app.workers.celery_app:celery_app worker
+        --loglevel=INFO --queues stt --concurrency=1 --hostname=stt@%h
     environment:
       <<: *app-env
     deploy:
