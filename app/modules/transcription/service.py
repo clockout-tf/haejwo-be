@@ -689,50 +689,6 @@ def freeze_input_transcript(u: UnitOfWork, item: dict) -> dict:
     }
 
 
-def resource_version_ids(
-    u: UnitOfWork,
-    resource_kind: Literal["recording", "transcript"],
-    resource_id: str,
-) -> tuple[str, ...]:
-    """Return transcript versions produced from a recording or transcript."""
-    if resource_kind == "recording":
-        recording = u.one("recordings", id=resource_id, live=False)
-        if recording is None:
-            return ()
-        return tuple(
-            transcript["id"]
-            for transcript in u.rows(
-                "transcripts", recording_id=resource_id, live=False
-            )
-        )
-    if resource_kind == "transcript":
-        transcript = u.one("transcripts", id=resource_id, live=False)
-        return (transcript["id"],) if transcript else ()
-    raise ValueError("확인할 수 없는 전사 자료 종류입니다.")
-
-
-def resource_run_ids(
-    u: UnitOfWork,
-    resource_kind: Literal["recording", "transcript"],
-    resource_id: str,
-) -> tuple[str, ...] | None:
-    """Return the originating run for a recording or its transcript."""
-    if resource_kind == "recording":
-        recording = u.one("recordings", id=resource_id, live=False)
-    elif resource_kind == "transcript":
-        transcript = u.one("transcripts", id=resource_id, live=False)
-        recording = (
-            u.one("recordings", id=transcript["recording_id"], live=False)
-            if transcript
-            else None
-        )
-    else:
-        raise ValueError("확인할 수 없는 전사 자료 종류입니다.")
-    if recording is None or not recording.get("run_id"):
-        return None
-    return (recording["run_id"],)
-
-
 def purge_team_dictionaries(u: UnitOfWork, org_id: str) -> None:
     """팀 삭제 대상의 단어집과 버전을 transcription 소유 데이터에서 제거한다."""
     for dictionary in u.rows("dictionaries", org_id=org_id, lock=True):
