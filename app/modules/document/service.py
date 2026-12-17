@@ -752,6 +752,18 @@ def doc_version_dto(u: UnitOfWork, r: dict) -> dict:
     )
 
 
+def document_dto(u: UnitOfWork, row: dict, **extra: object) -> dict:
+    """Return the document contract with its current classification summary."""
+    from app.modules.classification import policy_summary
+
+    return dto(
+        "Document",
+        row,
+        classification=policy_summary(u, "document", row["id"]),
+        **extra,
+    )
+
+
 def visible_document_versions(
     u: UnitOfWork,
     actor: str,
@@ -887,7 +899,7 @@ def list_documents(
     report_revisions: list[dict] = (),
     include_company_copy: bool = False,
 ) -> dict:
-    from app.modules.classification import authorize_resource_access, policy_summary
+    from app.modules.classification import authorize_resource_access
     from app.modules.document.company_documents import copy_to_company_allowed
 
     versions = visible_document_versions(
@@ -937,10 +949,9 @@ def list_documents(
                 else None,
             }
         rows.append(
-            dto(
-                "Document",
+            document_dto(
+                u,
                 d,
-                classification=policy_summary(u, "document", d["id"]),
                 **document_tracking_fields(u, d, shared=shared),
                 change_impacts=change_impacts(u, d, a, versions, report_revisions),
                 copy_to_company_allowed=copy_to_company_allowed(u, d, a)
@@ -959,7 +970,7 @@ def track(u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime) -> dic
     authorize_resource_access(u, a, "document", r["id"], capability="read")
     u.change("documents", {"id": r["id"]}, tracked=b["tracked"])
     r = u.get("documents", r["id"])
-    return dto("Document", r, **document_tracking_fields(u, r))
+    return document_dto(u, r, **document_tracking_fields(u, r))
 
 
 def document_tracking_fields(

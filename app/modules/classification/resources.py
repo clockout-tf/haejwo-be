@@ -131,6 +131,7 @@ def require_source_scope(
 ) -> None:
     source = u.get("sources", source_id, lock=True)
     require(source["user_id"] == actor, "RESOURCE_NOT_FOUND", 404)
+    require(active_user_by_id(u, actor) is not None, "ACCESS_DENIED", 403)
     if scope_type == "personal":
         require(scope_id == actor, "RESOURCE_NOT_FOUND", 404)
     elif scope_type == "company":
