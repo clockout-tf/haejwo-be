@@ -2,6 +2,7 @@
 
 from app.core.contracts import digest, dto
 from app.core.exceptions import require
+from app.modules import report
 from app.modules.report import flow_body
 from app.modules.report.service import (
     cancel_run_edits,
@@ -13,7 +14,7 @@ from app.modules.report.service import (
 )
 from app.modules.report.template_body import require_confirmed_template_fields
 from app.modules.settings import template_by_id
-from app.modules.workflow import active_slot_for_run, release, run_access
+from app.modules.workflow import active_slot_for_run, job_by_id, release, run_access
 from app.platform.database.store import UnitOfWork
 
 
@@ -34,6 +35,8 @@ def finalize(u: UnitOfWork, actor: str, report_id: str, body: dict) -> dict:
         and run["status"] == "editing"
         and active_slot_for_run(u, actor, run["id"]),
     )
+    if run["kind"] == "initial":
+        require(_has_successful_initial_check(u, report_id, revision, run["id"]))
     require(not has_dirty_edit_session(u, report_id), "UNCOMMITTED_CHANGES")
     require(not u.one("approvals", revision_id=revision["id"]))
     require(not u.one("review_requests", revision_id=revision["id"], status="pending"))
@@ -71,6 +74,47 @@ def finalize(u: UnitOfWork, actor: str, report_id: str, body: dict) -> dict:
     )
     release(u, actor, run["id"])
     return dto("PersonalFinalization", record)
+
+
+def _has_successful_initial_check(
+    u: UnitOfWork, report_id: str, latest_revision: dict, run_id: str
+) -> bool:
+    """현재 실행의 최초 검수 성공이 같은 보고서 버전 계보에 있는지 확인한다."""
+    revisions = report.revisions_for_report(u, report_id)
+    revisions_by_id = {row["id"]: row for row in revisions}
+    if len(revisions_by_id) != len(revisions):
+        return False
+
+    revision_id: str | None = latest_revision["id"]
+    visited: set[str] = set()
+    ancestry: list[dict] = []
+    while revision_id:
+        if revision_id in visited:
+            return False
+        visited.add(revision_id)
+        revision = revisions_by_id.get(revision_id)
+        if revision is None or revision["report_id"] != report_id:
+            return False
+        ancestry.append(revision)
+        revision_id = revision["parent_revision_id"]
+
+    for revision in ancestry:
+        if revision["run_id"] != run_id:
+            continue
+        for check in report.checks_for_revision(u, revision["id"]):
+            if check["status"] != "succeeded" or not check["job_id"]:
+                continue
+            job = job_by_id(u, check["job_id"])
+            if (
+                job
+                and job["kind"] == "check_report"
+                and job["status"] == "succeeded"
+                and job["run_id"] == run_id
+                and job["target_id"] == revision["id"]
+                and job["input_ref"] == {}
+            ):
+                return True
+    return False
 
 
 def replay_finalize(
