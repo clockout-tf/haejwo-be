@@ -206,6 +206,21 @@ def _policy_summary(
     return policy_summary(u, resource_type, resource_id)
 
 
+def _pending_upload_classification(u: UnitOfWork, item: dict) -> str | None:
+    upload_id = item.get("upload_id")
+    if not upload_id or item.get("document_version_id"):
+        return None
+    for job in run_jobs(u, item["run_id"]):
+        if (
+            job["kind"] == "extract_document"
+            and job["target_id"] == item["id"]
+            and job["input_ref"].get("upload_id") == upload_id
+        ):
+            classification = job["input_ref"].get("initial_classification")
+            return classification if classification in {"L1", "L2", "L3"} else None
+    return None
+
+
 def _input_policy_summary(u: UnitOfWork, item: dict) -> dict[str, object]:
     if item.get("document_version_id"):
         version = version_by_id(u, item["document_version_id"])
@@ -215,6 +230,16 @@ def _input_policy_summary(u: UnitOfWork, item: dict) -> dict[str, object]:
     elif item.get("recording_id"):
         resource_type, resource_id = "recording", item["recording_id"]
     else:
+        initial_classification = _pending_upload_classification(u, item)
+        if initial_classification:
+            return {
+                "current_classification": initial_classification,
+                "effective_classification": initial_classification,
+                "confirmation_state": "confirmed",
+                "owner_only_read": False,
+                "sole_viewer_user_id": None,
+                "policy_version": 1,
+            }
         return {
             "current_classification": "L2",
             "effective_classification": "L2",
@@ -226,19 +251,8 @@ def _input_policy_summary(u: UnitOfWork, item: dict) -> dict[str, object]:
     return _policy_summary(u, resource_type, resource_id)
 
 
-def input_dto(
-    u: UnitOfWork, row: dict, *, initial_classification: str | None = None
-) -> dict:
+def input_dto(u: UnitOfWork, row: dict) -> dict:
     classification = _input_policy_summary(u, row)
-    if initial_classification:
-        classification = {
-            "current_classification": initial_classification,
-            "effective_classification": initial_classification,
-            "confirmation_state": "confirmed",
-            "owner_only_read": False,
-            "sole_viewer_user_id": None,
-            "policy_version": 1,
-        }
     return dto(
         "InputItem",
         row,
@@ -380,11 +394,7 @@ def attach_input(
         },
         effect_key=f"extract_document:{item['id']}:{upload['id']}",
     )
-    return input_dto(
-        u,
-        u.get("input_items", item["id"]),
-        initial_classification=b["initial_classification"],
-    )
+    return input_dto(u, u.get("input_items", item["id"]))
 
 
 def list_inputs(
