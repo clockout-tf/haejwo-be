@@ -1,6 +1,7 @@
 """회사 정리는 다른 소유 범위의 바이트를 보존한다."""
 
-from app.platform.database.store import UnitOfWork
+from app.modules.classification import initialize_policy
+from app.platform.database.store import UnitOfWork, uid
 from app.platform.storage.files import create_ref
 from app.workers.engine import recover
 from tests.test_company_workflows import _create, company_case
@@ -54,16 +55,44 @@ def test_회사_정리는_자기_참조만_제거하고_같은_blob의_개인_�
         u = UnitOfWork(connection)
         version = u.get("document_versions", document["version_id"])
         company_ref = u.get("file_refs", version["file_ref_id"])
+        personal_document = u.add(
+            "documents",
+            owner_id=ids["alice"],
+            owner_kind="user",
+            title="개인 원자료",
+            tracked=False,
+            work_context={"kind": "personal"},
+        )
+        personal_version_id = uid()
         personal_ref = create_ref(
             u,
             runtime.storage,
             ids["alice"],
             "source",
-            version["id"],
+            personal_version_id,
             "personal.txt",
             "text/plain",
             source,
         )
+        u.add(
+            "document_versions",
+            id=personal_version_id,
+            owner_id=ids["alice"],
+            owner_kind="user",
+            document_id=personal_document["id"],
+            version_no=1,
+            file_ref_id=personal_ref["id"],
+            extraction_version="fixture-v1",
+            extracted_text=source.decode("utf-8"),
+            extraction_metadata={},
+            source_modified_at=None,
+        )
+        u.change(
+            "documents",
+            {"id": personal_document["id"]},
+            latest_version_id=personal_version_id,
+        )
+        initialize_policy(u, "document", personal_document["id"], "L1", ids["alice"])
         assert company_ref["blob_id"] == personal_ref["blob_id"]
     path = f"/ops/companies/{company_id}"
     preview = request(
