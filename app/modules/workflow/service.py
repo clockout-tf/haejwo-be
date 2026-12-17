@@ -835,8 +835,6 @@ def register_frozen_generation(
         snapshot["scope_values"] = r["scope_values"] or {}
     run_id = r["id"]
     actor = r["assignee_user_id"] or r["owner_id"]
-    if r["owner_company_id"]:
-        require(app.config.use_test_adapters, "AI_PROVIDER_CONFIG_UNAVAILABLE", 503)
     u.change(
         "workflow_runs",
         {"id": run_id},
