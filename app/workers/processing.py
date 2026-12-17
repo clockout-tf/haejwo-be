@@ -12,7 +12,7 @@ from app.core.contracts import digest
 from app.core.exceptions import require
 from app.modules import document, report, settings, workflow
 from app.modules.document import input_format
-from app.modules.report import SUPPORTED_GENERATION_PROMPT_VERSIONS
+from app.modules.report import SUPPORTED_GENERATION_PROMPT_VERSIONS, flow_body
 from app.modules.report.calculations import (
     CalculatedFacts,
     PreparedInput,
@@ -183,6 +183,8 @@ def prepare_call(
             body = edit["draft_body"]["body"]
         if "body_digest" in target:
             require(digest(body) == target["body_digest"], "DRAFT_VERSION_CONFLICT")
+        if target.get("edit_session_id") and flow_body.is_flow(v["body"]):
+            body = flow_body.merge_edit(v["body"], body, report.flow_definition(u, v))
         model = (
             target.get("review_model")
             or (v["model_meta"] or {}).get("review_model")
