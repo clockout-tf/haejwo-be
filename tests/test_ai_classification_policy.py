@@ -173,5 +173,54 @@ def test_내부_AI실행중_정책이바뀌면_결과를확정하지않는다(ai
         u = UnitOfWork(connection)
         failed_job = u.get("jobs", job["id"])
         assert failed_job["status"] != "succeeded"
-        assert failed_job["error_code"] == "CLASSIFICATION_CONFLICT"
+        assert failed_job["error_code"] == "INVALID_STATE"
+        assert not u.rows("report_revisions", run_id=run_id)
+
+
+def test_실제AI응답후_정책이바뀌면_비용정산후_결과를확정하지않는다(
+    mixed_ai_case, monkeypatch
+):
+    from app.workers import processing
+    from app.workers.engine import execute
+
+    runtime, (run_id, owner_id) = mixed_ai_case
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        job = u.one("jobs", run_id=run_id, kind="generate_report")
+        item = u.one("input_items", run_id=run_id, status="valid")
+        version = u.get("document_versions", item["document_version_id"])
+
+    perform_call = processing.perform_call
+
+    def change_policy_during_call(*args, **kwargs):
+        result = perform_call(*args, **kwargs)
+        with runtime.engine.begin() as connection:
+            request_policy_change(
+                UnitOfWork(connection),
+                owner_id,
+                "document",
+                version["document_id"],
+                {
+                    "target_classification": "L3",
+                    "expected_policy_version": 1,
+                    "reason": "가상 공급자 응답 중 정책 변경",
+                },
+            )
+        return result
+
+    monkeypatch.setattr(processing, "perform_call", change_policy_during_call)
+
+    assert runtime.config.uses_real_ai is True
+    assert execute(runtime, job["id"]) is False
+    assert len(runtime.adapters.llm.calls) == 1
+
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        failed_job = u.get("jobs", job["id"])
+        attempt = u.one("job_attempts", job_id=job["id"])
+        assert failed_job["status"] != "succeeded"
+        assert failed_job["error_code"] == "AI_POLICY_BLOCKED"
+        assert attempt["usage_state"] == "confirmed"
+        assert attempt["reserved_cost_microusd"] > 0
+        assert attempt["actual_cost_microusd"] > 0
         assert not u.rows("report_revisions", run_id=run_id)

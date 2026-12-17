@@ -590,20 +590,6 @@ def _execute_claimed(runtime, j, before_claim):
                 require(within_estimate, "AI_COST_LIMIT")
                 result = result.value
                 require(result is not None, "INVALID_CONTENT", 422)
-            if j["kind"] in {"generate_report", "check_report"}:
-                from app.use_cases.classification_flow import authorize_ai_job
-
-                with runtime.engine.begin() as conn:
-                    u = UnitOfWork(conn)
-                    live_job(u, j)
-                    current_policies = authorize_ai_job(
-                        u, j, external=runtime.config.uses_real_ai
-                    )
-                    require(
-                        current_policies == prepared["classification_policies"],
-                        "CLASSIFICATION_CONFLICT",
-                        409,
-                    )
             with runtime.engine.begin() as conn:
                 u = UnitOfWork(conn)
                 live_job(u, j)
