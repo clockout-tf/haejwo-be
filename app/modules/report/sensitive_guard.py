@@ -169,6 +169,23 @@ def guard_body(
     return mask_body(body), mask_text(title)
 
 
+def guard_draft(body: dict, draft_body: dict, title: str) -> tuple[dict, str]:
+    """편집 임시 저장. 병합한 본문으로 검사하고, 임시본 모양 그대로 마스킹해 돌려준다.
+
+    흐름형 임시본에는 facts·근거 기록이 없어 근거 id 를 다시 만들지 않는다(commit 때 guard_body 가 한다).
+    """
+    scan([("title", title), *body_blocks(body, provenance=True)], point="draft")
+    if flow_body.is_flow(draft_body):
+        masked = {
+            **draft_body,
+            "authored": _map(draft_body["authored"], mask_text),
+            "followups": [_mask_item(f) for f in draft_body["followups"]],
+        }
+    else:
+        masked = mask_body(draft_body)
+    return masked, mask_text(title)
+
+
 def guard_approval(revision: dict) -> None:
     """검사 전에 저장된 버전에 높은 등급 값이 남아 있으면 승인을 막는다.
 
@@ -195,13 +212,28 @@ def guard_delivery(revision: dict, *, point: str) -> None:
 
 
 def guard_findings(findings: list[dict], *, attack: bool) -> list[dict]:
-    """AI 검수 결과의 메시지를 저장 전에 검사한다. 높은 등급이면 멈추고 그 외는 마스킹한다."""
+    """AI 검수 결과의 메시지를 저장 전에 검사한다. 높은 등급이면 멈추고 그 외는 마스킹한다.
+
+    message 가 문자열이 아닌 항목은 그대로 넘겨 이어지는 형식 검증이 VALIDATION_ERROR 를 내게 한다.
+    """
+
+    def text(f: Any) -> str | None:
+        message = f.get("message") if isinstance(f, dict) else None
+        return message if isinstance(message, str) else None
+
     scan(
-        [(f"finding:{i}", f.get("message", "")) for i, f in enumerate(findings)],
+        [
+            (f"finding:{i}", message)
+            for i, f in enumerate(findings)
+            if (message := text(f)) is not None
+        ],
         point="check",
         attack=attack,
     )
-    return [{**f, "message": mask_text(f["message"])} for f in findings]
+    return [
+        {**f, "message": mask_text(message)} if (message := text(f)) is not None else f
+        for f in findings
+    ]
 
 
 def warning_findings(body: dict) -> list[dict]:

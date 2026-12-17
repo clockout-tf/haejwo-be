@@ -243,6 +243,17 @@ def test_AI_검수_결과_메시지도_저장_전에_검사한다():
     assert finding["message"] == "[전화번호] 누락"
 
 
+def test_형식이_잘못된_검수_결과는_KeyError_없이_그대로_넘긴다():
+    malformed = [{"section_id": "summary"}, {"message": 3}, "not-a-finding"]
+
+    result = sensitive_guard.guard_findings(
+        [*malformed, {"message": f"{PHONE} 누락"}], attack=False
+    )
+
+    assert result[:3] == malformed
+    assert result[3]["message"] == "[전화번호] 누락"
+
+
 # 승인·전달
 
 

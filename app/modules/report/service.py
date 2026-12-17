@@ -1774,9 +1774,12 @@ def save_draft(u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime) -
         "REVISION_CONFLICT",
     )
     if flow_body.is_flow(v["body"]):
-        flow_body.merge_edit(v["body"], b["draft"]["body"], flow_definition(u, v))
+        merged = flow_body.merge_edit(
+            v["body"], b["draft"]["body"], flow_definition(u, v)
+        )
     else:
         validate_body(b["draft"]["body"], v["source_refs"])
+        merged = b["draft"]["body"]
     if revision_completion_policy(u, v) == "private_finalize":
         config = b["draft"]["delivery_config"]
         require(
@@ -1787,11 +1790,15 @@ def save_draft(u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime) -
         b["draft"]["delivery_config"]["recipients"],
         app.config.max_report_recipients,
     )
-    dirty = digest(b["draft"]) != digest(_draft_from_revision(v))
+    body, title = sensitive_guard.guard_draft(
+        merged, b["draft"]["body"], b["draft"]["title"]
+    )
+    draft = {**b["draft"], "body": body, "title": title}
+    dirty = digest(draft) != digest(_draft_from_revision(v))
     u.change(
         "edit_sessions",
         {"id": row["id"]},
-        draft_body=b["draft"],
+        draft_body=draft,
         dirty=dirty,
         draft_version=row["draft_version"] + 1,
         last_saved_at=u.timestamp,

@@ -5783,6 +5783,8 @@ paths:
           $ref: '#/components/responses/Error500'
         '413':
           $ref: '#/components/responses/Error413'
+        '503':
+          $ref: '#/components/responses/Error503'
       x-error-codes:
         '400':
         - VALIDATION_ERROR
@@ -5801,11 +5803,14 @@ paths:
         - INVALID_STATE
         - REVISION_CONFLICT
         '422':
+        - SENSITIVE_DATA_BLOCKED
         - VALIDATION_ERROR
         '500':
         - INTERNAL_ERROR
         '413':
         - FILE_SIZE_LIMIT
+        '503':
+        - SENSITIVE_CHECK_UNAVAILABLE
       x-ui-error-action: 슬롯 및 예상 버전 확인 후 새 버전을 복원한다.
   /reports/{report_id}/edits:
     post:
@@ -5997,6 +6002,8 @@ paths:
           $ref: '#/components/responses/Error500'
         '413':
           $ref: '#/components/responses/Error413'
+        '503':
+          $ref: '#/components/responses/Error503'
       x-error-codes:
         '400':
         - VALIDATION_ERROR
@@ -6016,11 +6023,14 @@ paths:
         - IDEMPOTENCY_CONFLICT
         - INVALID_STATE
         '422':
+        - SENSITIVE_DATA_BLOCKED
         - VALIDATION_ERROR
         '500':
         - INTERNAL_ERROR
         '413':
         - FILE_SIZE_LIMIT
+        '503':
+        - SENSITIVE_CHECK_UNAVAILABLE
       x-ui-error-action: 임시 저장 충돌 비교 또는 승인 선행 선택으로 이동한다.
   /edits/{edit_id}/heartbeat:
     post:
@@ -6138,6 +6148,8 @@ paths:
           $ref: '#/components/responses/Error500'
         '413':
           $ref: '#/components/responses/Error413'
+        '503':
+          $ref: '#/components/responses/Error503'
       x-error-codes:
         '400':
         - VALIDATION_ERROR
@@ -6159,11 +6171,14 @@ paths:
         - NO_CHANGES
         - REVISION_CONFLICT
         '422':
+        - SENSITIVE_DATA_BLOCKED
         - VALIDATION_ERROR
         '500':
         - INTERNAL_ERROR
         '413':
         - FILE_SIZE_LIMIT
+        '503':
+        - SENSITIVE_CHECK_UNAVAILABLE
       x-ui-error-action: 최신 임시 변경과 예상 버전을 확인해 확정한다.
   /edits/{edit_id}/choice:
     post:
@@ -7042,6 +7057,8 @@ paths:
           $ref: '#/components/responses/Error500'
         '413':
           $ref: '#/components/responses/Error413'
+        '503':
+          $ref: '#/components/responses/Error503'
       x-error-codes:
         '400':
         - VALIDATION_ERROR
@@ -7066,11 +7083,14 @@ paths:
         '422':
         - INVALID_CONTENT
         - REQUIRED_FIELDS_UNCONFIRMED
+        - SENSITIVE_DATA_BLOCKED
         - VALIDATION_ERROR
         '500':
         - INTERNAL_ERROR
         '413':
         - FILE_SIZE_LIMIT
+        '503':
+        - SENSITIVE_CHECK_UNAVAILABLE
       x-ui-error-action: 미확정 변경은 작성자의 확정/취소 대기, 버전·출력 불일치는 최신 조회로 해결한다.
       x-stored-job-error-codes:
       - RESULT_UNKNOWN
