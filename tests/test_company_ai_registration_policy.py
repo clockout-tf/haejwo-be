@@ -103,7 +103,9 @@ def test_회사_실제_AI_설정은_생성_작업을_대기열에_등록한다(c
         assert UnitOfWork(connection).one("job_attempts", job_id=job["id"]) is None
 
 
-def test_공통_정책_모듈을_가져올_수_없으면_예약과_AI_호출을_차단한다(company_case):
+def test_공통_정책_모듈을_가져올_수_없으면_예약과_AI_호출을_차단한다(
+    company_case, monkeypatch
+):
     request, ids, runtime = company_case
     company, template, run_id = _start_company_generation(request, ids, runtime)
     runtime.config = _production_config(runtime, company["id"])
@@ -120,7 +122,13 @@ def test_공통_정책_모듈을_가져올_수_없으면_예약과_AI_호출을_
 
     provider = ProviderSpy(runtime.config)
     runtime.adapters.llm = provider
-    assert not execute(runtime, job["id"])
+    from app.use_cases import classification_flow
+    from app.workers import processing
+
+    with monkeypatch.context() as scoped_patch:
+        scoped_patch.setattr(classification_flow, "authorize_ai_job", None)
+        scoped_patch.setattr(processing, "authorize_ai_job", None)
+        assert not execute(runtime, job["id"])
     assert provider.calls == 0
     with runtime.engine.begin() as connection:
         u = UnitOfWork(connection)
