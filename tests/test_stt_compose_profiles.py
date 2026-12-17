@@ -16,12 +16,22 @@ MODEL_REVISION = (
 
 
 def test_모든_compose_profile이_stt_worker와_공통_revision을_설정한다():
+    env_example = Path(".env.example").read_text(encoding="utf-8")
+    assert "# HAEJWO_STT_MODEL_REVISION=" in env_example
+    assert not any(
+        line.startswith("# STT_MODEL_REVISION=") for line in env_example.splitlines()
+    )
+
     for filename in COMPOSE_FILES:
         compose = yaml.safe_load(Path(filename).read_text(encoding="utf-8"))
         worker = compose["services"]["worker-stt"]
+        producer_environment = compose["services"]["api"]["environment"]
+        worker_environment = worker["environment"]
         command = worker["command"]
         command_text = " ".join(command) if isinstance(command, list) else command
 
         assert "--queues stt" in command_text
         assert worker["build"]["args"]["INSTALL_MODELS"] == 1
         assert compose["x-app"]["environment"]["STT_MODEL_REVISION"] == MODEL_REVISION
+        assert producer_environment["STT_MODEL_REVISION"] == MODEL_REVISION
+        assert worker_environment["STT_MODEL_REVISION"] == MODEL_REVISION
