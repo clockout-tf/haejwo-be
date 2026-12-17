@@ -57,9 +57,9 @@ def lock_policy_graph(
 ) -> None:
     """Lock a resource and its live inherited policy inputs through commit.
 
-    Policy mutation paths lock the same resource graph before saving a policy.
-    Backup finalization uses this after all object I/O, so a policy change cannot
-    pass final authorization and commit concurrently.
+    Policy mutation paths lock their target resource and policy row. Backup
+    finalization also locks the live input policies and grants after object I/O,
+    then reauthorizes and commits in the same short transaction.
     """
     seen = locked if locked is not None else set()
     identity = (resource_type, resource_id)
