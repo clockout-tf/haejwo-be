@@ -11,7 +11,8 @@ from app.modules.document import tracking
 from app.modules.transcription import service as transcription
 from app.modules.workflow import register_job
 from app.platform.database.store import UnitOfWork
-from tests.test_input_readiness import _add_input, _stage_input_upload
+from app.use_cases import input_flow
+from tests.test_input_readiness import _add_input, _add_valid_input, _stage_input_upload
 
 pytest_plugins = ["tests.test_input_readiness"]
 
@@ -225,3 +226,51 @@ def test_단독열람_L3_문서는_추적_갱신과_PC_캐시_읽기도_거절�
         with pytest.raises(AppError) as pc_cache_error:
             tracking.current(u, {"target_id": doc["id"], "owner_id": owner})
         assert pc_cache_error.value.status == 403
+
+
+@pytest.mark.parametrize(
+    ("classification", "confirmation_state"),
+    [("L2", "unconfirmed"), ("L3", "confirmed")],
+    ids=["unconfirmed-L2", "L3"],
+)
+def test_미확정_L2와_L3는_생성예약전에_AI정책오류로_차단된다(
+    input_case, classification, confirmation_state
+):
+    case = input_case
+    actor = case["ids"]["author"]
+    run_id = case["run"]["id"]
+
+    with case["engine"].begin() as connection:
+        u = UnitOfWork(connection)
+        item = _add_valid_input(u, case, run_id, "protected-input")
+        version = document.version_by_id(u, item["document_version_id"])
+        policy = u.one(
+            "classification_policies",
+            resource_type="document",
+            resource_id=version["document_id"],
+        )
+        u.change(
+            "classification_policies",
+            {"id": policy["id"]},
+            classification=classification,
+            confirmation_state=confirmation_state,
+        )
+        document.close_selection(
+            u,
+            actor,
+            {"input_modes": ["direct"]},
+            {"run_id": run_id},
+            {},
+            case["app"],
+        )
+
+        with pytest.raises(AppError) as error:
+            input_flow.try_generation(u, run_id, case["app"])
+
+        run = u.get("workflow_runs", run_id)
+        assert error.value.info["code"] == "AI_POLICY_BLOCKED"
+        assert error.value.status == 403
+        assert not error.value.auto_retry
+        assert run["generation_input_snapshot"] is None
+        assert not u.rows("jobs", run_id=run_id, kind="generate_report")
+        assert not u.rows("job_attempts")

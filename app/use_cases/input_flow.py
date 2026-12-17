@@ -5,7 +5,6 @@ from pathlib import PurePath
 from app.bootstrap import Runtime
 from app.core.exceptions import require
 from app.modules import document, review, settings, transcription, workflow
-from app.modules.classification import authorize_resource_access
 from app.modules.document import STRUCTURED_MEDIA
 from app.platform.database.store import UnitOfWork
 from app.platform.storage.files import file_access
@@ -72,23 +71,25 @@ def try_generation(u: UnitOfWork, run_id: str, app: Runtime) -> None:
     if not settings.new_template_allowed(template, enforce_catalog=True):
         workflow.block_job_run(u, run_id, "generation")
         return
+    from app.use_cases.classification_flow import authorize_ai_resource
+
     for item in inputs:
         if item["document_version_id"]:
             version = document.version_by_id(u, item["document_version_id"])
-            authorize_resource_access(
+            authorize_ai_resource(
                 u,
                 run["assignee_user_id"] or run["owner_id"],
                 "document",
                 version["document_id"],
-                capability="external_process",
+                external=True,
             )
         else:
-            authorize_resource_access(
+            authorize_ai_resource(
                 u,
                 run["assignee_user_id"] or run["owner_id"],
                 "transcript",
                 item["transcript_id"],
-                capability="external_process",
+                external=True,
             )
     frozen = [
         document.freeze_input_version(u, item)
