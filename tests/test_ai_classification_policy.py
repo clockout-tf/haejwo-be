@@ -120,7 +120,7 @@ def test_큐등록후_등급이_상향된_AI작업은_실행시_공급자를_호
         failed_job = u.get("jobs", job["id"])
         attempt = u.one("job_attempts", job_id=job["id"])
         run = u.get("workflow_runs", run_id)
-        assert failed_job["status"] == "failed"
+        assert failed_job["status"] == "blocked"
         assert failed_job["error_code"] == "AI_POLICY_BLOCKED"
         assert failed_job["error_info"]["retryable"] is False
         assert failed_job["next_attempt_at"] is None
