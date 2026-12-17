@@ -383,7 +383,10 @@ def test_회사_업무가_행위자와_소유자를_분리하고_타사_접근�
     staged = request("alice", "PUT", f"/uploads/{upload_id}/content", content=b"ready")
     assert staged.status_code == 200, staged.text
     queued = request(
-        "alice", "POST", f"/inputs/{input_id}/upload", json={"upload_id": upload_id}
+        "alice",
+        "POST",
+        f"/inputs/{input_id}/upload",
+        json={"upload_id": upload_id, "initial_classification": "L1"},
     )
     assert queued.status_code == 202, queued.text
     with runtime.engine.begin() as connection:
@@ -878,6 +881,7 @@ def test_팀_권한_회수나_종료후_재개_멱등재생을_차단하고_중�
 def test_검토요청_취소시_기존_revision으로_복구해_재요청_후_승인한다(
     company_case, slot_occupied, cancel_before_resume, reviewer_is_successor
 ):
+    from app.modules.classification import initialize_policy
     from app.modules.report.service import prepare_job
     from app.use_cases.workflow_flow import schedule_tick
 
@@ -934,6 +938,7 @@ def test_검토요청_취소시_기존_revision으로_복구해_재요청_후_�
             known_max_version=1,
             state_version=1,
         )
+        initialize_policy(u, "report", report_row["id"], "L1", ids["bob"])
         revision = u.add(
             "report_revisions",
             owner_id=None,
