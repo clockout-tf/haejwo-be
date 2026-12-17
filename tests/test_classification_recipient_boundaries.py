@@ -126,3 +126,22 @@ def test_독립팀_수신자는_활성소속과_기존자료권한을_모두_요
                 recipient_can_read=lambda _user_id: True,
             )
         assert nonmember.value.info["code"] == "CLASSIFICATION_DENIED"
+
+        u.add(
+            "org_memberships",
+            org_id=users["org"],
+            user_id=users["outsider"],
+            is_admin=False,
+            active=True,
+        )
+        u.change("users", {"id": users["outsider"]}, status="inactive")
+        with pytest.raises(AppError) as inactive:
+            authorize_delivery_boundary(
+                u,
+                users["author"],
+                "document",
+                document_id,
+                [users["outsider"]],
+                recipient_can_read=lambda _user_id: True,
+            )
+        assert inactive.value.info["code"] == "CLASSIFICATION_DENIED"
