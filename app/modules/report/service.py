@@ -20,7 +20,12 @@ from app.modules.auth import (
     user_by_id,
 )
 from app.modules.document import input_item_by_id, version_by_id, version_if_exists
-from app.modules.report import flow_body, flow_generation, flow_history
+from app.modules.report import (
+    flow_body,
+    flow_generation,
+    flow_history,
+    sensitive_guard,
+)
 from app.modules.report.bound_document import bind as bind_flow_document
 from app.modules.report.docx_output import fill_docx
 from app.modules.report.flow_chart_projection import attach_chart_svgs
@@ -1285,6 +1290,12 @@ def generate_job(
         body = _legacy_generation_body(
             body, template, prepared["template_definition"], refs
         )
+    body, title = sensitive_guard.guard_body(
+        body,
+        template.get("title", "보고서"),
+        point="generate",
+        attack=sensitive_guard.has_directive(prepared["sources"]),
+    )
     owner = {"owner_id": r["owner_id"]}
     if r["owner_company_id"]:
         owner = {
@@ -1311,7 +1322,7 @@ def generate_job(
         rep,
         r,
         body,
-        template.get("title", "보고서"),
+        title,
         config,
         [
             {
@@ -1359,14 +1370,19 @@ def check_job(
     v = u.get("report_revisions", job["target_id"])
     r = run_by_id(u, job["run_id"])
     require(r["status"] not in {"ended", "approved"})
+    findings = sensitive_guard.guard_findings(
+        findings,
+        attack=any(w["kind"] == "instruction_warning" for w in safety_findings or []),
+    )
     target = job["input_ref"]
     inspected = flow_generation.review_view(v["body"])
     valid_sections = set(
         target.get("section_ids", [s["id"] for s in inspected["sections"]])
     )
     valid_followups = {item["action_key"] for item in v["body"]["followups"]}
+    valid_facts = set(inspected.get("facts") or {})
     valid_refs = allowed_sources(v["source_refs"])
-    warning_kinds = {"link_warning", "instruction_warning"}
+    warning_kinds = {"link_warning", "instruction_warning", "sensitive_warning"}
     valid_findings = []
     excluded_finding_count = 0
     for f in findings:
@@ -1384,6 +1400,10 @@ def check_job(
         is_valid_target = (
             warning["section_id"] in valid_sections
             or warning["section_id"] in valid_followups
+            or (
+                warning["kind"] == "sensitive_warning"
+                and warning["section_id"] in valid_facts
+            )
         )
         if (
             warning["kind"] in warning_kinds
@@ -1810,12 +1830,13 @@ def commit_edit(
         if flow_body.is_flow(v["body"])
         else draft["body"]
     )
+    body, title = sensitive_guard.guard_body(body, draft["title"], point="edit")
     new = new_revision(
         u,
         rep,
         run,
         body,
-        draft["title"],
+        title,
         draft["delivery_config"],
         v["source_refs"],
     )
@@ -1906,6 +1927,7 @@ def restore(
                 dirty=False,
                 draft_body=None,
             )
+    body, title = sensitive_guard.guard_body(v["body"], v["title"], point="restore")
     resume_editing(u, run["id"])
     return revision_dto(
         u,
@@ -1913,8 +1935,8 @@ def restore(
             u,
             rep,
             run,
-            v["body"],
-            v["title"],
+            body,
+            title,
             v["delivery_config"],
             v["source_refs"],
             restored=v["id"],
