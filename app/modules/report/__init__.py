@@ -14,6 +14,7 @@ from app.modules.report.contracts import (
 )
 from app.modules.report.retention import RETENTION
 from app.modules.report.selection import select_sources
+from app.modules.report.sensitive_guard import guard_approval, guard_delivery
 from app.modules.report.service import (
     OPERATIONS,
     accessible_revision_source_refs,
@@ -90,6 +91,8 @@ from app.modules.report.template_body import require_confirmed_template_fields
 
 __all__ = [
     "company_report_assets",
+    "guard_approval",
+    "guard_delivery",
     "AIResponse",
     "accessible_revision_source_refs",
     "CURRENT_GENERATION_PROMPT_VERSION",
