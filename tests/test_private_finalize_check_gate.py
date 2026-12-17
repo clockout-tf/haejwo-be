@@ -6,7 +6,8 @@ from time import sleep
 
 import pytest
 
-from app.modules.report.service import _is_initial_check
+from app.core.exceptions import AppError
+from app.modules.report.service import _is_initial_check, fail_check_for_limit
 from app.platform.database.store import UnitOfWork
 from app.use_cases.personal_completion import _has_successful_initial_check
 from app.workers.engine import execute as execute_job
@@ -213,6 +214,39 @@ def test_최초검수_계보가_불완전하거나_성공하지_않으면_개인
 )
 def test_최초검수는_등록시_고정된_빈입력만_인정한다(input_ref, expected):
     assert _is_initial_check(input_ref) is expected
+
+
+def test_한도초과검수기록은_실행이없는작업을_거부한다(company_case, monkeypatch):
+    request, ids, runtime = company_case
+    completion_tests.seed_catalog(runtime)
+    original_execute = completion_tests.execute
+
+    def leave_check_pending(runtime, job_id):
+        with runtime.engine.begin() as connection:
+            job = UnitOfWork(connection).get("jobs", job_id)
+        if job["kind"] == "check_report":
+            return True
+        return original_execute(runtime, job_id)
+
+    monkeypatch.setattr(completion_tests, "execute", leave_check_pending)
+    template_key = "weekly_report"
+    _, template_version = completion_tests.NATIVE_TEMPLATES[template_key]
+    with runtime.engine.begin() as connection:
+        template = UnitOfWork(connection).one(
+            "report_templates", template_key=template_key, version=template_version
+        )
+    work, _, _ = completion_tests.create_personal_report(
+        request, runtime, template["id"], ids["alice"]
+    )
+
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        job = u.one("jobs", run_id=work["run"]["id"], kind="check_report")
+        malformed_job = {**job, "run_id": "00000000-0000-0000-0000-000000000000"}
+        with pytest.raises(AppError) as error:
+            fail_check_for_limit(u, malformed_job, "AI_INPUT_LIMIT")
+        assert error.value.info["code"] == "RESOURCE_NOT_FOUND"
+        assert u.one("report_checks", job_id=job["id"]) is None
 
 
 def test_검수와_개인확정이_경합하면_검수커밋후_확정한다(company_case, monkeypatch):

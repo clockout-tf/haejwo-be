@@ -1459,6 +1459,7 @@ def fail_check_for_limit(u: UnitOfWork, job: dict, error_code: str) -> None:
     if u.one("report_checks", job_id=job["id"]):
         return
     revision = u.get("report_revisions", job["target_id"])
+    run_by_id(u, job["run_id"])
     target = job["input_ref"]
     initial_check = _is_initial_check(target)
     u.add(
