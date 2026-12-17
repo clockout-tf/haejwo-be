@@ -1,5 +1,9 @@
 """승인된 기밀 계약과 실제 API 등록을 대조한다."""
 
+from pathlib import Path
+
+import yaml
+
 from app.core.contracts import CONTRACT
 from app.main import OPERATIONS, create_app
 
@@ -12,6 +16,20 @@ CLASSIFICATION_OPERATIONS = {
     "listClassificationRequests",
     "decideClassificationRequest",
 }
+
+
+def test_실행_OpenAPI에는_중복된_YAML_키가_없다():
+    path = Path(__file__).parents[1] / "docs/openapi.yaml"
+    pending = [yaml.compose(path.read_text())]
+    while pending:
+        node = pending.pop()
+        if isinstance(node, yaml.MappingNode):
+            keys = [key.value for key, _ in node.value]
+            duplicate_keys = {key for key in keys if keys.count(key) > 1}
+            assert not duplicate_keys, f"중복 계약 키: {duplicate_keys}"
+            pending.extend(value for _, value in node.value)
+        elif isinstance(node, yaml.SequenceNode):
+            pending.extend(node.value)
 
 
 def test_기밀_API_7개가_실행_계약과_실제_핸들러에_등록된다():
@@ -55,3 +73,31 @@ def test_입력항목의_필수_분류필드가_응답_스키마에_정의된다
     assert schema["properties"]["classification"] == {
         "$ref": "#/components/schemas/ClassificationSummary"
     }
+
+
+def test_보호_검사_실패와_AI_예산_정책_오류가_최신_계약에_구분된다():
+    catalog = CONTRACT["x-error-catalog"]
+    for code, status in {
+        "SENSITIVE_DATA_BLOCKED": 422,
+        "SENSITIVE_CHECK_UNAVAILABLE": 503,
+        "AI_POLICY_BLOCKED": 403,
+        "COMPANY_AI_BUDGET_CONFIG_UNAVAILABLE": 503,
+        "COMPANY_AI_BUDGET_EXCEEDED": 409,
+    }.items():
+        assert catalog[code]["http_statuses"] == [status]
+    assert (
+        "sensitive_warning"
+        in CONTRACT["components"]["schemas"]["Finding"]["properties"]["kind"]["enum"]
+    )
+    expected = {"startWorkflow", "listRunJobs", "requestRecheck", "prepareOutputs"}
+    operations = {
+        operation["operationId"]: operation
+        for methods in CONTRACT["paths"].values()
+        for operation in methods.values()
+        if isinstance(operation, dict) and "operationId" in operation
+    }
+    for operation in expected:
+        assert (
+            "SENSITIVE_CHECK_UNAVAILABLE"
+            in operations[operation]["x-stored-job-error-codes"]
+        )

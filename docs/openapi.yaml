@@ -2473,6 +2473,7 @@ paths:
       - COMPANY_AI_BUDGET_EXCEEDED
       - CLASSIFICATION_DENIED
       - SENSITIVE_DATA_BLOCKED
+      - SENSITIVE_CHECK_UNAVAILABLE
   /workflows/{workflow_id}:
     get:
       tags:
@@ -2900,6 +2901,7 @@ paths:
       - COMPANY_AI_BUDGET_EXCEEDED
       - CLASSIFICATION_DENIED
       - SENSITIVE_DATA_BLOCKED
+      - SENSITIVE_CHECK_UNAVAILABLE
       - JOB_TIMEOUT
       - RESULT_UNKNOWN
       - PROVIDER_RATE_LIMIT
@@ -6526,6 +6528,7 @@ paths:
       - COMPANY_AI_BUDGET_EXCEEDED
       - CLASSIFICATION_DENIED
       - SENSITIVE_DATA_BLOCKED
+      - SENSITIVE_CHECK_UNAVAILABLE
       - JOB_TIMEOUT
       - PROVIDER_RATE_LIMIT
       - INTEGRATION_UNAVAILABLE
@@ -6607,6 +6610,7 @@ paths:
       - ATTACHMENT_UNAVAILABLE
       - CLASSIFICATION_DENIED
       - SENSITIVE_DATA_BLOCKED
+      - SENSITIVE_CHECK_UNAVAILABLE
       - JOB_TIMEOUT
       - INTERNAL_ERROR
     get:
@@ -29262,10 +29266,6 @@ x-error-catalog:
     http_statuses:
     - 409
     description: 기밀 정책 버전 또는 변경 요청 상태 충돌
-  SENSITIVE_DATA_BLOCKED:
-    http_statuses:
-    - 422
-    description: 보호 값이 탐지되거나 검사에 실패하여 처리 차단
 x-request-body-policy:
   json_max_bytes: 2000000
   octet_stream_max_bytes: 50000000
