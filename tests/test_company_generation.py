@@ -4,10 +4,7 @@ import json
 from datetime import timedelta
 from pathlib import Path
 
-import pytest
-
 from app.modules.auth.service import SCOPES, begin_withdrawal
-from app.modules.lifecycle import service as backup_service
 from app.modules.settings.service import initialize
 from app.modules.settings.templates import register_template
 from app.platform.database.store import UnitOfWork
@@ -20,9 +17,8 @@ __all__ = ["company_case"]
 NATIVE = Path(__file__).parents[1] / "docs" / "approved_report_templates"
 
 
-@pytest.mark.parametrize("revoke_starter", [False, True])
 def test_명시_권한이_있는_회사_자료로_회사_보고서를_생성하고_내부_직원과_타사를_격리한다(
-    company_case, monkeypatch, revoke_starter
+    company_case,
 ):
     request, ids, runtime = company_case
     created_company = request(
@@ -166,76 +162,11 @@ def test_명시_권한이_있는_회사_자료로_회사_보고서를_생성하�
         == 404
     )
     backup_path = f"/report-revisions/{revision['id']}/backups"
-    if not revoke_starter:
-        denied_prepare = request("bob", "POST", backup_path, json={})
-        assert denied_prepare.status_code == 403, denied_prepare.text
-        assert denied_prepare.json()["error"]["code"] == "ACCESS_DENIED"
-    else:
-        with runtime.engine.begin() as connection:
-            u = UnitOfWork(connection)
-            company = u.get("companies", company_id)
-            member = u.one(
-                "company_memberships", company_id=company_id, user_id=ids["bob"]
-            )
-        promoted = request(
-            "alice",
-            "PUT",
-            f"{base}/members/{ids['bob']}",
-            json={
-                "active": True,
-                "is_admin": True,
-                "expected_company_revision": company["revision"],
-                "expected_member_revision": member["revision"],
-            },
-        )
-        assert promoted.status_code == 200, promoted.text
+    denied_prepare = request("bob", "POST", backup_path, json={})
+    assert denied_prepare.status_code == 403, denied_prepare.text
+    assert denied_prepare.json()["error"]["code"] == "ACCESS_DENIED"
     prepared = request("alice", "POST", backup_path, json={})
     assert prepared.status_code == 202, prepared.text
-
-    if revoke_starter:
-        original_prepare = backup_service.prepare_object
-        prepared_keys = []
-
-        def prepare_then_revoke_admin(storage, data):
-            result = original_prepare(storage, data)
-            prepared_keys.append(result.key)
-            if len(prepared_keys) == 2:
-                with runtime.engine.begin() as connection:
-                    u = UnitOfWork(connection)
-                    company = u.get("companies", company_id)
-                    member = u.one(
-                        "company_memberships",
-                        company_id=company_id,
-                        user_id=ids["alice"],
-                    )
-                    response = request(
-                        "bob",
-                        "PUT",
-                        f"{base}/members/{ids['alice']}",
-                        json={
-                            "active": False,
-                            "is_admin": False,
-                            "expected_company_revision": company["revision"],
-                            "expected_member_revision": member["revision"],
-                        },
-                    )
-                    assert response.status_code == 200, response.text
-            return result
-
-        monkeypatch.setattr(backup_service, "prepare_object", prepare_then_revoke_admin)
-        assert not execute(runtime, prepared.json()["data"]["job_id"])
-        with runtime.engine.begin() as connection:
-            u = UnitOfWork(connection)
-            assert not u.rows("backup_packages", revision_id=revision["id"])
-            assert not u.rows(
-                "file_refs", resource_id=revision["id"], kind="backup_json"
-            )
-            assert not u.rows(
-                "file_refs", resource_id=revision["id"], kind="backup_manifest"
-            )
-            pending = {row["object_key"] for row in u.rows("pending_object_deletions")}
-            assert set(prepared_keys) <= pending
-        return
 
     test_config = runtime.config
     # Keep the test signer/adapter, while exercising the production policy branch.

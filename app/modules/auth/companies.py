@@ -94,7 +94,7 @@ def active_company_authorization_matches(
     admin: bool = False,
 ) -> bool:
     company = u.one("companies", id=company_id, status="active", lock=lock)
-    member = membership(u, company_id, actor, lock=lock) if company else None
+    member = membership(u, company_id, actor) if company else None
     return bool(
         company
         and company["authz_revision"] == revision

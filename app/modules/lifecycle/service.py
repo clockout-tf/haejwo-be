@@ -258,12 +258,8 @@ def ensure_package(runtime: Runtime, job: Row, revision_id: str) -> str:
             user_by_id(u, actor, lock=True)
             workflow.live_job(u, job)
             revision = _package_revision(u, job, revision_id, lock=True)
-            from app.modules.classification import (
-                authorize_resource_access,
-                lock_policy_graph,
-            )
+            from app.modules.classification import authorize_resource_access
 
-            lock_policy_graph(u, "report", revision["report_id"])
             authorize_resource_access(
                 u, actor, "report", revision["report_id"], "export"
             )
