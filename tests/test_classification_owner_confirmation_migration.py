@@ -80,7 +80,7 @@ def test_0043_database_preserves_requests_and_allows_owner_confirmation(
             )
 
     monkeypatch.setenv("DATABASE_URL", postgres_database_url)
-    command.upgrade(AlembicConfig("alembic.ini"), "0044_owner_confirmation")
+    command.upgrade(AlembicConfig("alembic.ini"), "head")
     with engine.begin() as connection:
         saved = UnitOfWork(connection).get("classification_requests", existing["id"])
         now = UnitOfWork(connection).timestamp
@@ -108,5 +108,5 @@ def test_0043_database_preserves_requests_and_allows_owner_confirmation(
     assert saved["status"] == "pending"
     assert saved["decided_by"] is None
     assert result == ("owner_confirmed", None)
-    assert version == "0044_owner_confirmation"
+    assert version == "0045_support_ticket_parity"
     engine.dispose()

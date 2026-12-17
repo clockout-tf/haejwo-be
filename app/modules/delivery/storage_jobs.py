@@ -90,6 +90,9 @@ def setup(
     task = u.get("storage_tasks", j["target_id"], lock=True)
     ap = approval_by_id(u, task["approval_id"])
     v = revision_by_id(u, ap["revision_id"], owner_id=j["owner_id"])
+    from app.modules.report import guard_delivery
+
+    guard_delivery(v, point="storage")
     source = _output_source(u, j, task, ap)
     company_id = j.get("owner_company_id")
     if company_id:
