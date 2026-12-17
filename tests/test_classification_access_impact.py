@@ -7,6 +7,7 @@ import pytest
 import sqlalchemy as sa
 
 from app.modules.auth import companies
+from app.modules.classification import initialize_policy
 from app.modules.classification.domain import PolicySnapshot
 from app.modules.classification.impact import access_loss_user_count
 from app.platform.database.schema import metadata
@@ -59,6 +60,7 @@ def impact_case(postgres_database_url):
             known_max_version=1,
             state_version=1,
         )
+        initialize_policy(uow, "report", report["id"], None, users["author"])
         uow.add(
             "review_assignments",
             workflow_id=workflow["id"],

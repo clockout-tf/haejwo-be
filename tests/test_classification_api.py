@@ -135,6 +135,89 @@ def test_출처_기본등급_변경은_중복키를_재조회하고_오래된버
     assert_error(stale, 409, "CLASSIFICATION_CONFLICT")
 
 
+def test_문서와_출처의_최초응답과_멱등재조회에_현재분류정보를_포함한다(
+    classification_http,
+):
+    from app.core.command_replay import replay
+    from app.modules.classification import set_source_default
+    from app.modules.document.service import track
+    from app.modules.settings.service import register_source
+
+    client, seeded, document_id, _, _ = classification_http
+    runtime = client.app.state.runtime
+    actor = seeded["owner_id"]
+
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        document_result = track(
+            u, actor, {"tracked": False}, {"document_id": document_id}, {}, runtime
+        )
+        document_replay = replay(
+            u,
+            actor,
+            "setTracking",
+            {"result_ref": document_id},
+            {"tracked": False},
+            {"document_id": document_id},
+            {},
+            runtime,
+        )
+
+        device = u.add("devices", user_id=actor, last_seen_at=u.timestamp)
+        source_result = register_source(
+            u,
+            actor,
+            {
+                "kind": "pc",
+                "purpose": "input",
+                "device_id": device["id"],
+                "locator": "fixture-source-folder",
+            },
+            {},
+            {},
+            runtime,
+        )
+        set_source_default(
+            u,
+            actor,
+            source_result["id"],
+            "personal",
+            actor,
+            {"classification_default": "L1", "expected_policy_version": 1},
+        )
+        source_replay = replay(
+            u,
+            actor,
+            "registerSource",
+            {"result_ref": source_result["id"]},
+            {},
+            {},
+            {},
+            runtime,
+        )
+
+    expected_classification = {
+        "current_classification": "L1",
+        "effective_classification": "L1",
+        "confirmation_state": "confirmed",
+        "owner_only_read": False,
+        "sole_viewer_user_id": None,
+        "policy_version": 1,
+    }
+    assert document_result["classification"] == expected_classification
+    assert document_replay["classification"] == expected_classification
+    assert source_result["classification_defaults"] == []
+    assert source_replay["classification_defaults"] == [
+        {
+            "source_id": source_result["id"],
+            "scope_type": "personal",
+            "scope_id": actor,
+            "classification_default": "L1",
+            "policy_version": 2,
+        }
+    ]
+
+
 def test_미인증_및_잘못된_등급입력은_정책을_바꾸지_않는다(classification_http):
     client, _, document_id, _, headers = classification_http
     url = f"/api/v1/documents/{document_id}/classification/requests"

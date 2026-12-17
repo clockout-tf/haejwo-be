@@ -6,6 +6,7 @@ from threading import Event
 from uuid import uuid4
 
 from app.core.exceptions import AppError
+from app.modules.classification import initialize_policy
 from app.platform.database.store import UnitOfWork
 from app.use_cases.template_candidate import DOCX, sample_body
 from app.workers.engine import execute
@@ -164,6 +165,7 @@ def _approve(
             known_max_version=1,
             state_version=1,
         )
+        initialize_policy(store, "report", report["id"], "L1", users[actor])
         body = sample_body(definition)
         for field, value in body["data"]["authored"].items():
             if isinstance(value, str):

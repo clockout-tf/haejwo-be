@@ -117,7 +117,7 @@ def replay(
         if item["source_kind"] == "company_library":
             version = document.version_by_id(u, item["document_version_id"])
             file_access(u, a, version["file_ref_id"])
-        return document.input_dto(item)
+        return document.input_dto(u, item)
     if op == "updateSettings":
         return settings.get_settings(u, a, b, p, q, app)
     if op in {"createSchedule", "updateSchedule"}:
@@ -148,7 +148,14 @@ def replay(
             auth.admin(u, a, p["org_id"], target)
         return dto("Absence", u.owner("absence_periods", id, target, "user_id"))
     if op == "registerSource":
-        return dto("Source", u.owner("sources", id, a, "user_id"))
+        source = u.owner("sources", id, a, "user_id")
+        from app.modules.classification import visible_source_defaults
+
+        return dto(
+            "Source",
+            source,
+            classification_defaults=visible_source_defaults(u, a, source["id"]),
+        )
     if op == "connectChannel":
         row = u.owner("channel_destinations", id, a, "user_id")
         return dto(
@@ -160,7 +167,12 @@ def replay(
         return {"status": "connected", "authorization_url": None, "integration_id": id}
     if op == "setTracking":
         row = u.owner("documents", p["document_id"], a)
-        return dto("Document", row, **document.document_tracking_fields(u, row))
+        from app.modules.classification import authorize_resource_access
+
+        authorize_resource_access(u, a, "document", row["id"], "read")
+        return document.document_dto(
+            u, row, **document.document_tracking_fields(u, row)
+        )
     if op == "restoreDocument":
         return document.doc_version_dto(u, u.owner("document_versions", id, a))
     if op in {"restoreReport", "commitEdit"}:

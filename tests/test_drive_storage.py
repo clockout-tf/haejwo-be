@@ -4,7 +4,9 @@ from uuid import uuid4
 import pytest
 
 from app.core.config import Config
+from app.core.contracts import digest
 from app.core.exceptions import AppError
+from app.modules.classification import initialize_policy
 from app.modules.delivery.service import register_approved_storage
 from app.platform.database.schema import metadata
 from app.platform.database.store import UnitOfWork, create_engine
@@ -95,6 +97,16 @@ def drive_storage_worker_case(postgres_database_url, tmp_path):
         u = UnitOfWork(connection)
         owner_id = ids["author"]
         integration = u.one("integrations", user_id=owner_id, provider="google")
+        source = u.add(
+            "sources",
+            user_id=owner_id,
+            kind="drive",
+            purpose="output",
+            integration_id=integration["id"],
+            device_id=None,
+            locator="test-folder",
+            status="active",
+        )
         workflow_id, report_id, revision_id, request_id, approval_id = (
             str(uuid4()) for _ in range(5)
         )
@@ -108,6 +120,7 @@ def drive_storage_worker_case(postgres_database_url, tmp_path):
             known_max_version=1,
             state_version=1,
         )
+        initialize_policy(u, "report", report_id, "L1", owner_id)
         revision = u.add(
             "report_revisions",
             id=revision_id,
@@ -118,10 +131,24 @@ def drive_storage_worker_case(postgres_database_url, tmp_path):
             title="승인된 외부 저장 보고서",
             body={},
             source_refs=[],
-            delivery_config={"output_source_ids": []},
+            delivery_config={
+                "recipients": [],
+                "attachment_ref_ids": [],
+                "output_format": "pdf",
+                "output_source_ids": [source["id"]],
+            },
             created_by=owner_id,
         )
         u.change("reports", {"id": report_id}, latest_revision_id=revision_id)
+        snapshot = {
+            "output_ids": [],
+            "delivery_config": revision["delivery_config"],
+            "author_name": "테스트 작성자",
+            "title": revision["title"],
+            "body": revision["body"],
+            "revision_id": revision["id"],
+            "core_recipient_emails": [],
+        }
         request = u.add(
             "review_requests",
             id=request_id,
@@ -139,18 +166,8 @@ def drive_storage_worker_case(postgres_database_url, tmp_path):
             review_request_id=request["id"],
             revision_id=revision_id,
             approved_at=u.timestamp,
-            snapshot={},
-            snapshot_sha256="0" * 64,
-        )
-        source = u.add(
-            "sources",
-            user_id=owner_id,
-            kind="drive",
-            purpose="output",
-            integration_id=integration["id"],
-            device_id=None,
-            locator="test-folder",
-            status="active",
+            snapshot=snapshot,
+            snapshot_sha256=digest(snapshot),
         )
         package_id = str(uuid4())
         package_refs = {}

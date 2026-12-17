@@ -23,6 +23,7 @@ from app.modules.classification.service import (
     audit_policy,
     effective_policy,
     input_resources,
+    lock_policy_input_graph,
     save_policy,
 )
 from app.platform.database.store import UnitOfWork, uid
@@ -159,7 +160,7 @@ def preview_policy_change(
     }
 
 
-def _request_dto(u: UnitOfWork, row: dict) -> dict:
+def _request_dto(u: UnitOfWork, row: dict, *, can_decide: bool = False) -> dict:
     policy = effective_policy(u, row["resource_type"], row["resource_id"])
     owner_confirmed = row["status"] == "owner_confirmed"
     return {
@@ -170,12 +171,24 @@ def _request_dto(u: UnitOfWork, row: dict) -> dict:
         "current_classification": row["previous_policy"]["classification"],
         "effective_classification": policy.classification,
         "status": row["status"],
+        "can_decide": can_decide,
         "policy_version": policy.policy_version,
         "decision_due_at": None if owner_confirmed else row["decision_due_at"],
         "effective_at": row["decided_at"]
         if row["status"] in {"approved", "owner_confirmed"}
         else (row["created_at"] if _was_strengthening(row) else None),
     }
+
+
+def _request_is_decidable(u: UnitOfWork, actor: str, row: dict) -> bool:
+    if (
+        actor == row["requested_by"]
+        or row["status"] != "pending"
+        or row["decision_due_at"] <= u.timestamp
+    ):
+        return False
+    policy = effective_policy(u, row["resource_type"], row["resource_id"])
+    return policy.policy_version == row["expected_policy_version"]
 
 
 def _was_strengthening(row: dict) -> bool:
@@ -197,7 +210,6 @@ def _rejection_target(
     """Undo only the request while retaining its current input restrictions."""
     kind = request["resource_type"]
     resource_id = request["resource_id"]
-    _lock_input_policy_graph(u, kind, resource_id, set())
     inherited = tuple(
         effective_policy(u, ref.resource_type, ref.resource_id)
         for ref in input_resources(u, kind, resource_id)
@@ -210,24 +222,6 @@ def _rejection_target(
         )
     except ValueError:
         raise AppError("CLASSIFICATION_DENIED", 403) from None
-
-
-def _lock_input_policy_graph(
-    u: UnitOfWork, kind: str, resource_id: str, locked: set[tuple[str, str]]
-) -> None:
-    for ref in input_resources(u, kind, resource_id):
-        identity = (ref.resource_type, ref.resource_id)
-        if identity in locked:
-            continue
-        locked.add(identity)
-        resource_row(u, ref.resource_type, ref.resource_id, lock=True)
-        u.one(
-            "classification_policies",
-            resource_type=ref.resource_type,
-            resource_id=ref.resource_id,
-            lock=True,
-        )
-        _lock_input_policy_graph(u, ref.resource_type, ref.resource_id, locked)
 
 
 def request_policy_change(
@@ -322,7 +316,17 @@ def decide_policy_request(
     decision_authorizer: Callable[[dict], None] | None = None,
 ) -> dict:
     request = u.get("classification_requests", request_id, lock=True)
+    locked_inputs = lock_policy_input_graph(
+        u, request["resource_type"], request["resource_id"]
+    )
     row = resource_row(u, request["resource_type"], request["resource_id"], lock=True)
+    if request["resource_type"] == "report":
+        require(
+            set(input_resources(u, "report", request["resource_id"]))
+            <= set(locked_inputs),
+            "CLASSIFICATION_CONFLICT",
+            409,
+        )
     require(actor != request["requested_by"], "SELF_APPROVAL", 403)
     if decision_authorizer:
         decision_authorizer(request)
@@ -385,13 +389,20 @@ def replay_request(
     can_decide_request: Callable[[dict], bool] | None = None,
 ) -> dict:
     row = u.get("classification_requests", request_id)
+    decision_allowed = False
     if can_decide_request:
-        require(can_decide_request(row), "RESOURCE_NOT_FOUND", 404)
+        decision_allowed = can_decide_request(row)
+        require(decision_allowed, "RESOURCE_NOT_FOUND", 404)
     else:
         require_manager(
             u, actor, resource_row(u, row["resource_type"], row["resource_id"])
         )
-    return _request_dto(u, row)
+        decision_allowed = True
+    return _request_dto(
+        u,
+        row,
+        can_decide=decision_allowed and _request_is_decidable(u, actor, row),
+    )
 
 
 def list_policy_requests(
@@ -403,6 +414,7 @@ def list_policy_requests(
 ) -> dict:
     visible = []
     for row in u.rows("classification_requests"):
+        can_decide = False
         try:
             resource = resource_row(u, row["resource_type"], row["resource_id"])
             if row["requested_by"] == actor:
@@ -410,17 +422,25 @@ def list_policy_requests(
             elif row["status"] != "pending":
                 continue
             elif can_decide_request:
-                if not can_decide_request(row):
+                can_decide = can_decide_request(row)
+                if not can_decide:
                     continue
             else:
                 require_manager(u, actor, resource)
+                can_decide = True
         except AppError as error:
             if error.status not in {403, 404}:
                 raise
             continue
         if query.get("status") and query["status"] != row["status"]:
             continue
-        visible.append(_request_dto(u, row))
+        visible.append(
+            _request_dto(
+                u,
+                row,
+                can_decide=can_decide and _request_is_decidable(u, actor, row),
+            )
+        )
     visible.sort(key=lambda item: item["id"])
     return page(visible, query)
 

@@ -1,5 +1,7 @@
 """Run termination, retry and scheduling compose owner transitions."""
 
+from datetime import datetime
+
 from app.bootstrap import Runtime
 from app.core.contracts import page
 from app.core.exceptions import AppError, require
@@ -9,6 +11,17 @@ from app.modules.report.domain_calculations import validate_scope
 from app.platform.database.store import UnitOfWork
 from app.use_cases import company_flow
 from app.use_cases.input_flow import run_dto, try_generation
+
+
+def _validate_workflow_scope(
+    definition: dict, values: dict, period_start: datetime, period_end: datetime
+) -> None:
+    if definition.get("definition_format") == "flow_v2":
+        definition = {
+            **definition,
+            "calculation_plan": definition.get("calculation_plan") or {"mode": "none"},
+        }
+    validate_scope(definition, values, period_start, period_end)
 
 
 def end_run(u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime) -> dict:
@@ -27,7 +40,9 @@ def end_run(u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime) -> d
 def start_workflow(
     u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime
 ) -> dict:
-    created = workflow.start(u, a, b, p, q, app, validate_scope=validate_scope)
+    created = workflow.start(
+        u, a, b, p, q, app, validate_scope=_validate_workflow_scope
+    )
     w, run = created["workflow"], created["run"]
     return {
         "workflow": workflow.workflow_dto(u, w),

@@ -6,9 +6,14 @@ from uuid import uuid4
 import pytest
 
 from app.core.exceptions import AppError
+from app.modules.auth.service import csrf, issue_session
 from app.modules.classification import effective_policy, request_policy_change
 from app.platform.database.store import UnitOfWork
-from app.use_cases.classification_flow import is_personal_only_resource
+from app.use_cases.classification_flow import (
+    can_read_classification_resource,
+    classification_change_mode,
+    is_personal_only_resource,
+)
 from tests.api_contract_checks import assert_error, assert_success
 from tests.test_classification_api import classification_http
 
@@ -411,3 +416,169 @@ def test_공유개인보고서_정책요청은_재평가를_등록하고_기존�
     assert job["status"] == "pending"
     assert report_id in job["input_ref"]["report_ids"]
     assert grants_after == grants_before
+
+
+def test_공유개인보고서_현재고정검토자가_독립승인하고_기존권한만유지한다(
+    personal_scope_case,
+):
+    client, seeded, document_id, headers = personal_scope_case
+    runtime = client.app.state.runtime
+    report_id = seeded["report_id"]
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        u.add(
+            "review_assignments",
+            workflow_id=seeded["workflow_id"],
+            reviewer_id=seeded["reviewer_id"],
+            assigned_by=seeded["owner_id"],
+            assigned_at=u.timestamp,
+        )
+        grants = [
+            u.add(
+                "resource_grants",
+                resource_kind=kind,
+                resource_id=resource_id,
+                user_id=seeded["reviewer_id"],
+                role="reader",
+                scope={},
+                valid_until=u.timestamp + timedelta(days=1),
+            )
+            for kind, resource_id in (
+                ("report", report_id),
+                ("document", document_id),
+            )
+        ]
+        grants_before = u.rows("resource_grants")
+        assert (
+            classification_change_mode(u, seeded["owner_id"], "report", report_id)
+            == "independent_review"
+        )
+        outsider_id = str(uuid4())
+        u.add(
+            "users",
+            id=outsider_id,
+            google_sub=f"classification-outsider-{outsider_id}",
+            email=f"{outsider_id}@example.test",
+            display_name="outsider",
+            status="active",
+            state_version=0,
+        )
+
+    request_response = client.post(
+        f"/api/v1/reports/{report_id}/classification/requests",
+        json={
+            "target_classification": "L3",
+            "expected_policy_version": 1,
+            "reason": "가상 공유 보고서 보호",
+        },
+        headers=headers(),
+    )
+    assert request_response.status_code == 201, request_response.text
+    request = request_response.json()["data"]
+    assert request["can_decide"] is False
+    with runtime.engine.begin() as connection:
+        UnitOfWork(connection).change(
+            "classification_policies",
+            {"resource_type": "report", "resource_id": report_id},
+            reassessment_state="ready",
+        )
+
+    def as_user(user_id):
+        with runtime.engine.begin() as connection:
+            token = issue_session(UnitOfWork(connection), user_id)
+        client.cookies.set("haejwo_session", token)
+        return {
+            "Origin": runtime.config.origin,
+            "X-CSRF-Token": csrf(runtime.config.session_secret, token),
+            "Idempotency-Key": str(uuid4()),
+        }
+
+    decision_url = f"/api/v1/classification-requests/{request['id']}/decision"
+    decision_body = {
+        "decision": "approve",
+        "reason": "현재 배정 검토자의 독립 승인",
+        "expected_policy_version": request["policy_version"],
+    }
+    reviewer_list_before_revoke = client.get(
+        "/api/v1/classification-requests",
+        headers=as_user(seeded["reviewer_id"]),
+    )
+    assert reviewer_list_before_revoke.status_code == 200
+    visible_before_revoke = next(
+        item
+        for item in reviewer_list_before_revoke.json()["data"]["items"]
+        if item["id"] == request["id"]
+    )
+    assert visible_before_revoke["can_decide"] is True
+    self_decision = client.post(
+        decision_url, json=decision_body, headers=as_user(seeded["owner_id"])
+    )
+    assert_error(self_decision, 403, "SELF_APPROVAL")
+
+    outsider_decision = client.post(
+        decision_url,
+        json=decision_body,
+        headers=as_user(outsider_id),
+    )
+    assert_error(outsider_decision, 403, "CLASSIFICATION_DENIED")
+
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        assert u.one(
+            "review_assignments",
+            workflow_id=seeded["workflow_id"],
+            reviewer_id=seeded["reviewer_id"],
+        )
+        assert all(
+            u.get("resource_grants", grant["id"])["revoked_at"] is None
+            for grant in grants
+        )
+        u.change("resource_grants", {"id": grants[0]["id"]}, revoked_at=u.timestamp)
+
+    reviewer_list_after_revoke = client.get(
+        "/api/v1/classification-requests",
+        headers=as_user(seeded["reviewer_id"]),
+    )
+    assert reviewer_list_after_revoke.status_code == 200
+    assert request["id"] not in {
+        item["id"] for item in reviewer_list_after_revoke.json()["data"]["items"]
+    }
+
+    revoked_reviewer_decision = client.post(
+        decision_url,
+        json=decision_body,
+        headers=as_user(seeded["reviewer_id"]),
+    )
+    assert_error(revoked_reviewer_decision, 403, "CLASSIFICATION_DENIED")
+    revoked_reviewer_rejection = client.post(
+        decision_url,
+        json={**decision_body, "decision": "reject"},
+        headers=as_user(seeded["reviewer_id"]),
+    )
+    assert_error(revoked_reviewer_rejection, 403, "CLASSIFICATION_DENIED")
+
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        current_grant = u.get("resource_grants", grants[0]["id"])
+        u.change("resource_grants", {"id": grants[0]["id"]}, revoked_at=None)
+        policy = effective_policy(u, "report", report_id)
+        assert can_read_classification_resource(u, seeded["reviewer_id"], policy)
+
+    approved_response = client.post(
+        decision_url,
+        json=decision_body,
+        headers=as_user(seeded["reviewer_id"]),
+    )
+    assert approved_response.status_code == 200, approved_response.text
+    assert approved_response.json()["data"]["status"] == "approved"
+    assert approved_response.json()["data"]["can_decide"] is False
+
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        stored_request = u.get("classification_requests", request["id"])
+        grants_after = u.rows("resource_grants")
+        report_policy = effective_policy(u, "report", report_id)
+    assert stored_request["decided_by"] == seeded["reviewer_id"]
+    assert report_policy.classification == "L3"
+    assert grants_after == grants_before
+    assert current_grant["revoked_at"] is not None

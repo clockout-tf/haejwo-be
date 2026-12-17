@@ -154,6 +154,11 @@ def tick(u: UnitOfWork) -> None:
 def current(u: UnitOfWork, j: Row, *, lock: bool = False) -> tuple[Row, Row]:
     doc = u.owner("documents", j["target_id"], j["owner_id"], lock=lock)
     require(doc["tracked"])
+    from app.modules.classification import authorize_resource_access
+
+    authorize_resource_access(
+        u, j["owner_id"], "document", doc["id"], capability="read"
+    )
     source = owned_source(u, j["owner_id"], doc["source_id"])
     require(
         source["status"] == "active" and source["purpose"] == "input",

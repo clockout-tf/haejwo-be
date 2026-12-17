@@ -2,7 +2,7 @@ from datetime import timedelta
 from email.message import EmailMessage
 from typing import TYPE_CHECKING
 
-from app.core.contracts import dto, page
+from app.core.contracts import digest, dto, page
 from app.core.exceptions import AppError, require
 from app.modules.auth import (
     active_user_by_email,
@@ -143,6 +143,200 @@ def approval_access(u: UnitOfWork, id: str, a: str) -> tuple[Row, Row]:
     v = revision_by_id(u, ap["revision_id"])
     access(u, v["workflow_id"], a)
     return ap, v
+
+
+def _approved_snapshot_for_job(
+    u: UnitOfWork, job: Row
+) -> tuple[Row, Row, str, list[Row]]:
+    """Resolve a job to its immutable approval and current sender context."""
+    message = None
+    if job["kind"] == "send_message":
+        message = u.get("delivery_messages", job["target_id"])
+        approval = approval_by_id(u, message["approval_id"])
+    elif job["kind"] == "store_backup":
+        task = storage_task_by_id(u, job["target_id"])
+        approval = approval_by_id(u, task["approval_id"])
+    else:
+        require(False, "INVALID_STATE")
+    revision = revision_by_id(u, approval["revision_id"])
+    config = approval["snapshot"].get("delivery_config")
+    require(
+        isinstance(config, dict)
+        and config == revision["delivery_config"]
+        and approval["snapshot"].get("revision_id") == revision["id"],
+        "APPROVAL_OUTPUT_MISMATCH",
+    )
+    require(
+        digest(approval["snapshot"]) == approval["snapshot_sha256"],
+        "APPROVAL_OUTPUT_MISMATCH",
+    )
+    actor = (
+        message.get("sender_user_id")
+        if message
+        else job.get("actor_user_id") or job["owner_id"]
+    ) or revision["owner_id"]
+    require(
+        (
+            (message or {}).get("ownership_company_id")
+            or job.get("owner_company_id")
+            or None
+        )
+        == (revision.get("owner_company_id") or None),
+        "APPROVAL_OUTPUT_MISMATCH",
+    )
+    access(u, revision["workflow_id"], actor, write=True)
+    return (
+        approval,
+        revision,
+        actor,
+        u.rows("delivery_messages", approval_id=approval["id"]),
+    )
+
+
+def _approved_recipient_ids(
+    u: UnitOfWork, recipients: list[Row], messages: list[Row]
+) -> tuple[list[str | None], dict[str, list[str | None]]]:
+    """Match persisted recipient rows to the approved audience configuration."""
+    from app.modules.report import audience
+
+    pinned_recipient_rows = sorted(
+        (audience(rec), rec["address_kind"], rec["email"]) for rec in recipients
+    )
+    actual_recipient_rows = sorted(
+        (row["audience_key"], row["address_kind"], row["email"])
+        for current_message in messages
+        for row in u.rows("delivery_recipients", message_id=current_message["id"])
+    )
+    require(
+        actual_recipient_rows == pinned_recipient_rows,
+        "APPROVAL_OUTPUT_MISMATCH",
+    )
+    recipient_ids_by_audience: dict[str, list[str | None]] = {}
+    all_recipient_ids: list[str | None] = []
+    for recipient in recipients:
+        user = active_user_by_email(u, recipient["email"])
+        recipient_id = user["id"] if user else None
+        all_recipient_ids.append(recipient_id)
+        recipient_ids_by_audience.setdefault(audience(recipient), []).append(
+            recipient_id
+        )
+    return all_recipient_ids, recipient_ids_by_audience
+
+
+def _authorize_snapshot_files(
+    u: UnitOfWork,
+    actor: str,
+    approval: Row,
+    messages: list[Row],
+    recipient_ids_by_audience: dict[str, list[str | None]],
+) -> None:
+    """Check current sender ACL and recipient boundary for every frozen file."""
+    from app.modules.classification import authorize_delivery_boundary
+
+    audience_keys = {row["audience_key"] for row in messages}
+    for audience_key in audience_keys:
+        for file_row, ref, _ in frozen_file_refs(u, approval["id"], audience_key):
+            file_access(u, actor, ref["id"])
+            if file_row["role"] != "attachment":
+                continue
+            require(ref["kind"] == "source", "ATTACHMENT_UNAVAILABLE", 409)
+            version = version_by_id(u, file_row["source_version_id"])
+            require(version["file_ref_id"] == ref["id"], "ATTACHMENT_UNAVAILABLE", 409)
+            authorize_delivery_boundary(
+                u,
+                actor,
+                "document",
+                version["document_id"],
+                recipient_ids_by_audience.get(audience_key, []),
+                recipient_can_read=lambda recipient_id, ref_id=ref["id"]: (
+                    _recipient_can_read_file(u, recipient_id, ref_id)
+                ),
+            )
+
+
+def _recipient_can_read_file(
+    u: UnitOfWork, recipient_id: str, file_ref_id: str
+) -> bool:
+    file_access(u, recipient_id, file_ref_id)
+    return True
+
+
+def _recipient_can_read_report(
+    u: UnitOfWork, recipient_id: str, report_id: str
+) -> bool:
+    from app.modules.report import report_access, report_by_id
+    from app.modules.review import can_review_workflow
+
+    report = report_by_id(u, report_id)
+    report_access(
+        u,
+        report_id,
+        recipient_id,
+        reviewer_assigned=can_review_workflow(u, report["workflow_id"], recipient_id),
+    )
+    return True
+
+
+def _authorize_snapshot_storage(
+    u: UnitOfWork, actor: str, approval: Row, revision: Row, config: dict
+) -> None:
+    """Check current policy and access for every approved storage destination."""
+    output_source_ids = config.get("output_source_ids") or []
+    if output_source_ids:
+        from app.modules.classification import authorize_resource_access
+
+        authorize_resource_access(u, actor, "report", revision["report_id"], "export")
+        from app.modules.settings import owned_source
+
+        company_id = revision.get("owner_company_id")
+        pinned_sender = approval["snapshot"].get("pc_sender", {})
+        if company_id:
+            require(
+                pinned_sender.get("user_id") == actor
+                and pinned_sender.get("source_ids") == output_source_ids,
+                "APPROVAL_OUTPUT_MISMATCH",
+            )
+        for source_id in output_source_ids:
+            source = owned_source(u, actor, source_id)
+            require(
+                source["purpose"] == "output" and source["status"] == "active",
+                "SOURCE_ACCESS_FAILED",
+                422,
+            )
+            if company_id:
+                require(source["kind"] == "pc", "APPROVAL_OUTPUT_MISMATCH")
+            if source["kind"] != "pc":
+                current_integration = integration(u, actor, "drive_write")
+                require(
+                    source["integration_id"] == current_integration["id"],
+                    "OAUTH_SCOPE_REQUIRED",
+                    403,
+                )
+
+
+def authorize_approved_snapshot(u: UnitOfWork, job: Row) -> None:
+    """Recheck every pinned recipient, attachment, and storage target before an effect."""
+    approval, revision, actor, messages = _approved_snapshot_for_job(u, job)
+    config = approval["snapshot"]["delivery_config"]
+    recipients = config.get("recipients") or []
+    all_recipient_ids, recipient_ids_by_audience = _approved_recipient_ids(
+        u, recipients, messages
+    )
+
+    from app.modules.classification import authorize_delivery_boundary
+
+    authorize_delivery_boundary(
+        u,
+        actor,
+        "report",
+        revision["report_id"],
+        all_recipient_ids,
+        recipient_can_read=lambda recipient_id: _recipient_can_read_report(
+            u, recipient_id, revision["report_id"]
+        ),
+    )
+    _authorize_snapshot_files(u, actor, approval, messages, recipient_ids_by_audience)
+    _authorize_snapshot_storage(u, actor, approval, revision, config)
 
 
 def recipient_dto(u: UnitOfWork, r: Row) -> Row:
@@ -342,6 +536,7 @@ def block_company_deliveries(
 def send_snapshot(u: UnitOfWork, job: Row) -> Row:
     message = u.get("delivery_messages", job["target_id"])
     require(message["status"] in {"pending", "retry_wait", "sending"})
+    authorize_approved_snapshot(u, job)
     approval = approval_by_id(u, message["approval_id"])
     revision = revision_by_id(u, approval["revision_id"])
     from app.modules.report import guard_delivery
@@ -413,6 +608,7 @@ def send_snapshot(u: UnitOfWork, job: Row) -> Row:
     return {
         "message_id": message["id"],
         "approval_id": approval["id"],
+        "report_id": revision["report_id"],
         "snapshot_sha256": approval["snapshot_sha256"],
         "integration": it,
         "sender_email": sender["email"],
@@ -508,13 +704,26 @@ def prepare_send(
     current = send_snapshot(u, job)
     if snapshot is not None:
         require(current == snapshot, "ATTACHMENT_UNAVAILABLE")
-    it = reserve_send_capacity(u, current["integration"], current["message_id"])
-    if mime is None:
-        mime = render_send(app.storage, current)
     members = {}
     for recipient in current["recipients"]:
         user = active_user_by_email(u, recipient["email"])
         members[recipient["id"]] = user["id"] if user else None
+
+    from app.modules.classification import authorize_delivery_boundary
+
+    authorize_delivery_boundary(
+        u,
+        job.get("actor_user_id") or job["owner_id"],
+        "report",
+        current["report_id"],
+        list(members.values()),
+        recipient_can_read=lambda recipient_id: _recipient_can_read_report(
+            u, recipient_id, current["report_id"]
+        ),
+    )
+    it = reserve_send_capacity(u, current["integration"], current["message_id"])
+    if mime is None:
+        mime = render_send(app.storage, current)
     u.change(
         "delivery_messages",
         {"id": current["message_id"]},
@@ -602,6 +811,14 @@ def received_access(u: UnitOfWork, a: str, id: str) -> tuple[Row, Row, Row, Row]
         "RESOURCE_NOT_FOUND",
         404,
     )
+    from app.modules.classification import authorize_internal_output
+
+    try:
+        authorize_internal_output(u, a, "report", v["report_id"])
+    except AppError as exc:
+        if exc.info["code"] == "CLASSIFICATION_DENIED":
+            raise AppError("RESOURCE_NOT_FOUND", 404) from None
+        raise
     return r, m, ap, v
 
 
@@ -615,9 +832,21 @@ def received(u: UnitOfWork, a: str, id: str) -> Row:
         if not f["file_ref_id"]:
             continue
         try:
+            if f["role"] == "attachment":
+                ref_record = file_ref_by_id(u, f["file_ref_id"])
+                require(ref_record["kind"] == "source", "RESOURCE_NOT_FOUND", 404)
+                version = version_by_id(u, f["source_version_id"])
+                require(
+                    version["file_ref_id"] == ref_record["id"],
+                    "RESOURCE_NOT_FOUND",
+                    404,
+                )
+                from app.modules.classification import authorize_internal_output
+
+                authorize_internal_output(u, a, "document", version["document_id"])
             ref = file_access(u, a, f["file_ref_id"], required_role=f"recipient:{id}")
         except AppError as exc:
-            if exc.status != 404:
+            if exc.status != 404 and exc.info["code"] != "CLASSIFICATION_DENIED":
                 raise
             continue
         if f["role"] == "pdf":

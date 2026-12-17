@@ -1,13 +1,13 @@
 openapi: 3.1.0
 info:
   title: 해줘 API 계약
-  version: 1.17.0
+  version: 1.19.0
   description: 검토용 목표 계약. 현재 제품 반영/실행 미검증.
   x-document-info:
-    current_version: 1.17.0
+    current_version: 1.19.0
     updated_at: '2026-12-17'
     responsibility: HTTP 기계 판독 계약
-    basis: 상세 기능 v3.17 · 유스케이스 v2.14 · 시스템 구조도 v2.25 · API v1.28 · ADR-018/019/021/022/027/028/029
+    basis: 상세 기능 v3.20 · 유스케이스 v2.16 · 시스템 구조도 v2.27 · API v1.31 · ADR-018/019/021/022/027/028/029
     status: 현행 설계 기준
 servers:
 - url: /api/v1
@@ -9191,7 +9191,13 @@ paths:
         추적: UC-06-01
 
 
-        처리: PDF·복구 JSON·서명 manifest 준비.
+        처리: PDF·복구 JSON·서명 manifest 준비. 내부 S3 임시 객체는 외부 저장이 아니며 비공개·암호화된 서비스 관리
+        저장소에서 사용자 접근·다운로드·공유 URL 없이 준비한다. 시작 시 현재 권한·기밀 정책을 확인하고 최종
+        패키지·파일 참조 확정 직전에 원본·상속 원본·파생 자료의 최신 정책 버전과 권한을 다시 검사한다. 정책 변경·
+        권한 회수·불일치 시 확정을 중단하고 임시 객체 삭제를 예약한다. 외부 Drive·다운로드·이메일·외부 전달에는 기존
+        기밀 정책을 적용하며 허용된 내부 S3 임시 저장을 이유로 백업을 거부하거나 실패 처리하지 않는다. 처리 단계의 S3·KMS 네트워크 호출 동안
+        DB 잠금을 유지하지 않는다. 최신 정책 비교와 파일 참조·패키지 확정은 공통 정책 잠금 규칙을 사용하는 짧은
+        트랜잭션에서 처리하고, 임시 객체 삭제 실패는 재처리한다.
 
 
         오류: x-error-codes의 HTTP 상태별 원인 코드. 실패 화면: 유효한 정식 버전과 준비 작업 상태를 확인한다. 저장된 Job/처리
@@ -15025,7 +15031,7 @@ paths:
       tags:
       - 보안·분류
       summary: 등급 변경 요청 목록
-      description: 요청자는 본인 요청·결과를, 독립 승인자는 지정된 관리 범위의 pending 요청만 조회한다. owner_confirmed는 대기 승인 목록에 포함하지 않는다.
+      description: 요청자는 본인 요청·결과를, 독립 승인자는 지정된 관리 범위의 pending 요청만 조회한다. 각 ClassificationRequest의 can_decide는 현재 호출자 기준으로 서버가 계산하며, 결정 API는 실행 시 권한·독립성·자기 승인 금지를 다시 검사한다. owner_confirmed는 대기 승인 목록에 포함하지 않는다.
       operationId: listClassificationRequests
       parameters:
       - $ref: '#/components/parameters/HeaderExpectedUser'
@@ -15070,7 +15076,7 @@ paths:
       tags:
       - 보안·분류
       summary: 등급 변경 승인 또는 반려
-      description: pending 독립 승인 요청만 결정한다. 요청자와 승인자를 분리하고 현재 정책 버전·관리 범위·기대 버전을 다시 확인한다. 공유 개인 자료는 자료 자체에 고정된 독립 검토 배정만 재사용하며 요청·결정 시점 모두 활성 계정·현재 열람 권한·독립성을 확인한다. 연결 보고서의 검토자는 원본 자료를 결정할 수 없다. owner_confirmed 요청은 독립 승인 결정 대상이 아니다.
+      description: pending 독립 승인 요청만 결정한다. 요청자와 승인자를 분리하고 현재 정책 버전·관리 범위·기대 버전을 다시 확인한다. 공유 개인 자료는 자료 자체에 고정된 독립 검토 배정만 재사용하며 요청·결정 시점 모두 활성 계정·현재 열람 권한·독립성을 확인한다. 연결 보고서의 검토자는 원본 자료를 결정할 수 없다. owner_confirmed 요청은 독립 승인 결정 대상이 아니다. can_decide는 서버 판정 표시이며 결정 시 다시 인가한다.
       operationId: decideClassificationRequest
       parameters:
       - $ref: '#/components/parameters/HeaderExpectedUser'
@@ -28192,6 +28198,10 @@ components:
         status:
           type: string
           enum: [pending, approved, rejected, expired, owner_confirmed]
+        can_decide:
+          type: boolean
+          readOnly: true
+          description: 현재 인증된 호출자가 이 요청을 결정할 수 있는지 서버가 계산한다. true는 pending 독립 승인 요청에 대해 활성 독립 승인자, 현재 관리 범위·열람 권한·독립성을 모두 확인했고 요청자 본인이 아님을 뜻한다. 나머지 상태·요청자 본인·권한 회수·범위 불일치·정책 충돌이면 false다. UI 표시용이며 결정 API가 실제 권한을 다시 검사한다.
         policy_version:
           type: integer
           format: int64
@@ -28206,7 +28216,7 @@ components:
             format: date-time
           - type: 'null'
       additionalProperties: false
-      required: [id, resource_type, resource_id, requested_classification, current_classification, effective_classification, status, policy_version, decision_due_at, effective_at]
+      required: [id, resource_type, resource_id, requested_classification, current_classification, effective_classification, status, can_decide, policy_version, decision_due_at, effective_at]
     ClassificationRequestList:
       type: object
       properties:
@@ -29279,6 +29289,12 @@ x-request-body-policy:
     확정 시 재검사
   ops_json_max_bytes: 16384
 x-version-history:
+- version: 1.19.0
+  date: '2026-12-17'
+  change: 복구용 백업의 내부 S3 임시 저장·최종 정책 재검증 계약 추가
+- version: 1.18.0
+  date: '2026-12-17'
+  change: VUL-01 검사 실패 계약 및 ClassificationRequest의 필수 can_decide 결과 추가
 - version: 1.17.0
   date: '2026-12-17'
   change: 회사 AI 예산 오류 구분·사용량 집계 설명과 flow_v2 최초 초안 기준 연결

@@ -37,6 +37,7 @@ from app.platform.storage.files import (
     sha,
     upload_reservation,
 )
+from app.use_cases.classification_flow import authorize_ai_job
 from app.use_cases.input_flow import finalize_collection, try_generation
 
 
@@ -97,6 +98,9 @@ def prepare_call(
                 "sources": _calculation_sources(u, run, snapshot["inputs"]),
                 "scope_values": snapshot.get("scope_values", {}),
             }
+        prepared["classification_policies"] = authorize_ai_job(
+            u, j, external=app.config.uses_real_ai
+        )
         return prepared
     if kind == "check_report":
         v = report.revision_by_id(u, j["target_id"])
@@ -203,7 +207,14 @@ def prepare_call(
                 # 후속 업무에는 섹션 식별자가 없어 부분 재검수 범위를 판정할 수 없다.
                 "followups": [],
             }
-        return {"sources": refs, "body": body, "review_model": model}
+        return {
+            "sources": refs,
+            "body": body,
+            "review_model": model,
+            "classification_policies": authorize_ai_job(
+                u, j, external=app.config.uses_real_ai
+            ),
+        }
     if kind == "transcribe":
         r = recording_by_id(u, j["target_id"])
         require(
@@ -588,6 +599,7 @@ def finish_call(
         prepared_text=text,
         prepared_object=prepared_object,
         source_modified_at=modified_at,
+        initial_classification=j["input_ref"].get("initial_classification"),
     )
     from app.modules.document import complete_document_input
 

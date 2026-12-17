@@ -92,6 +92,8 @@ def _authorize_independent_request(u: UnitOfWork, actor: str, request: dict) -> 
 
 
 def _can_decide_request(u: UnitOfWork, actor: str, request: dict) -> bool:
+    if actor == request["requested_by"]:
+        return False
     try:
         _authorize_independent_request(u, actor, request)
     except AppError as error:
@@ -112,7 +114,7 @@ def is_personal_only_resource(
         has_other_user_grants,
         resource_row,
     )
-    from app.modules.review.service import current_reviewer_ids
+    from app.modules.review import current_reviewer_ids
 
     if not active_user_by_id(u, actor):
         return False
@@ -227,7 +229,6 @@ def _resource_personal_run_ids(
 ) -> set[str] | None:
     """각 업무 모듈이 소유한 원본 참조를 공개 조회로 조합한다."""
     from app.modules import document, report, transcription, workflow
-    from app.modules.report.service import resource_run_ids as report_run_ids
 
     if kind == "report":
         resource = report.report_by_id(u, identity)
@@ -254,7 +255,7 @@ def _resource_personal_run_ids(
     if frozen_runs is None:
         return None
     run_ids.update(frozen_runs)
-    run_ids.update(report_run_ids(u, input_kind, versions))
+    run_ids.update(report.resource_run_ids(u, input_kind, versions))
     return run_ids
 
 
@@ -319,17 +320,35 @@ def _preview_policy(
     )
 
 
+def authorize_ai_resource(
+    u: UnitOfWork, actor: str, kind: str, resource_id: str, *, external: bool
+) -> PolicySnapshot:
+    from app.modules.classification import authorize_resource_access
+
+    try:
+        return authorize_resource_access(
+            u, actor, kind, resource_id, "external_process" if external else "read"
+        )
+    except AppError as error:
+        if not external or error.info["code"] != "CLASSIFICATION_DENIED":
+            raise
+        raise AppError(
+            "AI_POLICY_BLOCKED",
+            403,
+            "현재 자료의 기밀·외부 전송 정책으로 AI 호출을 진행할 수 없습니다.",
+            auto_retry=False,
+        ) from None
+
+
 def authorize_ai_job(u: UnitOfWork, job: dict, *, external: bool) -> list[dict]:
     """실제 입력의 현재 정책을 AI 호출과 결과 확정 시 다시 확인한다."""
     from app.modules import document, report, transcription, workflow
-    from app.modules.classification import authorize_resource_access
 
     actor = job.get("actor_user_id") or job["owner_id"]
-    capability = "external_process" if external else "read"
     if job["kind"] == "check_report":
         revision = report.revision_by_id(u, job["target_id"])
-        policy = authorize_resource_access(
-            u, actor, "report", revision["report_id"], capability
+        policy = authorize_ai_resource(
+            u, actor, "report", revision["report_id"], external=external
         )
         return [asdict(policy)]
     run = workflow.run_by_id(u, job["run_id"])
@@ -341,7 +360,7 @@ def authorize_ai_job(u: UnitOfWork, job: dict, *, external: bool) -> list[dict]:
         else:
             transcript = transcription.transcript_by_id(u, item["version_id"])
             kind, resource_id = "transcript", transcript["id"]
-        policy = authorize_resource_access(u, actor, kind, resource_id, capability)
+        policy = authorize_ai_resource(u, actor, kind, resource_id, external=external)
         policies.append(asdict(policy))
     return policies
 

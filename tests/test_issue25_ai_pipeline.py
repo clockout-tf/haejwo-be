@@ -16,6 +16,7 @@ from app.core.config import Config
 from app.core.contracts import SCHEMAS, validate
 from app.core.exceptions import AppError, rate_limit_error
 from app.main import create_app
+from app.modules.classification import initialize_policy
 from app.modules.report import AIResponse, JsonObject, Source
 from app.platform.database.schema import metadata
 from app.platform.database.store import UnitOfWork
@@ -344,6 +345,8 @@ def _prepared_run(runtime, template_definition=None):
             excluded_at=None,
             excluded_by=None,
         )
+        # 기존 AI 회귀는 최초 등급이 확인된 L1 가상 자료를 사용한다.
+        initialize_policy(u, "document", doc["id"], "L1", owner_id)
         try_generation(u, run["id"], runtime)
         return run["id"], owner_id
 

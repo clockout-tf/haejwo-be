@@ -1155,11 +1155,11 @@ def start(
     if context is not None and context["kind"] == "company":
         company_id = context["company_id"]
         authorize_company(u, company_id, a, write=True)
+        require(policy != "private_finalize")
         require(
-            policy != "private_finalize"
-            and bool(b["input_modes"])
-            and set(b["input_modes"]) <= {"direct", "recording"}
-            and not b["source_ids"]
+            b["input_modes"] == ["direct"] and not b["source_ids"],
+            "INVALID_CONTENT",
+            422,
         )
         if org_id := context["org_id"]:
             require_team_member(u, org_id, a, company_id=company_id)

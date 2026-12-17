@@ -47,9 +47,9 @@ def run_dto(u: UnitOfWork, run: dict, *, actor: str | None = None) -> dict:
             company_id=run["owner_company_id"],
         )
         if template and template["schema"].get("definition_format") == "flow_v2":
-            plan = template["schema"]["calculation_plan"]
-            if plan["mode"] in {"declarative", "domain"}:
-                roles = plan["input_roles"]
+            plan = template["schema"].get("calculation_plan") or {}
+            if plan.get("mode") in {"declarative", "domain"}:
+                roles = plan.get("input_roles", [])
     return workflow.run_dto(
         u,
         run,
@@ -76,6 +76,26 @@ def try_generation(u: UnitOfWork, run_id: str, app: Runtime) -> None:
     if not settings.new_template_allowed(template, enforce_catalog=True):
         workflow.block_job_run(u, run_id, "generation")
         return
+    from app.use_cases.classification_flow import authorize_ai_resource
+
+    for item in inputs:
+        if item["document_version_id"]:
+            version = document.version_by_id(u, item["document_version_id"])
+            authorize_ai_resource(
+                u,
+                run["assignee_user_id"] or run["owner_id"],
+                "document",
+                version["document_id"],
+                external=True,
+            )
+        else:
+            authorize_ai_resource(
+                u,
+                run["assignee_user_id"] or run["owner_id"],
+                "transcript",
+                item["transcript_id"],
+                external=True,
+            )
     frozen = [
         document.freeze_input_version(u, item)
         if item["document_version_id"]
@@ -255,7 +275,7 @@ def _select_company_library(
         ownership_company_id=run["owner_company_id"],
     )
     workflow.reopen_selection(u, run["id"])
-    return document.input_dto(item)
+    return document.input_dto(u, item)
 
 
 def _plan(u: UnitOfWork, run: dict) -> dict:
@@ -264,7 +284,7 @@ def _plan(u: UnitOfWork, run: dict) -> dict:
             u, run["template_id"], run["owner_id"], company_id=run["owner_company_id"]
         )
         if template["schema"].get("definition_format") == "flow_v2":
-            return template["schema"]["calculation_plan"]
+            return template["schema"].get("calculation_plan") or {"mode": "none"}
     return {"mode": "none"}
 
 

@@ -313,10 +313,10 @@ def test_list_and_replay_use_current_request_decision_callback(classification_ca
                     "document", document_id, "L3", "confirmed", policy_version=2
                 )
             ),
-            expected_policy_version=3,
+            expected_policy_version=2,
             status="pending",
             reason="다른 요청",
-            decision_due_at=uow.timestamp,
+            decision_due_at=uow.timestamp + timedelta(hours=24),
             decided_by=None,
             decision_reason=None,
             decided_at=None,
@@ -334,7 +334,7 @@ def test_list_and_replay_use_current_request_decision_callback(classification_ca
                     "document", document_id, "L3", "confirmed", policy_version=2
                 )
             ),
-            expected_policy_version=3,
+            expected_policy_version=2,
             status="rejected",
             reason="완료된 다른 요청",
             decision_due_at=uow.timestamp,
@@ -355,7 +355,7 @@ def test_list_and_replay_use_current_request_decision_callback(classification_ca
         )
         replayed = replay_request(
             UnitOfWork(connection),
-            users["reviewer"],
+            users["author"],
             other["id"],
             can_decide_request=can_decide,
         )
@@ -363,7 +363,11 @@ def test_list_and_replay_use_current_request_decision_callback(classification_ca
     visible_ids = {row["id"] for row in listed["items"]}
     assert visible_ids == {own["id"], other["id"]}
     assert expired_other["id"] not in visible_ids
+    by_id = {row["id"]: row for row in listed["items"]}
+    assert by_id[own["id"]]["can_decide"] is False
+    assert by_id[other["id"]]["can_decide"] is True
     assert replayed["id"] == other["id"]
+    assert replayed["can_decide"] is True
 
 
 def test_rejection_preserves_stronger_current_inherited_policy(classification_case):
@@ -500,6 +504,72 @@ def test_rejection_conflicts_with_intervening_direct_policy_update(classificatio
     assert policy.classification == "L3"
 
 
+def test_policy_conflict_keeps_request_visible_but_clears_can_decide(
+    classification_case,
+):
+    engine, users, document_id = classification_case
+    _init(engine, users["author"], document_id)
+    with engine.begin() as connection:
+        request = request_policy_change(
+            UnitOfWork(connection),
+            users["author"],
+            "document",
+            document_id,
+            _body(1, "L3"),
+        )
+
+    def visible_requests():
+        with engine.begin() as connection:
+            return list_policy_requests(
+                UnitOfWork(connection),
+                users["reviewer"],
+                {"limit": 100},
+                can_decide_request=lambda _request: True,
+            )
+
+    current = visible_requests()
+    current_request = next(
+        item for item in current["items"] if item["id"] == request["id"]
+    )
+    assert current_request["can_decide"] is True
+
+    with engine.begin() as connection:
+        save_policy(
+            UnitOfWork(connection),
+            PolicySnapshot(
+                "document", document_id, "L3", "confirmed", policy_version=3
+            ),
+            users["author"],
+        )
+
+    stale = visible_requests()
+    stale_request = next(item for item in stale["items"] if item["id"] == request["id"])
+    assert stale_request["can_decide"] is False
+    with engine.begin() as connection:
+        replayed = replay_request(
+            UnitOfWork(connection),
+            users["reviewer"],
+            request["id"],
+            can_decide_request=lambda _request: True,
+        )
+    assert replayed["can_decide"] is False
+
+    with engine.begin() as connection:
+        with pytest.raises(AppError) as error:
+            decide_policy_request(
+                UnitOfWork(connection),
+                users["reviewer"],
+                request["id"],
+                {
+                    "decision": "approve",
+                    "reason": "현재 정책 충돌 확인",
+                    "expected_policy_version": request["policy_version"],
+                },
+                decision_authorizer=lambda _request: None,
+            )
+    assert error.value.status == 409
+
+
 def test_transcript_rejection_preserves_current_recording_restrictions(
     classification_case,
 ):
@@ -586,14 +656,15 @@ def test_concurrent_source_strengthening_is_serialized_before_rejection(
     source_locked = Event()
     allow_source_commit = Event()
     rejection_reached_inputs = Event()
-    original_rejection_target = classification_changes._rejection_target
+    original_lock_inputs = classification_changes.lock_policy_input_graph
 
-    def observe_rejection_lock(uow, request_row, previous):
-        rejection_reached_inputs.set()
-        return original_rejection_target(uow, request_row, previous)
+    def observe_rejection_lock(uow, resource_type, resource_id):
+        if resource_type == "report" and resource_id == report_id:
+            rejection_reached_inputs.set()
+        return original_lock_inputs(uow, resource_type, resource_id)
 
     monkeypatch.setattr(
-        classification_changes, "_rejection_target", observe_rejection_lock
+        classification_changes, "lock_policy_input_graph", observe_rejection_lock
     )
 
     def strengthen_source():

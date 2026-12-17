@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 
 from app.core.exceptions import AppError, require
 from app.modules.auth import is_active_user
+from app.modules.classification import authorize_resource_access
 from app.modules.workflow import register_job
 from app.platform.database.store import UnitOfWork
 from app.platform.storage.files import file_access
@@ -26,6 +27,14 @@ def projection(u: UnitOfWork, version: Row) -> Row | None:
         or not is_active_user(u, version["owner_id"])
     ):
         return None
+    try:
+        authorize_resource_access(
+            u, version["owner_id"], "document", doc["id"], capability="read"
+        )
+    except AppError as exc:
+        if exc.status in {403, 404}:
+            return None
+        raise
     try:
         file_access(u, version["owner_id"], version["file_ref_id"])
     except AppError as exc:

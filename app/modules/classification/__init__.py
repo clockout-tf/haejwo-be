@@ -42,17 +42,20 @@ from app.modules.classification.service import (
     authorize_file_export,
     authorize_internal_output,
     authorize_policy_access,
+    authorize_report_review_read,
     authorize_resource_access,
     create_from_source,
     effective_policy,
     inherit_policy,
     initialize_policy,
     input_resources,
+    lock_report_policy_graph,
     policy_summary,
 )
 
 __all__ += [
     "authorize_delivery_boundary",
+    "authorize_report_review_read",
     "authorize_internal_output",
     "authorize_policy_access",
     "authorize_file_export",
@@ -61,6 +64,7 @@ __all__ += [
     "effective_policy",
     "inherit_policy",
     "input_resources",
+    "lock_report_policy_graph",
     "initialize_policy",
     "policy_summary",
     "preview_policy_change",

@@ -2,6 +2,7 @@
 
 from app.core.contracts import validate_recipients
 from app.core.generation_prompt import SUPPORTED_GENERATION_PROMPT_VERSIONS
+from app.modules.report.classification_inputs import classification_revisions
 from app.modules.report.company_assets import company_report_assets
 from app.modules.report.contracts import (
     CURRENT_GENERATION_PROMPT_VERSION,
@@ -22,6 +23,7 @@ from app.modules.report.service import (
     all_revisions,
     audience,
     auto_review_context,
+    backup_payload_for_company_pdf,
     backup_restore_context,
     backup_snapshot,
     cancel_run_edits,
@@ -92,6 +94,7 @@ from app.modules.report.template_body import require_confirmed_template_fields
 
 __all__ = [
     "company_report_assets",
+    "classification_revisions",
     "guard_approval",
     "guard_delivery",
     "AIResponse",
@@ -113,6 +116,7 @@ __all__ = [
     "auto_review_context",
     "backup_restore_context",
     "backup_snapshot",
+    "backup_payload_for_company_pdf",
     "cancel_run_edits",
     "commit_edit",
     "commit_outputs",

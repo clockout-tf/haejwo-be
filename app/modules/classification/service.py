@@ -1,10 +1,12 @@
 """최신 정책 조회, 생성 및 파생물 상속. 기존 ACL은 각 자원 소유자가 확인한다."""
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import asdict, replace
-from datetime import timedelta
+from datetime import datetime, timedelta
+from uuid import UUID
 
 from app.core.exceptions import AppError, require
+from app.modules.auth import active_user_by_id
 from app.modules.classification.domain import (
     Capability,
     PolicySnapshot,
@@ -15,6 +17,7 @@ from app.modules.classification.domain import (
 from app.modules.classification.resources import (
     has_explicit_read_grant,
     require_boundary,
+    resource_file_ids,
     resource_row,
 )
 from app.platform.database.store import UnitOfWork
@@ -29,21 +32,192 @@ def _snapshot(kind: str, resource_id: str, row: dict | None) -> PolicySnapshot:
 
 def input_resources(u: UnitOfWork, kind: str, resource_id: str) -> list[ResourceRef]:
     """실제 사용한 버전의 원본 식별자를 통해 현재 정책을 다시 합성한다."""
+    from app.modules.document import classification_version
+    from app.modules.report import classification_revisions
+    from app.modules.transcription import classification_transcript
+
     if kind == "transcript":
-        transcript = u.get("transcripts", resource_id)
+        transcript = classification_transcript(u, resource_id)
+        require(
+            transcript is not None,
+            "RESOURCE_NOT_FOUND",
+            404,
+            "조회할 수 없는 자원입니다.",
+        )
         return [ResourceRef("recording", transcript["recording_id"])]
     if kind != "report":
         return []
     refs = set()
-    for revision in u.rows("report_revisions", report_id=resource_id):
+    for revision in classification_revisions(u, resource_id):
         for source in revision.get("source_refs") or []:
             version_id = source.get("version_id")
             if source.get("kind") == "document":
-                version = u.get("document_versions", version_id)
+                version = classification_version(u, version_id)
+                require(
+                    version is not None,
+                    "RESOURCE_NOT_FOUND",
+                    404,
+                    "조회할 수 없는 자원입니다.",
+                )
                 refs.add(("document", version["document_id"]))
             elif source.get("kind") in {"transcript", "recording"}:
                 refs.add(("transcript", version_id))
     return [ResourceRef(*ref) for ref in sorted(refs)]
+
+
+def _lock_policy_resource(u: UnitOfWork, resource_type: str, resource_id: str) -> None:
+    """Lock a policy owner and its row using the mutation path's order."""
+    resource_row(u, resource_type, resource_id, lock=True)
+    u.one(
+        "classification_policies",
+        resource_type=resource_type,
+        resource_id=resource_id,
+        lock=True,
+    )
+
+
+def lock_policy_input_graph(
+    u: UnitOfWork, resource_type: str, resource_id: str
+) -> tuple[ResourceRef, ...]:
+    """Lock the inherited graph in stable source-before-derived order."""
+    edges: dict[tuple[str, str], tuple[ResourceRef, ...]] = {}
+
+    def collect(kind: str, identity: str) -> None:
+        key = (kind, identity)
+        if key in edges:
+            return
+        refs = tuple(input_resources(u, kind, identity))
+        edges[key] = refs
+        for ref in refs:
+            collect(ref.resource_type, ref.resource_id)
+
+    collect(resource_type, resource_id)
+    inputs = sorted(
+        (key for key in edges if key != (resource_type, resource_id)),
+        key=lambda key: (key[0], key[1]),
+    )
+    for kind, identity in inputs:
+        _lock_policy_resource(u, kind, identity)
+
+    require(
+        all(tuple(input_resources(u, *key)) == refs for key, refs in edges.items()),
+        "CLASSIFICATION_CONFLICT",
+        409,
+    )
+    return tuple(ResourceRef(*key) for key in inputs)
+
+
+def lock_report_policy_graph(
+    u: UnitOfWork,
+    report_id: str,
+    expected_inputs: Sequence[ResourceRef],
+) -> None:
+    """Lock pinned source lineage and current grants before final report auth."""
+    from app.modules.document import classification_version
+    from app.modules.report import classification_revisions
+    from app.modules.transcription import classification_transcript
+
+    revisions = classification_revisions(u, report_id, live=False)
+    signature = _source_ref_signature(revisions)
+    version_ids: set[tuple[str, str]] = set()
+    for revision in revisions:
+        for source in revision.get("source_refs") or []:
+            kind = "document" if source["kind"] == "document" else "transcript"
+            version_ids.add((kind, source["version_id"]))
+
+    locked_sources = lock_policy_input_graph(u, "report", report_id)
+    locked_source_keys = {
+        (source.resource_type, source.resource_id) for source in locked_sources
+    }
+    require(
+        {(source.resource_type, source.resource_id) for source in expected_inputs}
+        <= locked_source_keys,
+        "BACKUP_INVALID",
+        422,
+        "백업 중 보고서 원본 범위가 변경되었습니다.",
+    )
+
+    pinned_file_ids: set[str] = set()
+    for kind, version_id in sorted(version_ids):
+        version = (
+            classification_version(u, version_id, live=False, lock=True)
+            if kind == "document"
+            else classification_transcript(u, version_id, live=False, lock=True)
+        )
+        require(version is not None, "CLASSIFICATION_DENIED", 403)
+        if kind == "document" and version.get("file_ref_id"):
+            pinned_file_ids.add(version["file_ref_id"])
+
+    source_targets = sorted(locked_source_keys)
+    for resource_type, resource_id in source_targets:
+        file_ids = resource_file_ids(u, resource_type, resource_id)
+        pinned_file_ids.update(file_ids)
+
+    grant_targets = {
+        (resource_type, resource_id) for resource_type, resource_id in source_targets
+    }
+    grant_targets.update(("file_ref", file_ref_id) for file_ref_id in pinned_file_ids)
+
+    for resource_type, resource_id in sorted(grant_targets):
+        u.rows(
+            "resource_grants",
+            resource_kind=resource_type,
+            resource_id=resource_id,
+            live=False,
+            lock=True,
+        )
+    for file_ref_id in sorted(pinned_file_ids):
+        ref = u.one("file_refs", id=file_ref_id, live=False, lock=True)
+        require(ref is not None, "CLASSIFICATION_DENIED", 403)
+
+    _lock_policy_resource(u, "report", report_id)
+    locked_revisions = classification_revisions(u, report_id, live=False, lock=True)
+    require(
+        _source_ref_signature(locked_revisions) == signature,
+        "BACKUP_INVALID",
+        422,
+        "백업 중 보고서 원본 범위가 변경되었습니다.",
+    )
+    report_file_ids = resource_file_ids(u, "report", report_id)
+    report_grant_targets = {("report", report_id)}
+    report_grant_targets.update(
+        ("file_ref", file_ref_id) for file_ref_id in report_file_ids
+    )
+    for resource_type, resource_id in sorted(report_grant_targets):
+        u.rows(
+            "resource_grants",
+            resource_kind=resource_type,
+            resource_id=resource_id,
+            live=False,
+            lock=True,
+        )
+    for file_ref_id in sorted(report_file_ids):
+        u.one("file_refs", id=file_ref_id, live=False, lock=True)
+    u.timestamp = u.clock()
+    require(
+        tuple(input_resources(u, "report", report_id)) == tuple(expected_inputs),
+        "BACKUP_INVALID",
+        422,
+        "백업 중 보고서 원본 범위가 변경되었습니다.",
+    )
+
+
+def _source_ref_signature(revisions: Sequence[dict]) -> tuple:
+    signature = []
+    for revision in sorted(revisions, key=lambda row: row["id"]):
+        sources = revision.get("source_refs") or []
+        require(isinstance(sources, list), "CLASSIFICATION_DENIED", 403)
+        for source in sources:
+            require(
+                isinstance(source, dict)
+                and source.get("kind") in {"document", "transcript", "recording"}
+                and isinstance(source.get("version_id"), str)
+                and bool(source["version_id"]),
+                "CLASSIFICATION_DENIED",
+                403,
+            )
+        signature.append((revision["id"], sources))
+    return tuple(signature)
 
 
 def effective_policy(
@@ -146,6 +320,123 @@ def authorize_resource_access(
     return authorize_policy_access(u, actor_id, policy, capability)
 
 
+def authorize_report_review_read(
+    u: UnitOfWork, actor_id: str, report_id: str
+) -> PolicySnapshot:
+    """Authorize report-body review while keeping unavailable source links separate."""
+    report = resource_row(u, "report", report_id)
+    stored = u.one(
+        "classification_policies", resource_type="report", resource_id=report_id
+    )
+    require(stored is not None, "CLASSIFICATION_DENIED", 403)
+    baseline = _snapshot("report", report_id, stored)
+    require(
+        baseline.reassessment_state == "ready",
+        "CLASSIFICATION_DENIED",
+        403,
+    )
+    input_refs = _live_report_inputs(u, report_id)
+    inputs = [
+        effective_policy(u, ref.resource_type, ref.resource_id) for ref in input_refs
+    ]
+    try:
+        policy = merge_policies(
+            (baseline, *inputs), resource=ResourceRef("report", report_id)
+        )
+    except ValueError:
+        raise AppError("CLASSIFICATION_DENIED", 403) from None
+    policy = replace(
+        policy,
+        policy_version=baseline.policy_version,
+        reassessment_state=(
+            "pending"
+            if any(item.reassessment_state != "ready" for item in (baseline, *inputs))
+            else "ready"
+        ),
+    )
+    require(active_user_by_id(u, actor_id), "CLASSIFICATION_DENIED", 403)
+    for ref in input_refs:
+        authorize_resource_access(
+            u, actor_id, ref.resource_type, ref.resource_id, "read"
+        )
+    if policy.classification == "L2" or (
+        policy.classification == "L3" and report.get("owner_company_id")
+    ):
+        require_boundary(u, actor_id, report)
+    if policy.classification == "L3":
+        require(
+            has_explicit_read_grant(u, actor_id, "report", report_id),
+            "CLASSIFICATION_DENIED",
+            403,
+        )
+    require(authorize_policy(policy, actor_id, "read"), "CLASSIFICATION_DENIED", 403)
+    return policy
+
+
+def _live_report_inputs(u: UnitOfWork, report_id: str) -> tuple[ResourceRef, ...]:
+    from app.modules.document import classification_document, classification_version
+    from app.modules.report import classification_revisions
+    from app.modules.transcription import (
+        classification_recording,
+        classification_transcript,
+    )
+
+    refs = set()
+    for revision in classification_revisions(u, report_id):
+        source_refs = revision.get("source_refs") or []
+        require(isinstance(source_refs, list), "CLASSIFICATION_DENIED", 403)
+        for source in source_refs:
+            require(
+                isinstance(source, dict)
+                and source.get("kind") in {"document", "transcript", "recording"}
+                and isinstance(source.get("version_id"), str)
+                and bool(source["version_id"])
+                and bool(source.get("locator"))
+                and isinstance(source.get("locator"), str)
+                and not set(source)
+                - {"kind", "version_id", "locator", "extraction_version"}
+                and (
+                    source.get("extraction_version") is None
+                    or isinstance(source.get("extraction_version"), str)
+                ),
+                "CLASSIFICATION_DENIED",
+                403,
+            )
+            version_id = source["version_id"]
+            try:
+                UUID(version_id)
+            except ValueError:
+                raise AppError("CLASSIFICATION_DENIED", 403) from None
+            if source["kind"] == "document":
+                version = classification_version(u, version_id, live=False)
+                require(version is not None, "CLASSIFICATION_DENIED", 403)
+                if _retained_lineage(version, u.timestamp):
+                    continue
+                document = classification_document(u, version["document_id"])
+                require(document is not None, "CLASSIFICATION_DENIED", 403)
+                if _retained_lineage(document, u.timestamp):
+                    continue
+                refs.add(ResourceRef("document", document["id"]))
+            else:
+                transcript = classification_transcript(u, version_id, live=False)
+                require(transcript is not None, "CLASSIFICATION_DENIED", 403)
+                if _retained_lineage(transcript, u.timestamp):
+                    continue
+                recording = classification_recording(u, transcript["recording_id"])
+                require(recording is not None, "CLASSIFICATION_DENIED", 403)
+                if _retained_lineage(recording, u.timestamp):
+                    continue
+                refs.add(ResourceRef("transcript", transcript["id"]))
+    return tuple(sorted(refs, key=lambda ref: (ref.resource_type, ref.resource_id)))
+
+
+def _retained_lineage(row: dict, now: datetime) -> bool:
+    state = row.get("access_state")
+    require(state in {"active", "purged"}, "CLASSIFICATION_DENIED", 403)
+    expires_at = row.get("expires_at")
+    return state == "purged" or (expires_at is not None and expires_at <= now)
+
+
 def authorize_policy_access(
     u: UnitOfWork, actor_id: str, policy: PolicySnapshot, capability: Capability
 ) -> PolicySnapshot:
@@ -166,11 +457,11 @@ def authorize_policy_access(
             "CLASSIFICATION_DENIED",
             403,
         )
-        if policy.resource_type == "report":
-            for source in input_resources(u, "report", policy.resource_id):
-                authorize_resource_access(
-                    u, actor_id, source.resource_type, source.resource_id, "read"
-                )
+    if policy.resource_type == "report":
+        for source in _live_report_inputs(u, policy.resource_id):
+            authorize_resource_access(
+                u, actor_id, source.resource_type, source.resource_id, "read"
+            )
     allowed = authorize_policy(policy, actor_id, capability)
     # L2 needs destination/proof context which this generic gate cannot attest.
     # Missing model non-retention evidence or destination scope must fail closed.
@@ -238,9 +529,11 @@ def authorize_delivery_boundary(
     resource_type: str,
     resource_id: str,
     recipient_user_ids: Sequence[str | None],
+    *,
+    recipient_can_read: Callable[[str], bool] | None = None,
 ) -> PolicySnapshot:
     """승인 스냅샷·기존 수신 권한을 확인한 호출자가 수신 경계를 재검사한다."""
-    from app.modules.auth import active_user_by_id, companies
+    from app.modules.auth import active_user_by_id
 
     policy = authorize_internal_output(u, actor_id, resource_type, resource_id)
     if policy.classification == "L1":
@@ -253,12 +546,13 @@ def authorize_delivery_boundary(
             "CLASSIFICATION_DENIED",
             403,
         )
-        if company_id := row.get("owner_company_id"):
-            # 메일 도메인이나 과거 소속을 경계 증거로 사용하지 않는다.
-            member = companies.membership(u, company_id, recipient_id)
-            require(member and member["active"], "CLASSIFICATION_DENIED", 403)
-        else:
-            require(recipient_id == row.get("owner_id"), "CLASSIFICATION_DENIED", 403)
+        require_boundary(u, recipient_id, row)
+        if row.get("owner_company_id") or recipient_id != row.get("owner_id"):
+            require(
+                recipient_can_read is not None and recipient_can_read(recipient_id),
+                "CLASSIFICATION_DENIED",
+                403,
+            )
     return policy
 
 

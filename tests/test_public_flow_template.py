@@ -345,7 +345,7 @@ def _generate_report(
         "POST",
         f"/inputs/{item['id']}/upload",
         202,
-        json={"upload_id": upload_id},
+        json={"upload_id": upload_id, "initial_classification": "L1"},
     )
     _call(
         request,

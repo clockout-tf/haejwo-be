@@ -20,6 +20,7 @@ from app.core.contracts import digest
 from app.core.exceptions import AppError
 from app.main import create_app
 from app.modules.auth.service import csrf, issue_session
+from app.modules.classification import initialize_policy
 from app.modules.report import service as report
 from app.modules.review import service as review
 from app.modules.settings.service import initialize
@@ -152,6 +153,8 @@ def _seed_report(engine, *, create_review=True, storage=None):
             if create_review
             else None
         )
+        # 편집·검토 회귀의 가상 보고서는 확인된 L1로 고정한다.
+        initialize_policy(u, "report", report_id, "L1", owner_id)
         edit = report_flow.start_edit(
             u,
             owner_id,

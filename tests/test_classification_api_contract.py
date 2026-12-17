@@ -67,6 +67,12 @@ def test_기밀_미리보기는_멱등키를_요구하지_않는다():
     assert {"previewDocumentClassification", "previewReportClassification"} <= NO_KEY
 
 
+def test_분류요청은_현재결정권한을_응답계약에_포함한다():
+    schema = CONTRACT["components"]["schemas"]["ClassificationRequest"]
+    assert "can_decide" in schema["required"]
+    assert schema["properties"]["can_decide"]["type"] == "boolean"
+
+
 def test_입력항목의_필수_분류필드가_응답_스키마에_정의된다():
     schema = CONTRACT["components"]["schemas"]["InputItem"]
     assert "classification" in schema["required"]
