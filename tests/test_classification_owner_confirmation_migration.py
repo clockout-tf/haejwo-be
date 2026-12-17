@@ -80,7 +80,7 @@ def test_0043_database_preserves_requests_and_allows_owner_confirmation(
             )
 
     monkeypatch.setenv("DATABASE_URL", postgres_database_url)
-    command.upgrade(AlembicConfig("alembic.ini"), "head")
+    command.upgrade(AlembicConfig("alembic.ini"), "0044_owner_confirmation")
     with engine.begin() as connection:
         saved = UnitOfWork(connection).get("classification_requests", existing["id"])
         now = UnitOfWork(connection).timestamp
