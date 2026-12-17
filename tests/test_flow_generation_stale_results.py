@@ -42,7 +42,7 @@ class _ReviewProvider:
         return self.provider.check(body, sources).value
 
 
-def test_delayed_generation_cannot_replace_saved_user_edit(
+def test_지연된_최초_생성_응답은_저장된_사용자_편집을_덮어쓰지_않는다(
     postgres_database_url, tmp_path, monkeypatch
 ):
     runtime = _runtime(tmp_path, postgres_database_url, unknown_usage=False)
@@ -177,7 +177,7 @@ def test_delayed_generation_cannot_replace_saved_user_edit(
         runtime.engine.dispose()
 
 
-def test_recheck_worker_preserves_flow_body_title_and_calculated_facts(
+def test_재검수는_본문_제목과_계산_사실을_변경하지_않는다(
     postgres_database_url, tmp_path
 ):
     runtime = _runtime(tmp_path, postgres_database_url, unknown_usage=False)
