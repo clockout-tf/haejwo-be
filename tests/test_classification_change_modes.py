@@ -656,14 +656,15 @@ def test_concurrent_source_strengthening_is_serialized_before_rejection(
     source_locked = Event()
     allow_source_commit = Event()
     rejection_reached_inputs = Event()
-    original_rejection_target = classification_changes._rejection_target
+    original_lock_inputs = classification_changes.lock_policy_input_graph
 
-    def observe_rejection_lock(uow, request_row, previous):
-        rejection_reached_inputs.set()
-        return original_rejection_target(uow, request_row, previous)
+    def observe_rejection_lock(uow, resource_type, resource_id):
+        if resource_type == "report" and resource_id == report_id:
+            rejection_reached_inputs.set()
+        return original_lock_inputs(uow, resource_type, resource_id)
 
     monkeypatch.setattr(
-        classification_changes, "_rejection_target", observe_rejection_lock
+        classification_changes, "lock_policy_input_graph", observe_rejection_lock
     )
 
     def strengthen_source():
