@@ -5,7 +5,7 @@ from alembic import op
 from sqlalchemy.dialects import postgresql
 
 revision = "0043_classification_policy"
-down_revision = "0042_resume_minimum_check"
+down_revision = "0043_merge_0042_heads"
 branch_labels = None
 depends_on = None
 
@@ -76,7 +76,10 @@ _FRESH_SCHEMA_CHECKS = {
     "classification_requests": {
         f"ck_classification_requests_{index}" for index in range(2)
     },
-    "classification_audit_events": {"ck_classification_audit_events_0"},
+    "classification_audit_events": {
+        "ck_classification_audit_events_0",
+        "ck_classification_audit_events_1",
+    },
 }
 _FRESH_SCHEMA_UNIQUES = {
     "classification_policies": {"resource_type", "resource_id"},
@@ -128,7 +131,11 @@ def _has_complete_fresh_schema(bind) -> bool:
             actual_columns != expected_columns
             or not _FRESH_SCHEMA_CHECKS[table].issubset(checks)
             or not expected_unique.issubset(unique_columns)
-            or not _FRESH_SCHEMA_INDEXES[table].issubset(actual_indexes)
+            or (
+                actual_indexes != _FRESH_SCHEMA_INDEXES[table]
+                if table == "classification_audit_events"
+                else not _FRESH_SCHEMA_INDEXES[table].issubset(actual_indexes)
+            )
         ):
             raise RuntimeError(
                 f"기존 {table} 구조가 classification 0043 계약과 다릅니다."
@@ -344,14 +351,13 @@ def upgrade() -> None:
         sa.CheckConstraint(
             "policy_version >= 1", name="ck_classification_audit_events_0"
         ),
+        sa.CheckConstraint(
+            "expires_at >= created_at + interval '180 days'",
+            name="ck_classification_audit_events_1",
+        ),
     )
     op.create_index(
         "ix7_classification_audit_events_0",
-        "classification_audit_events",
-        ["expires_at"],
-    )
-    op.create_index(
-        "ix_classification_audit_events_expires_at",
         "classification_audit_events",
         ["expires_at"],
     )
@@ -409,10 +415,6 @@ def downgrade() -> None:
     op.execute("DROP FUNCTION protect_classification_audit_events()")
     op.drop_index(
         "ix7_classification_audit_events_0", table_name="classification_audit_events"
-    )
-    op.drop_index(
-        "ix_classification_audit_events_expires_at",
-        table_name="classification_audit_events",
     )
     op.drop_index(
         "ix_classification_audit_events_actor_user_id",

@@ -776,6 +776,9 @@ def freeze_approval(
     verified: VerifiedFiles | None = None,
 ) -> tuple[dict, dict, dict, dict]:
     r, v, rep, outputs = approval_context(u, a, b, p, app, lock=True, verified=verified)
+    from app.modules.report import guard_approval
+
+    guard_approval(v)
     output_map = {o["audience_key"]: o for o in outputs}
     snap = {
         "output_ids": [o["id"] for o in outputs],

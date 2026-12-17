@@ -87,7 +87,10 @@ CHECKS = {
         "requested_classification IN ('L1','L2','L3')",
         "status IN ('pending','approved','rejected','expired','owner_confirmed')",
     ],
-    "classification_audit_events": ["policy_version >= 1"],
+    "classification_audit_events": [
+        "policy_version >= 1",
+        "expires_at >= created_at + interval '180 days'",
+    ],
     "users": ["(nickname IS NULL) = (nickname_key IS NULL)"],
     "companies": [
         "status IN ('active','admin_vacant','retired')",
@@ -264,7 +267,7 @@ for name, checks in VALUE_CHECKS.items():
         )
 
 for name, table in metadata.tables.items():
-    if "expires_at" in table.c:
+    if "expires_at" in table.c and name != "classification_audit_events":
         sa.Index(f"ix_{name}_expires_at", table.c.expires_at)
     first_primary_column = next(iter(table.primary_key.columns), None)
     for col in table.c:
