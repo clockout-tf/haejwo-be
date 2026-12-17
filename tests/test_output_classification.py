@@ -36,7 +36,7 @@ def test_메일_송신_준비에서_분류_거부면_외부_어댑터를_호출�
         delivery_service, "active_user_by_email", lambda *_: {"id": "user-1"}
     )
 
-    def deny_delivery_boundary(*args):
+    def deny_delivery_boundary(*args, **kwargs):
         calls.append((args[2], args[3], "export", args[4]))
         policy = PolicySnapshot(
             "report", "report-1", classification, confirmation_state
