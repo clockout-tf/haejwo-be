@@ -90,8 +90,8 @@ def test_회사_일월_예산이_설정되면_회사_AI_작업을_claim한다(co
 @pytest.mark.parametrize(
     "missing_limit",
     [
-        "ai_company_daily_cost_limit_microusd",
-        "ai_company_monthly_cost_limit_microusd",
+        "daily_limit_microusd",
+        "monthly_limit_microusd",
     ],
 )
 def test_회사_일월_예산_중_하나가_없으면_외부호출없이_실패시킨다(
@@ -99,7 +99,12 @@ def test_회사_일월_예산_중_하나가_없으면_외부호출없이_실패�
 ):
     engine, config, actors, company_id, _, teams = company_budget_case
     runtime_config = config.model_copy(update={"ai_adapter": "openai"})
-    setattr(runtime_config, missing_limit, None)
+    runtime_config.ai_company_budgets = {
+        **runtime_config.ai_company_budgets,
+        company_id: runtime_config.ai_company_budgets[company_id].model_copy(
+            update={missing_limit: None}
+        ),
+    }
     runtime = SimpleNamespace(engine=engine, config=runtime_config)
     job_id = _register_company_team_job(
         engine,
@@ -114,7 +119,9 @@ def test_회사_일월_예산_중_하나가_없으면_외부호출없이_실패�
     assert claimed is None
     job, attempt = _load_job_and_attempt(engine, job_id)
     assert job["status"] == "blocked"
-    assert job["error_code"] == "AI_PROVIDER_CONFIG_UNAVAILABLE"
+    assert job["error_code"] == "COMPANY_AI_BUDGET_CONFIG_UNAVAILABLE"
+    assert job["error_info"]["resolution_owner"] == "operator"
+    assert not job["error_info"]["retryable"]
     assert attempt["usage_state"] == "not_started"
     assert attempt["effect_started_at"] is None
     assert attempt["reserved_cost_microusd"] is None
@@ -127,8 +134,7 @@ def test_회사_예산이_없어도_회사_구성원의_개인_AI_작업은_개�
     runtime_config = config.model_copy(
         update={
             "ai_adapter": "openai",
-            "ai_company_daily_cost_limit_microusd": None,
-            "ai_company_monthly_cost_limit_microusd": None,
+            "ai_company_budgets": {},
         }
     )
     runtime = SimpleNamespace(engine=engine, config=runtime_config)
