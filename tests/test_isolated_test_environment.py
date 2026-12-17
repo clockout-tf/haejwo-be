@@ -127,72 +127,34 @@ def test_전체회귀가실패하면검색은건너뛰고격리자원을정리�
     assert any("down" in command for command, _ in calls)
 
 
-def test_본문_필수테스트와_전체영향선택의_합집합을_중복없이_실행한다(
-    monkeypatch, tmp_path
-):
-    scripts_dir = tmp_path / "scripts"
-    scripts_dir.mkdir()
-    monkeypatch.setattr(
-        run_isolated_tests, "__file__", str(scripts_dir / "run_isolated_tests.py")
-    )
+def test_PR본문에_적힌_테스트만_캐시상태와_관계없이_실행한다(monkeypatch, tmp_path):
     tests_dir = tmp_path / "tests"
     tests_dir.mkdir()
-    required = "tests/test_api_review_contract.py"
-    (tmp_path / required).write_text("def test_required(): pass\n", encoding="utf-8")
-    (tests_dir / "test_document_search_regression.py").write_text(
-        "def test_search(): pass\n", encoding="utf-8"
+    selected = "tests/test_api_review_contract.py"
+    (tmp_path / selected).write_text("def test_selected(): pass\n", encoding="utf-8")
+    (tests_dir / "test_unlisted.py").write_text(
+        "def test_unlisted(): pass\n", encoding="utf-8"
+    )
+    calls = []
+    monkeypatch.setattr(
+        run_pr_tests.run_isolated_tests,
+        "main",
+        lambda **kwargs: calls.append(kwargs) or 0,
+    )
+    monkeypatch.setattr(
+        run_pr_tests,
+        "_secure_testmon_storage",
+        lambda *_: (_ for _ in ()).throw(AssertionError("캐시를 검사함")),
     )
 
-    with monkeypatch.context() as selection_probe:
-        selection_probe.setattr(
-            run_isolated_tests,
-            "_run_pytest",
-            lambda *_args, **_kwargs: SimpleNamespace(
-                returncode=0,
-                stdout="tests/test_impact.py::test_impact\n1/2 tests collected\n",
-                stderr="",
-            ),
-        )
-        compose = ["docker", "compose", "--project-name", "probe"]
-        assert (
-            run_isolated_tests._selected_test_count(
-                compose,
-                tmp_path,
-                {},
-                tmp_path / ".testmon",
-                [required],
-            )
-            == 1
-        )
-
-    calls = []
-    _mock_docker(monkeypatch, calls, [0, 0, 0, 0])
-    monkeypatch.setattr(run_isolated_tests, "_selected_test_count", lambda *_: 1)
-    monkeypatch.setattr(run_isolated_tests, "_pytest_report_summary", _success_summary)
-
     assert (
-        run_isolated_tests.main(
-            testmon=True,
-            exclude_test_paths=[required],
-            required_test_paths=[required],
+        run_pr_tests.main(
+            body=f"## 🧪 관련 테스트\n- {selected}\n",
+            root=tmp_path,
         )
         == 0
     )
-
-    commands = [command for command, _ in calls if "run" in command]
-    assert len(commands) == 2
-    impact, explicit = commands
-    assert "--testmon" in impact
-    assert impact[-2:] == ["--ignore", required]
-    assert "--volume" in impact and impact[impact.index("--volume") + 1].endswith(":rw")
-    assert "--testmon-noselect" in explicit
-    assert explicit[-1] == required
-    assert "--testmon" not in explicit
-    assert sum(command.count(required) for command in commands) == 2
-    assert all(
-        any(arg.endswith("compose.search-tests.yaml") for arg in command)
-        for command in commands
-    )
+    assert calls == [{"test_paths": [selected]}]
 
 
 def test_testmon_선택_0건이면_전체실행하고_실제실패는_실패로_남긴다(
@@ -341,60 +303,6 @@ def test_testmon_캐시가_없거나_손상되거나_불완전하거나_환경�
     assert all("--testmon" not in command for command in full_commands)
 
 
-def test_캐시가_없거나_손상되면_전체_회귀를_기록한다(monkeypatch, tmp_path):
-    calls = []
-    active_root = []
-
-    def record_full_regression(**kwargs):
-        calls.append(kwargs)
-        _write_cache_fixture(active_root[0])
-        return 0
-
-    monkeypatch.setattr(
-        run_pr_tests,
-        "_changed_files",
-        lambda *_: [("M", "app/modules/report/service.py")],
-    )
-    monkeypatch.setattr(
-        run_pr_tests.run_isolated_tests,
-        "main",
-        record_full_regression,
-    )
-
-    for case in ("missing", "corrupt", "invalid-manifest"):
-        root = tmp_path / case
-        tests_dir = root / "tests"
-        tests_dir.mkdir(parents=True)
-        (tests_dir / "test_case.py").write_text(
-            "def test_case(): pass\n", encoding="utf-8"
-        )
-        cache = root / ".testmon" / ".testmondata"
-        cache.parent.mkdir(mode=0o700)
-        if case == "corrupt":
-            cache.write_bytes(b"corrupt sqlite")
-            cache.chmod(0o600)
-        elif case == "invalid-manifest":
-            cache = _write_cache_fixture(root)
-            manifest = cache.parent / run_pr_tests.TESTMON_MANIFEST
-            manifest.write_bytes(b"\xff\xfe")
-            manifest.chmod(0o600)
-        output = root / "github-output"
-        active_root[:] = [root]
-        monkeypatch.setenv("GITHUB_OUTPUT", str(output))
-
-        assert (
-            run_pr_tests.main(
-                body="## 🧪 관련 테스트\n- tests/test_case.py\n",
-                base_sha="base",
-                root=root,
-            )
-            == 0
-        )
-        assert calls[-1] == {"record_testmon": True}
-        assert output.read_text(encoding="utf-8") == "cache_changed=true\n"
-        assert run_pr_tests._testmon_cache_is_valid(cache, root)
-
-
 def test_UTF8이_손상된_manifest는_캐시를_무효화한다(tmp_path):
     tests_dir = tmp_path / "tests"
     tests_dir.mkdir()
@@ -446,193 +354,25 @@ def test_유효한_기준캐시는_다시_전체회귀하지_않는다(monkeypat
     assert output.read_text(encoding="utf-8") == "cache_changed=false\n"
 
 
-def test_설명문서만_변경되면_캐시검사와_회귀를_건너뛴다(monkeypatch, tmp_path):
+def test_PR본문_테스트실패를_CI실패로_전달한다(monkeypatch, tmp_path):
     tests_dir = tmp_path / "tests"
     tests_dir.mkdir()
-    (tests_dir / "test_case.py").write_text("def test_case(): pass\n", encoding="utf-8")
-    changes = [
-        ("M", "README.md"),
-        ("A", "docs/testing-guide.md"),
-        ("D", "CONVENTIONS.md"),
-    ]
-    monkeypatch.setattr(run_pr_tests, "_changed_files", lambda *_: changes)
-    monkeypatch.setattr(
-        run_pr_tests,
-        "_secure_testmon_storage",
-        lambda *_: (_ for _ in ()).throw(AssertionError("cache inspected")),
-    )
+    test_path = "tests/test_case.py"
+    (tmp_path / test_path).write_text("def test_case(): pass\n", encoding="utf-8")
+    calls = []
     monkeypatch.setattr(
         run_pr_tests.run_isolated_tests,
         "main",
-        lambda **_: (_ for _ in ()).throw(AssertionError("regression executed")),
+        lambda **kwargs: calls.append(kwargs) or 1,
     )
-    output = tmp_path / "github-output"
-    monkeypatch.setenv("GITHUB_OUTPUT", str(output))
-
-    assert (
-        run_pr_tests.main(
-            body="## 🧪 관련 테스트\n- tests/test_case.py\n",
-            base_sha="base",
-            root=tmp_path,
-        )
-        == 0
-    )
-    assert output.read_text(encoding="utf-8") == "cache_changed=false\n"
-
-
-def test_제품동작에_영향을_줄_수_있는_변경은_문서전용으로_분류하지_않는다():
-    assert run_pr_tests._is_explanatory_docs_only(None) is False
-    assert run_pr_tests._is_explanatory_docs_only([]) is False
-    assert (
-        run_pr_tests._is_explanatory_docs_only([("M", "docs/api/openapi.yaml")])
-        is False
-    )
-    assert (
-        run_pr_tests._is_explanatory_docs_only(
-            [("M", "docs/approved_report_templates/README.md")]
-        )
-        is False
-    )
-    assert run_pr_tests._is_explanatory_docs_only([("M", "tests/README.md")]) is False
-    assert (
-        run_pr_tests._is_explanatory_docs_only(
-            [("M", "README.md"), ("M", "pyproject.toml")]
-        )
-        is False
-    )
-
-
-def test_필수테스트_실행중_OS오류는_실패이며_캐시를_저장하지_않는다(
-    monkeypatch, tmp_path
-):
-    scripts_dir = tmp_path / "scripts"
-    scripts_dir.mkdir()
-    monkeypatch.setattr(
-        run_isolated_tests, "__file__", str(scripts_dir / "run_isolated_tests.py")
-    )
-    tests_dir = tmp_path / "tests"
-    tests_dir.mkdir()
-    (tests_dir / "test_case.py").write_text("def test_case(): pass\n", encoding="utf-8")
-    cache = _write_cache_fixture(tmp_path)
-    output = tmp_path / "github-output"
-    monkeypatch.setenv("GITHUB_OUTPUT", str(output))
-    monkeypatch.setattr(
-        run_pr_tests,
-        "_changed_files",
-        lambda *_: [("M", "app/main.py")],
-    )
-    monkeypatch.setattr(run_isolated_tests, "_selected_test_count", lambda *_: 1)
-    monkeypatch.setattr(run_isolated_tests, "_pytest_report_summary", _success_summary)
-    calls = []
-
-    def run_pytest(_compose, _root, _env, args, **_kwargs):
-        calls.append(args)
-        if "--testmon-noselect" in args:
-            raise OSError("required tests could not start")
-        return SimpleNamespace(returncode=0, stdout="", stderr="")
-
-    monkeypatch.setattr(run_isolated_tests, "_run_pytest", run_pytest)
-    docker_calls = []
-    _mock_docker(monkeypatch, docker_calls, [])
 
     status = run_pr_tests.main(
-        body="## 🧪 관련 테스트\n- tests/test_case.py\n",
-        base_sha="base",
+        body=f"## 🧪 관련 테스트\n- {test_path}\n",
         root=tmp_path,
     )
 
     assert status == 1
-    assert len(calls) == 2
-    assert output.read_text(encoding="utf-8") == "cache_changed=false\n"
-    assert run_pr_tests._testmon_cache_is_valid(cache, tmp_path)
-
-
-def test_정상_캐시는_전체테스트영향과_본문테스트를_중복없이_실행한다(
-    monkeypatch, tmp_path
-):
-    tests_dir = tmp_path / "tests"
-    tests_dir.mkdir()
-    (tests_dir / "test_case.py").write_text("def test_case(): pass\n", encoding="utf-8")
-    cache = _write_cache_fixture(tmp_path)
-    assert run_pr_tests._testmon_cache_is_valid(cache, tmp_path)
-
-    calls = []
-    monkeypatch.setattr(
-        run_pr_tests,
-        "_changed_files",
-        lambda *_: [("M", "app/modules/report/service.py")],
-    )
-    monkeypatch.setattr(run_pr_tests, "_cache_signature", lambda *_: "same-cache")
-    monkeypatch.setattr(
-        run_pr_tests.run_isolated_tests,
-        "main",
-        lambda **kwargs: calls.append(kwargs) or 0,
-    )
-    output = tmp_path / "github-output"
-    monkeypatch.setenv("GITHUB_OUTPUT", str(output))
-
-    assert (
-        run_pr_tests.main(
-            body="## 🧪 관련 테스트\n- tests/test_case.py\n",
-            base_sha="base",
-            root=tmp_path,
-        )
-        == 0
-    )
-
-    assert calls == [
-        {
-            "testmon": True,
-            "exclude_test_paths": ["tests/test_case.py"],
-            "required_test_paths": ["tests/test_case.py"],
-        }
-    ]
-    assert output.read_text(encoding="utf-8") == "cache_changed=false\n"
-
-
-def test_삭제_이동_마이그레이션_의존성_변경은_전체회귀를_선택한다():
-    risky_changes = [
-        [("D", "tests/test_old.py")],
-        [("R100", "tests/test_old.py"), ("R100", "tests/test_new.py")],
-        [("M", "migrations/versions/0042_example.py")],
-        [("M", "pyproject.toml")],
-        [("M", "uv.lock")],
-        [("M", ".github/workflows/ci.yml")],
-        [("M", "app/bootstrap.py")],
-        [("M", "app/platform/storage/s3.py")],
-        [("M", "tests/fixtures/example.json")],
-    ]
-
-    assert all(run_pr_tests._needs_full_regression(change) for change in risky_changes)
-    assert not run_pr_tests._needs_full_regression(
-        [("M", "app/modules/report/service.py")]
-    )
-
-
-def test_테스트_실패시_영향_캐시를_저장하지_않는다(monkeypatch, tmp_path):
-    tests_dir = tmp_path / "tests"
-    tests_dir.mkdir()
-    (tests_dir / "test_case.py").write_text("def test_case(): pass\n", encoding="utf-8")
-    output = tmp_path / "github-output"
-    cache_signature = iter(["before", "after"])
-    monkeypatch.setenv("GITHUB_OUTPUT", str(output))
-    monkeypatch.setattr(
-        run_pr_tests, "_changed_files", lambda *_: [("M", "app/main.py")]
-    )
-    monkeypatch.setattr(run_pr_tests, "_testmon_cache_is_valid", lambda *_: True)
-    monkeypatch.setattr(
-        run_pr_tests, "_cache_signature", lambda *_: next(cache_signature)
-    )
-    monkeypatch.setattr(run_pr_tests.run_isolated_tests, "main", lambda **_: 1)
-
-    status = run_pr_tests.main(
-        body="## 🧪 관련 테스트\n- tests/test_case.py\n",
-        base_sha="base",
-        root=tmp_path,
-    )
-
-    assert status == 1
-    assert output.read_text(encoding="utf-8") == "cache_changed=false\n"
+    assert calls == [{"test_paths": [test_path]}]
 
 
 def test_testmon_캐시의_호스트_권한과_컨테이너_사용자를_제한한다(monkeypatch, tmp_path):
