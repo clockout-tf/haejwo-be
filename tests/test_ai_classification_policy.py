@@ -131,3 +131,47 @@ def test_큐등록후_등급이_상향된_AI작업은_실행시_공급자를_호
 
     assert execute(runtime, job["id"]) is False
     assert runtime.adapters.llm.calls == []
+
+
+def test_내부_AI실행중_정책이바뀌면_결과를확정하지않는다(ai_case, monkeypatch):
+    from app.workers import processing
+    from app.workers.engine import execute
+
+    runtime, (run_id, owner_id) = ai_case
+    runtime.config.use_test_adapters = True
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        job = u.one("jobs", run_id=run_id, kind="generate_report")
+        item = u.one("input_items", run_id=run_id, status="valid")
+        version = u.get("document_versions", item["document_version_id"])
+
+    perform_call = processing.perform_call
+
+    def change_policy_during_call(*args, **kwargs):
+        result = perform_call(*args, **kwargs)
+        with runtime.engine.begin() as connection:
+            request_policy_change(
+                UnitOfWork(connection),
+                owner_id,
+                "document",
+                version["document_id"],
+                {
+                    "target_classification": "L3",
+                    "expected_policy_version": 1,
+                    "reason": "가상 AI 실행 중 정책 변경",
+                },
+            )
+        return result
+
+    monkeypatch.setattr(processing, "perform_call", change_policy_during_call)
+
+    assert runtime.config.uses_real_ai is False
+    assert execute(runtime, job["id"]) is False
+    assert len(runtime.adapters.llm.calls) == 1
+
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        failed_job = u.get("jobs", job["id"])
+        assert failed_job["status"] != "succeeded"
+        assert failed_job["error_code"] == "CLASSIFICATION_CONFLICT"
+        assert not u.rows("report_revisions", run_id=run_id)
