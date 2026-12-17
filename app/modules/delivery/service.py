@@ -248,7 +248,33 @@ def _authorize_snapshot_files(
                 "document",
                 version["document_id"],
                 recipient_ids_by_audience.get(audience_key, []),
+                recipient_can_read=lambda recipient_id, ref_id=ref["id"]: (
+                    _recipient_can_read_file(u, recipient_id, ref_id)
+                ),
             )
+
+
+def _recipient_can_read_file(
+    u: UnitOfWork, recipient_id: str, file_ref_id: str
+) -> bool:
+    file_access(u, recipient_id, file_ref_id)
+    return True
+
+
+def _recipient_can_read_report(
+    u: UnitOfWork, recipient_id: str, report_id: str
+) -> bool:
+    from app.modules.report import report_access, report_by_id
+    from app.modules.review import can_review_workflow
+
+    report = report_by_id(u, report_id)
+    report_access(
+        u,
+        report_id,
+        recipient_id,
+        reviewer_assigned=can_review_workflow(u, report["workflow_id"], recipient_id),
+    )
+    return True
 
 
 def _authorize_snapshot_storage(
@@ -300,7 +326,14 @@ def authorize_approved_snapshot(u: UnitOfWork, job: Row) -> None:
     from app.modules.classification import authorize_delivery_boundary
 
     authorize_delivery_boundary(
-        u, actor, "report", revision["report_id"], all_recipient_ids
+        u,
+        actor,
+        "report",
+        revision["report_id"],
+        all_recipient_ids,
+        recipient_can_read=lambda recipient_id: _recipient_can_read_report(
+            u, recipient_id, revision["report_id"]
+        ),
     )
     _authorize_snapshot_files(u, actor, approval, messages, recipient_ids_by_audience)
     _authorize_snapshot_storage(u, actor, approval, revision, config)
@@ -684,6 +717,9 @@ def prepare_send(
         "report",
         current["report_id"],
         list(members.values()),
+        recipient_can_read=lambda recipient_id: _recipient_can_read_report(
+            u, recipient_id, current["report_id"]
+        ),
     )
     it = reserve_send_capacity(u, current["integration"], current["message_id"])
     if mime is None:
