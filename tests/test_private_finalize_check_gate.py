@@ -10,7 +10,7 @@ from app.modules.report.service import _is_initial_check
 from app.platform.database.store import UnitOfWork
 from app.use_cases.personal_completion import _has_successful_initial_check
 from app.workers.engine import execute as execute_job
-from tests import test_personal_report_completion as completion_tests
+from tests import personal_report_helpers as completion_tests
 
 pytest_plugins = ("tests.test_company_workflows",)
 
@@ -19,8 +19,8 @@ pytest_plugins = ("tests.test_company_workflows",)
 def test_개인_확정전_최초검수_상태와_버전연결을_확인한다(
     company_case, monkeypatch, template_key
 ):
-    request, _, runtime = company_case
-    completion_tests._seed_catalog(runtime)
+    request, ids, runtime = company_case
+    completion_tests.seed_catalog(runtime)
     original_execute = completion_tests.execute
 
     def leave_initial_check_pending(runtime, job_id):
@@ -37,8 +37,8 @@ def test_개인_확정전_최초검수_상태와_버전연결을_확인한다(
             "report_templates", template_key=template_key, version=template_version
         )
 
-    work, report_id, revision = completion_tests._create_personal_report(
-        request, runtime, template["id"]
+    work, report_id, revision = completion_tests.create_personal_report(
+        request, runtime, template["id"], ids["alice"]
     )
     pending_check = None
     with runtime.engine.begin() as connection:
@@ -47,8 +47,8 @@ def test_개인_확정전_최초검수_상태와_버전연결을_확인한다(
         assert pending_check["status"] == "pending"
         assert pending_check["attempt_count"] == 0
 
-    latest_revision = completion_tests._write_direct_content(
-        request, report_id, revision, template_key
+    latest_revision = completion_tests.write_direct_content(
+        request, runtime, report_id, revision, template_key
     )
     with runtime.engine.begin() as connection:
         u = UnitOfWork(connection)
@@ -107,19 +107,19 @@ def test_개인_확정전_최초검수_상태와_버전연결을_확인한다(
 def test_최초검수는_생성버전에_연결되고_편집버전은_부모를_유지한다(
     company_case, template_key
 ):
-    request, _, runtime = company_case
-    completion_tests._seed_catalog(runtime)
+    request, ids, runtime = company_case
+    completion_tests.seed_catalog(runtime)
     _, template_version = completion_tests.NATIVE_TEMPLATES[template_key]
     with runtime.engine.begin() as connection:
         template = UnitOfWork(connection).one(
             "report_templates", template_key=template_key, version=template_version
         )
 
-    work, report_id, generated_revision = completion_tests._create_personal_report(
-        request, runtime, template["id"]
+    work, report_id, generated_revision = completion_tests.create_personal_report(
+        request, runtime, template["id"], ids["alice"]
     )
-    edited_revision = completion_tests._write_direct_content(
-        request, report_id, generated_revision, template_key
+    edited_revision = completion_tests.write_direct_content(
+        request, runtime, report_id, generated_revision, template_key
     )
 
     with runtime.engine.begin() as connection:
@@ -149,18 +149,18 @@ def test_최초검수는_생성버전에_연결되고_편집버전은_부모를_
 def test_최초검수_계보가_불완전하거나_성공하지_않으면_개인확정을_거부한다(
     company_case, mutation, template_key="weekly_report"
 ):
-    request, _, runtime = company_case
-    completion_tests._seed_catalog(runtime)
+    request, ids, runtime = company_case
+    completion_tests.seed_catalog(runtime)
     _, template_version = completion_tests.NATIVE_TEMPLATES[template_key]
     with runtime.engine.begin() as connection:
         template = UnitOfWork(connection).one(
             "report_templates", template_key=template_key, version=template_version
         )
-    work, report_id, generated_revision = completion_tests._create_personal_report(
-        request, runtime, template["id"]
+    work, report_id, generated_revision = completion_tests.create_personal_report(
+        request, runtime, template["id"], ids["alice"]
     )
-    latest_revision = completion_tests._write_direct_content(
-        request, report_id, generated_revision, template_key
+    latest_revision = completion_tests.write_direct_content(
+        request, runtime, report_id, generated_revision, template_key
     )
     with runtime.engine.begin() as connection:
         u = UnitOfWork(connection)
@@ -216,8 +216,8 @@ def test_최초검수는_등록시_고정된_빈입력만_인정한다(input_ref
 
 
 def test_검수와_개인확정이_경합하면_검수커밋후_확정한다(company_case, monkeypatch):
-    request, _, runtime = company_case
-    completion_tests._seed_catalog(runtime)
+    request, ids, runtime = company_case
+    completion_tests.seed_catalog(runtime)
     original_execute = completion_tests.execute
 
     def keep_check_pending(runtime, job_id):
@@ -232,11 +232,11 @@ def test_검수와_개인확정이_경합하면_검수커밋후_확정한다(com
         template = UnitOfWork(connection).one(
             "report_templates", template_key="weekly_report", version=3
         )
-    work, report_id, generated_revision = completion_tests._create_personal_report(
-        request, runtime, template["id"]
+    work, report_id, generated_revision = completion_tests.create_personal_report(
+        request, runtime, template["id"], ids["alice"]
     )
-    latest_revision = completion_tests._write_direct_content(
-        request, report_id, generated_revision, "weekly_report"
+    latest_revision = completion_tests.write_direct_content(
+        request, runtime, report_id, generated_revision, "weekly_report"
     )
     with runtime.engine.begin() as connection:
         job = UnitOfWork(connection).one(
@@ -282,17 +282,17 @@ def test_검수와_개인확정이_경합하면_검수커밋후_확정한다(com
 
 
 def test_복원으로_시작한_개인업무는_기존완료경로를_유지한다(company_case):
-    request, _, runtime = company_case
-    completion_tests._seed_catalog(runtime)
+    request, ids, runtime = company_case
+    completion_tests.seed_catalog(runtime)
     with runtime.engine.begin() as connection:
         template = UnitOfWork(connection).one(
             "report_templates", template_key="weekly_report", version=3
         )
-    work, report_id, generated_revision = completion_tests._create_personal_report(
-        request, runtime, template["id"]
+    work, report_id, generated_revision = completion_tests.create_personal_report(
+        request, runtime, template["id"], ids["alice"]
     )
-    source_revision = completion_tests._write_direct_content(
-        request, report_id, generated_revision, "weekly_report"
+    source_revision = completion_tests.write_direct_content(
+        request, runtime, report_id, generated_revision, "weekly_report"
     )
     completion_tests._call(request, "POST", f"/runs/{work['run']['id']}/end", 200)
     restored = completion_tests._call(
