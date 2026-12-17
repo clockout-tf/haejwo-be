@@ -1,13 +1,13 @@
 openapi: 3.1.0
 info:
   title: 해줘 API 계약
-  version: 1.17.0
+  version: 1.18.0
   description: 검토용 목표 계약. 현재 제품 반영/실행 미검증.
   x-document-info:
-    current_version: 1.17.0
+    current_version: 1.18.0
     updated_at: '2026-12-17'
     responsibility: HTTP 기계 판독 계약
-    basis: 상세 기능 v3.17 · 유스케이스 v2.14 · 시스템 구조도 v2.25 · API v1.28 · ADR-018/019/021/022/027/028/029
+    basis: 상세 기능 v3.19 · 유스케이스 v2.15 · 시스템 구조도 v2.26 · API v1.30 · ADR-018/019/021/022/027/028/029
     status: 현행 설계 기준
 servers:
 - url: /api/v1
@@ -15025,7 +15025,7 @@ paths:
       tags:
       - 보안·분류
       summary: 등급 변경 요청 목록
-      description: 요청자는 본인 요청·결과를, 독립 승인자는 지정된 관리 범위의 pending 요청만 조회한다. owner_confirmed는 대기 승인 목록에 포함하지 않는다.
+      description: 요청자는 본인 요청·결과를, 독립 승인자는 지정된 관리 범위의 pending 요청만 조회한다. 각 ClassificationRequest의 can_decide는 현재 호출자 기준으로 서버가 계산하며, 결정 API는 실행 시 권한·독립성·자기 승인 금지를 다시 검사한다. owner_confirmed는 대기 승인 목록에 포함하지 않는다.
       operationId: listClassificationRequests
       parameters:
       - $ref: '#/components/parameters/HeaderExpectedUser'
@@ -15070,7 +15070,7 @@ paths:
       tags:
       - 보안·분류
       summary: 등급 변경 승인 또는 반려
-      description: pending 독립 승인 요청만 결정한다. 요청자와 승인자를 분리하고 현재 정책 버전·관리 범위·기대 버전을 다시 확인한다. 공유 개인 자료는 자료 자체에 고정된 독립 검토 배정만 재사용하며 요청·결정 시점 모두 활성 계정·현재 열람 권한·독립성을 확인한다. 연결 보고서의 검토자는 원본 자료를 결정할 수 없다. owner_confirmed 요청은 독립 승인 결정 대상이 아니다.
+      description: pending 독립 승인 요청만 결정한다. 요청자와 승인자를 분리하고 현재 정책 버전·관리 범위·기대 버전을 다시 확인한다. 공유 개인 자료는 자료 자체에 고정된 독립 검토 배정만 재사용하며 요청·결정 시점 모두 활성 계정·현재 열람 권한·독립성을 확인한다. 연결 보고서의 검토자는 원본 자료를 결정할 수 없다. owner_confirmed 요청은 독립 승인 결정 대상이 아니다. can_decide는 서버 판정 표시이며 결정 시 다시 인가한다.
       operationId: decideClassificationRequest
       parameters:
       - $ref: '#/components/parameters/HeaderExpectedUser'
@@ -28194,7 +28194,8 @@ components:
           enum: [pending, approved, rejected, expired, owner_confirmed]
         can_decide:
           type: boolean
-          description: 현재 사용자에게 유효한 독립 승인 권한이 있고, 본인 요청이 아니며, 요청이 pending이고 승인 기한이 지나지 않았을 때만 true
+          readOnly: true
+          description: 현재 인증된 호출자가 이 요청을 결정할 수 있는지 서버가 계산한다. true는 pending 독립 승인 요청에 대해 활성 독립 승인자, 현재 관리 범위·열람 권한·독립성을 모두 확인했고 요청자 본인이 아님을 뜻한다. 나머지 상태·요청자 본인·권한 회수·범위 불일치·정책 충돌이면 false다. UI 표시용이며 결정 API가 실제 권한을 다시 검사한다.
         policy_version:
           type: integer
           format: int64
@@ -29282,6 +29283,9 @@ x-request-body-policy:
     확정 시 재검사
   ops_json_max_bytes: 16384
 x-version-history:
+- version: 1.18.0
+  date: '2026-12-17'
+  change: VUL-01 검사 실패 계약 및 ClassificationRequest의 필수 can_decide 결과 추가
 - version: 1.17.0
   date: '2026-12-17'
   change: 회사 AI 예산 오류 구분·사용량 집계 설명과 flow_v2 최초 초안 기준 연결
