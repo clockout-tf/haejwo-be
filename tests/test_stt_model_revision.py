@@ -22,6 +22,8 @@ def test_전사_모델_로딩에_설정된_revision을_전달한다(monkeypatch)
     fake_module = ModuleType("faster_whisper")
     fake_module.WhisperModel = FakeWhisperModel
     monkeypatch.setitem(__import__("sys").modules, "faster_whisper", fake_module)
+    monkeypatch.setitem(__import__("sys").modules, "av", ModuleType("av"))
+    monkeypatch.setitem(__import__("sys").modules, "numpy", ModuleType("numpy"))
     monkeypatch.setattr(speech_recognition, "_decode_pcm", lambda data: object())
     config = Config(_env_file=None)
 

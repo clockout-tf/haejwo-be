@@ -269,6 +269,70 @@ def test_stt_models_extra가_없으면_worker가_재시도없이_실패를_노�
         runtime.engine.dispose()
 
 
+def test_기존_long_전사_job은_모델없는_worker에서_외부효과_시작전_실패한다(
+    database, postgres_database_url, tmp_path, monkeypatch
+):
+    regular, bold = pdf_font_paths()
+    runtime = Runtime(
+        Config(
+            _env_file=None,
+            app_env="development",
+            use_test_adapters=False,
+            cookie_secure=True,
+            database_url=postgres_database_url,
+            local_integration_key="local-stt-test-key-0123456789abcdef",
+            document_index_backend="auto",
+            storage_dir=tmp_path / "storage",
+            session_secret="test-session-secret-that-is-long-enough",
+            pdf_font_regular=regular,
+            pdf_font_bold=bold,
+        )
+    )
+    original_import = builtins.__import__
+
+    def import_without_models(name, *args, **kwargs):
+        if name == "faster_whisper":
+            raise ModuleNotFoundError("faster_whisper unavailable in legacy worker")
+        return original_import(name, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "__import__", import_without_models)
+
+    try:
+        metadata.create_all(runtime.engine)
+        with runtime.engine.begin() as connection:
+            u = UnitOfWork(connection)
+            org = u.add("organizations", name="구형 long 큐 전사 복구 검증")
+            author = add_user(u, org["id"], is_admin=True)
+            template = u.add(
+                "report_templates",
+                template_key="test-weekly",
+                version=1,
+                schema={"title": "테스트"},
+                enabled=True,
+            )
+            run = add_run(u, author["id"], template["id"])
+            device = u.add("devices", user_id=author["id"], last_seen_at=u.timestamp)
+
+        job_id = upload_recording(runtime, author["id"], run["id"], device["id"])
+
+        # 배포 전 long 큐에 남아 있던 메시지를 새 모델 없는 worker가 받는 상황이다.
+        assert execute(runtime, job_id, worker="legacy-long@host") is False
+
+        with runtime.engine.begin() as connection:
+            u = UnitOfWork(connection)
+            failed_job = u.get("jobs", job_id)
+            attempt = u.one("job_attempts", job_id=job_id)
+            assert failed_job["status"] == "failed"
+            assert failed_job["error_code"] == "INTEGRATION_UNAVAILABLE"
+            assert failed_job["error_info"]["external_result"] == "not_started"
+            assert failed_job["error_info"]["retryable"] is False
+            assert failed_job["attempt_count"] == 1
+            assert attempt["effect_started_at"] is None
+    finally:
+        runtime.telemetry.shutdown()
+        runtime.engine.dispose()
+
+
 def test_제외한_녹음의_실패한_전사_job은_재시도하지_않는다(
     database, postgres_database_url, tmp_path
 ):

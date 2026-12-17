@@ -96,6 +96,9 @@ class RealAdapters:
     ) -> list[JsonObject]:
         return self._call("transcribe", self.stt.transcribe, data, container, terms)
 
+    def prepare_transcription(self) -> None:
+        self.stt.preload()
+
     def verify_folder(self, integration: JsonObject, folder: str, purpose: str) -> None:
         return self._call(
             "verify_folder", self.google.verify_folder, integration, folder, purpose

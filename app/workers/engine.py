@@ -281,9 +281,26 @@ def _execute_claimed(runtime, j, before_claim):
 
     def on_transcription_request_started() -> None:
         nonlocal started
+        if not runtime.config.use_test_adapters:
+            prepare_transcription = getattr(
+                runtime.adapters, "prepare_transcription", None
+            )
+            if not callable(prepare_transcription):
+                raise AppError(
+                    "INTEGRATION_UNAVAILABLE",
+                    503,
+                    "음성 인식 런타임 준비 기능이 없습니다.",
+                    external_result="not_started",
+                    auto_retry=False,
+                )
+            prepare_transcription()
         with runtime.engine.begin() as conn:
             u = UnitOfWork(conn)
             live_job(u, j)
+            fresh = prepare_call(u, j, runtime)
+            from app.core.contracts import digest
+
+            require(digest(fresh) == digest(prepared), "INVALID_STATE", 409)
             record_external_effect_start(u, j["attempt_id"])
         started = True
 
