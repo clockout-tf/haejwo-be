@@ -7,7 +7,13 @@ from datetime import timedelta
 from app.core.contracts import page
 from app.core.exceptions import AppError, require
 from app.modules.auth import active_user_by_id, companies
-from app.modules.classification.domain import ChangeMode, PolicySnapshot, rank
+from app.modules.classification.domain import (
+    ChangeMode,
+    PolicySnapshot,
+    ResourceRef,
+    merge_policies,
+    rank,
+)
 from app.modules.classification.resources import (
     require_manager,
     require_source_scope,
@@ -19,7 +25,7 @@ from app.modules.classification.service import (
     input_resources,
     save_policy,
 )
-from app.platform.database.store import UnitOfWork
+from app.platform.database.store import UnitOfWork, uid
 
 
 def _target(
@@ -185,6 +191,45 @@ def _was_strengthening(row: dict) -> bool:
     )
 
 
+def _rejection_target(
+    u: UnitOfWork, request: dict, previous: PolicySnapshot
+) -> PolicySnapshot:
+    """Undo only the request while retaining its current input restrictions."""
+    kind = request["resource_type"]
+    resource_id = request["resource_id"]
+    _lock_input_policy_graph(u, kind, resource_id, set())
+    inherited = tuple(
+        effective_policy(u, ref.resource_type, ref.resource_id)
+        for ref in input_resources(u, kind, resource_id)
+    )
+    if not inherited:
+        return previous
+    try:
+        return merge_policies(
+            (previous, *inherited), resource=ResourceRef(kind, resource_id)
+        )
+    except ValueError:
+        raise AppError("CLASSIFICATION_DENIED", 403) from None
+
+
+def _lock_input_policy_graph(
+    u: UnitOfWork, kind: str, resource_id: str, locked: set[tuple[str, str]]
+) -> None:
+    for ref in input_resources(u, kind, resource_id):
+        identity = (ref.resource_type, ref.resource_id)
+        if identity in locked:
+            continue
+        locked.add(identity)
+        resource_row(u, ref.resource_type, ref.resource_id, lock=True)
+        u.one(
+            "classification_policies",
+            resource_type=ref.resource_type,
+            resource_id=ref.resource_id,
+            lock=True,
+        )
+        _lock_input_policy_graph(u, ref.resource_type, ref.resource_id, locked)
+
+
 def request_policy_change(
     u: UnitOfWork,
     actor: str,
@@ -311,7 +356,8 @@ def decide_policy_request(
         )
         status = "approved"
     else:
-        target, status = previous, "rejected"
+        target = _rejection_target(u, request, previous)
+        status = "rejected"
     target = replace(target, policy_version=current.policy_version + 1)
     save_policy(u, target, actor)
     u.change(
@@ -432,14 +478,18 @@ def set_source_default(
     body: dict,
 ) -> dict:
     require_source_scope(u, actor, source_id, scope_type, scope_id)
-    before = get_source_default(u, source_id, scope_type, scope_id)
+    filters = {"source_id": source_id, "scope_type": scope_type, "scope_id": scope_id}
+    row = u.one("classification_source_defaults", **filters, lock=True)
+    before = {
+        **filters,
+        "classification_default": row["classification_default"] if row else None,
+        "policy_version": row["policy_version"] if row else 1,
+    }
     require(
         before["policy_version"] == body["expected_policy_version"],
         "CLASSIFICATION_CONFLICT",
         409,
     )
-    filters = {"source_id": source_id, "scope_type": scope_type, "scope_id": scope_id}
-    row = u.one("classification_source_defaults", **filters, lock=True)
     values = {
         "classification_default": body["classification_default"],
         "policy_version": before["policy_version"] + 1,
@@ -449,7 +499,19 @@ def set_source_default(
     if row:
         u.change("classification_source_defaults", {"id": row["id"]}, **values)
     else:
-        u.add("classification_source_defaults", **filters, **values)
+        from sqlalchemy.dialects.postgresql import insert
+
+        table = u.table("classification_source_defaults")
+        statement = (
+            insert(table)
+            .values(id=uid(), **filters, **values)
+            .on_conflict_do_nothing(
+                index_elements=[table.c.source_id, table.c.scope_type, table.c.scope_id]
+            )
+            .returning(table.c.id)
+        )
+        inserted_id = u.connection.execute(statement).scalar_one_or_none()
+        require(inserted_id is not None, "CLASSIFICATION_CONFLICT", 409)
     after = get_source_default(u, source_id, scope_type, scope_id)
     u.add(
         "classification_audit_events",
