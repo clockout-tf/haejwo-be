@@ -58,6 +58,12 @@ jobs:
           docker run --rm --platform linux/amd64 --network none
           haejwo-be:api-cpu python scripts/check_cpu_dependencies.py
 
+      - name: CPU API·Worker 런타임 import 스모크
+        run: >-
+          docker run --rm --platform linux/amd64 --network none
+          haejwo-be:api-cpu
+          python -c "import app.main, app.workers.celery_app, app.platform.openai_report"
+
   targeted:
     name: PR 관련 테스트
     if: github.event_name == 'pull_request' && github.base_ref == 'dev'
