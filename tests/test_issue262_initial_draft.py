@@ -86,6 +86,34 @@ def test_approved_flow_definitions_expose_all_nonconstant_authored_fields():
         assert {field["field_id"] for field in contract["fields"]} == expected
 
 
+def test_d07_sizing_proposal_is_editable_narrative_not_a_server_calculation():
+    definitions = {
+        definition["template_key"]: definition
+        for definition, *_ in _read_public_catalog()[1]
+    }
+    definition = definitions["D07-02"]
+    proposal_field = next(
+        field for field in definition["fields"] if field["field_id"] == "sizing_formula"
+    )
+    block = next(
+        block
+        for block in definition["document_spec"]["blocks"]
+        if block.get("binding", {}).get("field_id") == "sizing_formula"
+    )
+
+    contract = flow_generation.writer_contract(definition, [])
+
+    assert proposal_field["origin"] == "authored"
+    assert proposal_field["meaning"] == "산정 원칙 (제안)"
+    assert (
+        definition["authored_schema"]["properties"]["sizing_formula"]["type"]
+        == "string"
+    )
+    assert block["binding"] == {"origin": "authored", "field_id": "sizing_formula"}
+    assert "sizing_formula" in contract["authored_schema"]["properties"]
+    assert "sizing_formula" not in definition["facts_schema"]["properties"]
+
+
 def test_inactive_editable_fields_stay_out_of_writer_contract():
     definition = _definition()
     definition["document_spec"]["blocks"] = [
