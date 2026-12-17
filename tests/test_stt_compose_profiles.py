@@ -35,3 +35,16 @@ def test_모든_compose_profile이_stt_worker와_공통_revision을_설정한다
         assert compose["x-app"]["environment"]["STT_MODEL_REVISION"] == MODEL_REVISION
         assert producer_environment["STT_MODEL_REVISION"] == MODEL_REVISION
         assert worker_environment["STT_MODEL_REVISION"] == MODEL_REVISION
+
+
+def test_격리_테스트_컨테이너는_필요한_추적_구성만_읽기전용으로_마운트한다():
+    compose = yaml.safe_load(Path("compose.tests.yaml").read_text(encoding="utf-8"))
+    mounts = compose["services"]["tests"]["volumes"]
+
+    assert set(mounts) == {
+        "./.env.example:/app/.env.example:ro",
+        "./compose.yaml:/app/compose.yaml:ro",
+        "./compose.development.yaml:/app/compose.development.yaml:ro",
+        "./compose.integration.yaml:/app/compose.integration.yaml:ro",
+        "./compose.production.yaml:/app/compose.production.yaml:ro",
+    }

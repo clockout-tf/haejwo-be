@@ -46,6 +46,9 @@ services:
       AWS_EC2_METADATA_DISABLED: "true"
       PYTHONDONTWRITEBYTECODE: "1"
     volumes:
+      - ./.env.example:/app/.env.example:ro
+      - ./compose.yaml:/app/compose.yaml:ro
+      - ./compose.development.yaml:/app/compose.development.yaml:ro
       - ./compose.production.yaml:/app/compose.production.yaml:ro
       - ./compose.integration.yaml:/app/compose.integration.yaml:ro
     command: [python, -m, pytest, -q, -rs, -p, no:cacheprovider]
