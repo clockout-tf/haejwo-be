@@ -6,7 +6,7 @@ import sqlalchemy as sa
 
 from app.core.ai_budget import LIMIT, JobIdentity, PricingSnapshot, budget_cost
 from app.core.config import Config
-from app.core.exceptions import require
+from app.core.exceptions import AppError, require
 from app.modules.auth import user_by_id
 from app.platform.database.store import UnitOfWork
 
@@ -45,10 +45,6 @@ def reserve(
                 old["actual_cost_microusd"] is not None,
                 "AI_PROVIDER_CONFIG_UNAVAILABLE",
                 503,
-            )
-            require(
-                old["actual_cost_microusd"] <= old["reserved_cost_microusd"],
-                "AI_COST_LIMIT",
             )
             spent += old["actual_cost_microusd"]
         elif old["usage_state"] in {"reserved", "unknown"} or old["effect_started_at"]:
@@ -183,14 +179,15 @@ def _reserve_company_budget(
     monthly_end: datetime,
     config: Config,
 ) -> None:
-    daily_limit = config.ai_company_daily_cost_limit_microusd
-    monthly_limit = config.ai_company_monthly_cost_limit_microusd
-    require(
-        daily_limit is not None and monthly_limit is not None,
-        "AI_PROVIDER_CONFIG_UNAVAILABLE",
-        503,
-        "회사 AI 일·월 예산 한도 설정이 필요합니다.",
-    )
+    budget = config.ai_company_budgets.get(company_id)
+    daily_limit = budget.daily_limit_microusd if budget else None
+    monthly_limit = budget.monthly_limit_microusd if budget else None
+    if daily_limit is None or monthly_limit is None:
+        raise _company_budget_error(
+            "COMPANY_AI_BUDGET_CONFIG_UNAVAILABLE",
+            503,
+            "회사 AI 예산 한도를 확인할 수 없습니다.",
+        )
     require(
         attempt["usage_company_id"] == company_id
         and attempt["usage_user_id"] is None
@@ -202,15 +199,28 @@ def _reserve_company_budget(
     require(company["status"] == "active", "RESOURCE_NOT_FOUND", 404)
     daily_spent = _company_cost(u, company_id, daily_start, daily_end)
     monthly_spent = _company_cost(u, company_id, monthly_start, monthly_end)
-    require(
-        daily_spent + cost <= daily_limit,
-        "AI_COST_LIMIT",
-        message="회사 AI 일간 예산 한도를 초과했습니다.",
-    )
-    require(
-        monthly_spent + cost <= monthly_limit,
-        "AI_COST_LIMIT",
-        message="회사 AI 월간 예산 한도를 초과했습니다.",
+    if daily_spent + cost > daily_limit:
+        raise _company_budget_error(
+            "COMPANY_AI_BUDGET_EXCEEDED",
+            409,
+            "회사 AI 일간 예산 한도를 초과했습니다.",
+        )
+    if monthly_spent + cost > monthly_limit:
+        raise _company_budget_error(
+            "COMPANY_AI_BUDGET_EXCEEDED",
+            409,
+            "회사 AI 월간 예산 한도를 초과했습니다.",
+        )
+
+
+def _company_budget_error(code: str, status: int, message: str) -> AppError:
+    return AppError(
+        code,
+        status,
+        message,
+        owner="operator",
+        retryable=False,
+        auto_retry=False,
     )
 
 

@@ -2,13 +2,21 @@ import json
 import re
 from pathlib import Path
 from typing import Literal, Self
+from uuid import UUID
 
-from pydantic import Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from app.core.surface import ApiSurface
 
 PDF_FONT_DIRECTORY = Path(__file__).resolve().parent.parent / "fonts"
+
+
+class CompanyAIBudget(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True, hide_input_in_errors=True)
+
+    daily_limit_microusd: int | None = Field(default=None, ge=1)
+    monthly_limit_microusd: int | None = Field(default=None, ge=1)
 
 
 class Config(BaseSettings):
@@ -66,8 +74,9 @@ class Config(BaseSettings):
     review_ai_output_price_microusd_per_million: int = 0
     ai_daily_cost_limit_microusd: int | None = Field(default=None, ge=1)
     ai_monthly_cost_limit_microusd: int | None = Field(default=None, ge=1)
-    ai_company_daily_cost_limit_microusd: int | None = Field(default=None, ge=1)
-    ai_company_monthly_cost_limit_microusd: int | None = Field(default=None, ge=1)
+    ai_company_budgets: dict[str, CompanyAIBudget] = Field(
+        default_factory=dict, repr=False
+    )
     stt_model: str = "large-v3-turbo"
     use_test_adapters: bool = False
     install_default_catalog_in_test: bool = False
@@ -78,15 +87,19 @@ class Config(BaseSettings):
     pdf_font_regular: str = str(PDF_FONT_DIRECTORY / "NotoSansKR-Regular.ttf")
     pdf_font_bold: str = str(PDF_FONT_DIRECTORY / "NotoSansKR-Bold.ttf")
 
-    @field_validator(
-        "ai_company_daily_cost_limit_microusd",
-        "ai_company_monthly_cost_limit_microusd",
-        mode="before",
-    )
+    @field_validator("ai_company_budgets")
     @classmethod
-    def blank_company_ai_budget_is_unset(cls, value: object) -> object:
-        """빈 Compose 환경값은 미설정으로 처리한다."""
-        return None if value == "" else value
+    def company_budget_keys_are_canonical_ids(
+        cls, value: dict[str, CompanyAIBudget]
+    ) -> dict[str, CompanyAIBudget]:
+        for company_id in value:
+            try:
+                canonical_id = str(UUID(company_id))
+            except ValueError, TypeError, AttributeError:
+                raise ValueError("회사 AI 예산 키는 회사 ID여야 합니다.") from None
+            if company_id != canonical_id:
+                raise ValueError("회사 AI 예산 키는 정규 회사 ID여야 합니다.")
+        return value
 
     @property
     def session_cookie_name(self) -> str:

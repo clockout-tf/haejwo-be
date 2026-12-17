@@ -6,9 +6,8 @@ from pydantic import ValidationError
 from app.core.config import Config
 
 
-def test_빈_회사_예산_환경값은_미설정으로_읽는다(monkeypatch):
-    monkeypatch.setenv("AI_COMPANY_DAILY_COST_LIMIT_MICROUSD", "")
-    monkeypatch.setenv("AI_COMPANY_MONTHLY_COST_LIMIT_MICROUSD", "")
+def test_빈_회사별_예산_매핑은_회사별_한도_미설정으로_읽는다(monkeypatch):
+    monkeypatch.setenv("AI_COMPANY_BUDGETS", "{}")
 
     config = Config(
         _env_file=None,
@@ -25,28 +24,36 @@ def test_빈_회사_예산_환경값은_미설정으로_읽는다(monkeypatch):
     )
     config.validate_runtime()
 
-    assert config.ai_company_daily_cost_limit_microusd is None
-    assert config.ai_company_monthly_cost_limit_microusd is None
+    assert config.ai_company_budgets == {}
+
+
+def test_회사별_예산_JSON을_회사_ID별_타입으로_검증한다(monkeypatch):
+    company_id = "f68e3a5a-cf2b-4d6a-bc3a-69b9acdc81ad"
+    monkeypatch.setenv(
+        "AI_COMPANY_BUDGETS",
+        f'{{"{company_id}":{{"daily_limit_microusd":100,"monthly_limit_microusd":200}}}}',
+    )
+
+    budget = Config(_env_file=None).ai_company_budgets[company_id]
+
+    assert budget.daily_limit_microusd == 100
+    assert budget.monthly_limit_microusd == 200
 
 
 @pytest.mark.parametrize(
-    ("environment_name", "other_environment_name"),
+    "budget_json",
     [
-        (
-            "AI_COMPANY_DAILY_COST_LIMIT_MICROUSD",
-            "AI_COMPANY_MONTHLY_COST_LIMIT_MICROUSD",
-        ),
-        (
-            "AI_COMPANY_MONTHLY_COST_LIMIT_MICROUSD",
-            "AI_COMPANY_DAILY_COST_LIMIT_MICROUSD",
-        ),
+        '{"f68e3a5a-cf2b-4d6a-bc3a-69b9acdc81ad":{"daily_limit_microusd":"secret-value"}}',
+        '{"f68e3a5a-cf2b-4d6a-bc3a-69b9acdc81ad":{"daily_limit_microusd":0}}',
+        '{"f68e3a5a-cf2b-4d6a-bc3a-69b9acdc81ad":{"daily_limit_microusd":1,"extra":2}}',
     ],
 )
-def test_잘못된_회사_예산_환경값은_설정오류로_거절한다(
-    monkeypatch, environment_name, other_environment_name
+def test_잘못된_회사별_예산_매핑은_값을_노출하지_않고_거절한다(
+    monkeypatch, budget_json
 ):
-    monkeypatch.setenv(environment_name, "not-a-number")
-    monkeypatch.setenv(other_environment_name, "")
+    monkeypatch.setenv("AI_COMPANY_BUDGETS", budget_json)
 
-    with pytest.raises(ValidationError):
+    with pytest.raises(ValidationError) as error:
         Config(_env_file=None, app_env="test", use_test_adapters=True)
+
+    assert "secret-value" not in str(error.value)

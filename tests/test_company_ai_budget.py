@@ -8,7 +8,7 @@ from uuid import uuid4
 import pytest
 import sqlalchemy as sa
 
-from app.core.config import Config
+from app.core.config import CompanyAIBudget, Config
 from app.core.exceptions import AppError
 from app.modules.auth.companies import create as create_company
 from app.modules.workflow.ai_usage import (
@@ -31,6 +31,13 @@ PRICING = {
     "output_price": 10_000_000,
     "estimate_basis": "test",
 }
+
+
+def _set_company_budget(config, company_id, daily_limit, monthly_limit):
+    config.ai_company_budgets[company_id] = CompanyAIBudget(
+        daily_limit_microusd=daily_limit,
+        monthly_limit_microusd=monthly_limit,
+    )
 
 
 @pytest.fixture
@@ -86,8 +93,16 @@ def company_budget_case(postgres_database_url):
         cookie_secure=False,
         ai_daily_cost_limit_microusd=REQUEST_COST,
         ai_monthly_cost_limit_microusd=REQUEST_COST,
-        ai_company_daily_cost_limit_microusd=REQUEST_COST,
-        ai_company_monthly_cost_limit_microusd=REQUEST_COST,
+        ai_company_budgets={
+            first_company["id"]: {
+                "daily_limit_microusd": REQUEST_COST,
+                "monthly_limit_microusd": REQUEST_COST,
+            },
+            second_company["id"]: {
+                "daily_limit_microusd": REQUEST_COST,
+                "monthly_limit_microusd": REQUEST_COST,
+            },
+        },
     )
     try:
         yield (
@@ -275,8 +290,10 @@ def test_같은_회사의_다른_구성원_예약액을_합산하고_회사는_�
     _add_usage(engine, second_company, actors[2], state="confirmed", cost=500)
     config.ai_daily_cost_limit_microusd = 1
     config.ai_monthly_cost_limit_microusd = 1
-    config.ai_company_daily_cost_limit_microusd = REQUEST_COST + 500
-    config.ai_company_monthly_cost_limit_microusd = REQUEST_COST + 500
+    _set_company_budget(config, first_company, REQUEST_COST + 500, REQUEST_COST + 500)
+    _set_company_budget(
+        config, second_company, REQUEST_COST + 1_000, REQUEST_COST + 1_000
+    )
 
     first_request = _new_company_team_job(
         engine, first_company, actors[1], teams[actors[1]]
@@ -295,7 +312,7 @@ def test_같은_회사의_다른_구성원_예약액을_합산하고_회사는_�
     with pytest.raises(AppError) as error:
         _reserve(engine, second_request, config)
 
-    assert error.value.info["code"] == "AI_COST_LIMIT"
+    assert error.value.info["code"] == "COMPANY_AI_BUDGET_EXCEEDED"
     assert _attempt(engine, second_request)["usage_state"] == "not_started"
     other_company_request = _new_job(engine, second_company, actors[2])
     _reserve(engine, other_company_request, config)
@@ -304,8 +321,7 @@ def test_같은_회사의_다른_구성원_예약액을_합산하고_회사는_�
 
 def test_개인_작업은_회사_한도를_사용하지_않는다(company_budget_case):
     engine, config, actors, company_id, _, _ = company_budget_case
-    config.ai_company_daily_cost_limit_microusd = 1
-    config.ai_company_monthly_cost_limit_microusd = 1
+    _set_company_budget(config, company_id, 1, 1)
     personal_request = _new_job(engine, company_id, actors[0], company_owned=False)
 
     _reserve(engine, personal_request, config)
@@ -318,23 +334,35 @@ def test_개인_작업은_회사_한도를_사용하지_않는다(company_budget
 @pytest.mark.parametrize(
     "missing_field",
     [
-        "ai_company_daily_cost_limit_microusd",
-        "ai_company_monthly_cost_limit_microusd",
+        "daily_limit_microusd",
+        "monthly_limit_microusd",
+        "company_entry",
     ],
 )
 def test_회사_예산_설정이_하나라도_없으면_예약하지_않는다(
     company_budget_case, missing_field
 ):
     engine, config, actors, company_id, _, _ = company_budget_case
-    setattr(config, missing_field, None)
+    if missing_field == "company_entry":
+        config.ai_company_budgets.pop(company_id)
+    else:
+        _set_company_budget(
+            config,
+            company_id,
+            None if missing_field == "daily_limit_microusd" else REQUEST_COST,
+            None if missing_field == "monthly_limit_microusd" else REQUEST_COST,
+        )
     job = _new_job(engine, company_id, actors[0])
 
     with pytest.raises(AppError) as error:
         _reserve(engine, job, config)
 
-    assert error.value.info["code"] == "AI_PROVIDER_CONFIG_UNAVAILABLE"
+    assert error.value.info["code"] == "COMPANY_AI_BUDGET_CONFIG_UNAVAILABLE"
     assert error.value.status == 503
-    assert error.value.info["message"] == "회사 AI 일·월 예산 한도 설정이 필요합니다."
+    assert error.value.info["message"] == "회사 AI 예산 한도를 확인할 수 없습니다."
+    assert error.value.info["resolution_owner"] == "operator"
+    assert error.value.info["retryable"] is False
+    assert error.value.auto_retry is False
     assert _attempt(engine, job)["usage_state"] == "not_started"
 
 
@@ -346,14 +374,17 @@ def test_일간과_월간_한도를_각각_초과하면_예약하지_않는다(
     company_budget_case, daily_limit, monthly_limit
 ):
     engine, config, actors, company_id, _, _ = company_budget_case
-    config.ai_company_daily_cost_limit_microusd = daily_limit
-    config.ai_company_monthly_cost_limit_microusd = monthly_limit
+    _set_company_budget(config, company_id, daily_limit, monthly_limit)
     job = _new_job(engine, company_id, actors[0])
 
     with pytest.raises(AppError) as error:
         _reserve(engine, job, config)
 
-    assert error.value.info["code"] == "AI_COST_LIMIT"
+    assert error.value.info["code"] == "COMPANY_AI_BUDGET_EXCEEDED"
+    assert error.value.status == 409
+    assert error.value.info["resolution_owner"] == "operator"
+    assert error.value.info["retryable"] is False
+    assert error.value.auto_retry is False
     expected_period = "일간" if daily_limit < REQUEST_COST else "월간"
     assert (
         error.value.info["message"]
@@ -364,8 +395,7 @@ def test_일간과_월간_한도를_각각_초과하면_예약하지_않는다(
 
 def test_확정된_실제비용만_정산하고_중복응답은_재청구하지_않는다(company_budget_case):
     engine, config, actors, company_id, _, _ = company_budget_case
-    config.ai_company_daily_cost_limit_microusd = REQUEST_COST + 100
-    config.ai_company_monthly_cost_limit_microusd = REQUEST_COST + 100
+    _set_company_budget(config, company_id, REQUEST_COST + 100, REQUEST_COST + 100)
     first = _new_job(engine, company_id, actors[0])
     _reserve(engine, first, config)
     with engine.begin() as connection:
@@ -387,6 +417,38 @@ def test_확정된_실제비용만_정산하고_중복응답은_재청구하지_
     second = _new_job(engine, company_id, actors[1])
     _reserve(engine, second, config)
     assert _attempt(engine, second)["usage_state"] == "reserved"
+
+
+def test_예약보다_큰_확정실비도_한번만_반영하고_잔액부족시_후속호출을_차단한다(
+    company_budget_case,
+):
+    engine, config, actors, company_id, _, _ = company_budget_case
+    _set_company_budget(config, company_id, REQUEST_COST * 2, REQUEST_COST * 2)
+    completed = _new_job(engine, company_id, actors[0])
+    _reserve(engine, completed, config)
+
+    with engine.begin() as connection:
+        within_reservation = record_usage(
+            UnitOfWork(connection), completed, 300, 0, "over-reservation-result"
+        )
+
+    assert not within_reservation
+    recorded = _attempt(engine, completed)
+    assert recorded["usage_state"] == "confirmed"
+    assert recorded["reserved_cost_microusd"] == REQUEST_COST
+    assert recorded["actual_cost_microusd"] == REQUEST_COST + 1_000
+    with engine.begin() as connection:
+        duplicate_is_within_reservation = record_usage(
+            UnitOfWork(connection), completed, 300, 0, "over-reservation-result"
+        )
+    assert not duplicate_is_within_reservation
+
+    next_job = _new_job(engine, company_id, actors[1])
+    with pytest.raises(AppError) as error:
+        _reserve(engine, next_job, config)
+
+    assert error.value.info["code"] == "COMPANY_AI_BUDGET_EXCEEDED"
+    assert _attempt(engine, next_job)["usage_state"] == "not_started"
 
 
 def test_외부요청전실패는예약을해제하고_결과불명은예약을유지한다(
@@ -420,7 +482,7 @@ def test_외부요청전실패는예약을해제하고_결과불명은예약을�
     third = _new_job(engine, company_id, actors[0])
     with pytest.raises(AppError) as error:
         _reserve(engine, third, config)
-    assert error.value.info["code"] == "AI_COST_LIMIT"
+    assert error.value.info["code"] == "COMPANY_AI_BUDGET_EXCEEDED"
     assert _attempt(engine, third)["usage_state"] == "not_started"
 
 
@@ -447,7 +509,7 @@ def test_동시_다른_구성원_예약은_회사_잠금으로_한건만_허용�
     with ThreadPoolExecutor(max_workers=2) as executor:
         results = list(executor.map(reserve_concurrently, jobs))
 
-    assert sorted(results) == ["AI_COST_LIMIT", "reserved"]
+    assert sorted(results) == ["COMPANY_AI_BUDGET_EXCEEDED", "reserved"]
     states = [_attempt(engine, job)["usage_state"] for job in jobs]
     assert sorted(states) == ["not_started", "reserved"]
 
