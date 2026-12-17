@@ -28,9 +28,10 @@ def _fresh_metadata():
 
 
 def test_기존_DB에_누락된_제약을_추가하고_자료와_신규_DB_구조를_보존한다(
-    postgres_database_url, monkeypatch
+    postgres_database_url, monkeypatch, request
 ):
     engine = sa.create_engine(postgres_database_url)
+    request.addfinalizer(engine.dispose)
     metadata = _fresh_metadata()
     metadata.create_all(engine)
     owner_id = str(uuid4())
@@ -85,6 +86,21 @@ def test_기존_DB에_누락된_제약을_추가하고_자료와_신규_DB_구�
         sa.engine.make_url(postgres_database_url).query["options"].split("=")[-1]
     )
     expected_schema = actual_schema.replace("haejwo_test_", "haejwo_expected_", 1)
+
+    def cleanup_expected_schema():
+        with engine.begin() as connection:
+            connection.execute(
+                sa.text(f'DROP SCHEMA IF EXISTS "{expected_schema}" CASCADE')
+            )
+            assert (
+                connection.execute(
+                    sa.text("SELECT to_regnamespace(:schema)"),
+                    {"schema": expected_schema},
+                ).scalar_one()
+                is None
+            )
+
+    request.addfinalizer(cleanup_expected_schema)
     with engine.begin() as connection:
         connection.execute(sa.text(f'CREATE SCHEMA "{expected_schema}"'))
         connection.execute(sa.text(f'SET LOCAL search_path TO "{expected_schema}"'))
@@ -157,8 +173,6 @@ def test_기존_DB에_누락된_제약을_추가하고_자료와_신규_DB_구�
                 status=None,
                 updated_at=None,
             )
-
-    engine.dispose()
 
 
 def _migration_config(database_url, monkeypatch):
