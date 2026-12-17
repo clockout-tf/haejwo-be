@@ -11,6 +11,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.core.config import Config
+from app.core.contracts import digest
 from app.core.exceptions import AppError
 from app.main import create_app
 from app.modules.auth.service import csrf, issue_session
@@ -360,14 +361,19 @@ def test_첨부_만료후_수신자는_보고서만_조회하고_대기중_발�
             requested_at=u.timestamp,
             config_digest="fixture",
         )
+        snapshot = {
+            "revision_id": revision["id"],
+            "body": revision["body"],
+            "delivery_config": config,
+        }
         approval = u.add(
             "approvals",
             review_request_id=review["id"],
             revision_id=revision["id"],
             reviewer_id=reviewer["id"],
             approved_at=u.timestamp,
-            snapshot={"body": {"followups": []}, "delivery_config": config},
-            snapshot_sha256="0" * 64,
+            snapshot=snapshot,
+            snapshot_sha256=digest(snapshot),
         )
         for recipient in recipients:
             key = audience(recipient)
