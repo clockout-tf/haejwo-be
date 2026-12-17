@@ -40,6 +40,23 @@ from app.platform.storage.files import (
 from app.use_cases.input_flow import finalize_collection, try_generation
 
 
+def _pin_transcription_revision(u: UnitOfWork, job: dict, app: Runtime) -> dict:
+    input_ref = job.get("input_ref")
+    require(isinstance(input_ref, dict), "INVALID_STATE")
+    require(input_ref.get("model_id") == app.config.stt_model, "INVALID_STATE")
+
+    if input_ref.get("model_revision") is None:
+        input_ref = {**input_ref, "model_revision": app.config.stt_model_revision}
+        u.change("jobs", {"id": job["id"]}, input_ref=input_ref)
+        job["input_ref"] = input_ref
+
+    require(
+        input_ref.get("model_revision") == app.config.stt_model_revision,
+        "INVALID_STATE",
+    )
+    return input_ref
+
+
 def prepare_call(
     u: UnitOfWork,
     j: dict[str, Any],
@@ -219,14 +236,10 @@ def prepare_call(
                 503,
             )
         chunks = audio_snapshot(u, r)
-        fixed = j["input_ref"]
+        fixed = _pin_transcription_revision(u, j, app)
         require(
             "dictionary_version_id" in fixed
             and fixed.get("model_id") == app.config.stt_model,
-            "INVALID_STATE",
-        )
-        require(
-            fixed.get("model_revision") == app.config.stt_model_revision,
             "INVALID_STATE",
         )
         dictionary = fixed["dictionary_version_id"]

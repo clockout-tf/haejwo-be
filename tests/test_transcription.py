@@ -236,6 +236,12 @@ def test_stt_models_extra가_없으면_worker가_재시도없이_실패를_노�
             assert job["input_ref"]["model_revision"] == (
                 runtime.config.stt_model_revision
             )
+            legacy_input_ref = {
+                key: value
+                for key, value in job["input_ref"].items()
+                if key != "model_revision"
+            }
+            u.change("jobs", {"id": job_id}, input_ref=legacy_input_ref)
 
         assert execute(runtime, job_id) is False
 
@@ -243,6 +249,9 @@ def test_stt_models_extra가_없으면_worker가_재시도없이_실패를_노�
             u = UnitOfWork(connection)
             failed_job = u.get("jobs", job_id)
             visible_job = job_dto(failed_job)
+            assert failed_job["input_ref"]["model_revision"] == (
+                runtime.config.stt_model_revision
+            )
             assert failed_job["status"] == "failed"
             assert failed_job["error_code"] == "INTEGRATION_UNAVAILABLE"
             assert failed_job["error_info"]["retryable"] is False
