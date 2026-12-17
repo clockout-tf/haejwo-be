@@ -128,6 +128,15 @@ def prepare_item(
     ref = owned_file_ref(u, item["file_ref_id"], j["owner_id"])
     it = integration(u, j["owner_id"], "drive_write")
     require(it["id"] == source["integration_id"], "OAUTH_SCOPE_REQUIRED", 403)
+    from app.modules.classification import authorize_resource_access
+
+    authorize_resource_access(
+        u,
+        j.get("actor_user_id") or j["owner_id"],
+        "report",
+        v["report_id"],
+        "export",
+    )
     return (
         it,
         source,

@@ -9,6 +9,7 @@ import pytest
 from app.core.adapters import JsonObject
 from app.core.config import Config
 from app.core.exceptions import AppError
+from app.modules.classification import initialize_policy
 from app.modules.document import service as document
 from app.modules.document.extraction import ExtractedDocument
 from app.modules.workflow import service as workflow
@@ -225,6 +226,9 @@ def _add_valid_input(u, case, run_id, key):
         extraction_metadata={},
     )
     u.change("documents", {"id": doc["id"]}, latest_version_id=version["id"])
+    # 이 helper는 생성 성공 경로를 검증하므로 승인된 입력 등급을 명시한다.
+    # 미확정 기본 L2 차단은 test_input_classification에서 별도로 검증한다.
+    initialize_policy(u, "document", doc["id"], "L1", owner_id)
     return _add_input(u, run_id, key, "valid", version["id"])
 
 

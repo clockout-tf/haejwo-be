@@ -50,8 +50,8 @@ __all__ = [
     "recording_dictionary",
     "recording_if_exists",
     "recording_for_owner",
-    "recording_dto",
     "resource_run_ids",
     "resource_version_ids",
+    "recording_dto",
     "validate_recording_timeline",
 ]

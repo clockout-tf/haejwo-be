@@ -14,6 +14,7 @@ from app.core.config import Config
 from app.core.exceptions import AppError
 from app.main import create_app
 from app.modules.auth.service import csrf, issue_session
+from app.modules.classification import initialize_policy
 from app.modules.delivery import service as delivery
 from app.modules.document.service import download
 from app.modules.report.service import audience
@@ -93,12 +94,19 @@ def test_공유_파일의_만료된_참조만_차단하고_마지막_참조까�
     with runtime.engine.begin() as conn:
         u = UnitOfWork(conn)
         first, second = _user(u), _user(u)
+        first_doc = u.add(
+            "documents", owner_id=first["id"], title="first.txt", tracked=False
+        )
+        second_doc = u.add(
+            "documents", owner_id=second["id"], title="second.txt", tracked=False
+        )
+        first_version_id, second_version_id = str(uuid4()), str(uuid4())
         expired = create_ref(
             u,
             runtime.storage,
             first["id"],
             "source",
-            str(uuid4()),
+            first_version_id,
             "first.txt",
             "text/plain",
             content,
@@ -108,11 +116,29 @@ def test_공유_파일의_만료된_참조만_차단하고_마지막_참조까�
             runtime.storage,
             second["id"],
             "source",
-            str(uuid4()),
+            second_version_id,
             "second.txt",
             "text/plain",
             content,
         )
+        for owner, document, version_id, ref in (
+            (first, first_doc, first_version_id, expired),
+            (second, second_doc, second_version_id, live),
+        ):
+            version = u.add(
+                "document_versions",
+                id=version_id,
+                owner_id=owner["id"],
+                document_id=document["id"],
+                version_no=1,
+                file_ref_id=ref["id"],
+                extracted_text="보존 테스트 원본",
+                extraction_metadata={},
+            )
+            u.change(
+                "documents", {"id": document["id"]}, latest_version_id=version["id"]
+            )
+            initialize_policy(u, "document", document["id"], "L1", owner["id"])
         assert expired["blob_id"] == live["blob_id"]
         snapshot = ref_snapshot(u, expired)
         verified = {expired["id"]: (snapshot, read_snapshot(runtime.storage, snapshot))}
@@ -292,6 +318,8 @@ def test_첨부_만료후_수신자는_보고서만_조회하고_대기중_발�
             extracted_text="첨부 문서",
             extraction_metadata={},
         )
+        initialize_policy(u, "document", doc["id"], "L1", owner["id"])
+        initialize_policy(u, "report", report["id"], "L1", owner["id"])
         recipients = [
             {
                 "email": user["email"],
@@ -311,7 +339,14 @@ def test_첨부_만료후_수신자는_보고서만_조회하고_대기중_발�
             version_no=1,
             title="승인 보고서",
             body={"sections": [], "followups": []},
-            source_refs=[],
+            source_refs=[
+                {
+                    "kind": "document",
+                    "version_id": source_version_id,
+                    "locator": "본문",
+                    "extraction_version": "test",
+                }
+            ],
             delivery_config=config,
         )
         u.change("reports", {"id": report["id"]}, latest_revision_id=revision["id"])

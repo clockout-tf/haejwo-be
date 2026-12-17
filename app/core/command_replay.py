@@ -117,7 +117,7 @@ def replay(
         if item["source_kind"] == "company_library":
             version = document.version_by_id(u, item["document_version_id"])
             file_access(u, a, version["file_ref_id"])
-        return document.input_dto(item)
+        return document.input_dto(u, item)
     if op == "updateSettings":
         return settings.get_settings(u, a, b, p, q, app)
     if op in {"createSchedule", "updateSchedule"}:

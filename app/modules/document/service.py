@@ -151,6 +151,48 @@ def inputs_for_run(u: UnitOfWork, run_id: str) -> list[dict]:
     return u.rows("input_items", run_id=run_id)
 
 
+def resource_version_ids(u: UnitOfWork, document_id: str) -> tuple[str, ...]:
+    """Return every stored version for a document, including retained history."""
+    if not u.one("documents", id=document_id, live=False):
+        return ()
+    return tuple(
+        version["id"]
+        for version in u.rows("document_versions", document_id=document_id, live=False)
+    )
+
+
+def resource_run_ids(
+    u: UnitOfWork,
+    resource_kind: Literal["document", "recording", "transcript"],
+    resource_id: str,
+) -> tuple[str, ...] | None:
+    """Return runs that referenced this resource through document-owned inputs."""
+    if resource_kind == "document":
+        version_ids = resource_version_ids(u, resource_id)
+        if not version_ids:
+            return ()
+        items = [
+            item
+            for version_id in version_ids
+            for item in u.rows(
+                "input_items", document_version_id=version_id, live=False
+            )
+        ]
+    elif resource_kind == "recording":
+        items = u.rows("input_items", recording_id=resource_id, live=False)
+    elif resource_kind == "transcript":
+        items = u.rows("input_items", transcript_id=resource_id, live=False)
+    else:
+        raise ValueError("확인할 수 없는 입력 자료 종류입니다.")
+    run_ids = set()
+    for item in items:
+        run_id = item.get("run_id")
+        if not isinstance(run_id, str) or not run_id:
+            return None
+        run_ids.add(run_id)
+    return tuple(sorted(run_ids))
+
+
 def complete_recording_input(
     u: UnitOfWork, recording_id: str, transcript_id: str
 ) -> None:
@@ -198,8 +240,53 @@ def invalidate_source_version(u: UnitOfWork, kind: str, version_id: str) -> None
         u.change("documents", {"latest_version_id": version_id}, latest_version_id=None)
 
 
-def input_dto(r: dict) -> dict:
-    return dto("InputItem", r, error=r["error_info"])
+def _policy_summary(
+    u: UnitOfWork, resource_type: str, resource_id: str
+) -> dict[str, object]:
+    from app.modules.classification import policy_summary
+
+    return policy_summary(u, resource_type, resource_id)
+
+
+def _input_policy_summary(u: UnitOfWork, item: dict) -> dict[str, object]:
+    if item.get("document_version_id"):
+        version = version_by_id(u, item["document_version_id"])
+        resource_type, resource_id = "document", version["document_id"]
+    elif item.get("transcript_id"):
+        resource_type, resource_id = "transcript", item["transcript_id"]
+    elif item.get("recording_id"):
+        resource_type, resource_id = "recording", item["recording_id"]
+    else:
+        return {
+            "current_classification": "L2",
+            "effective_classification": "L2",
+            "confirmation_state": "unconfirmed",
+            "owner_only_read": False,
+            "sole_viewer_user_id": None,
+            "policy_version": 1,
+        }
+    return _policy_summary(u, resource_type, resource_id)
+
+
+def input_dto(
+    u: UnitOfWork, row: dict, *, initial_classification: str | None = None
+) -> dict:
+    classification = _input_policy_summary(u, row)
+    if initial_classification:
+        classification = {
+            "current_classification": initial_classification,
+            "effective_classification": initial_classification,
+            "confirmation_state": "confirmed",
+            "owner_only_read": False,
+            "sole_viewer_user_id": None,
+            "policy_version": 1,
+        }
+    return dto(
+        "InputItem",
+        row,
+        error=row["error_info"],
+        classification=classification,
+    )
 
 
 def require_input_selection_editable(run: dict) -> None:
@@ -275,7 +362,7 @@ def select_input(
         require(rec["run_id"] == r["id"])
         existing = u.one("input_items", run_id=r["id"], recording_id=rec["id"])
         if existing:
-            return input_dto(existing)
+            return input_dto(u, existing)
     ownership = {}
     if company_id := r["owner_company_id"]:
         require(kind == "direct", "INVALID_CONTENT", 422)
@@ -299,7 +386,7 @@ def select_input(
             workflow_id=r["workflow_id"],
             run_id=r["id"],
         )
-    return input_dto(u.get("input_items", item["id"]))
+    return input_dto(u, u.get("input_items", item["id"]))
 
 
 def attach_input(
@@ -314,6 +401,11 @@ def attach_input(
         and upload["purpose"] == "input"
         and upload["owner_company_id"] == run["owner_company_id"]
     )
+    require(
+        b.get("initial_classification") in {"L1", "L2", "L3"},
+        "VALIDATION_ERROR",
+        422,
+    )
     u.change(
         "input_items", {"id": item["id"]}, upload_id=upload["id"], status="acquiring"
     )
@@ -324,10 +416,17 @@ def attach_input(
         a,
         workflow_id=run["workflow_id"],
         run_id=run["id"],
-        input_ref={"upload_id": upload["id"]},
+        input_ref={
+            "upload_id": upload["id"],
+            "initial_classification": b["initial_classification"],
+        },
         effect_key=f"extract_document:{item['id']}:{upload['id']}",
     )
-    return input_dto(u.get("input_items", item["id"]))
+    return input_dto(
+        u,
+        u.get("input_items", item["id"]),
+        initial_classification=b["initial_classification"],
+    )
 
 
 def list_inputs(
@@ -343,28 +442,52 @@ def list_inputs(
     run = authorized_run or run_access(u, p["run_id"], a)
     require(run["id"] == p["run_id"], "RESOURCE_NOT_FOUND", 404)
     items = u.rows("input_items", run_id=p["run_id"])
-    if run["owner_company_id"]:
-        visible = []
-        for item in items:
-            if item["document_version_id"] is None:
-                visible.append(item)
-                continue
+    visible = []
+    from app.modules.classification import authorize_resource_access
+
+    for item in items:
+        if item["document_version_id"]:
             version = u.one(
                 "document_versions",
                 id=item["document_version_id"],
-                owner_company_id=run["owner_company_id"],
+                **(
+                    {"owner_company_id": run["owner_company_id"]}
+                    if run["owner_company_id"]
+                    else {}
+                ),
             )
             if not version or not version["file_ref_id"]:
                 continue
             try:
                 file_access(u, a, version["file_ref_id"])
+                authorize_resource_access(
+                    u, a, "document", version["document_id"], capability="read"
+                )
             except AppError as error:
-                if error.info["code"] == "RESOURCE_NOT_FOUND":
+                if error.status in {403, 404}:
                     continue
                 raise
-            visible.append(item)
-        items = visible
-    return page([input_dto(item) for item in items], q)
+        elif item["transcript_id"]:
+            try:
+                authorize_resource_access(
+                    u, a, "transcript", item["transcript_id"], capability="read"
+                )
+            except AppError as error:
+                if error.status in {403, 404}:
+                    continue
+                raise
+        elif item["recording_id"]:
+            try:
+                authorize_resource_access(
+                    u, a, "recording", item["recording_id"], capability="read"
+                )
+            except AppError as error:
+                if error.status in {403, 404}:
+                    continue
+                raise
+        visible.append(item)
+    items = visible
+    return page([input_dto(u, item) for item in items], q)
 
 
 def collection_pending(u: UnitOfWork, run: dict, ignore_job: str | None = None) -> bool:
@@ -500,7 +623,7 @@ def resolve_input(
                 {"relative_locator": item["external_id"], "input_id": item["id"]},
                 recovery_key=app.command_key,
             )
-    return input_dto(u.get("input_items", item["id"])), ready_run
+    return input_dto(u, u.get("input_items", item["id"])), ready_run
 
 
 def report_failure(
@@ -517,7 +640,7 @@ def report_failure(
         error_code=b["error_code"],
         error_info=error,
     )
-    return input_dto(u.get("input_items", item["id"]))
+    return input_dto(u, u.get("input_items", item["id"]))
 
 
 def persist_document(
@@ -532,6 +655,7 @@ def persist_document(
     prepared_text: ExtractedDocument | None = None,
     prepared_object: PreparedObject | None = None,
     source_modified_at: datetime | None = None,
+    initial_classification: str | None = None,
 ) -> dict:
     extracted = (
         prepared_text
@@ -567,15 +691,37 @@ def persist_document(
             lock=True,
         )
     if not doc:
+        work_context = run.get("work_context")
+        if isinstance(work_context, dict):
+            work_context = dict(work_context)
+        elif work_context is None and not company_id:
+            work_context = {"kind": "personal"}
         doc = u.add(
             "documents",
             **ownership,
-            work_context=run["work_context"] if company_id else None,
+            work_context=work_context,
             source_id=item["source_id"],
             external_id=item["external_id"],
             title=name,
             tracked=False,
         )
+        from app.modules.classification import create_from_source, initialize_policy
+
+        policy_scope = ("company" if company_id else "personal", company_id or owner)
+        updated_by = run.get("assignee_user_id") or owner
+        if initial_classification:
+            initialize_policy(
+                u, "document", doc["id"], initial_classification, updated_by
+            )
+        else:
+            create_from_source(
+                u,
+                "document",
+                doc["id"],
+                item.get("source_id"),
+                *policy_scope,
+                updated_by,
+            )
     latest = (
         u.one("document_versions", id=doc["latest_version_id"])
         if doc["latest_version_id"]
@@ -636,12 +782,15 @@ def parse_source_modified_at(value: str | None) -> datetime | None:
 
 
 def doc_version_dto(u: UnitOfWork, r: dict) -> dict:
+    from app.modules.classification import policy_summary
+
     return dto(
         "DocumentVersion",
         r,
         file=file_dto(u, owned_file_ref(u, r["file_ref_id"], r["owner_id"]))
         if r["file_ref_id"]
         else None,
+        classification=policy_summary(u, "document", r["document_id"]),
     )
 
 
@@ -672,6 +821,18 @@ def visible_document_versions(
             )
             if version:
                 versions[version["id"]] = version
+    from app.modules.classification import authorize_resource_access
+
+    for version_id, version in list(versions.items()):
+        try:
+            authorize_resource_access(
+                u, actor, "document", version["document_id"], capability="read"
+            )
+        except AppError as error:
+            if error.status in {403, 404}:
+                versions.pop(version_id)
+                continue
+            raise
     return versions
 
 
@@ -768,6 +929,7 @@ def list_documents(
     report_revisions: list[dict] = (),
     include_company_copy: bool = False,
 ) -> dict:
+    from app.modules.classification import authorize_resource_access, policy_summary
     from app.modules.document.company_documents import copy_to_company_allowed
 
     versions = visible_document_versions(
@@ -792,6 +954,12 @@ def list_documents(
     for d in u.rows("documents"):
         if d["owner_id"] != a and d["id"] not in ids:
             continue
+        try:
+            authorize_resource_access(u, a, "document", d["id"], capability="read")
+        except AppError as error:
+            if error.status in {403, 404}:
+                continue
+            raise
         if term and d["id"] not in ids:
             continue
         if (
@@ -814,6 +982,7 @@ def list_documents(
             dto(
                 "Document",
                 d,
+                classification=policy_summary(u, "document", d["id"]),
                 **document_tracking_fields(u, d, shared=shared),
                 change_impacts=change_impacts(u, d, a, versions, report_revisions),
                 copy_to_company_allowed=copy_to_company_allowed(u, d, a)
@@ -827,6 +996,9 @@ def list_documents(
 
 def track(u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime) -> dict:
     r = u.owner("documents", p["document_id"], a)
+    from app.modules.classification import authorize_resource_access
+
+    authorize_resource_access(u, a, "document", r["id"], capability="read")
     u.change("documents", {"id": r["id"]}, tracked=b["tracked"])
     r = u.get("documents", r["id"])
     return dto("Document", r, **document_tracking_fields(u, r))
@@ -1282,45 +1454,3 @@ def freeze_input_version(u: UnitOfWork, item: dict) -> dict:
             source_snapshot=ref_snapshot(u, ref),
         )
     return snapshot
-
-
-def resource_version_ids(u: UnitOfWork, document_id: str) -> tuple[str, ...]:
-    """Return every stored version for a document, including retained history."""
-    if not u.one("documents", id=document_id, live=False):
-        return ()
-    return tuple(
-        version["id"]
-        for version in u.rows("document_versions", document_id=document_id, live=False)
-    )
-
-
-def resource_run_ids(
-    u: UnitOfWork,
-    resource_kind: Literal["document", "recording", "transcript"],
-    resource_id: str,
-) -> tuple[str, ...] | None:
-    """Return runs that referenced this resource through document-owned inputs."""
-    if resource_kind == "document":
-        version_ids = resource_version_ids(u, resource_id)
-        if not version_ids:
-            return ()
-        items = [
-            item
-            for version_id in version_ids
-            for item in u.rows(
-                "input_items", document_version_id=version_id, live=False
-            )
-        ]
-    elif resource_kind == "recording":
-        items = u.rows("input_items", recording_id=resource_id, live=False)
-    elif resource_kind == "transcript":
-        items = u.rows("input_items", transcript_id=resource_id, live=False)
-    else:
-        raise ValueError("확인할 수 없는 입력 자료 종류입니다.")
-    run_ids = set()
-    for item in items:
-        run_id = item.get("run_id")
-        if not isinstance(run_id, str) or not run_id:
-            return None
-        run_ids.add(run_id)
-    return tuple(sorted(run_ids))

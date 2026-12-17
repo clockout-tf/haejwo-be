@@ -227,7 +227,11 @@ def _execute_claimed(runtime, j, before_claim):
         transcription_result_received = True
 
     try:
-        if j["kind"] == "index_document":
+        if j["kind"] == "classification_reassessment":
+            from app.modules.classification.reevaluation import execute_reassessment
+
+            execute_reassessment(runtime, j)
+        elif j["kind"] == "index_document":
             from app.modules.document.search import execute_index
 
             execute_index(runtime, j)
@@ -306,6 +310,24 @@ def _execute_claimed(runtime, j, before_claim):
                 record_send_start(u, j["attempt_id"], members)
             started = True
             with renewal(runtime, j):
+                with runtime.engine.begin() as conn:
+                    from app.modules.auth import active_user_by_email
+                    from app.modules.classification import authorize_delivery_boundary
+
+                    u = UnitOfWork(conn)
+                    live_job(u, j)
+                    current_members = {}
+                    for recipient in snapshot["recipients"]:
+                        user = active_user_by_email(u, recipient["email"])
+                        current_members[recipient["id"]] = user["id"] if user else None
+                    require(current_members == members, "CLASSIFICATION_DENIED", 403)
+                    authorize_delivery_boundary(
+                        u,
+                        j.get("actor_user_id") or j["owner_id"],
+                        "report",
+                        snapshot["report_id"],
+                        list(current_members.values()),
+                    )
                 provider = runtime.adapters.send(integ, j["target_id"], mime)
             provider_accepted = True
             with runtime.engine.begin() as conn:
@@ -433,6 +455,20 @@ def _execute_claimed(runtime, j, before_claim):
                 "check_report",
             }
             with renewal(runtime, j):
+                if j["kind"] in {"generate_report", "check_report"}:
+                    from app.use_cases.classification_flow import authorize_ai_job
+
+                    with runtime.engine.begin() as conn:
+                        u = UnitOfWork(conn)
+                        live_job(u, j)
+                        current_policies = authorize_ai_job(
+                            u, j, external=runtime.config.uses_real_ai
+                        )
+                        require(
+                            current_policies == prepared["classification_policies"],
+                            "CLASSIFICATION_CONFLICT",
+                            409,
+                        )
                 result = perform_call(
                     j,
                     prepared,
@@ -578,6 +614,9 @@ def recover(runtime: Runtime) -> None:
         # A single bounded internal sweep can touch many owners. Lock users
         # in ID order before jobs, reports, references or state bumps.
         lock_users_for_maintenance(u)
+        from app.modules.classification.expiration import expire_requests
+
+        expire_requests(u)
         for failure in recover_expired_jobs(u):
             update_failure_target(u, *failure)
         from app.modules.lifecycle.maintenance import expire_temporary

@@ -12,6 +12,12 @@ from app.modules.auth import (
     check_company_revision,
     team_for_company,
 )
+from app.modules.classification import (
+    ResourceRef,
+    authorize_resource_access,
+    create_from_source,
+    inherit_policy,
+)
 from app.modules.document.extraction import ExtractedDocument
 from app.platform.database.store import UnitOfWork, uid
 from app.platform.storage.company_grants import readable as company_resource_readable
@@ -111,6 +117,7 @@ def prepare_context(
     require(operation == COPY and body["confirm_company_copy"] is True)
     version = u.owner("document_versions", body["source_document_version_id"], actor)
     document = u.owner("documents", version["document_id"], actor)
+    authorize_resource_access(u, actor, "document", document["id"], capability="export")
     require(
         _direct_personal_version(document, version, actor),
         "INVALID_STATE",
@@ -166,6 +173,15 @@ def persist(
         title=source.title,
         tracked=False,
     )
+    create_from_source(
+        u,
+        "document",
+        document["id"],
+        None,
+        "company",
+        company_id,
+        actor,
+    )
     version_id = uid()
     ref = create_ref(
         u,
@@ -194,6 +210,15 @@ def persist(
         extracted_text=verified.extracted.text,
         extraction_metadata=verified.extracted.metadata(source.media_type),
     )
+    if source.source_version_id:
+        source_version = u.get("document_versions", source.source_version_id)
+        inherit_policy(
+            u,
+            "document",
+            document["id"],
+            [ResourceRef("document", source_version["document_id"])],
+            updated_by=actor,
+        )
     u.change("documents", {"id": document["id"]}, latest_version_id=version_id)
     bump_company_revision(u, company)
     return result(u, company_id, version_id)

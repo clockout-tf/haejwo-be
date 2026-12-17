@@ -409,6 +409,7 @@ def send_snapshot(u: UnitOfWork, job: Row) -> Row:
     return {
         "message_id": message["id"],
         "approval_id": approval["id"],
+        "report_id": revision["report_id"],
         "snapshot_sha256": approval["snapshot_sha256"],
         "integration": it,
         "sender_email": sender["email"],
@@ -504,13 +505,23 @@ def prepare_send(
     current = send_snapshot(u, job)
     if snapshot is not None:
         require(current == snapshot, "ATTACHMENT_UNAVAILABLE")
-    it = reserve_send_capacity(u, current["integration"], current["message_id"])
-    if mime is None:
-        mime = render_send(app.storage, current)
     members = {}
     for recipient in current["recipients"]:
         user = active_user_by_email(u, recipient["email"])
         members[recipient["id"]] = user["id"] if user else None
+
+    from app.modules.classification import authorize_delivery_boundary
+
+    authorize_delivery_boundary(
+        u,
+        job.get("actor_user_id") or job["owner_id"],
+        "report",
+        current["report_id"],
+        list(members.values()),
+    )
+    it = reserve_send_capacity(u, current["integration"], current["message_id"])
+    if mime is None:
+        mime = render_send(app.storage, current)
     u.change(
         "delivery_messages",
         {"id": current["message_id"]},

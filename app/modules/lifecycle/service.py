@@ -222,7 +222,10 @@ def ensure_package(runtime: Runtime, job: Row, revision_id: str) -> str:
     with runtime.engine.begin() as conn:
         u = UnitOfWork(conn)
         workflow.live_job(u, job)
-        _package_revision(u, job, revision_id)
+        revision = _package_revision(u, job, revision_id)
+        from app.modules.classification import authorize_resource_access
+
+        authorize_resource_access(u, actor, "report", revision["report_id"], "export")
         previous = u.one("backup_packages", revision_id=revision_id, **owner)
         if previous:
             return previous["id"]
@@ -588,6 +591,10 @@ def import_backup(
             "BACKUP_INVALID",
             422,
         )
+        if rep["access_state"] != "purged":
+            from app.modules.classification import authorize_resource_access
+
+            authorize_resource_access(u, a, "report", rep["id"], "read")
     if existing and existing["access_state"] != "purged":
         require(
             existing["owner_id"] == a

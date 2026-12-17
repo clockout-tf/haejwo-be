@@ -5,6 +5,7 @@ import pytest
 
 from app.core.config import Config
 from app.core.exceptions import AppError
+from app.modules.classification import initialize_policy
 from app.modules.delivery.service import register_approved_storage
 from app.platform.database.schema import metadata
 from app.platform.database.store import UnitOfWork, create_engine
@@ -108,6 +109,7 @@ def drive_storage_worker_case(postgres_database_url, tmp_path):
             known_max_version=1,
             state_version=1,
         )
+        initialize_policy(u, "report", report_id, "L1", owner_id)
         revision = u.add(
             "report_revisions",
             id=revision_id,

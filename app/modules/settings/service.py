@@ -489,8 +489,14 @@ def get_template(
 def list_sources(
     u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime
 ) -> dict:
+    from app.modules.classification import visible_source_defaults
+
     visible_sources = [
-        dto("Source", source)
+        dto(
+            "Source",
+            source,
+            classification_defaults=visible_source_defaults(u, a, source["id"]),
+        )
         for source in sources_for_user(u, a)
         if source["kind"] != "drive" or source["status"] != "disconnected"
     ]
@@ -515,6 +521,8 @@ def register_source(
     *,
     verified: dict | None = None,
 ) -> dict:
+    from app.modules.classification import visible_source_defaults
+
     if b["kind"] == "drive":
         row = source_integration(u, a, b)
         # A provider refresh can rotate ciphertext without changing the grant.
@@ -531,7 +539,12 @@ def register_source(
     else:
         require(bool(b.get("device_id")), "VALIDATION_ERROR", 422)
         u.owner("devices", b["device_id"], a, "user_id")
-    return dto("Source", u.add("sources", user_id=a, status="active", **b))
+    source = u.add("sources", user_id=a, status="active", **b)
+    return dto(
+        "Source",
+        source,
+        classification_defaults=visible_source_defaults(u, a, source["id"]),
+    )
 
 
 def heartbeat(u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime) -> dict:

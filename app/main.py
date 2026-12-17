@@ -371,6 +371,8 @@ def create_app(config: Config | None = None) -> FastAPI:
                 if physical_bytes is not None:
                     physical_usage = (physical_bytes, datetime.now(timezone.utc))
             if op == "downloadFile":
+                from app.modules.classification import authorize_file_export
+
                 with rt.engine.begin() as conn:
                     u = UnitOfWork(conn)
                     owner = authenticate_request(u, cookie, expected_user)["id"]
@@ -383,6 +385,7 @@ def create_app(config: Config | None = None) -> FastAPI:
                             allow_pc_output=pc.company_pc_enabled(rt),
                         ),
                     )
+                    authorize_file_export(u, owner, path["file_ref_id"])
                 prepared_request = request_flow.RequestPreparation(
                     document=fetch_refs(rt.storage, [snapshot])
                 )
@@ -420,6 +423,8 @@ def create_app(config: Config | None = None) -> FastAPI:
                 if op not in PUBLIC:
                     user = authenticate_request(u, cookie, expected_user)
                     actor = user["id"]
+                    if op == "downloadFile":
+                        authorize_file_export(u, actor, path["file_ref_id"])
                     if config.api_surface is ApiSurface.OPERATOR and op == "getMe":
                         auth.require_service_admin(u, actor)
                     request.scope["haejwo_actor_id"] = actor

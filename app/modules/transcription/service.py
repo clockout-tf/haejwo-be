@@ -12,6 +12,13 @@ from app.modules.auth import (
     service_team,
     team_resource_admin,
 )
+from app.modules.classification import (
+    ResourceRef,
+    authorize_resource_access,
+    effective_policy,
+    inherit_policy,
+    initialize_policy,
+)
 from app.modules.document import inputs_for_run
 from app.modules.settings import device_for_user, template_by_id
 from app.modules.workflow import register_job, run_access, run_by_id
@@ -45,7 +52,19 @@ def recording_dto(u: UnitOfWork, r: dict) -> dict:
         r,
         received_sequences=sorted(chunk["seq"] for chunk in chunks),
         missing_ranges=missing_ranges,
+        classification=_policy_summary(effective_policy(u, "recording", r["id"])),
     )
+
+
+def _policy_summary(policy: object) -> dict[str, object]:
+    return {
+        "current_classification": policy.classification,
+        "effective_classification": policy.classification,
+        "confirmation_state": policy.confirmation_state,
+        "owner_only_read": policy.owner_only_read,
+        "sole_viewer_user_id": policy.sole_viewer_user_id,
+        "policy_version": policy.policy_version,
+    }
 
 
 def transcript_by_id(u: UnitOfWork, transcript_id: str) -> dict:
@@ -82,7 +101,11 @@ def recording_access(
 ) -> dict:
     recording = recording_by_id(u, recording_id)
     if recording["owner_company_id"] is None:
-        return u.owner("recordings", recording_id, actor, lock=lock)
+        owned = u.owner("recordings", recording_id, actor, lock=lock)
+        authorize_resource_access(
+            u, actor, "recording", recording_id, capability="read"
+        )
+        return owned
     run = run_access(u, recording["run_id"], actor, write=write and lock)
     require(
         run["owner_company_id"] == recording["owner_company_id"],
@@ -102,6 +125,7 @@ def recording_access(
         require(
             run["status"] == "collecting" and run["generation_input_snapshot"] is None
         )
+    authorize_resource_access(u, actor, "recording", recording_id, capability="read")
     return recording_by_id(u, recording_id, lock=True) if lock else recording
 
 
@@ -126,6 +150,10 @@ def start(u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime) -> dic
         device_for_user(u, a, b["device_id"]) is not None, "RESOURCE_NOT_FOUND", 404
     )
     require(len(inputs_for_run(u, r["id"])) < 20, "FILE_COUNT_LIMIT", 413)
+    initial_classification = b["initial_classification"]
+    recording_fields = {
+        key: value for key, value in b.items() if key != "initial_classification"
+    }
     rec = u.add(
         "recordings",
         run_id=r["id"],
@@ -135,7 +163,14 @@ def start(u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime) -> dic
         status="recording",
         duration_ms=0,
         missing_ranges=[],
-        **b,
+        **recording_fields,
+    )
+    initialize_policy(
+        u,
+        "recording",
+        rec["id"],
+        initial_classification,
+        a,
     )
     from app.modules.document import add_recording_input
 
@@ -534,6 +569,13 @@ def transcribe_job(
         codec_info=codec_info,
         **_audio_owner(rec),
     )
+    inherit_policy(
+        u,
+        "transcript",
+        transcript["id"],
+        [ResourceRef("recording", rec["id"])],
+        updated_by=actor,
+    )
     from app.modules.document import complete_recording_input
 
     complete_recording_input(u, rec["id"], transcript["id"])
@@ -556,7 +598,8 @@ def transcript(
         recording_access(u, rec["id"], a)
     else:
         run_access(u, rec["run_id"], a, reviewer_assigned=reviewer_assigned)
-    return dto("Transcript", r)
+    policy = authorize_resource_access(u, a, "transcript", r["id"], capability="read")
+    return dto("Transcript", r, classification=_policy_summary(policy))
 
 
 def dict_dto(u: UnitOfWork, r: dict) -> dict:
@@ -646,41 +689,6 @@ def freeze_input_transcript(u: UnitOfWork, item: dict) -> dict:
     }
 
 
-def purge_team_dictionaries(u: UnitOfWork, org_id: str) -> None:
-    """팀 삭제 대상의 단어집과 버전을 transcription 소유 데이터에서 제거한다."""
-    for dictionary in u.rows("dictionaries", org_id=org_id, lock=True):
-        u.change("dictionaries", {"id": dictionary["id"]}, active_version_id=None)
-        for version in u.rows(
-            "dictionary_versions", dictionary_id=dictionary["id"], lock=True
-        ):
-            u.remove("dictionary_versions", id=version["id"])
-        u.remove("dictionaries", id=dictionary["id"])
-
-
-def team_backup_dictionaries(u: UnitOfWork, org_id: str) -> list[dict]:
-    """팀 백업용 단어집 스냅샷을 transcription 소유 데이터에서 만든다."""
-    dictionaries = []
-    for dictionary in u.rows("dictionaries", org_id=org_id):
-        versions = u.rows("dictionary_versions", dictionary_id=dictionary["id"])
-        dictionaries.append(
-            {
-                "id": dictionary["id"],
-                "scope": dictionary["scope"],
-                "active_version_id": dictionary["active_version_id"],
-                "versions": [
-                    {
-                        "id": version["id"],
-                        "version_no": version["version_no"],
-                        "entries": version["entries"],
-                        "active": version["active"],
-                    }
-                    for version in versions
-                ],
-            }
-        )
-    return dictionaries
-
-
 def resource_version_ids(
     u: UnitOfWork,
     resource_kind: Literal["recording", "transcript"],
@@ -723,3 +731,38 @@ def resource_run_ids(
     if recording is None or not recording.get("run_id"):
         return None
     return (recording["run_id"],)
+
+
+def purge_team_dictionaries(u: UnitOfWork, org_id: str) -> None:
+    """팀 삭제 대상의 단어집과 버전을 transcription 소유 데이터에서 제거한다."""
+    for dictionary in u.rows("dictionaries", org_id=org_id, lock=True):
+        u.change("dictionaries", {"id": dictionary["id"]}, active_version_id=None)
+        for version in u.rows(
+            "dictionary_versions", dictionary_id=dictionary["id"], lock=True
+        ):
+            u.remove("dictionary_versions", id=version["id"])
+        u.remove("dictionaries", id=dictionary["id"])
+
+
+def team_backup_dictionaries(u: UnitOfWork, org_id: str) -> list[dict]:
+    """팀 백업용 단어집 스냅샷을 transcription 소유 데이터에서 만든다."""
+    dictionaries = []
+    for dictionary in u.rows("dictionaries", org_id=org_id):
+        versions = u.rows("dictionary_versions", dictionary_id=dictionary["id"])
+        dictionaries.append(
+            {
+                "id": dictionary["id"],
+                "scope": dictionary["scope"],
+                "active_version_id": dictionary["active_version_id"],
+                "versions": [
+                    {
+                        "id": version["id"],
+                        "version_no": version["version_no"],
+                        "entries": version["entries"],
+                        "active": version["active"],
+                    }
+                    for version in versions
+                ],
+            }
+        )
+    return dictionaries

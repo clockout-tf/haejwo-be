@@ -145,6 +145,93 @@ def revisions_for_report(u: UnitOfWork, report_id: str) -> list[dict]:
     return u.rows("report_revisions", report_id=report_id)
 
 
+def resource_run_ids(
+    u: UnitOfWork,
+    input_kind: Literal["document", "transcript"],
+    version_ids: Sequence[str],
+) -> tuple[str, ...]:
+    """Return every workflow run connected to reports citing these source versions.
+
+    Incomplete source or workflow history raises ValueError so callers can fail
+    closed instead of treating an untraceable resource as personal-only.
+    """
+    if input_kind not in {"document", "transcript"}:
+        raise ValueError("지원하지 않는 입력 자료 종류입니다.")
+    if isinstance(version_ids, (str, bytes)) or any(
+        not isinstance(version_id, str) or not version_id for version_id in version_ids
+    ):
+        raise ValueError("원본 버전 식별자가 올바르지 않습니다.")
+    wanted_versions = set(version_ids)
+    if not wanted_versions:
+        return ()
+
+    revisions = u.rows("report_revisions", live=False)
+    revision_rows_by_report: dict[str, list[dict]] = {}
+    matching_report_ids = set()
+    for revision in revisions:
+        report_id = revision.get("report_id")
+        if not isinstance(report_id, str) or not report_id:
+            raise ValueError("보고서 버전의 보고서 식별자가 없습니다.")
+        revision_rows_by_report.setdefault(report_id, []).append(revision)
+        source_refs = revision.get("source_refs")
+        if source_refs is None:
+            source_refs = []
+        if not isinstance(source_refs, list):
+            raise ValueError("보고서 원본 참조 형식이 올바르지 않습니다.")
+        for source_ref in source_refs:
+            if not isinstance(source_ref, dict):
+                raise ValueError("보고서 원본 참조 항목이 올바르지 않습니다.")
+            kind = source_ref.get("kind")
+            version_id = source_ref.get("version_id")
+            locator = source_ref.get("locator")
+            extraction_version = source_ref.get("extraction_version")
+            if (
+                kind not in {"document", "transcript"}
+                or not isinstance(version_id, str)
+                or not version_id
+                or not isinstance(locator, str)
+                or not locator
+                or set(source_ref)
+                - {"kind", "version_id", "locator", "extraction_version"}
+                or (
+                    extraction_version is not None
+                    and not isinstance(extraction_version, str)
+                )
+            ):
+                raise ValueError("보고서 원본 참조 식별자가 올바르지 않습니다.")
+            if kind == input_kind and version_id in wanted_versions:
+                matching_report_ids.add(report_id)
+
+    from app.modules.workflow import runs_for_workflow
+
+    run_ids = set()
+    for report_id in matching_report_ids:
+        try:
+            report = report_by_id(u, report_id)
+        except AppError as error:
+            if error.info["code"] == "RESOURCE_NOT_FOUND":
+                raise ValueError("원본을 참조하는 보고서를 찾을 수 없습니다.") from None
+            raise
+        workflow_id = report.get("workflow_id")
+        if not isinstance(workflow_id, str) or not workflow_id:
+            raise ValueError("보고서 워크플로 식별자가 없습니다.")
+        runs = runs_for_workflow(u, workflow_id)
+        workflow_run_ids = set()
+        for run in runs:
+            run_id = run.get("id")
+            if not isinstance(run_id, str) or not run_id:
+                raise ValueError("워크플로 실행 식별자가 올바르지 않습니다.")
+            workflow_run_ids.add(run_id)
+        for revision in revision_rows_by_report[report_id]:
+            revision_run_id = revision.get("run_id")
+            if revision_run_id is not None:
+                if revision_run_id not in workflow_run_ids:
+                    raise ValueError("보고서 버전의 워크플로 실행을 찾을 수 없습니다.")
+                run_ids.add(revision_run_id)
+        run_ids.update(workflow_run_ids)
+    return tuple(sorted(run_ids))
+
+
 def checks_for_revision(u: UnitOfWork, revision_id: str) -> list[dict]:
     return u.rows("report_checks", revision_id=revision_id)
 
@@ -495,6 +582,9 @@ def report_access(
             404,
         )
         require(not write, "INVALID_STATE")
+        from app.modules.classification import authorize_resource_access
+
+        authorize_resource_access(u, a, "report", id, "read")
         return r
     if write and lock_report:
         user_by_id(u, r["owner_id"], lock=True)
@@ -513,6 +603,9 @@ def report_access(
                 "RESOURCE_NOT_FOUND",
                 404,
             )
+    from app.modules.classification import authorize_resource_access
+
+    authorize_resource_access(u, a, "report", id, "read")
     return r
 
 
@@ -539,6 +632,9 @@ def revision_access(
             "RESOURCE_NOT_FOUND",
             404,
         )
+        from app.modules.classification import authorize_resource_access
+
+        authorize_resource_access(u, a, "report", r["report_id"], "read")
         return r
     if r["owner_id"] != a:
         require(
@@ -551,6 +647,9 @@ def revision_access(
         "RESOURCE_NOT_FOUND",
         404,
     )
+    from app.modules.classification import authorize_resource_access
+
+    authorize_resource_access(u, a, "report", r["report_id"], "read")
     return r
 
 
@@ -756,6 +855,9 @@ def get_report(
     reviewer_assignment: dict | None = None,
 ) -> dict:
     r = report_access(u, p["report_id"], a, reviewer_assigned=reviewer_assigned)
+    from app.modules.classification import policy_summary
+
+    classification = policy_summary(u, "report", r["id"])
     v = (
         u.one("report_revisions", id=r["latest_revision_id"])
         if r["latest_revision_id"]
@@ -778,6 +880,7 @@ def get_report(
         ),
         latest_revision_id=v["id"] if v else None,
         reviewer_assignment=reviewer_assignment,
+        classification=classification,
     )
 
 
@@ -1328,6 +1431,11 @@ def generate_job(
             "test_adapter": not job["ai_adapter_selected"],
         },
     )
+    from app.modules.classification import inherit_policy, input_resources
+
+    source_policies = input_resources(u, "report", rep["id"])
+    if source_policies:
+        inherit_policy(u, "report", rep["id"], source_policies, r["owner_id"])
     report_generated(u, r["id"])
     register_job(
         u,
@@ -2224,10 +2332,13 @@ def output_snapshot(
     u: UnitOfWork, job: dict, max_recipients: int, *, allow_local_delivery: bool = False
 ) -> dict:
     revision = u.get("report_revisions", job["target_id"])
+    from app.modules.classification import authorize_internal_output
+
+    actor = job.get("actor_user_id") or revision["owner_id"] or revision["created_by"]
+    authorize_internal_output(u, actor, "report", revision["report_id"])
     config = revision["delivery_config"]
     validate_recipients(config["recipients"], max_recipients)
     company_id = revision["owner_company_id"]
-    actor = revision["owner_id"] or revision["created_by"] or job.get("actor_user_id")
     if company_id:
         require_internal_company_review(
             revision, allow_local_delivery=allow_local_delivery
@@ -2652,90 +2763,3 @@ def template_has_revision(u: UnitOfWork, template_id: str) -> bool:
 
 def run_revision_ids(u: UnitOfWork, run_id: str) -> list[str]:
     return [row["id"] for row in u.rows("report_revisions", run_id=run_id)]
-
-
-def resource_run_ids(
-    u: UnitOfWork,
-    input_kind: Literal["document", "transcript"],
-    version_ids: Sequence[str],
-) -> tuple[str, ...]:
-    """Return every workflow run connected to reports citing these source versions.
-
-    Incomplete source or workflow history raises ValueError so callers can fail
-    closed instead of treating an untraceable resource as personal-only.
-    """
-    if input_kind not in {"document", "transcript"}:
-        raise ValueError("지원하지 않는 입력 자료 종류입니다.")
-    if isinstance(version_ids, (str, bytes)) or any(
-        not isinstance(version_id, str) or not version_id for version_id in version_ids
-    ):
-        raise ValueError("원본 버전 식별자가 올바르지 않습니다.")
-    wanted_versions = set(version_ids)
-    if not wanted_versions:
-        return ()
-
-    revisions = u.rows("report_revisions", live=False)
-    revision_rows_by_report: dict[str, list[dict]] = {}
-    matching_report_ids = set()
-    for revision in revisions:
-        report_id = revision.get("report_id")
-        if not isinstance(report_id, str) or not report_id:
-            raise ValueError("보고서 버전의 보고서 식별자가 없습니다.")
-        revision_rows_by_report.setdefault(report_id, []).append(revision)
-        source_refs = revision.get("source_refs")
-        if source_refs is None:
-            source_refs = []
-        if not isinstance(source_refs, list):
-            raise ValueError("보고서 원본 참조 형식이 올바르지 않습니다.")
-        for source_ref in source_refs:
-            if not isinstance(source_ref, dict):
-                raise ValueError("보고서 원본 참조 항목이 올바르지 않습니다.")
-            kind = source_ref.get("kind")
-            version_id = source_ref.get("version_id")
-            locator = source_ref.get("locator")
-            extraction_version = source_ref.get("extraction_version")
-            if (
-                kind not in {"document", "transcript"}
-                or not isinstance(version_id, str)
-                or not version_id
-                or not isinstance(locator, str)
-                or not locator
-                or set(source_ref)
-                - {"kind", "version_id", "locator", "extraction_version"}
-                or (
-                    extraction_version is not None
-                    and not isinstance(extraction_version, str)
-                )
-            ):
-                raise ValueError("보고서 원본 참조 식별자가 올바르지 않습니다.")
-            if kind == input_kind and version_id in wanted_versions:
-                matching_report_ids.add(report_id)
-
-    from app.modules.workflow import runs_for_workflow
-
-    run_ids = set()
-    for report_id in matching_report_ids:
-        try:
-            report = report_by_id(u, report_id)
-        except AppError as error:
-            if error.info["code"] == "RESOURCE_NOT_FOUND":
-                raise ValueError("원본을 참조하는 보고서를 찾을 수 없습니다.") from None
-            raise
-        workflow_id = report.get("workflow_id")
-        if not isinstance(workflow_id, str) or not workflow_id:
-            raise ValueError("보고서 워크플로 식별자가 없습니다.")
-        runs = runs_for_workflow(u, workflow_id)
-        workflow_run_ids = set()
-        for run in runs:
-            run_id = run.get("id")
-            if not isinstance(run_id, str) or not run_id:
-                raise ValueError("워크플로 실행 식별자가 올바르지 않습니다.")
-            workflow_run_ids.add(run_id)
-        for revision in revision_rows_by_report[report_id]:
-            revision_run_id = revision.get("run_id")
-            if revision_run_id is not None:
-                if revision_run_id not in workflow_run_ids:
-                    raise ValueError("보고서 버전의 워크플로 실행을 찾을 수 없습니다.")
-                run_ids.add(revision_run_id)
-        run_ids.update(workflow_run_ids)
-    return tuple(sorted(run_ids))

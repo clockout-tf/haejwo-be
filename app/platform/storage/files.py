@@ -791,6 +791,26 @@ def _require_template_owner(ref: dict, actor: str) -> None:
     )
 
 
+def _authorize_source_classification(u: UnitOfWork, actor: str, ref: dict) -> None:
+    if ref["kind"] == "source":
+        version = u.one(
+            "document_versions", id=ref["resource_id"], file_ref_id=ref["id"]
+        )
+        require(version is not None, "RESOURCE_NOT_FOUND", 404)
+        resource_type, resource_id = "document", version["document_id"]
+    elif ref["kind"] == "audio":
+        resource_type, resource_id = "recording", ref["resource_id"]
+    elif ref["kind"] == "chunk":
+        chunk = u.one("audio_chunks", file_ref_id=ref["id"])
+        require(chunk is not None, "RESOURCE_NOT_FOUND", 404)
+        resource_type, resource_id = "recording", chunk["recording_id"]
+    else:
+        return
+    from app.modules.classification import authorize_resource_access
+
+    authorize_resource_access(u, actor, resource_type, resource_id, capability="read")
+
+
 def file_access(
     u: UnitOfWork,
     actor: str,
@@ -814,6 +834,7 @@ def file_access(
         _, member = authorize_company(u, company_id, actor)
         require(required_role is None, "RESOURCE_NOT_FOUND", 404)
         if member["is_admin"]:
+            _authorize_source_classification(u, actor, ref)
             return ref
         if allow_pc_output and ref["kind"] in {
             "backup_json",
@@ -836,6 +857,7 @@ def file_access(
             return ref
         if ref["kind"] in {"chunk", "audio"}:
             require(_company_audio_access(u, ref, actor), "RESOURCE_NOT_FOUND", 404)
+            _authorize_source_classification(u, actor, ref)
             return ref
         version = u.one(
             "document_versions",
@@ -852,6 +874,7 @@ def file_access(
             "RESOURCE_NOT_FOUND",
             404,
         )
+        _authorize_source_classification(u, actor, ref)
         return ref
     require(
         u.one("users", id=ref["owner_id"], status="active"), "RESOURCE_NOT_FOUND", 404
@@ -885,6 +908,7 @@ def file_access(
             return True
 
         require(any(valid(g) for g in grants), "RESOURCE_NOT_FOUND", 404)
+    _authorize_source_classification(u, actor, ref)
     return ref
 
 
