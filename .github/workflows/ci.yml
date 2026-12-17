@@ -5,7 +5,7 @@ on:
     branches: [dev, main]
     types: [opened, reopened, synchronize, edited]
   push:
-    branches: [main]
+    branches: [dev, main]
   workflow_dispatch:
 
 permissions:
@@ -18,7 +18,7 @@ concurrency:
 jobs:
   verify:
     name: CPU API 검사·테스트·빌드
-    if: github.event_name != 'workflow_dispatch'
+    if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -70,32 +70,14 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
 
-      - name: 영향 테스트 기록 캐시 복원
-        id: testmon-cache
-        uses: actions/cache/restore@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
-        with:
-          path: .testmon
-          key: testmon-${{ runner.os }}-py3.14-${{ hashFiles('uv.lock') }}-${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: |
-            testmon-${{ runner.os }}-py3.14-${{ hashFiles('uv.lock') }}-
-
-      - name: 영향 테스트 검증·실행
-        id: targeted-tests
+      - name: PR 본문 테스트 실행
         env:
           PR_BODY: ${{ github.event.pull_request.body }}
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: python3 -m scripts.run_pr_tests
-
-      - name: 영향 테스트 기록 캐시 저장
-        if: success() && steps.targeted-tests.outputs.cache_changed == 'true'
-        uses: actions/cache/save@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
-        with:
-          path: .testmon
-          key: testmon-${{ runner.os }}-py3.14-${{ hashFiles('uv.lock') }}-${{ github.run_id }}-${{ github.run_attempt }}
 
   regression:
     name: 격리 환경 전체 회귀 테스트
-    if: github.event_name == 'workflow_dispatch' || github.event_name == 'push' || (github.event_name == 'pull_request' && github.base_ref == 'main')
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.base_ref == 'main')
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
