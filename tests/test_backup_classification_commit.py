@@ -23,6 +23,35 @@ from tests.api_contract_checks import assert_error, assert_success
 pytest_plugins = ("tests.test_company_workflows", "tests.test_report_edit_conflicts")
 
 
+def _assert_no_backup_package_refs(u, package_id: str) -> None:
+    for kind in ("backup_json", "backup_manifest"):
+        assert not u.rows("file_refs", resource_id=package_id, kind=kind), (
+            f"패키지 {package_id}에 고아 {kind} 참조가 있습니다."
+        )
+
+
+@pytest.mark.parametrize("kind", ["backup_json", "backup_manifest"])
+def test_백업참조검사는_각_패키지_참조키의_고아행을_찾는다(review_http_case, kind):
+    from app.platform.storage.files import create_ref
+
+    runtime, seeded, _, _, _ = review_http_case
+    package_id = str(uuid4())
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        create_ref(
+            u,
+            runtime.storage,
+            seeded["owner_id"],
+            kind,
+            package_id,
+            f"{kind}.json",
+            "application/json",
+            f"dangling {kind}".encode(),
+        )
+        with pytest.raises(AssertionError, match=kind):
+            _assert_no_backup_package_refs(u, package_id)
+
+
 def _attach_l1_source(runtime, seeded):
     with runtime.engine.begin() as connection:
         u = UnitOfWork(connection)
@@ -259,6 +288,8 @@ def test_서명자료준비중_확인상태가바뀌면_백업참조를만들지
     review_http_case, monkeypatch
 ):
     runtime, seeded, _, _, post = review_http_case
+    package_id = str(uuid4())
+    monkeypatch.setattr(backup_service, "uid", lambda: package_id)
 
     response = post(
         "owner",
@@ -313,6 +344,7 @@ def test_서명자료준비중_확인상태가바뀌면_백업참조를만들지
             resource_id=seeded["revision_id"],
             kind="backup_manifest",
         )
+        _assert_no_backup_package_refs(u, package_id)
         assert u.get("jobs", job["job_id"])["status"] == "failed"
         pending = {row["object_key"] for row in u.rows("pending_object_deletions")}
         assert set(prepared_keys) <= pending
@@ -458,6 +490,8 @@ def test_상속원본정책이_임시백업중상향되면_패키지참조를만
     review_http_case, monkeypatch
 ):
     runtime, seeded, _, _, post = review_http_case
+    package_id = str(uuid4())
+    monkeypatch.setattr(backup_service, "uid", lambda: package_id)
     document_id = _attach_l1_source(runtime, seeded)
     response = post(
         "owner",
@@ -506,6 +540,7 @@ def test_상속원본정책이_임시백업중상향되면_패키지참조를만
         assert not u.rows(
             "file_refs", resource_id=seeded["revision_id"], kind="backup_manifest"
         )
+        _assert_no_backup_package_refs(u, package_id)
         pending = {row["object_key"] for row in u.rows("pending_object_deletions")}
         assert set(prepared_keys) <= pending
 
@@ -1440,6 +1475,8 @@ def test_백업중_원본만료는_행위자잠금뒤최종검증으로거부된
     from app.platform.storage.files import create_ref
 
     runtime, seeded, _, _, post = review_http_case
+    package_id = str(uuid4())
+    monkeypatch.setattr(backup_service, "uid", lambda: package_id)
     with runtime.engine.begin() as connection:
         u = UnitOfWork(connection)
         owner_id = seeded["owner_id"]
@@ -1584,3 +1621,4 @@ def test_백업중_원본만료는_행위자잠금뒤최종검증으로거부된
         assert not u.rows(
             "file_refs", resource_id=seeded["revision_id"], kind="backup_manifest"
         )
+        _assert_no_backup_package_refs(u, package_id)
