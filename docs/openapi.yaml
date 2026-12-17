@@ -1,13 +1,13 @@
 openapi: 3.1.0
 info:
   title: 해줘 API 계약
-  version: 1.14.0
+  version: 1.17.0
   description: 검토용 목표 계약. 현재 제품 반영/실행 미검증.
   x-document-info:
-    current_version: 1.13.6
-    updated_at: '2026-12-10'
+    current_version: 1.17.0
+    updated_at: '2026-12-17'
     responsibility: HTTP 기계 판독 계약
-    basis: 상세 기능 · 유스케이스 · 시스템 구조도 · API v1.18 · ADR-018/019/021/022
+    basis: 상세 기능 v3.17 · 유스케이스 v2.14 · 시스템 구조도 v2.25 · API v1.28 · ADR-018/019/021/022/027/028/029
     status: 현행 설계 기준
 servers:
 - url: /api/v1
@@ -16,6 +16,8 @@ tags:
   description: 인증·설정 관련 API
 - name: 업무·예약
   description: 업무·예약 관련 API
+- name: 보안·분류
+  description: 문서 기밀 등급·정책 승인·접근 제한 API
 - name: 자료·음성·PC
   description: 자료·음성·PC 관련 API
 - name: 보고서·검토
@@ -29,7 +31,7 @@ tags:
 - name: 공통 상태
   description: 공통 상태 관련 API
 - name: 서비스 운영 관리
-  description: 독립 서비스 운영자 권한. 기존 팀 관리자 API와 분리.
+  description: '독립 서비스 운영자 권한. 기존 팀 관리자 API와 분리한다. 운영 grant는 문서 열람 권한을 부여하지 않으며 L3를 포함한 문서·보고서의 제목·본문·원본 파일·전사·보호 값 조회를 제공하지 않는다. 운영자 break-glass 경로는 없다.'
 security:
 - sessionCookie: []
 paths:
@@ -2466,6 +2468,12 @@ paths:
       - AI_INPUT_LIMIT
       - AI_COST_LIMIT
       - AI_PROVIDER_CONFIG_UNAVAILABLE
+      - AI_POLICY_BLOCKED
+      - COMPANY_AI_BUDGET_CONFIG_UNAVAILABLE
+      - COMPANY_AI_BUDGET_EXCEEDED
+      - CLASSIFICATION_DENIED
+      - SENSITIVE_DATA_BLOCKED
+      - SENSITIVE_CHECK_UNAVAILABLE
   /workflows/{workflow_id}:
     get:
       tags:
@@ -2679,6 +2687,9 @@ paths:
       - AI_INPUT_LIMIT
       - AI_COST_LIMIT
       - AI_PROVIDER_CONFIG_UNAVAILABLE
+      - AI_POLICY_BLOCKED
+      - COMPANY_AI_BUDGET_CONFIG_UNAVAILABLE
+      - COMPANY_AI_BUDGET_EXCEEDED
       - JOB_TIMEOUT
   /runs/{run_id}/resume:
     post:
@@ -2725,6 +2736,7 @@ paths:
         - SESSION_EXPIRED
         '403':
         - ACCESS_DENIED
+        - CLASSIFICATION_DENIED
         - CSRF_INVALID
         '404':
         - RESOURCE_NOT_FOUND
@@ -2884,6 +2896,12 @@ paths:
       - AI_INPUT_LIMIT
       - AI_COST_LIMIT
       - AI_PROVIDER_CONFIG_UNAVAILABLE
+      - AI_POLICY_BLOCKED
+      - COMPANY_AI_BUDGET_CONFIG_UNAVAILABLE
+      - COMPANY_AI_BUDGET_EXCEEDED
+      - CLASSIFICATION_DENIED
+      - SENSITIVE_DATA_BLOCKED
+      - SENSITIVE_CHECK_UNAVAILABLE
       - JOB_TIMEOUT
       - RESULT_UNKNOWN
       - PROVIDER_RATE_LIMIT
@@ -2973,6 +2991,9 @@ paths:
       - AI_INPUT_LIMIT
       - AI_COST_LIMIT
       - AI_PROVIDER_CONFIG_UNAVAILABLE
+      - AI_POLICY_BLOCKED
+      - COMPANY_AI_BUDGET_CONFIG_UNAVAILABLE
+      - COMPANY_AI_BUDGET_EXCEEDED
       - JOB_TIMEOUT
       - RESULT_UNKNOWN
       - PROVIDER_RATE_LIMIT
@@ -3059,6 +3080,7 @@ paths:
         - INTERNAL_ERROR
         '503':
         - AI_PROVIDER_CONFIG_UNAVAILABLE
+        - COMPANY_AI_BUDGET_CONFIG_UNAVAILABLE
         '413':
         - FILE_SIZE_LIMIT
       x-ui-error-action: 실패 단계와 재실행 가능 근거를 확인한다. 불명확이면 결과 대조 화면으로 이동한다.
@@ -3068,6 +3090,9 @@ paths:
       - AI_INPUT_LIMIT
       - AI_COST_LIMIT
       - AI_PROVIDER_CONFIG_UNAVAILABLE
+      - AI_POLICY_BLOCKED
+      - COMPANY_AI_BUDGET_CONFIG_UNAVAILABLE
+      - COMPANY_AI_BUDGET_EXCEEDED
   /schedules:
     get:
       tags:
@@ -4188,6 +4213,9 @@ paths:
       - AI_INPUT_LIMIT
       - AI_COST_LIMIT
       - AI_PROVIDER_CONFIG_UNAVAILABLE
+      - AI_POLICY_BLOCKED
+      - COMPANY_AI_BUDGET_CONFIG_UNAVAILABLE
+      - COMPANY_AI_BUDGET_EXCEEDED
       - JOB_TIMEOUT
       - INTEGRATION_UNAVAILABLE
   /documents:
@@ -4630,6 +4658,7 @@ paths:
         - SESSION_EXPIRED
         '403':
         - ACCESS_DENIED
+        - CLASSIFICATION_DENIED
         '404':
         - RESOURCE_EXPIRED
         - RESOURCE_NOT_FOUND
@@ -5519,6 +5548,7 @@ paths:
         - SESSION_EXPIRED
         '403':
         - ACCESS_DENIED
+        - CLASSIFICATION_DENIED
         '404':
         - RESOURCE_EXPIRED
         - RESOURCE_NOT_FOUND
@@ -5667,6 +5697,7 @@ paths:
         - SESSION_EXPIRED
         '403':
         - ACCESS_DENIED
+        - CLASSIFICATION_DENIED
         '404':
         - RESOURCE_EXPIRED
         - RESOURCE_NOT_FOUND
@@ -6393,6 +6424,7 @@ paths:
         - SESSION_EXPIRED
         '403':
         - ACCESS_DENIED
+        - CLASSIFICATION_DENIED
         '404':
         - RESOURCE_EXPIRED
         - RESOURCE_NOT_FOUND
@@ -6410,6 +6442,9 @@ paths:
       - AI_INPUT_LIMIT
       - AI_COST_LIMIT
       - AI_PROVIDER_CONFIG_UNAVAILABLE
+      - AI_POLICY_BLOCKED
+      - COMPANY_AI_BUDGET_CONFIG_UNAVAILABLE
+      - COMPANY_AI_BUDGET_EXCEEDED
       - JOB_TIMEOUT
       - PROVIDER_RATE_LIMIT
       - INTEGRATION_UNAVAILABLE
@@ -6488,6 +6523,12 @@ paths:
       - AI_INPUT_LIMIT
       - AI_COST_LIMIT
       - AI_PROVIDER_CONFIG_UNAVAILABLE
+      - AI_POLICY_BLOCKED
+      - COMPANY_AI_BUDGET_CONFIG_UNAVAILABLE
+      - COMPANY_AI_BUDGET_EXCEEDED
+      - CLASSIFICATION_DENIED
+      - SENSITIVE_DATA_BLOCKED
+      - SENSITIVE_CHECK_UNAVAILABLE
       - JOB_TIMEOUT
       - PROVIDER_RATE_LIMIT
       - INTEGRATION_UNAVAILABLE
@@ -6548,6 +6589,7 @@ paths:
         - SESSION_EXPIRED
         '403':
         - ACCESS_DENIED
+        - CLASSIFICATION_DENIED
         - CSRF_INVALID
         '404':
         - RESOURCE_EXPIRED
@@ -6566,6 +6608,9 @@ paths:
       x-ui-error-action: 현재 버전과 공개 대상·실제 첨부를 확인한다.
       x-stored-job-error-codes:
       - ATTACHMENT_UNAVAILABLE
+      - CLASSIFICATION_DENIED
+      - SENSITIVE_DATA_BLOCKED
+      - SENSITIVE_CHECK_UNAVAILABLE
       - JOB_TIMEOUT
       - INTERNAL_ERROR
     get:
@@ -9193,6 +9238,7 @@ paths:
         - SESSION_EXPIRED
         '403':
         - ACCESS_DENIED
+        - CLASSIFICATION_DENIED
         - CSRF_INVALID
         '404':
         - RESOURCE_EXPIRED
@@ -9210,6 +9256,7 @@ paths:
       - JOB_TIMEOUT
       - INTERNAL_ERROR
       - ATTACHMENT_UNAVAILABLE
+      - CLASSIFICATION_DENIED
     get:
       tags:
       - 백업·삭제
@@ -14698,6 +14745,383 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/OwnerBackupImport'
+  /documents/{document_id}/classification/preview:
+    post:
+      tags:
+      - 보안·분류
+      summary: 문서 등급 변경 영향 미리보기
+      description: 권한 있는 owner 또는 등급 관리자가 예상 등급, 단일 열람 설정, 정책 버전과 허용 범위의 영향 건수를 확인한다. 본문·파일명·보호 값은 반환하지 않는다.
+      operationId: previewDocumentClassification
+      parameters:
+      - $ref: '#/components/parameters/HeaderExpectedUser'
+      - $ref: '#/components/parameters/HeaderXCsrfToken'
+      - $ref: '#/components/parameters/PathDocumentId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ClassificationPreviewInput'
+      responses:
+        '200':
+          description: 등급 변경 영향 미리보기
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, request_id, server_time]
+                properties:
+                  data:
+                    $ref: '#/components/schemas/ClassificationPreview'
+                  request_id:
+                    type: string
+                    format: uuid
+                  server_time:
+                    type: string
+                    format: date-time
+                additionalProperties: false
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '422':
+          $ref: '#/components/responses/Error422'
+      x-error-codes:
+        '401': [AUTH_REQUIRED, SESSION_EXPIRED]
+        '403': [ACCESS_DENIED, CLASSIFICATION_DENIED, CSRF_INVALID]
+        '404': [RESOURCE_NOT_FOUND]
+        '409': [CLASSIFICATION_CONFLICT]
+        '422': [VALIDATION_ERROR]
+  /sources/{source_id}/classification-defaults/{scope_type}/{scope_id}:
+    put:
+      tags:
+      - 보안·분류
+      summary: 자동 수집 출처의 범위별 기본 등급 변경
+      description: 개인 owner 또는 해당 회사·독립 조직의 등급 관리자가 기본 등급을 설정한다. 변경은 해당 경계의 새 수집물에만 적용되고 기존 자료의 등급은 바꾸지 않는다. null은 미확정 기본값이며 L2로 취급한다.
+      operationId: updateSourceClassificationDefault
+      parameters:
+      - $ref: '#/components/parameters/HeaderExpectedUser'
+      - $ref: '#/components/parameters/HeaderIdempotencyKey'
+      - $ref: '#/components/parameters/HeaderXCsrfToken'
+      - name: source_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: scope_type
+        in: path
+        required: true
+        schema:
+          type: string
+          enum: [personal, company, organization]
+      - name: scope_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SourceClassificationDefaultInput'
+      responses:
+        '200':
+          description: 출처 기본 등급 변경
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, request_id, server_time]
+                properties:
+                  data:
+                    $ref: '#/components/schemas/SourceClassificationDefault'
+                  request_id:
+                    type: string
+                    format: uuid
+                  server_time:
+                    type: string
+                    format: date-time
+                additionalProperties: false
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '422':
+          $ref: '#/components/responses/Error422'
+      x-error-codes:
+        '401': [AUTH_REQUIRED, SESSION_EXPIRED]
+        '403': [ACCESS_DENIED, CLASSIFICATION_DENIED, CSRF_INVALID]
+        '404': [RESOURCE_NOT_FOUND]
+        '409': [CLASSIFICATION_CONFLICT, IDEMPOTENCY_CONFLICT]
+        '422': [VALIDATION_ERROR]
+  /documents/{document_id}/classification/requests:
+    post:
+      tags:
+      - 보안·분류
+      summary: 문서 등급 변경 요청
+      description: 서버가 불변 work_context, owner, 공유 grant, 연결 실행·입력 이력으로 개인 전용 여부를 판정해 preview의 change_mode를 반환한다. change_mode=owner_confirmation이면 owner_confirmation=true가 있는 owner 요청만 자기 분류 등급을 즉시 변경하고 owner_confirmed로 기록한다. independent_review는 기존 독립 승인, unavailable은 변경 거부다. 상속·단일 열람·기존 grant와 외부 전달·보안 제한은 변경하지 않는다.
+      operationId: requestDocumentClassification
+      parameters:
+      - $ref: '#/components/parameters/HeaderExpectedUser'
+      - $ref: '#/components/parameters/HeaderIdempotencyKey'
+      - $ref: '#/components/parameters/HeaderXCsrfToken'
+      - $ref: '#/components/parameters/PathDocumentId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ClassificationRequestInput'
+      responses:
+        '201':
+          description: 등급 변경 요청 등록
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, request_id, server_time]
+                properties:
+                  data:
+                    $ref: '#/components/schemas/ClassificationRequest'
+                  request_id:
+                    type: string
+                    format: uuid
+                  server_time:
+                    type: string
+                    format: date-time
+                additionalProperties: false
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '422':
+          $ref: '#/components/responses/Error422'
+      x-error-codes:
+        '401': [AUTH_REQUIRED, SESSION_EXPIRED]
+        '403': [ACCESS_DENIED, CLASSIFICATION_DENIED, CSRF_INVALID]
+        '404': [RESOURCE_NOT_FOUND]
+        '409': [CLASSIFICATION_CONFLICT, IDEMPOTENCY_CONFLICT]
+        '422': [VALIDATION_ERROR]
+  /reports/{report_id}/classification/preview:
+    post:
+      tags:
+      - 보안·분류
+      summary: 보고서 등급 상향 영향 미리보기
+      description: 보고서 입력의 최고 등급·단일 열람 제한을 합성하고 추가 상향 영향만 반환한다. 상속 제한은 해제할 수 없다.
+      operationId: previewReportClassification
+      parameters:
+      - $ref: '#/components/parameters/HeaderExpectedUser'
+      - $ref: '#/components/parameters/HeaderXCsrfToken'
+      - $ref: '#/components/parameters/PathReportId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ClassificationPreviewInput'
+      responses:
+        '200':
+          description: 보고서 등급 변경 영향 미리보기
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, request_id, server_time]
+                properties:
+                  data:
+                    $ref: '#/components/schemas/ClassificationPreview'
+                  request_id:
+                    type: string
+                    format: uuid
+                  server_time:
+                    type: string
+                    format: date-time
+                additionalProperties: false
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '422':
+          $ref: '#/components/responses/Error422'
+      x-error-codes:
+        '401': [AUTH_REQUIRED, SESSION_EXPIRED]
+        '403': [ACCESS_DENIED, CLASSIFICATION_DENIED, CSRF_INVALID]
+        '404': [RESOURCE_NOT_FOUND]
+        '409': [CLASSIFICATION_CONFLICT]
+        '422': [VALIDATION_ERROR]
+  /reports/{report_id}/classification/requests:
+    post:
+      tags:
+      - 보안·분류
+      summary: 보고서 등급 변경 요청
+      description: 서버가 불변 work_context, owner, 공유 grant, 연결 실행·입력 이력으로 개인 전용 여부와 change_mode를 판정한다. 요청은 입력 상속 등급보다 낮은 effective_classification을 만들 수 없다. owner_confirmed는 owner_confirmation=true로 명시한 개인 owner의 자기 분류 등급 변경만 뜻하며 입력 상속·단일 열람·기존 grant·외부 전달·보안 제한은 유지한다.
+      operationId: requestReportClassification
+      parameters:
+      - $ref: '#/components/parameters/HeaderExpectedUser'
+      - $ref: '#/components/parameters/HeaderIdempotencyKey'
+      - $ref: '#/components/parameters/HeaderXCsrfToken'
+      - $ref: '#/components/parameters/PathReportId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ClassificationRequestInput'
+      responses:
+        '201':
+          description: 등급 변경 요청 등록
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, request_id, server_time]
+                properties:
+                  data:
+                    $ref: '#/components/schemas/ClassificationRequest'
+                  request_id:
+                    type: string
+                    format: uuid
+                  server_time:
+                    type: string
+                    format: date-time
+                additionalProperties: false
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '422':
+          $ref: '#/components/responses/Error422'
+      x-error-codes:
+        '401': [AUTH_REQUIRED, SESSION_EXPIRED]
+        '403': [ACCESS_DENIED, CLASSIFICATION_DENIED, CSRF_INVALID]
+        '404': [RESOURCE_NOT_FOUND]
+        '409': [CLASSIFICATION_CONFLICT, IDEMPOTENCY_CONFLICT]
+        '422': [VALIDATION_ERROR]
+  /classification-requests:
+    get:
+      tags:
+      - 보안·분류
+      summary: 등급 변경 요청 목록
+      description: 요청자는 본인 요청·결과를, 독립 승인자는 지정된 관리 범위의 pending 요청만 조회한다. owner_confirmed는 대기 승인 목록에 포함하지 않는다.
+      operationId: listClassificationRequests
+      parameters:
+      - $ref: '#/components/parameters/HeaderExpectedUser'
+      - name: status
+        in: query
+        required: false
+        schema:
+          type: string
+          enum: [pending, approved, rejected, expired, owner_confirmed]
+      - $ref: '#/components/parameters/QueryCursor'
+      - $ref: '#/components/parameters/QueryLimit'
+      responses:
+        '200':
+          description: 등급 변경 요청 목록
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, request_id, server_time]
+                properties:
+                  data:
+                    $ref: '#/components/schemas/ClassificationRequestList'
+                  request_id:
+                    type: string
+                    format: uuid
+                  server_time:
+                    type: string
+                    format: date-time
+                additionalProperties: false
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '422':
+          $ref: '#/components/responses/Error422'
+      x-error-codes:
+        '401': [AUTH_REQUIRED, SESSION_EXPIRED]
+        '403': [ACCESS_DENIED]
+        '422': [VALIDATION_ERROR]
+  /classification-requests/{request_id}/decision:
+    post:
+      tags:
+      - 보안·분류
+      summary: 등급 변경 승인 또는 반려
+      description: pending 독립 승인 요청만 결정한다. 요청자와 승인자를 분리하고 현재 정책 버전·관리 범위·기대 버전을 다시 확인한다. 공유 개인 자료는 자료 자체에 고정된 독립 검토 배정만 재사용하며 요청·결정 시점 모두 활성 계정·현재 열람 권한·독립성을 확인한다. 연결 보고서의 검토자는 원본 자료를 결정할 수 없다. owner_confirmed 요청은 독립 승인 결정 대상이 아니다.
+      operationId: decideClassificationRequest
+      parameters:
+      - $ref: '#/components/parameters/HeaderExpectedUser'
+      - $ref: '#/components/parameters/HeaderIdempotencyKey'
+      - $ref: '#/components/parameters/HeaderXCsrfToken'
+      - name: request_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ClassificationDecisionInput'
+      responses:
+        '200':
+          description: 등급 변경 요청 결정
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, request_id, server_time]
+                properties:
+                  data:
+                    $ref: '#/components/schemas/ClassificationRequest'
+                  request_id:
+                    type: string
+                    format: uuid
+                  server_time:
+                    type: string
+                    format: date-time
+                additionalProperties: false
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '422':
+          $ref: '#/components/responses/Error422'
+      x-error-codes:
+        '401': [AUTH_REQUIRED, SESSION_EXPIRED]
+        '403': [ACCESS_DENIED, CLASSIFICATION_DENIED, CSRF_INVALID, SELF_APPROVAL]
+        '404': [RESOURCE_NOT_FOUND]
+        '409': [CLASSIFICATION_CONFLICT, IDEMPOTENCY_CONFLICT]
+        '422': [VALIDATION_ERROR]
 components:
   securitySchemes:
     opsSessionCookie:
@@ -15218,6 +15642,11 @@ components:
         status:
           type: string
           description: 등록된 입력·저장 위치의 현재 접근/연결 상태. 실제 조작 권한은 다시 검사한다.
+        classification_defaults:
+          type: array
+          items:
+            $ref: '#/components/schemas/SourceClassificationDefault'
+          description: 현재 사용자에게 허용된 개인·회사·독립 조직별 새 자료 기본 등급 설정
       additionalProperties: false
       required:
       - id
@@ -15225,6 +15654,7 @@ components:
       - purpose
       - locator
       - status
+      - classification_defaults
       description: 입력·저장 위치 정보
     SourceInput:
       type: object
@@ -16460,6 +16890,8 @@ components:
           format: uuid
         role_id:
           $ref: '#/components/schemas/Key'
+        classification:
+          $ref: '#/components/schemas/ClassificationSummary'
       additionalProperties: false
       required:
       - source_kind
@@ -16546,6 +16978,8 @@ components:
           - excluded
           description: '실제 선택 자료의 확보 상태. 값: selected=실제 입력 대상으로 선택됨; acquiring=확보
             중; valid=유효 입력 확보; failed=확보 실패 확정; excluded=사용자가 명시적으로 제외'
+        classification:
+          $ref: '#/components/schemas/ClassificationSummary'
         document_version_id:
           anyOf:
           - type: string
@@ -16634,6 +17068,7 @@ components:
       - excluded_at
       - excluded_by
       - error
+      - classification
       description: 선택한 개별 자료의 실제 상태. 문서 본문 확보·추출 또는 녹음 전사 완료 시만 valid. 실패 자동 누락 금지.
     InputAction:
       type: object
@@ -16972,6 +17407,8 @@ components:
     Document:
       type: object
       properties:
+        classification:
+          $ref: '#/components/schemas/ClassificationSummary'
         change_impacts:
           type: array
           description: 최신 원본과 다른 버전을 실제 사용한 소유 보고서 및 항목
@@ -17063,6 +17500,7 @@ components:
       - tracking_reason
       - last_successful_check_at
       - source_id
+      - classification
       description: 원본 문서
     DocumentVersion:
       type: object
@@ -17198,6 +17636,10 @@ components:
     RecordingInput:
       type: object
       properties:
+        initial_classification:
+          type: string
+          enum: [L1, L2, L3]
+          description: 사용자가 녹음 시작 전에 지정하는 최초 기밀 등급. 전사 결과는 녹음 등급과 모든 제한을 상속한다.
         device_id:
           type: string
           format: uuid
@@ -17216,6 +17658,7 @@ components:
           description: 파일 컨테이너 형식
       additionalProperties: false
       required:
+      - initial_classification
       - device_id
       - mode
       - codec
@@ -17224,6 +17667,8 @@ components:
     Recording:
       type: object
       properties:
+        classification:
+          $ref: '#/components/schemas/ClassificationSummary'
         id:
           type: string
           format: uuid
@@ -17262,6 +17707,7 @@ components:
           description: 지속 시간(밀리초)
       additionalProperties: false
       required:
+      - classification
       - id
       - status
       - received_sequences
@@ -17346,6 +17792,8 @@ components:
     Transcript:
       type: object
       properties:
+        classification:
+          $ref: '#/components/schemas/ClassificationSummary'
         id:
           type: string
           format: uuid
@@ -17382,6 +17830,7 @@ components:
           description: 팀 단어집 버전 식별자
       additionalProperties: false
       required:
+      - classification
       - id
       - status
       - raw_text
@@ -17932,6 +18381,8 @@ components:
           - $ref: '#/components/schemas/ReviewerAssignment'
           - type: 'null'
           description: 업무별 독립 보고서 검토자 배정
+        classification:
+          $ref: '#/components/schemas/ClassificationSummary'
       additionalProperties: false
       required:
       - id
@@ -17940,6 +18391,7 @@ components:
       - current_revision
       - state_version
       - reviewer_assignment
+      - classification
       description: 보고서 정보
     EditStart:
       type: object
@@ -20263,6 +20715,10 @@ components:
           type: string
           format: uuid
           description: 업로드 식별자
+        initial_classification:
+          type: string
+          enum: [L1, L2, L3]
+          description: 직접 입력 자료의 최초 등급. direct 입력에는 필수이며 자동 수집·PC 확보는 생략해 경계별 출처 기본값을 적용한다.
       additionalProperties: false
       required:
       - upload_id
@@ -24700,6 +25156,7 @@ components:
           additionalProperties: false
         ai:
           type: object
+          description: 회사 owner 전체의 AI 사용량 합계다. 팀·직원별 비용 상세는 제공하지 않으며 확정 실비·예약·unknown 시도 수와 coverage를 구분한다.
           properties:
             start_at:
               type: string
@@ -27549,6 +28006,220 @@ components:
       - body
       - delivery_config
       description: 미확정 편집 내용
+    ClassificationPreviewInput:
+      type: object
+      properties:
+        target_classification:
+          type: string
+          enum: [L1, L2, L3]
+          description: 요청 대상 등급
+        owner_only_read:
+          type: boolean
+          description: L3 단일 열람 제한 사용 여부
+        sole_viewer_user_id:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          description: 개인 owner 또는 회사·조직에서 지정한 활성 단일 열람자
+        expected_policy_version:
+          type: integer
+          format: int64
+          minimum: 1
+      additionalProperties: false
+      required: [target_classification, expected_policy_version]
+    ClassificationSummary:
+      type: object
+      properties:
+        current_classification:
+          type: string
+          enum: [L1, L2, L3]
+        effective_classification:
+          type: string
+          enum: [L1, L2, L3]
+        confirmation_state:
+          type: string
+          enum: [confirmed, unconfirmed]
+        owner_only_read:
+          type: boolean
+        sole_viewer_user_id:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+        policy_version:
+          type: integer
+          format: int64
+          minimum: 1
+      additionalProperties: false
+      required: [current_classification, effective_classification, confirmation_state, owner_only_read, sole_viewer_user_id, policy_version]
+    SourceClassificationDefaultInput:
+      type: object
+      properties:
+        classification_default:
+          anyOf:
+          - type: string
+            enum: [L1, L2, L3]
+          - type: 'null'
+        expected_policy_version:
+          type: integer
+          format: int64
+          minimum: 1
+      additionalProperties: false
+      required: [classification_default, expected_policy_version]
+    SourceClassificationDefault:
+      type: object
+      properties:
+        source_id:
+          type: string
+          format: uuid
+        scope_type:
+          type: string
+          enum: [personal, company, organization]
+        scope_id:
+          type: string
+          format: uuid
+        classification_default:
+          anyOf:
+          - type: string
+            enum: [L1, L2, L3]
+          - type: 'null'
+        policy_version:
+          type: integer
+          format: int64
+          minimum: 1
+      additionalProperties: false
+      required: [source_id, scope_type, scope_id, classification_default, policy_version]
+    ClassificationRequestInput:
+      type: object
+      properties:
+        target_classification:
+          type: string
+          enum: [L1, L2, L3]
+        owner_only_read:
+          type: boolean
+        sole_viewer_user_id:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+        expected_policy_version:
+          type: integer
+          format: int64
+          minimum: 1
+        owner_confirmation:
+          type: boolean
+          description: 개인 전용 preview의 change_mode=owner_confirmation일 때 owner가 명시적으로 true를 보내 본인 확인한다. 다른 change_mode에서 true는 허용하지 않는다.
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 1000
+      required: [target_classification, expected_policy_version, reason]
+      additionalProperties: false
+    ClassificationDecisionInput:
+      type: object
+      properties:
+        decision:
+          type: string
+          enum: [approve, reject]
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 1000
+        expected_policy_version:
+          type: integer
+          format: int64
+          minimum: 1
+      additionalProperties: false
+      required: [decision, reason, expected_policy_version]
+    ClassificationPreview:
+      type: object
+      properties:
+        change_mode:
+          type: string
+          enum: [owner_confirmation, independent_review, unavailable]
+          description: 서버 판정 경로. 공유 개인 자료는 자료 자체에 고정된 기존 독립 검토 배정만 재사용하며 요청·결정 시점의 활성 계정·현재 열람 권한·독립성을 확인한다. 일반 열람 grant로 승인자를 추론하거나 연결 보고서 검토자를 원본에 승격하지 않는다. 배정·후보·자원 연결이 없거나 모호·변경되면 unavailable
+        current_classification:
+          type: string
+          enum: [L1, L2, L3]
+        effective_classification:
+          type: string
+          enum: [L1, L2, L3]
+        owner_only_read:
+          type: boolean
+        sole_viewer_user_id:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+        policy_version:
+          type: integer
+          format: int64
+        affected_report_count:
+          type: integer
+          minimum: 0
+        access_loss_user_count:
+          type: integer
+          minimum: 0
+        decision_due_at:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+      additionalProperties: false
+      required: [change_mode, current_classification, effective_classification, owner_only_read, sole_viewer_user_id, policy_version, affected_report_count, access_loss_user_count, decision_due_at]
+    ClassificationRequest:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        resource_type:
+          type: string
+          enum: [document, report]
+        resource_id:
+          type: string
+          format: uuid
+        requested_classification:
+          type: string
+          enum: [L1, L2, L3]
+        current_classification:
+          type: string
+          enum: [L1, L2, L3]
+        effective_classification:
+          type: string
+          enum: [L1, L2, L3]
+        status:
+          type: string
+          enum: [pending, approved, rejected, expired, owner_confirmed]
+        policy_version:
+          type: integer
+          format: int64
+        decision_due_at:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+        effective_at:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+      additionalProperties: false
+      required: [id, resource_type, resource_id, requested_classification, current_classification, effective_classification, status, policy_version, decision_due_at, effective_at]
+    ClassificationRequestList:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/ClassificationRequest'
+        next_cursor:
+          anyOf:
+          - type: string
+          - type: 'null'
+      additionalProperties: false
+      required: [items, next_cursor]
   responses:
     Error405:
       description: 등록된 경로에서 허용하지 않는 HTTP 메서드
@@ -28257,6 +28928,34 @@ x-error-catalog:
     - user
     - operator
     action: 입력 범위 조정 또는 운영 확인. 사용량 미확인 비용은 0으로 간주하지 않는다.
+  AI_POLICY_BLOCKED:
+    http_statuses:
+    - 403
+    description: 현재 기밀 등급·외부 전송·업무 정책이 provider 호출을 금지
+    origin:
+    - backend
+    resolution_owner:
+    - user
+    - operator
+    action: 금지된 입력이나 정책을 확인한다. 정책을 우회해 자동 재시도하지 않는다.
+  COMPANY_AI_BUDGET_EXCEEDED:
+    http_statuses:
+    - 409
+    description: 회사 UTC 일간 또는 월간 공용 예산의 사용 가능 잔액 부족
+    origin:
+    - backend
+    resolution_owner:
+    - operator
+    action: 호출을 반복하지 않는다. 기간 갱신 또는 승인된 운영 설정 변경 후 다시 확인한다.
+  COMPANY_AI_BUDGET_CONFIG_UNAVAILABLE:
+    http_statuses:
+    - 503
+    description: 회사별 일간·월간 예산 설정 누락
+    origin:
+    - backend
+    resolution_owner:
+    - operator
+    action: 검증된 운영 설정이 복구될 때까지 provider 호출을 보류한다.
   AI_INPUT_LIMIT:
     http_statuses:
     - 422
@@ -28559,6 +29258,14 @@ x-error-catalog:
     http_statuses:
     - 400
     - 422
+  CLASSIFICATION_DENIED:
+    http_statuses:
+    - 403
+    description: 현재 기밀 등급과 열람·처리 제한으로 요청을 거부함
+  CLASSIFICATION_CONFLICT:
+    http_statuses:
+    - 409
+    description: 기밀 정책 버전 또는 변경 요청 상태 충돌
 x-request-body-policy:
   json_max_bytes: 2000000
   octet_stream_max_bytes: 50000000
@@ -28572,6 +29279,18 @@ x-request-body-policy:
     확정 시 재검사
   ops_json_max_bytes: 16384
 x-version-history:
+- version: 1.17.0
+  date: '2026-12-17'
+  change: 회사 AI 예산 오류 구분·사용량 집계 설명과 flow_v2 최초 초안 기준 연결
+- version: 1.16.0
+  date: '2026-12-17'
+  change: 개인 전용 owner 확인 결과와 서버 맥락 판정·감사 계약 추가
+- version: 1.15.2
+  date: '2026-12-17'
+  change: InputItem 응답의 필수 classification을 ClassificationSummary로 정의
+- version: 1.15.1
+  date: '2026-12-16'
+  change: 서비스 운영 grant의 L3 본문·보호값 접근 차단 경계 명시
 - version: 1.13.4
   date: '2026-12-03'
   change: 팀 관리자의 활성 구성원 및 부재 기간 조회 계약 추가

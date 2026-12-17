@@ -6,6 +6,7 @@ from typing import Literal
 Classification = Literal["L1", "L2", "L3"]
 ConfirmationState = Literal["confirmed", "unconfirmed"]
 Capability = Literal["read", "external_process", "export"]
+ChangeMode = Literal["owner_confirmation", "independent_review", "unavailable"]
 
 _RANK = {"L1": 1, "L2": 2, "L3": 3}
 

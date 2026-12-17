@@ -74,6 +74,7 @@ from app.platform.storage.files import (
 )
 from app.use_cases import (
     auth_flow,
+    classification_flow,
     company_flow,
     delivery_flow,
     document_flow,
@@ -94,6 +95,7 @@ from app.use_cases import (
 
 MODULES = [
     dashboard_api,
+    classification_flow,
     auth_flow,
     company_flow,
     pc_flow,
@@ -138,6 +140,7 @@ PUBLIC = {
     "getHealth",
 }
 NO_KEY = PUBLIC | {
+    *classification_flow.PREVIEWS,
     "logout",
     "logoutOps",
     "heartbeatDevice",
@@ -512,7 +515,12 @@ def create_app(config: Config | None = None) -> FastAPI:
                         # 응답 원문/비밀을 보관하지 않고 기존 결과를 재인가한다.
                         from app.core.command_replay import replay
 
-                        value = replay(u, actor, op, record, body, path, query, rt)
+                        if op in classification_flow.OPERATIONS:
+                            value = classification_flow.replay(
+                                u, actor, op, record["result_ref"], path
+                            )
+                        else:
+                            value = replay(u, actor, op, record, body, path, query, rt)
                 if not record:
                     token = COMMAND_KEY.set(key)
                     try:

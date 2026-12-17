@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from datetime import date, datetime, timedelta
-from typing import TYPE_CHECKING, Callable
+from typing import TYPE_CHECKING, Callable, Literal, Sequence
 
 from app.core.contracts import digest, dto, page
 from app.core.exceptions import AppError, require
@@ -2154,3 +2154,72 @@ def complete_local_reconciliation(u: UnitOfWork, job: dict) -> None:
         error_code=None,
         error_info=None,
     )
+
+
+def resource_run_ids(
+    u: UnitOfWork,
+    resource_kind: Literal["document", "transcript"],
+    version_ids: Sequence[str],
+) -> tuple[str, ...] | None:
+    """Find runs whose immutable generation snapshot references these versions.
+
+    ``None`` means a stored snapshot could not be parsed safely.
+    """
+    if isinstance(version_ids, str) or any(
+        not isinstance(version_id, str) for version_id in version_ids
+    ):
+        return None
+    if resource_kind not in {"document", "transcript"}:
+        raise ValueError("확인할 수 없는 고정 입력 종류입니다.")
+    wanted = set(version_ids)
+    if not wanted:
+        return ()
+    run_ids = set()
+    for run in u.rows("workflow_runs", live=False):
+        snapshot = run.get("generation_input_snapshot")
+        if snapshot is None:
+            continue
+        if not isinstance(snapshot, dict) or not isinstance(
+            snapshot.get("inputs"), list
+        ):
+            return None
+        for frozen_input in snapshot["inputs"]:
+            if not isinstance(frozen_input, dict):
+                return None
+            if frozen_input.get("kind") not in {"document", "transcript"}:
+                return None
+            version_id = frozen_input.get("version_id")
+            if not isinstance(version_id, str):
+                return None
+            if frozen_input["kind"] == resource_kind and version_id in wanted:
+                run_ids.add(run["id"])
+    return tuple(sorted(run_ids))
+
+
+def all_personal_runs(u: UnitOfWork, run_ids: Sequence[str], owner_id: str) -> bool:
+    """Require every referenced run to declare the same personal owner."""
+    if not run_ids or any(not isinstance(run_id, str) for run_id in run_ids):
+        return False
+    rows = {run["id"]: run for run in u.rows("workflow_runs", live=False)}
+    for run_id in set(run_ids):
+        run = rows.get(run_id)
+        context = run.get("work_context") if run else None
+        workflow_row = (
+            u.one("workflows", id=run["workflow_id"], live=False) if run else None
+        )
+        workflow_context = workflow_row.get("work_context") if workflow_row else None
+        if (
+            run is None
+            or run.get("owner_id") != owner_id
+            or run.get("owner_company_id") is not None
+            or not isinstance(context, dict)
+            or context.get("kind") != "personal"
+            or context.get("org_id") is not None
+            or context.get("company_id") is not None
+            or workflow_row is None
+            or workflow_row.get("owner_id") != owner_id
+            or workflow_row.get("owner_company_id") is not None
+            or workflow_context != context
+        ):
+            return False
+    return True

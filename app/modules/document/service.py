@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta
 from difflib import SequenceMatcher
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 from fastapi.responses import Response
 
@@ -1282,3 +1282,45 @@ def freeze_input_version(u: UnitOfWork, item: dict) -> dict:
             source_snapshot=ref_snapshot(u, ref),
         )
     return snapshot
+
+
+def resource_version_ids(u: UnitOfWork, document_id: str) -> tuple[str, ...]:
+    """Return every stored version for a document, including retained history."""
+    if not u.one("documents", id=document_id, live=False):
+        return ()
+    return tuple(
+        version["id"]
+        for version in u.rows("document_versions", document_id=document_id, live=False)
+    )
+
+
+def resource_run_ids(
+    u: UnitOfWork,
+    resource_kind: Literal["document", "recording", "transcript"],
+    resource_id: str,
+) -> tuple[str, ...] | None:
+    """Return runs that referenced this resource through document-owned inputs."""
+    if resource_kind == "document":
+        version_ids = resource_version_ids(u, resource_id)
+        if not version_ids:
+            return ()
+        items = [
+            item
+            for version_id in version_ids
+            for item in u.rows(
+                "input_items", document_version_id=version_id, live=False
+            )
+        ]
+    elif resource_kind == "recording":
+        items = u.rows("input_items", recording_id=resource_id, live=False)
+    elif resource_kind == "transcript":
+        items = u.rows("input_items", transcript_id=resource_id, live=False)
+    else:
+        raise ValueError("확인할 수 없는 입력 자료 종류입니다.")
+    run_ids = set()
+    for item in items:
+        run_id = item.get("run_id")
+        if not isinstance(run_id, str) or not run_id:
+            return None
+        run_ids.add(run_id)
+    return tuple(sorted(run_ids))

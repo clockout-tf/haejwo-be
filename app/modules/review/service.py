@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Sequence
 
 from app.core.contracts import SCHEMAS, digest, dto, page, validate
 from app.core.exceptions import AppError, require
@@ -908,3 +908,13 @@ def approval_records(u: UnitOfWork, a: str, report_id: str) -> list[dict]:
 
 
 OPERATIONS = {"listReviewRequests": list_reviews, "getReview": get_review}
+
+
+def current_reviewer_ids(u: UnitOfWork, workflow_ids: Sequence[str]) -> set[str]:
+    """Return only reviewers assigned to workflows at the current moment."""
+    return {
+        assignment["reviewer_id"]
+        for workflow_id in set(workflow_ids)
+        if (assignment := u.one("review_assignments", workflow_id=workflow_id))
+        and assignment["reviewer_id"]
+    }

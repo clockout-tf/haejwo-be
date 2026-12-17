@@ -17,6 +17,8 @@ from app.modules.transcription.service import (
     recording_dto,
     recording_for_owner,
     recording_if_exists,
+    resource_run_ids,
+    resource_version_ids,
     team_backup_dictionaries,
     transcribe_job,
     transcript,
@@ -49,5 +51,7 @@ __all__ = [
     "recording_if_exists",
     "recording_for_owner",
     "recording_dto",
+    "resource_run_ids",
+    "resource_version_ids",
     "validate_recording_timeline",
 ]
