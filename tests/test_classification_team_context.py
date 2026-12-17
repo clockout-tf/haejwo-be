@@ -98,6 +98,50 @@ def test_독립조직_활성구성원은_기존파일권한과_업무맥락이_�
         assert can_read_classification_resource(uow, actor_id, policy)
 
 
+def test_팀자료_소유자도_조직에서_탈퇴하면_읽지못한다(input_case):
+    case = input_case
+    team_id = _set_team_context(case)
+    document, _ = _add_team_document(case, team_id)
+    owner_id = case["ids"]["author"]
+    with case["engine"].begin() as connection:
+        uow = UnitOfWork(connection)
+        uow.change(
+            "org_memberships",
+            {"org_id": team_id, "user_id": owner_id},
+            active=False,
+        )
+        with pytest.raises(AppError) as error:
+            authorize_resource_access(uow, owner_id, "document", document["id"], "read")
+    assert error.value.info["code"] == "CLASSIFICATION_DENIED"
+
+
+def test_개인자료_소유자는_조직맥락이_없으면_계속_읽을수있다(input_case):
+    case = input_case
+    owner_id = case["ids"]["author"]
+    with case["engine"].begin() as connection:
+        uow = UnitOfWork(connection)
+        item = _add_valid_input(uow, case, case["run"]["id"], f"personal-{uuid4()}")
+        version = uow.get("document_versions", item["document_version_id"])
+        document = uow.get("documents", version["document_id"])
+        policy = uow.one(
+            "classification_policies",
+            resource_type="document",
+            resource_id=document["id"],
+        )
+        uow.change(
+            "classification_policies",
+            {"id": policy["id"]},
+            classification="L2",
+            confirmation_state="confirmed",
+        )
+        assert (
+            authorize_resource_access(
+                uow, owner_id, "document", document["id"], "read"
+            ).classification
+            == "L2"
+        )
+
+
 def test_조직에_속하지_않은_사용자는_파일권한만으로_읽지못한다(input_case):
     case = input_case
     team_id = _set_team_context(case)

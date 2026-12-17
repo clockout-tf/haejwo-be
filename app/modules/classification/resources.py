@@ -38,12 +38,35 @@ def require_boundary(u: UnitOfWork, actor: str, row: dict) -> None:
         companies.authorize(u, row["owner_company_id"], actor)
         return
     if row.get("owner_id") == actor:
+        if _has_team_context(u, row):
+            require_independent_team_access(u, actor, row)
         return
     require_independent_team_access(u, actor, row)
 
 
+def _has_team_context(u: UnitOfWork, row: dict) -> bool:
+    from app.modules import workflow
+
+    if "workflow_id" in row:
+        context = workflow.workflow_by_id(u, row["workflow_id"]).get("work_context")
+    elif "run_id" in row:
+        context = workflow.run_by_id(u, row["run_id"]).get("work_context")
+    elif "source_id" in row:
+        context = row.get("work_context")
+    else:
+        require(False, "CLASSIFICATION_DENIED", 403)
+
+    if context is None:
+        return False
+    require(isinstance(context, dict), "CLASSIFICATION_DENIED", 403)
+    if context == {"kind": "personal"}:
+        return False
+    require(context.get("kind") == "team", "CLASSIFICATION_DENIED", 403)
+    return True
+
+
 def require_independent_team_access(u: UnitOfWork, actor: str, row: dict) -> None:
-    """Require the resource's explicit team context and the actor's live membership."""
+    """명시적 팀 맥락과 해당 조직의 현재 구성원 여부를 확인한다."""
     owner_id = row.get("owner_id")
     require(isinstance(owner_id, str), "CLASSIFICATION_DENIED", 403)
     if "workflow_id" in row:
@@ -120,8 +143,7 @@ def _document_team_context(u: UnitOfWork, row: dict) -> str:
             "CLASSIFICATION_DENIED",
             403,
         )
-        # A document reused by a report keeps its original context; report source
-        # references must not silently move it to a different organization.
+        # 보고서에서 개인 자료를 재사용해도 원래 개인 맥락은 유지한다.
     version_ids = document.resource_version_ids(u, row["id"])
     try:
         report_run_ids = report.resource_run_ids(u, "document", version_ids)
