@@ -6,10 +6,15 @@ from uuid import uuid4
 import pytest
 import sqlalchemy as sa
 
+from app.bootstrap import Runtime
+from app.core.config import Config
 from app.modules.transcription.service import dictionary_for_run
 from app.modules.workflow import run_access
 from app.platform.database.schema import metadata
 from app.platform.database.store import UnitOfWork
+from app.workers.engine import execute
+from tests.fixtures.pdf_fonts import pdf_font_paths
+from tests.test_transcription import add_run, add_user, upload_recording
 
 
 @pytest.fixture
@@ -192,3 +197,178 @@ def test_회사_소유_명시_팀의_단어집은_현재_배정자와_회사_경
 
         authorized_run = run_access(u, run["id"], assignee["id"], write=True)
         assert dictionary_for_run(u, authorized_run) == expected
+
+
+def test_개인_기존_큐의_팀_단어집은_전사_호출전에_거부한다(
+    postgres_database_url, tmp_path
+):
+    runtime = _runtime(postgres_database_url, tmp_path)
+    calls = []
+    runtime.adapters.transcribe = lambda *_args: calls.append(True)
+    try:
+        metadata.create_all(runtime.engine)
+        with runtime.engine.begin() as connection:
+            u = UnitOfWork(connection)
+            team = u.add("organizations", name="개인 큐 차단 팀")
+            owner = add_user(u, team["id"], is_admin=False)
+            template = u.add(
+                "report_templates",
+                template_key=f"queued-dictionary-{uuid4()}",
+                version=1,
+                schema={"title": "개인 큐"},
+                enabled=True,
+            )
+            version = _dictionary(
+                u, team["id"], template["id"], owner["id"], "팀전용어"
+            )
+            run = add_run(u, owner["id"], template["id"])
+            workflow_id = run["workflow_id"]
+            u.change(
+                "workflow_runs", {"id": run["id"]}, work_context={"kind": "personal"}
+            )
+            u.change(
+                "workflows", {"id": workflow_id}, work_context={"kind": "personal"}
+            )
+            device = u.add("devices", user_id=owner["id"], last_seen_at=u.timestamp)
+
+        job_id = upload_recording(runtime, owner["id"], run["id"], device["id"])
+        with runtime.engine.begin() as connection:
+            u = UnitOfWork(connection)
+            job = u.get("jobs", job_id)
+            u.change(
+                "jobs",
+                {"id": job_id},
+                input_ref={**job["input_ref"], "dictionary_version_id": version},
+            )
+
+        assert execute(runtime, job_id) is False
+        assert calls == []
+        with runtime.engine.begin() as connection:
+            u = UnitOfWork(connection)
+            failed = u.get("jobs", job_id)
+            assert failed["status"] == "failed"
+            assert failed["error_code"] == "INVALID_STATE"
+            assert u.rows("transcripts", recording_id=failed["target_id"]) == []
+    finally:
+        runtime.telemetry.shutdown()
+        runtime.engine.dispose()
+
+
+def test_팀_큐는_고정_버전을_사용하고_권한_회수후_전사_확정을_거부한다(
+    postgres_database_url, tmp_path, monkeypatch
+):
+    runtime = _runtime(postgres_database_url, tmp_path)
+    seen_terms = []
+    owner_id = None
+    team_id = None
+
+    def transcribe(_audio, _container, terms):
+        seen_terms.extend(terms)
+        with runtime.engine.begin() as connection:
+            u = UnitOfWork(connection)
+            membership = u.one(
+                "org_memberships", user_id=owner_id, org_id=team_id, active=True
+            )
+            u.change("org_memberships", {"id": membership["id"]}, active=False)
+        return [
+            {
+                "start_ms": 0,
+                "end_ms": 10_000,
+                "raw_text": "팀 단어집 검증",
+                "corrected_text": "팀 단어집 검증",
+            }
+        ]
+
+    runtime.adapters.transcribe = transcribe
+    monkeypatch.setattr(
+        "app.modules.transcription.audio.prepare_audio",
+        lambda data, codec, container: (
+            data,
+            container,
+            None,
+            {"codec": codec, "container": container},
+        ),
+    )
+    try:
+        metadata.create_all(runtime.engine)
+        with runtime.engine.begin() as connection:
+            u = UnitOfWork(connection)
+            team = u.add("organizations", name="고정 단어집 팀")
+            team_id = team["id"]
+            owner = add_user(u, team_id, is_admin=False)
+            owner_id = owner["id"]
+            template = u.add(
+                "report_templates",
+                template_key=f"pinned-dictionary-{uuid4()}",
+                version=1,
+                schema={"title": "팀 전사"},
+                enabled=True,
+            )
+            pinned = _dictionary(u, team_id, template["id"], owner_id, "고정 용어")
+            dictionary = u.get(
+                "dictionaries", u.get("dictionary_versions", pinned)["dictionary_id"]
+            )
+            u.change("dictionaries", {"id": dictionary["id"]}, scope="Organization")
+            run = add_run(u, owner_id, template["id"])
+            context = {"kind": "team", "org_id": team_id}
+            u.change("workflow_runs", {"id": run["id"]}, work_context=context)
+            u.change("workflows", {"id": run["workflow_id"]}, work_context=context)
+            device = u.add("devices", user_id=owner_id, last_seen_at=u.timestamp)
+
+        job_id = upload_recording(runtime, owner_id, run["id"], device["id"])
+        with runtime.engine.begin() as connection:
+            u = UnitOfWork(connection)
+            job = u.get("jobs", job_id)
+            assert job["input_ref"]["dictionary_version_id"] == pinned
+            rotated = u.add(
+                "dictionary_versions",
+                dictionary_id=dictionary["id"],
+                version_no=2,
+                entries=[_entry("새 용어", "새 표준")],
+                created_by=owner_id,
+                active=True,
+            )
+            u.change(
+                "dictionaries",
+                {"id": dictionary["id"]},
+                active_version_id=rotated["id"],
+            )
+
+        assert execute(runtime, job_id) is False
+        assert seen_terms == ["표준 고정 용어"]
+        with runtime.engine.begin() as connection:
+            u = UnitOfWork(connection)
+            failed = u.get("jobs", job_id)
+            assert failed["status"] == "unknown"
+            assert failed["error_code"] == "RESULT_UNKNOWN"
+            assert u.rows("transcripts", recording_id=failed["target_id"]) == []
+    finally:
+        runtime.telemetry.shutdown()
+        runtime.engine.dispose()
+
+
+def _runtime(database_url: str, storage_dir) -> Runtime:
+    regular, bold = pdf_font_paths()
+    return Runtime(
+        Config(
+            _env_file=None,
+            app_env="test",
+            use_test_adapters=True,
+            cookie_secure=False,
+            database_url=database_url,
+            document_index_backend="memory",
+            storage_dir=storage_dir / "storage",
+            session_secret="test-session-secret",
+            pdf_font_regular=regular,
+            pdf_font_bold=bold,
+        )
+    )
+
+
+def _entry(term: str, standard_form: str) -> dict:
+    return {
+        "term": term,
+        "standard_form": standard_form,
+        "aliases": [],
+        "enabled": True,
+    }

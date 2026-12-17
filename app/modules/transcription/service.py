@@ -270,12 +270,7 @@ def dictionary_for_run(u: UnitOfWork, run: dict) -> str | None:
             continue
         if dictionary["scope"] in {template["id"], template["template_key"]}:
             exact.append(version)
-        elif dictionary["scope"].casefold() in {
-            "organization",
-            "org",
-            "all",
-            "조직",
-        }:
+        elif _is_general_dictionary_scope(dictionary["scope"]):
             general.append(version)
     candidates = exact or general
     require(
@@ -285,6 +280,10 @@ def dictionary_for_run(u: UnitOfWork, run: dict) -> str | None:
         "같은 적용 범위의 활성 단어집이 여러 개입니다. 관리자에게 범위 정리를 요청하세요.",
     )
     return candidates[0]["id"] if candidates else None
+
+
+def _is_general_dictionary_scope(scope: str) -> bool:
+    return scope.casefold() in {"organization", "org", "all", "조직"}
 
 
 def fixed_dictionary(
@@ -311,14 +310,59 @@ def fixed_dictionary(
 def recording_dictionary(
     u: UnitOfWork, recording: dict, actor: str, version_id: str | None
 ) -> list[dict]:
-    if not recording["owner_company_id"] or version_id is None:
-        return fixed_dictionary(u, actor, version_id)
+    if version_id is None:
+        return []
+
     run = run_by_id(u, recording["run_id"])
-    org_id = (run["work_context"] or {}).get("org_id")
     require(
-        org_id is not None and run["owner_company_id"] == recording["owner_company_id"]
+        run["owner_id"] == recording["owner_id"]
+        and run["owner_company_id"] == recording["owner_company_id"],
+        "INVALID_STATE",
     )
-    return fixed_dictionary(u, actor, version_id, company_org_id=org_id)
+    context = run.get("work_context")
+    require(isinstance(context, dict), "INVALID_STATE")
+    require(context.get("kind") in {"team", "company"}, "INVALID_STATE")
+
+    org_id = context.get("org_id")
+    require(org_id is not None, "INVALID_STATE")
+    team = service_team(u, org_id)
+    company_id = recording["owner_company_id"]
+    if company_id is not None:
+        require(
+            team["company_id"] == company_id and run.get("assignee_user_id") == actor,
+            "INVALID_STATE",
+        )
+    else:
+        require(
+            context["kind"] == "team"
+            and team["company_id"] is None
+            and run["owner_id"] == actor,
+            "INVALID_STATE",
+        )
+    require(
+        team["retired_at"] is None
+        and membership_for_user_org(u, actor, org_id) is not None,
+        "ACCESS_DENIED",
+        403,
+    )
+
+    template = template_by_id(
+        u,
+        run["template_id"],
+        run.get("owner_id"),
+        company_id=company_id,
+    )
+    version = u.get("dictionary_versions", version_id)
+    dictionary = u.get("dictionaries", version["dictionary_id"])
+    require(
+        dictionary["org_id"] == org_id
+        and (
+            dictionary["scope"] in {template["id"], template["template_key"]}
+            or _is_general_dictionary_scope(dictionary["scope"])
+        ),
+        "INVALID_STATE",
+    )
+    return [entry for entry in version["entries"] if entry["enabled"]]
 
 
 def correct_segments(segments: list[dict], entries: list[dict]) -> list[dict]:
