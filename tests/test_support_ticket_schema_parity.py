@@ -205,6 +205,65 @@ def test_신규_DB를_head까지_이행하고_동일한_기존_제약은_재생�
         engine.dispose()
 
 
+@pytest.mark.parametrize("existing_check", ["different", "unvalidated"])
+def test_기존_제약이_다르거나_미검증이면_변경없이_중단한다(
+    postgres_database_url, monkeypatch, existing_check
+):
+    engine = sa.create_engine(postgres_database_url)
+    config = _migration_config(postgres_database_url, monkeypatch)
+    try:
+        command.upgrade(config, "0044_owner_confirmation")
+        with engine.begin() as connection:
+            connection.execute(
+                sa.text(
+                    "ALTER TABLE support_tickets DROP CONSTRAINT "
+                    "ck7_support_tickets_minimum"
+                )
+            )
+            expression = (
+                "CHECK (true)"
+                if existing_check == "different"
+                else "CHECK (access_state <> 'purged' OR "
+                "owner_id IS NULL AND type IS NULL AND status IS NULL "
+                "AND updated_at IS NULL) NOT VALID"
+            )
+            connection.execute(
+                sa.text(
+                    "ALTER TABLE support_tickets ADD CONSTRAINT "
+                    f"ck7_support_tickets_minimum {expression}"
+                )
+            )
+            UnitOfWork(connection).add(
+                "support_tickets",
+                access_state="purged",
+                owner_id=None,
+                type=None,
+                status=None,
+                updated_at=None,
+            )
+            rows_before = connection.execute(
+                sa.text("SELECT * FROM support_tickets")
+            ).all()
+            checks_before = _check_identities(connection)
+
+        with pytest.raises(RuntimeError, match="기존 제약.*일치하지"):
+            command.upgrade(config, "head")
+
+        with engine.begin() as connection:
+            assert connection.execute(
+                sa.text("SELECT * FROM support_tickets")
+            ).all() == (rows_before)
+            assert _check_identities(connection) == checks_before
+            assert (
+                connection.execute(
+                    sa.text("SELECT version_num FROM alembic_version")
+                ).scalar_one()
+                == "0044_owner_confirmation"
+            )
+    finally:
+        engine.dispose()
+
+
 @pytest.mark.parametrize("invalid_state", ["active", "purged"])
 def test_부적합한_기존_자료가_있으면_자료와_이행_버전을_변경하지_않는다(
     postgres_database_url, monkeypatch, invalid_state

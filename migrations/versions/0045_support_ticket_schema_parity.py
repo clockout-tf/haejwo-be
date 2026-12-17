@@ -1,5 +1,7 @@
 """Repair support-ticket retention checks on upgraded databases."""
 
+from uuid import uuid4
+
 import sqlalchemy as sa
 from alembic import op
 
@@ -31,6 +33,45 @@ INVALID_EXISTING_ROWS = sa.text(
 )
 
 
+def _check_definitions(connection, table_name: str) -> dict[str, tuple[str, bool]]:
+    rows = connection.execute(
+        sa.text(
+            "SELECT conname, pg_get_expr(conbin, conrelid), convalidated "
+            "FROM pg_constraint WHERE conrelid = CAST(:table_name AS regclass) "
+            "AND contype = 'c'"
+        ),
+        {"table_name": table_name},
+    )
+    return {name: (expression, validated) for name, expression, validated in rows}
+
+
+def _verify_existing_checks(connection, existing: dict[str, tuple[str, bool]]) -> None:
+    common = CHECKS.keys() & existing.keys()
+    if not common:
+        return
+
+    temporary_table = f"support_ticket_check_{uuid4().hex}"
+    connection.execute(
+        sa.text(
+            f'CREATE TEMPORARY TABLE "{temporary_table}" '
+            "(LIKE support_tickets) ON COMMIT DROP"
+        )
+    )
+    for name in common:
+        connection.execute(
+            sa.text(
+                f'ALTER TABLE "{temporary_table}" ADD CONSTRAINT "{name}" '
+                f"CHECK ({CHECKS[name]})"
+            )
+        )
+    expected = _check_definitions(connection, f'pg_temp."{temporary_table}"')
+    for name in common:
+        if existing[name] != expected[name]:
+            raise RuntimeError(
+                f"support_tickets 기존 제약 {name}이 계약과 일치하지 않습니다."
+            )
+
+
 def upgrade() -> None:
     connection = op.get_bind()
     inspector = sa.inspect(connection)
@@ -45,9 +86,8 @@ def upgrade() -> None:
             f"support_tickets 기존 행 {invalid_count}개가 보존 제약과 맞지 않습니다."
         )
 
-    existing = {
-        check["name"] for check in inspector.get_check_constraints("support_tickets")
-    }
+    existing = _check_definitions(connection, "support_tickets")
+    _verify_existing_checks(connection, existing)
     for name, expression in CHECKS.items():
         if name in existing:
             continue
