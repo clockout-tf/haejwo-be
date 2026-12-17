@@ -374,7 +374,6 @@ def _execute_claimed(runtime, j, before_claim):
             with renewal(runtime, j):
                 with runtime.engine.begin() as conn:
                     from app.modules.auth import active_user_by_email
-                    from app.modules.classification import authorize_delivery_boundary
 
                     u = UnitOfWork(conn)
                     live_job(u, j)
@@ -383,13 +382,6 @@ def _execute_claimed(runtime, j, before_claim):
                         user = active_user_by_email(u, recipient["email"])
                         current_members[recipient["id"]] = user["id"] if user else None
                     require(current_members == members, "CLASSIFICATION_DENIED", 403)
-                    authorize_delivery_boundary(
-                        u,
-                        j.get("actor_user_id") or j["owner_id"],
-                        "report",
-                        snapshot["report_id"],
-                        list(current_members.values()),
-                    )
                     authorize_approved_snapshot(u, j)
                 provider = runtime.adapters.send(integ, j["target_id"], mime)
             provider_accepted = True
