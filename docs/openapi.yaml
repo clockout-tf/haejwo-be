@@ -1,13 +1,13 @@
 openapi: 3.1.0
 info:
   title: 해줘 API 계약
-  version: 1.19.0
+  version: 1.20.0
   description: 검토용 목표 계약. 현재 제품 반영/실행 미검증.
   x-document-info:
-    current_version: 1.19.0
-    updated_at: '2026-12-17'
+    current_version: 1.20.0
+    updated_at: '2026-12-18'
     responsibility: HTTP 기계 판독 계약
-    basis: 상세 기능 v3.20 · 유스케이스 v2.16 · 시스템 구조도 v2.27 · API v1.31 · ADR-018/019/021/022/027/028/029
+    basis: 상세 기능 v3.20 · 유스케이스 v2.16 · 시스템 구조도 v2.29 · API v1.32 · ADR-018/019/021/022/027/028/029
     status: 현행 설계 기준
 servers:
 - url: /api/v1
@@ -26756,6 +26756,11 @@ components:
                 type: integer
                 minimum: 1
                 maximum: 4
+              legend_inset_pt:
+                type: number
+                minimum: 0
+                maximum: 32
+                description: Composition-bar-only legend inset from both horizontal edges in points. Omission uses 0. The remaining legend width must be at least 32 points. This does not change bar values, font sizes, or page margins.
               scatter_lines:
                 type: array
                 minItems: 1
@@ -27004,11 +27009,6 @@ components:
                 - overflow
                 - category_only
                 - aligned_columns
-              legend_inset_pt:
-                type: number
-                minimum: 0
-                maximum: 32
-                description: Composition-bar 범례의 차트 구획 안쪽 좌우 여백(pt). 페이지 좌표가 아닌 차트 내부 기준으로 적용한다.
               legend_value_order:
                 enum:
                 - percent_first
@@ -28966,6 +28966,25 @@ x-error-catalog:
     resolution_owner:
     - operator
     action: 검증된 운영 설정이 복구될 때까지 provider 호출을 보류한다.
+  CLASSIFICATION_DENIED:
+    http_statuses:
+    - 403
+    description: 현재 등급 또는 대상 경계 정책이 허용하지 않는 동작
+    origin:
+    - backend
+    resolution_owner:
+    - user
+    - operator
+    action: 허용된 수신자·처리 경로를 선택한다. 정책 미확인은 자동 재시도하지 않는다.
+  CLASSIFICATION_CONFLICT:
+    http_statuses:
+    - 409
+    description: 기대 정책 버전 불일치·중복 또는 종료된 등급 요청
+    origin:
+    - backend
+    resolution_owner:
+    - user
+    action: 최신 영향 미리보기와 요청 상태를 다시 확인한다.
   AI_INPUT_LIMIT:
     http_statuses:
     - 422
@@ -29268,14 +29287,6 @@ x-error-catalog:
     http_statuses:
     - 400
     - 422
-  CLASSIFICATION_DENIED:
-    http_statuses:
-    - 403
-    description: 현재 기밀 등급과 열람·처리 제한으로 요청을 거부함
-  CLASSIFICATION_CONFLICT:
-    http_statuses:
-    - 409
-    description: 기밀 정책 버전 또는 변경 요청 상태 충돌
 x-request-body-policy:
   json_max_bytes: 2000000
   octet_stream_max_bytes: 50000000
@@ -29289,6 +29300,9 @@ x-request-body-policy:
     확정 시 재검사
   ops_json_max_bytes: 16384
 x-version-history:
+- version: 1.20.0
+  date: '2026-12-18'
+  change: PrintLayout composition-bar legend inset과 기밀 오류 카탈로그 계약 추가
 - version: 1.19.0
   date: '2026-12-17'
   change: 복구용 백업의 내부 S3 임시 저장·최종 정책 재검증 계약 추가
