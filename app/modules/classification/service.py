@@ -356,60 +356,26 @@ def authorize_delivery_boundary(
     recipient_can_read: Callable[[str], bool] | None = None,
 ) -> PolicySnapshot:
     """승인 스냅샷·기존 수신 권한을 확인한 호출자가 수신 경계를 재검사한다."""
-    from app.modules.auth import active_user_by_id, companies
+    from app.modules.auth import active_user_by_id
 
     policy = authorize_internal_output(u, actor_id, resource_type, resource_id)
     if policy.classification == "L1":
         return policy
     require(bool(recipient_user_ids), "CLASSIFICATION_DENIED", 403)
     row = resource_row(u, resource_type, resource_id)
-    work_context = row.get("work_context")
-    work_context = work_context if isinstance(work_context, dict) else {}
-    organization_id = (
-        work_context.get("org_id")
-        if work_context.get("kind") in {"team", "organization"}
-        else None
-    )
-    organization = None
-    if organization_id and not row.get("owner_company_id"):
-        organization = u.one("organizations", id=organization_id, live=False)
-        require(
-            organization is not None
-            and organization["retired_at"] is None
-            and organization["company_id"] is None,
-            "CLASSIFICATION_DENIED",
-            403,
-        )
     for recipient_id in recipient_user_ids:
         require(
             recipient_id and active_user_by_id(u, recipient_id),
             "CLASSIFICATION_DENIED",
             403,
         )
-        if company_id := row.get("owner_company_id"):
-            # 메일 도메인이나 과거 소속을 경계 증거로 사용하지 않는다.
-            member = companies.membership(u, company_id, recipient_id)
-            require(member and member["active"], "CLASSIFICATION_DENIED", 403)
+        require_boundary(u, recipient_id, row)
+        if row.get("owner_company_id") or recipient_id != row.get("owner_id"):
             require(
                 recipient_can_read is not None and recipient_can_read(recipient_id),
                 "CLASSIFICATION_DENIED",
                 403,
             )
-        elif organization is not None:
-            member = u.one(
-                "org_memberships",
-                org_id=organization_id,
-                user_id=recipient_id,
-                active=True,
-            )
-            require(member is not None, "CLASSIFICATION_DENIED", 403)
-            require(
-                recipient_can_read is not None and recipient_can_read(recipient_id),
-                "CLASSIFICATION_DENIED",
-                403,
-            )
-        else:
-            require(recipient_id == row.get("owner_id"), "CLASSIFICATION_DENIED", 403)
     return policy
 
 

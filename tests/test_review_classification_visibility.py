@@ -370,6 +370,57 @@ def test_보고서_상속은_원본의_단일열람자를_유지한다(company_c
     assert error.value.info["code"] == "CLASSIFICATION_DENIED"
 
 
+def test_회사_L2수신자는_기존_관리자와_배정검토자_ACL을_따른다(company_case):
+    _, users, _ = company_case
+    runtime, actor_id, report_id, _, _, _ = _seed_company_review(company_case)
+    recipients = [users["alice"], actor_id]
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        policy = u.one(
+            "classification_policies",
+            resource_type="report",
+            resource_id=report_id,
+        )
+        u.change(
+            "classification_policies",
+            {"id": policy["id"]},
+            classification="L2",
+            confirmation_state="confirmed",
+        )
+
+        def can_read(user_id):
+            report_access(
+                u,
+                report_id,
+                user_id,
+                reviewer_assigned=user_id == actor_id,
+            )
+            return True
+
+        result = authorize_delivery_boundary(
+            u,
+            users["bob"],
+            "report",
+            report_id,
+            recipients,
+            recipient_can_read=can_read,
+        )
+        assert result.classification == "L2"
+
+        with pytest.raises(AppError) as no_acl:
+            authorize_delivery_boundary(
+                u,
+                users["bob"],
+                "report",
+                report_id,
+                [users["operator"]],
+                recipient_can_read=lambda user_id: bool(
+                    report_access(u, report_id, user_id)
+                ),
+            )
+        assert no_acl.value.info["code"] == "RESOURCE_NOT_FOUND"
+
+
 def test_보고서_원본식별자를_확인할수없으면_검토본문을_차단한다(company_case):
     runtime, actor_id, report_id, _, review_id, _ = _seed_company_review(
         company_case, inherited_source=True
