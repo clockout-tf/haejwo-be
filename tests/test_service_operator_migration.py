@@ -291,30 +291,66 @@ def test_빈_DB_마이그레이션_결과가_현재_스키마와_일치한다(
     subprocess.run([sys.executable, "-m", "alembic", "upgrade", "head"], check=True)
     _assert_postgres_constraints_and_indexes(engine)
 
-    subprocess.run(
-        [
-            sys.executable,
-            "-m",
-            "alembic",
-            "downgrade",
-            "0040_flow_verification_metadata",
-        ],
-        check=True,
+    # 0042_support_ticket_checks intentionally has no downgrade. Exercise the
+    # reversible 0041 -> 0040 path in its own schema so the head-parity schema
+    # retains every protected support-ticket constraint.
+    raw_url = sa.engine.make_url(postgres_database_url)
+    downgrade_schema = "haejwo_test_migration_" + uuid4().hex
+    schema_admin = sa.create_engine(raw_url, hide_parameters=True)
+    with schema_admin.begin() as connection:
+        connection.execute(sa.text(f'CREATE SCHEMA "{downgrade_schema}"'))
+    downgrade_url = raw_url.update_query_dict(
+        {"options": f"-csearch_path={downgrade_schema}"}
     )
-    inspector = sa.inspect(engine)
-    workflow_run_columns = {
-        column["name"] for column in inspector.get_columns("workflow_runs")
-    }
-    assert not workflow_run_columns.intersection(
-        {"resume_status", "resume_blocked_stage", "resume_slot_held"}
+    downgrade_engine = create_engine(
+        downgrade_url.render_as_string(hide_password=False)
     )
-    minimum_check = next(
-        check["sqltext"]
-        for check in inspector.get_check_constraints("workflow_runs")
-        if check["name"] == "ck7_workflow_runs_minimum"
-    )
-    assert "resume_" not in minimum_check
-    assert "assignment_epoch" in minimum_check
-    subprocess.run([sys.executable, "-m", "alembic", "upgrade", "head"], check=True)
-    _assert_postgres_constraints_and_indexes(engine)
-    engine.dispose()
+    try:
+        with monkeypatch.context() as downgrade_environment:
+            downgrade_environment.setenv(
+                "DATABASE_URL", downgrade_url.render_as_string(hide_password=False)
+            )
+            subprocess.run(
+                [
+                    sys.executable,
+                    "-m",
+                    "alembic",
+                    "upgrade",
+                    "0041_company_run_resume",
+                ],
+                check=True,
+            )
+            subprocess.run(
+                [
+                    sys.executable,
+                    "-m",
+                    "alembic",
+                    "downgrade",
+                    "0040_flow_verification_metadata",
+                ],
+                check=True,
+            )
+            inspector = sa.inspect(downgrade_engine)
+            workflow_run_columns = {
+                column["name"] for column in inspector.get_columns("workflow_runs")
+            }
+            assert not workflow_run_columns.intersection(
+                {"resume_status", "resume_blocked_stage", "resume_slot_held"}
+            )
+            minimum_check = next(
+                check["sqltext"]
+                for check in inspector.get_check_constraints("workflow_runs")
+                if check["name"] == "ck7_workflow_runs_minimum"
+            )
+            assert "resume_" not in minimum_check
+            assert "assignment_epoch" in minimum_check
+            subprocess.run(
+                [sys.executable, "-m", "alembic", "upgrade", "head"],
+                check=True,
+            )
+            _assert_postgres_constraints_and_indexes(downgrade_engine)
+    finally:
+        downgrade_engine.dispose()
+        with schema_admin.begin() as connection:
+            connection.execute(sa.text(f'DROP SCHEMA "{downgrade_schema}" CASCADE'))
+        schema_admin.dispose()
