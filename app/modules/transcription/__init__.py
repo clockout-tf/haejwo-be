@@ -53,5 +53,7 @@ __all__ = [
     "resource_run_ids",
     "resource_version_ids",
     "recording_dto",
+    "resource_run_ids",
+    "resource_version_ids",
     "validate_recording_timeline",
 ]

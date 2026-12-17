@@ -12,7 +12,7 @@ from app.core.contracts import digest
 from app.core.exceptions import require
 from app.modules import document, report, settings, workflow
 from app.modules.document import input_format
-from app.modules.report import SUPPORTED_GENERATION_PROMPT_VERSIONS
+from app.modules.report import SUPPORTED_GENERATION_PROMPT_VERSIONS, flow_body
 from app.modules.report.calculations import (
     CalculatedFacts,
     PreparedInput,
@@ -187,6 +187,8 @@ def prepare_call(
             body = edit["draft_body"]["body"]
         if "body_digest" in target:
             require(digest(body) == target["body_digest"], "DRAFT_VERSION_CONFLICT")
+        if target.get("edit_session_id") and flow_body.is_flow(v["body"]):
+            body = flow_body.merge_edit(v["body"], body, report.flow_definition(u, v))
         model = (
             target.get("review_model")
             or (v["model_meta"] or {}).get("review_model")
@@ -273,7 +275,12 @@ def prepare_call(
             "media": upload["media_type"],
         }
         if item["role_id"]:
-            template = settings.template_by_id(u, run["template_id"], run["owner_id"])
+            template = settings.template_by_id(
+                u,
+                run["template_id"],
+                run["owner_id"],
+                company_id=run["owner_company_id"],
+            )
             plan = template["schema"]["calculation_plan"]
             role = next(
                 (role for role in plan["input_roles"] if role["id"] == item["role_id"]),
@@ -295,15 +302,63 @@ def prepare_call(
 
 
 def _calculation_sources(u: UnitOfWork, run: dict, entries: list[dict]) -> list[dict]:
+    company_id = run.get("owner_company_id")
+    if company_id:
+        assignee_id = run.get("assignee_user_id")
+        require(assignee_id, "RESOURCE_NOT_FOUND", 404)
+        current_run = workflow.run_access(u, run["id"], assignee_id, True)
+        require(
+            current_run["owner_company_id"] == company_id,
+            "RESOURCE_NOT_FOUND",
+            404,
+        )
+    else:
+        owner_id = run.get("owner_id")
+        require(owner_id, "RESOURCE_NOT_FOUND", 404)
+        current_run = workflow.run_access(u, run["id"], owner_id, True)
+        require(
+            current_run["owner_id"] == owner_id
+            and current_run["owner_company_id"] is None,
+            "RESOURCE_NOT_FOUND",
+            404,
+        )
+
     sources = []
     for entry in entries:
         require(
             entry["kind"] == "document" and entry.get("role_id"), "INVALID_CONTENT", 422
         )
         item = document.input_item_by_id(u, entry["input_id"])
-        require(item["role_id"] == entry["role_id"], "INVALID_STATE")
+        require(
+            item["run_id"] == current_run["id"]
+            and item["status"] == "valid"
+            and item["document_version_id"] == entry["version_id"]
+            and item["role_id"] == entry["role_id"],
+            "INVALID_STATE",
+        )
         version = document.version_by_id(u, entry["version_id"])
-        ref = owned_file_ref(u, version["file_ref_id"], run["owner_id"])
+        require(version["file_ref_id"], "RESOURCE_NOT_FOUND", 404)
+        if company_id:
+            require(
+                version["owner_id"] is None
+                and version["owner_company_id"] == company_id
+                and item["ownership_user_id"] is None
+                and item["ownership_company_id"] == company_id,
+                "RESOURCE_NOT_FOUND",
+                404,
+            )
+            ref = file_access(
+                u, current_run["assignee_user_id"], version["file_ref_id"]
+            )
+            require(ref["owner_company_id"] == company_id, "RESOURCE_NOT_FOUND", 404)
+        else:
+            require(
+                version["owner_id"] == current_run["owner_id"]
+                and version["owner_company_id"] is None,
+                "RESOURCE_NOT_FOUND",
+                404,
+            )
+            ref = owned_file_ref(u, version["file_ref_id"], current_run["owner_id"])
         current = ref_snapshot(u, ref)
         require(list(current) == entry["source_snapshot"], "INVALID_STATE")
         sources.append(

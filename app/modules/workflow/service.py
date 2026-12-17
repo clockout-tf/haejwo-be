@@ -10,6 +10,7 @@ from app.modules.auth import (
     company_authorization_revision,
     company_workflow_scopes,
     require_team_member,
+    service_team,
     user_by_id,
 )
 from app.modules.settings import (
@@ -73,6 +74,26 @@ def _usage_amounts(totals: AiUsageTotals) -> dict[str, int]:
     }
 
 
+def _authorize_company_work_context(
+    u: UnitOfWork,
+    row: dict,
+    company_id: str,
+    actor: str,
+    write: bool,
+) -> None:
+    if not write:
+        return
+    context = row.get("work_context")
+    if not context:
+        return
+    team_id = context.get("org_id") if context["kind"] in {"team", "company"} else None
+    if not team_id:
+        return
+    team = service_team(u, team_id)
+    require(team["company_id"] == company_id, "RESOURCE_NOT_FOUND", 404)
+    require_team_member(u, team_id, actor, company_id=company_id)
+
+
 if TYPE_CHECKING:
     from app.bootstrap import Runtime
 
@@ -99,6 +120,7 @@ def access(
     row = u.get("workflows", workflow_id)
     if company_id := row.get("owner_company_id"):
         _, member = authorize_company(u, company_id, actor, write=write)
+        _authorize_company_work_context(u, row, company_id, actor, write)
         if write:
             row = u.get("workflows", workflow_id)
             require(row["assignee_user_id"] == actor, "RESOURCE_NOT_FOUND", 404)
@@ -134,6 +156,7 @@ def run_access(
     row = u.get("workflow_runs", run_id)
     if company_id := row.get("owner_company_id"):
         _, member = authorize_company(u, company_id, actor, write=write)
+        _authorize_company_work_context(u, row, company_id, actor, write)
         if write:
             row = u.get("workflow_runs", run_id, lock=True)
             require(row["assignee_user_id"] == actor, "RESOURCE_NOT_FOUND", 404)
@@ -904,8 +927,6 @@ def register_frozen_generation(
         snapshot["scope_values"] = r["scope_values"] or {}
     run_id = r["id"]
     actor = r["assignee_user_id"] or r["owner_id"]
-    if r["owner_company_id"]:
-        require(app.config.use_test_adapters, "AI_PROVIDER_CONFIG_UNAVAILABLE", 503)
     u.change(
         "workflow_runs",
         {"id": run_id},
@@ -1181,7 +1202,24 @@ def start(
     user_by_id(u, a, lock=True)
     owner: dict = {"owner_id": a}
     if context is not None and context["kind"] == "team":
-        require_team_member(u, context["org_id"], a)
+        team = service_team(u, context["org_id"])
+        if team["company_id"]:
+            company_id = team["company_id"]
+            authorize_company(u, company_id, a, write=True)
+            require_team_member(u, context["org_id"], a, company_id=company_id)
+            require(
+                b["input_modes"] == ["direct"] and not b["source_ids"],
+                "INVALID_CONTENT",
+                422,
+            )
+            owner = {
+                "owner_id": None,
+                "owner_kind": "company",
+                "owner_company_id": company_id,
+                "assignee_user_id": a,
+            }
+        else:
+            require_team_member(u, context["org_id"], a)
         require(policy != "private_finalize")
     if context is not None and context["kind"] == "company":
         company_id = context["company_id"]
@@ -1200,7 +1238,9 @@ def start(
             "owner_company_id": company_id,
             "assignee_user_id": a,
         }
-    elif context is not None or policy is not None:
+    elif owner.get("owner_kind") != "company" and (
+        context is not None or policy is not None
+    ):
         owner["owner_kind"] = "user"
     require(not u.one("active_slots", owner_id=a), "ACTIVE_SLOT_BUSY")
     require(
@@ -1229,9 +1269,12 @@ def start(
     if is_flow:
         require(b["input_modes"] == ["direct"] and not b["source_ids"])
         if company_id:
+            calculation_mode = (
+                template["schema"].get("calculation_plan") or {"mode": "none"}
+            ).get("mode")
             require(
-                template["owner_company_id"] == company_id
-                and template["schema"]["calculation_plan"]["mode"] == "none"
+                template["owner_company_id"] in {None, company_id}
+                and calculation_mode in {"none", "declarative", "domain"}
                 and policy in {None, "independent_review"}
             )
         else:
@@ -2180,3 +2223,72 @@ def complete_local_reconciliation(u: UnitOfWork, job: dict) -> None:
         error_code=None,
         error_info=None,
     )
+
+
+def resource_run_ids(
+    u: UnitOfWork,
+    resource_kind: Literal["document", "transcript"],
+    version_ids: Sequence[str],
+) -> tuple[str, ...] | None:
+    """Find runs whose immutable generation snapshot references these versions.
+
+    ``None`` means a stored snapshot could not be parsed safely.
+    """
+    if isinstance(version_ids, str) or any(
+        not isinstance(version_id, str) for version_id in version_ids
+    ):
+        return None
+    if resource_kind not in {"document", "transcript"}:
+        raise ValueError("확인할 수 없는 고정 입력 종류입니다.")
+    wanted = set(version_ids)
+    if not wanted:
+        return ()
+    run_ids = set()
+    for run in u.rows("workflow_runs", live=False):
+        snapshot = run.get("generation_input_snapshot")
+        if snapshot is None:
+            continue
+        if not isinstance(snapshot, dict) or not isinstance(
+            snapshot.get("inputs"), list
+        ):
+            return None
+        for frozen_input in snapshot["inputs"]:
+            if not isinstance(frozen_input, dict):
+                return None
+            if frozen_input.get("kind") not in {"document", "transcript"}:
+                return None
+            version_id = frozen_input.get("version_id")
+            if not isinstance(version_id, str):
+                return None
+            if frozen_input["kind"] == resource_kind and version_id in wanted:
+                run_ids.add(run["id"])
+    return tuple(sorted(run_ids))
+
+
+def all_personal_runs(u: UnitOfWork, run_ids: Sequence[str], owner_id: str) -> bool:
+    """Require every referenced run to declare the same personal owner."""
+    if not run_ids or any(not isinstance(run_id, str) for run_id in run_ids):
+        return False
+    rows = {run["id"]: run for run in u.rows("workflow_runs", live=False)}
+    for run_id in set(run_ids):
+        run = rows.get(run_id)
+        context = run.get("work_context") if run else None
+        workflow_row = (
+            u.one("workflows", id=run["workflow_id"], live=False) if run else None
+        )
+        workflow_context = workflow_row.get("work_context") if workflow_row else None
+        if (
+            run is None
+            or run.get("owner_id") != owner_id
+            or run.get("owner_company_id") is not None
+            or not isinstance(context, dict)
+            or context.get("kind") != "personal"
+            or context.get("org_id") is not None
+            or context.get("company_id") is not None
+            or workflow_row is None
+            or workflow_row.get("owner_id") != owner_id
+            or workflow_row.get("owner_company_id") is not None
+            or workflow_context != context
+        ):
+            return False
+    return True

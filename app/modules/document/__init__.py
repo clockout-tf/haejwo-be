@@ -100,6 +100,8 @@ __all__ = [
     "version_by_id",
     "version_if_exists",
     "remove_stale",
+    "resource_run_ids",
+    "resource_version_ids",
     "tick",
     "mark_reauthorized",
     "reauthorized",

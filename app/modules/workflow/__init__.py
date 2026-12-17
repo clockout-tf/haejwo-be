@@ -252,6 +252,8 @@ __all__ = [
     "workflows_for_owner",
     "get_job",
     "runs_for_workflow",
+    "resource_run_ids",
+    "all_personal_runs",
     "job_by_id",
     "job_attempts_for_jobs",
     "job_attempt_for_lease",
