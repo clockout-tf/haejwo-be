@@ -42,6 +42,7 @@ def test_격리_테스트_컨테이너는_필요한_추적_구성만_읽기전�
     mounts = compose["services"]["tests"]["volumes"]
 
     assert set(mounts) == {
+        "./compose.tests.yaml:/app/compose.tests.yaml:ro",
         "./.env.example:/app/.env.example:ro",
         "./compose.yaml:/app/compose.yaml:ro",
         "./compose.development.yaml:/app/compose.development.yaml:ro",

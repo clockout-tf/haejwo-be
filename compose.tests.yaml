@@ -46,6 +46,7 @@ services:
       AWS_EC2_METADATA_DISABLED: "true"
       PYTHONDONTWRITEBYTECODE: "1"
     volumes:
+      - ./compose.tests.yaml:/app/compose.tests.yaml:ro
       - ./.env.example:/app/.env.example:ro
       - ./compose.yaml:/app/compose.yaml:ro
       - ./compose.development.yaml:/app/compose.development.yaml:ro
