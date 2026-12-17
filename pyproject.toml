@@ -12,12 +12,19 @@ dependencies = [
   "itsdangerous==2.2.0", "httpx2==2.16.2", "openai==3.60.0", "boto3==1.44.12",
   "elasticsearch==9.5.1", "pdfplumber==0.11.11", "python-docx==1.2.0", "reportlab==5.1.2",
   "PyYAML==6.0.3", "jsonschema[format]==4.26.0", "fonttools==4.69.1",
+  "pypdf==7.2.0",
 ]
 [project.optional-dependencies]
 models = ["faster-whisper==1.2.1"]
 observability = ["opentelemetry-api==1.45.2", "opentelemetry-sdk==1.45.2", "opentelemetry-exporter-otlp-proto-http==1.45.2", "opentelemetry-instrumentation-fastapi[instruments]==0.66b2", "opentelemetry-instrumentation-celery[instruments]==0.66b2", "opentelemetry-instrumentation-sqlalchemy[instruments]==0.66b2", "opentelemetry-instrumentation-redis[instruments]==0.66b2", "opentelemetry-instrumentation-httpx==0.66b2"]
 [dependency-groups]
-dev = ["pytest==9.2.0", "pytest-asyncio==1.5.0", "ruff==0.17.6", "httpx==0.28.1", "pypdf==7.2.0"]
+dev = [
+    "pytest==9.2.0",
+    "pytest-asyncio==1.5.0",
+    "ruff==0.17.6",
+    "httpx==0.28.1",
+    "pytest-testmon==2.4.2",
+]
 audit = ["pip-audit==2.10.1"]
 [tool.uv]
 package = false

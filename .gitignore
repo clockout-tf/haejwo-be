@@ -72,6 +72,7 @@ __pycache__/
 .mypy_cache/
 .pytype/
 .hypothesis/
+.testmon/
 .coverage
 .coverage.*
 coverage.xml

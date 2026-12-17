@@ -368,6 +368,26 @@ def test_명시_권한이_있는_회사_자료로_회사_보고서를_생성하�
     assert personal.status_code == 200, personal.text
     assert personal.json()["data"]["coverage"] == "complete"
     assert not any(personal.json()["data"]["ai"].values())
+    source_before_revoke = request("bob", "GET", f"/files/{ref_id}")
+    assert source_before_revoke.status_code == 200
+    assert source_before_revoke.content == raw
+    with runtime.engine.begin() as connection:
+        current_company = UnitOfWork(connection).get("companies", company_id)
+    source_grant_revoked = request(
+        "alice",
+        "PUT",
+        f"{base}/grants",
+        json={
+            "expected_company_revision": current_company["revision"],
+            "resource_kind": "document",
+            "resource_id": company_doc["document_id"],
+            "user_id": ids["bob"],
+            "role": "reader",
+            "active": False,
+        },
+    )
+    assert source_grant_revoked.status_code == 200, source_grant_revoked.text
+    assert request("bob", "GET", f"/files/{ref_id}").status_code == 404
     with runtime.engine.begin() as connection:
         begin_withdrawal(UnitOfWork(connection), ids["bob"])
     recover(runtime)

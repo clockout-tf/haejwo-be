@@ -5,7 +5,7 @@ on:
     branches: [dev, main]
     types: [opened, reopened, synchronize, edited]
   push:
-    branches: [main]
+    branches: [dev, main]
   workflow_dispatch:
 
 permissions:
@@ -18,7 +18,7 @@ concurrency:
 jobs:
   verify:
     name: CPU API 검사·테스트·빌드
-    if: github.event_name != 'workflow_dispatch'
+    if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -58,6 +58,12 @@ jobs:
           docker run --rm --platform linux/amd64 --network none
           haejwo-be:api-cpu python scripts/check_cpu_dependencies.py
 
+      - name: CPU API·Worker 런타임 import 스모크
+        run: >-
+          docker run --rm --platform linux/amd64 --network none
+          haejwo-be:api-cpu
+          python -c "import app.main, app.workers.celery_app, app.platform.openai_report"
+
   targeted:
     name: PR 관련 테스트
     if: github.event_name == 'pull_request' && github.base_ref == 'dev'
@@ -68,15 +74,16 @@ jobs:
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           persist-credentials: false
+          fetch-depth: 0
 
-      - name: PR에 명시된 테스트 실행
+      - name: PR 본문 테스트 실행
         env:
           PR_BODY: ${{ github.event.pull_request.body }}
         run: python3 -m scripts.run_pr_tests
 
   regression:
     name: 격리 환경 전체 회귀 테스트
-    if: github.event_name == 'workflow_dispatch' || github.event_name == 'push' || (github.event_name == 'pull_request' && github.base_ref == 'main')
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.base_ref == 'main')
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -85,7 +92,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: PostgreSQL·Redis·Elasticsearch 회귀 테스트
+      - name: PostgreSQL·Redis·Elasticsearch 전체 회귀 테스트
         run: python3 scripts/run_isolated_tests.py
 
   publish:

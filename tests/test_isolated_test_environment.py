@@ -1,145 +1,409 @@
-"""실제 설정을 격리하고 실행 실패 후에도 테스트 자원을 정리한다."""
+"""격리 회귀 실행기의 선택·환경·정리를 검증한다."""
 
+import sqlite3
 from types import SimpleNamespace
+from xml.etree import ElementTree
 
-import pytest
-
-from scripts import run_isolated_tests
-from tests import document_search_regression
+from scripts import run_isolated_tests, run_pr_tests
 
 
-def test_테스트_실패시에도_격리_자원을_정리하고_비밀값을_전달하지_않는다(monkeypatch):
-    calls = []
+def _mock_docker(monkeypatch, calls, test_statuses):
+    statuses = iter(test_statuses)
 
     def run(command, **kwargs):
         calls.append((command, kwargs))
-        return SimpleNamespace(returncode=1 if "up" in command else 0)
-
-    monkeypatch.setenv("SYNTHETIC_SECRET", "not-forwarded")
-    monkeypatch.setattr(run_isolated_tests.subprocess, "run", run)
-
-    assert run_isolated_tests.main() == 1
-    assert len(calls) == 6
-    assert "up" in calls[0][0] and "down" in calls[1][0]
-    assert "compose.search-tests.yaml" in {
-        arg.rsplit("/", 1)[-1] for arg in calls[0][0]
-    }
-    assert "--env-file" in calls[0][0] and "/dev/null" in calls[0][0]
-    assert "SYNTHETIC_SECRET" not in calls[0][1]["env"]
-    assert "--volumes" not in calls[1][0]
-
-
-def test_검색만_실행해도_같은_격리_구성을_사용한다(monkeypatch):
-    calls = []
-
-    def run(command, **kwargs):
-        calls.append(command)
-        return SimpleNamespace(returncode=0)
+        if command[1:3] == ["image", "inspect"]:
+            return SimpleNamespace(returncode=1)
+        if "down" in command:
+            return SimpleNamespace(returncode=0)
+        if "run" in command:
+            result = next(statuses)
+            if isinstance(result, int):
+                return SimpleNamespace(returncode=result, stdout="", stderr="")
+            return result
+        raise AssertionError(command)
 
     monkeypatch.setattr(run_isolated_tests.subprocess, "run", run)
 
-    assert run_isolated_tests.main(search_only=True) == 0
-    assert "compose.search-tests.yaml" in {arg.rsplit("/", 1)[-1] for arg in calls[0]}
-    assert "run" in calls[0] and "up" not in calls[0]
-    assert calls[0][-1] == "tests/document_search_regression.py"
-    assert "down" in calls[1]
 
+def _write_cache_fixture(root, *, python_version="3.14.10", include_records=True):
+    tests_dir = root / "tests"
+    tests_dir.mkdir(exist_ok=True)
+    if not list(tests_dir.glob("test_*.py")):
+        (tests_dir / "test_case.py").write_text(
+            "def test_case(): pass\n", encoding="utf-8"
+        )
+    for relative in run_pr_tests.CACHE_ENVIRONMENT_FILES:
+        path = root / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if not path.exists():
+            path.write_text(relative, encoding="utf-8")
 
-def test_선택한_테스트만_실행할때는_불필요한_검색_서버를_띄우지_않는다(monkeypatch):
-    calls = []
-
-    def run(command, **kwargs):
-        calls.append(command)
-        return SimpleNamespace(returncode=0)
-
-    monkeypatch.setattr(run_isolated_tests.subprocess, "run", run)
-    assert run_isolated_tests.main(test_paths=["tests/test_service_ops_api.py"]) == 0
-    assert "compose.search-tests.yaml" not in {
-        arg.rsplit("/", 1)[-1] for arg in calls[0]
-    }
-    assert calls[0][-1] == "tests/test_service_ops_api.py"
-    assert "run" in calls[0] and "down" in calls[1]
-
-
-def test_검색_테스트를_선택하면_격리된_검색_서버를_사용한다(monkeypatch):
-    calls = []
-
-    def run(command, **kwargs):
-        calls.append(command)
-        return SimpleNamespace(returncode=0)
-
-    monkeypatch.setattr(run_isolated_tests.subprocess, "run", run)
-    assert (
-        run_isolated_tests.main(test_paths=["tests/document_search_regression.py"]) == 0
+    cache = root / ".testmon" / ".testmondata"
+    cache.parent.mkdir(mode=0o700, exist_ok=True)
+    with sqlite3.connect(cache) as connection:
+        connection.executescript(
+            "CREATE TABLE environment (id INTEGER, environment_name TEXT, "
+            "system_packages TEXT, python_version TEXT);"
+            "CREATE TABLE file (id INTEGER, environment_id INTEGER, path TEXT, fsha TEXT);"
+            "CREATE TABLE fp (id INTEGER, file_id INTEGER, checksums BLOB, stale INTEGER);"
+            "CREATE TABLE metadata (dataid TEXT, data TEXT);"
+            "CREATE TABLE test (environment_id INTEGER, file_id INTEGER, name TEXT, "
+            "duration REAL, failed INTEGER, forced INTEGER, deps BLOB);"
+        )
+        connection.execute(
+            "INSERT INTO environment VALUES (1, 'default', 'pytest-testmon 2.4.2', ?)",
+            (python_version,),
+        )
+        test_files = run_pr_tests._test_files(root)
+        if include_records:
+            for identity, test_path in enumerate(test_files, start=1):
+                connection.execute(
+                    "INSERT INTO file VALUES (?, 1, ?, 'fingerprint')",
+                    (identity, test_path),
+                )
+                connection.execute(
+                    "INSERT INTO fp VALUES (?, ?, x'01', 0)",
+                    (identity, identity),
+                )
+                connection.execute(
+                    "INSERT INTO test VALUES (1, ?, '::test_case', 0.1, 0, 0, x'01')",
+                    (identity,),
+                )
+        connection.executemany(
+            "INSERT INTO metadata VALUES (?, ?)",
+            (
+                ("None:tests_saved", str(len(test_files) if include_records else 0)),
+                ("None:tests_all", str(max(1, len(test_files)))),
+            ),
+        )
+        connection.execute(f"PRAGMA user_version = {run_pr_tests.TESTMON_USER_VERSION}")
+    cache.chmod(0o600)
+    assert run_pr_tests._write_cache_manifest(root) is (
+        include_records and python_version == run_pr_tests.TESTMON_PYTHON_VERSION
     )
-    assert "compose.search-tests.yaml" in {arg.rsplit("/", 1)[-1] for arg in calls[0]}
+    return cache
 
 
-def test_테스트_종료후_격리_자원_정리가_실패하면_실패로_보고한다(monkeypatch):
-    def run(command, **kwargs):
-        return SimpleNamespace(returncode=1 if "down" in command else 0)
-
-    monkeypatch.setattr(run_isolated_tests.subprocess, "run", run)
-    assert run_isolated_tests.main() == 1
+def _success_summary(_report):
+    return run_isolated_tests.TestRunSummary(1, 0, 0, 0)
 
 
-def test_테스트_이미지는_생성한_이름만_삭제하고_다른_태그를_유지한다(monkeypatch):
+def _raise_selection_oserror(*_args):
+    raise OSError("selection unavailable")
+
+
+def test_전체회귀는검색을분리하고비밀환경과쓰기캐시를전달하지않는다(monkeypatch):
     calls = []
-
-    def run(command, **kwargs):
-        calls.append(command)
-        return SimpleNamespace(returncode=0)
-
-    monkeypatch.setattr(run_isolated_tests.secrets, "token_hex", lambda _: "abc123")
-    monkeypatch.setattr(run_isolated_tests.subprocess, "run", run)
+    _mock_docker(monkeypatch, calls, [0, 0])
+    monkeypatch.setenv("SYNTHETIC_SECRET", "not-forwarded")
 
     assert run_isolated_tests.main() == 0
-    down = next(command for command in calls if "down" in command)
-    assert "--rmi" not in down
-    removed_images = [
-        command[-1] for command in calls if command[1:3] == ["image", "rm"]
+
+    test_commands = [command for command, _ in calls if "run" in command]
+    assert len(test_commands) == 2
+    assert "compose.search-tests.yaml" not in test_commands[0]
+    assert test_commands[0][-2:] == [
+        "--ignore",
+        "tests/test_document_search_regression.py",
     ]
-    assert removed_images == [
-        "haejwo-test-abc123-tests:latest",
-        "haejwo-test-abc123-elasticsearch:latest",
-    ]
+    assert any(arg.endswith("compose.search-tests.yaml") for arg in test_commands[1])
+    assert test_commands[1][-1] == "tests/test_document_search_regression.py"
+    assert all("--volume" not in command for command in test_commands)
+    assert all("TESTMON_DATAFILE" not in command for command in test_commands)
+    assert "SYNTHETIC_SECRET" not in calls[0][1]["env"]
+    cleanup = next(command for command, _ in calls if "down" in command)
+    assert any(arg.endswith("compose.search-tests.yaml") for arg in cleanup)
 
 
-@pytest.mark.parametrize(
-    ("url", "cluster"),
-    [
-        ("https://search.example.test:9200", "haejwo-test-012345abcdef"),
-        ("http://127.0.0.1:9200", "development"),
-        ("http://127.0.0.1:9200", ""),
-    ],
-)
-def test_검색_회귀는_격리_설정이_아니면_연결하지_않는다(monkeypatch, url, cluster):
-    attempted = []
-    monkeypatch.setenv("HAEJWO_TEST_ELASTICSEARCH_URL", url)
-    monkeypatch.setenv("HAEJWO_TEST_ELASTICSEARCH_CLUSTER", cluster)
-    monkeypatch.setattr(document_search_regression, "DocumentIndex", attempted.append)
+def test_전체회귀가실패하면검색은건너뛰고격리자원을정리한다(monkeypatch):
+    calls = []
+    _mock_docker(monkeypatch, calls, [1])
 
-    with pytest.raises(pytest.fail.Exception, match="격리된 Elasticsearch"):
-        document_search_regression._isolated_document_index()
+    assert run_isolated_tests.main() == 1
 
-    assert not attempted
+    test_commands = [command for command, _ in calls if "run" in command]
+    assert len(test_commands) == 1
+    assert any("down" in command for command, _ in calls)
 
 
-def test_검색_회귀는_실제_클러스터가_격리_실행과_다르면_중단한다(monkeypatch):
-    closed = []
-    client = SimpleNamespace(
-        info=lambda: {"cluster_name": "haejwo-development"},
-        close=lambda: closed.append(True),
+def test_PR본문에_적힌_테스트만_캐시상태와_관계없이_실행한다(monkeypatch, tmp_path):
+    tests_dir = tmp_path / "tests"
+    tests_dir.mkdir()
+    selected = "tests/test_api_review_contract.py"
+    (tmp_path / selected).write_text("def test_selected(): pass\n", encoding="utf-8")
+    (tests_dir / "test_unlisted.py").write_text(
+        "def test_unlisted(): pass\n", encoding="utf-8"
     )
-    monkeypatch.setenv("HAEJWO_TEST_ELASTICSEARCH_URL", "http://127.0.0.1:9200")
-    monkeypatch.setenv("HAEJWO_TEST_ELASTICSEARCH_CLUSTER", "haejwo-test-012345abcdef")
+    calls = []
     monkeypatch.setattr(
-        document_search_regression,
-        "DocumentIndex",
-        lambda url: SimpleNamespace(client=client),
+        run_pr_tests.run_isolated_tests,
+        "main",
+        lambda **kwargs: calls.append(kwargs) or 0,
+    )
+    monkeypatch.setattr(
+        run_pr_tests,
+        "_secure_testmon_storage",
+        lambda *_: (_ for _ in ()).throw(AssertionError("캐시를 검사함")),
     )
 
-    with pytest.raises(pytest.fail.Exception, match="클러스터 이름"):
-        document_search_regression._isolated_document_index()
+    assert (
+        run_pr_tests.main(
+            body=f"## 🧪 관련 테스트\n- {selected}\n",
+            root=tmp_path,
+        )
+        == 0
+    )
+    assert calls == [{"test_paths": [selected]}]
 
-    assert closed == [True]
+
+def test_testmon_선택_0건이면_전체실행하고_실제실패는_실패로_남긴다(
+    monkeypatch, tmp_path
+):
+    scripts_dir = tmp_path / "scripts"
+    scripts_dir.mkdir()
+    monkeypatch.setattr(
+        run_isolated_tests, "__file__", str(scripts_dir / "run_isolated_tests.py")
+    )
+    tests_dir = tmp_path / "tests"
+    tests_dir.mkdir()
+    required = "tests/test_required.py"
+    (tmp_path / required).write_text("def test_required(): pass\n", encoding="utf-8")
+
+    calls = []
+    _mock_docker(monkeypatch, calls, [0])
+    monkeypatch.setattr(run_isolated_tests, "_selected_test_count", lambda *_: 0)
+    monkeypatch.setattr(run_isolated_tests, "_summary_is_complete", lambda *_: True)
+    empty = tmp_path / "empty.xml"
+    ElementTree.ElementTree(ElementTree.fromstring('<testsuite tests="0"/>')).write(
+        empty
+    )
+    assert run_isolated_tests._pytest_reported_test_count(empty) == 0
+    failed = tmp_path / "failed.xml"
+    ElementTree.ElementTree(
+        ElementTree.fromstring(
+            '<testsuite tests="1" failures="1"><testcase><failure/></testcase></testsuite>'
+        )
+    ).write(failed)
+    assert run_isolated_tests._pytest_reported_test_count(failed) is None
+    collection_error = tmp_path / "collection-error.xml"
+    ElementTree.ElementTree(
+        ElementTree.fromstring('<testsuite tests="0" errors="1"/>')
+    ).write(collection_error)
+    report = run_isolated_tests._pytest_report_summary(collection_error)
+    assert report is not None and report.suite_errors == 1
+    assert not report.has_test_failure
+
+    assert (
+        run_isolated_tests.main(
+            testmon=True,
+            exclude_test_paths=[required],
+            required_test_paths=[required],
+        )
+        == 0
+    )
+    fallback = [command for command, _ in calls if "run" in command]
+    assert len(fallback) == 1
+    assert "--testmon-noselect" in fallback[0]
+    assert required not in fallback[0]
+    assert "--volume" in fallback[0]
+
+    calls.clear()
+    _mock_docker(monkeypatch, calls, [0])
+    monkeypatch.setattr(
+        run_isolated_tests, "_selected_test_count", _raise_selection_oserror
+    )
+    assert (
+        run_isolated_tests.main(
+            testmon=True,
+            exclude_test_paths=[required],
+            required_test_paths=[required],
+        )
+        == 0
+    )
+    selection_error_fallback = [command for command, _ in calls if "run" in command]
+    assert len(selection_error_fallback) == 1
+    assert "--testmon-noselect" in selection_error_fallback[0]
+
+    calls.clear()
+    _mock_docker(monkeypatch, calls, [1, 0])
+    monkeypatch.setattr(run_isolated_tests, "_selected_test_count", lambda *_: 1)
+    monkeypatch.setattr(
+        run_isolated_tests,
+        "_pytest_report_summary",
+        lambda report: (
+            run_isolated_tests.TestRunSummary(1, 1, 0, 0)
+            if report.name == "pytest-results.xml"
+            else _success_summary(report)
+        ),
+    )
+    assert (
+        run_isolated_tests.main(
+            testmon=True,
+            exclude_test_paths=[required],
+            required_test_paths=[required],
+        )
+        == 1
+    )
+    failed_commands = [command for command, _ in calls if "run" in command]
+    assert len(failed_commands) == 2
+    assert "--testmon" in failed_commands[0]
+    assert "--testmon-noselect" in failed_commands[1]
+    assert not any("--testmon-noselect" in command for command in failed_commands[:1])
+
+
+def test_testmon_캐시가_없거나_손상되거나_불완전하거나_환경이_다르면_거부한다(
+    monkeypatch, tmp_path
+):
+    tests_dir = tmp_path / "tests"
+    tests_dir.mkdir()
+    (tests_dir / "test_case.py").write_text("def test_case(): pass\n", encoding="utf-8")
+    cache = tmp_path / ".testmon" / ".testmondata"
+
+    assert not run_pr_tests._testmon_cache_is_valid(cache)
+
+    cache.parent.mkdir(mode=0o700)
+    cache.write_bytes(b"corrupt sqlite")
+    cache.chmod(0o600)
+    assert not run_pr_tests._testmon_cache_is_valid(cache)
+    cache.unlink()
+
+    _write_cache_fixture(tmp_path, include_records=False)
+    assert not run_pr_tests._testmon_cache_is_valid(cache)
+    cache.unlink()
+
+    _write_cache_fixture(tmp_path, python_version="3.14.9")
+    assert not run_pr_tests._testmon_cache_is_valid(cache)
+    cache.unlink()
+
+    target = tmp_path / "outside-cache"
+    target.write_bytes(b"do not read")
+    cache.symlink_to(target)
+    assert not run_pr_tests._testmon_cache_is_valid(cache)
+
+    scripts_dir = tmp_path / "scripts"
+    scripts_dir.mkdir(exist_ok=True)
+    monkeypatch.setattr(
+        run_isolated_tests, "__file__", str(scripts_dir / "run_isolated_tests.py")
+    )
+    required = "tests/test_case.py"
+    calls = []
+    _mock_docker(monkeypatch, calls, [0, 0])
+    assert (
+        run_isolated_tests.main(
+            testmon=True,
+            exclude_test_paths=[required],
+            required_test_paths=[required],
+        )
+        == 0
+    )
+    full_commands = [command for command, _ in calls if "run" in command]
+    assert len(full_commands) == 2
+    assert all("--volume" not in command for command in full_commands)
+    assert all("--testmon" not in command for command in full_commands)
+
+
+def test_UTF8이_손상된_manifest는_캐시를_무효화한다(tmp_path):
+    tests_dir = tmp_path / "tests"
+    tests_dir.mkdir()
+    (tests_dir / "test_case.py").write_text("def test_case(): pass\n", encoding="utf-8")
+    cache = _write_cache_fixture(tmp_path)
+    manifest = cache.parent / run_pr_tests.TESTMON_MANIFEST
+    manifest.write_bytes(b"\xff\xfe")
+    manifest.chmod(0o600)
+
+    assert not run_pr_tests._testmon_cache_is_valid(cache, tmp_path)
+
+
+def test_기준캐시는_전체회귀가_성공하고_manifest가_검증된_경우에만_생성한다(
+    monkeypatch, tmp_path
+):
+    tests_dir = tmp_path / "tests"
+    tests_dir.mkdir()
+    (tests_dir / "test_case.py").write_text("def test_case(): pass\n", encoding="utf-8")
+    calls = []
+
+    def record_full_run(**kwargs):
+        calls.append(kwargs)
+        _write_cache_fixture(tmp_path)
+        return 0
+
+    monkeypatch.setattr(run_pr_tests.run_isolated_tests, "main", record_full_run)
+
+    assert run_pr_tests.record_baseline(tmp_path) == 0
+    assert calls == [{"record_testmon": True}]
+    assert run_pr_tests._testmon_cache_is_valid(
+        tmp_path / ".testmon" / ".testmondata", tmp_path
+    )
+
+
+def test_유효한_기준캐시는_다시_전체회귀하지_않는다(monkeypatch, tmp_path):
+    tests_dir = tmp_path / "tests"
+    tests_dir.mkdir()
+    (tests_dir / "test_case.py").write_text("def test_case(): pass\n", encoding="utf-8")
+    _write_cache_fixture(tmp_path)
+    output = tmp_path / "github-output"
+    monkeypatch.setenv("GITHUB_OUTPUT", str(output))
+    monkeypatch.setattr(
+        run_pr_tests.run_isolated_tests,
+        "main",
+        lambda **_: (_ for _ in ()).throw(AssertionError("full regression executed")),
+    )
+
+    assert run_pr_tests.record_baseline(tmp_path) == 0
+    assert output.read_text(encoding="utf-8") == "cache_changed=false\n"
+
+
+def test_PR본문_테스트실패를_CI실패로_전달한다(monkeypatch, tmp_path):
+    tests_dir = tmp_path / "tests"
+    tests_dir.mkdir()
+    test_path = "tests/test_case.py"
+    (tmp_path / test_path).write_text("def test_case(): pass\n", encoding="utf-8")
+    calls = []
+    monkeypatch.setattr(
+        run_pr_tests.run_isolated_tests,
+        "main",
+        lambda **kwargs: calls.append(kwargs) or 1,
+    )
+
+    status = run_pr_tests.main(
+        body=f"## 🧪 관련 테스트\n- {test_path}\n",
+        root=tmp_path,
+    )
+
+    assert status == 1
+    assert calls == [{"test_paths": [test_path]}]
+
+
+def test_testmon_캐시의_호스트_권한과_컨테이너_사용자를_제한한다(monkeypatch, tmp_path):
+    scripts_dir = tmp_path / "scripts"
+    scripts_dir.mkdir()
+    monkeypatch.setattr(
+        run_isolated_tests, "__file__", str(scripts_dir / "run_isolated_tests.py")
+    )
+    cache_dir = tmp_path / ".testmon"
+    cache_dir.mkdir(mode=0o777)
+    cache_file = cache_dir / ".testmondata"
+    cache_file.write_bytes(b"cache")
+    cache_file.chmod(0o644)
+    sidecars = [cache_dir / ".testmondata-wal", cache_dir / ".testmondata-shm"]
+    for sidecar in sidecars:
+        sidecar.write_bytes(b"cache sidecar")
+        sidecar.chmod(0o644)
+    calls = []
+    _mock_docker(monkeypatch, calls, [0, 0])
+    monkeypatch.setattr(run_isolated_tests, "_summary_is_complete", lambda *_: True)
+
+    assert run_isolated_tests.main(record_testmon=True) == 0
+
+    assert cache_dir.stat().st_mode & 0o777 == 0o700
+    assert cache_file.stat().st_mode & 0o777 == 0o600
+    assert all(sidecar.stat().st_mode & 0o777 == 0o600 for sidecar in sidecars)
+    test_env = next(kwargs["env"] for command, kwargs in calls if "run" in command)
+    assert test_env["HAEJWO_TEST_UID"] == str(run_isolated_tests.os.getuid())
+    assert test_env["HAEJWO_TEST_GID"] == str(run_isolated_tests.os.getgid())
+    commands = [command for command, _ in calls if "run" in command]
+    assert all("--volume" in command for command in commands)
+    assert all(
+        command[command.index("--volume") + 1].endswith(":rw") for command in commands
+    )
