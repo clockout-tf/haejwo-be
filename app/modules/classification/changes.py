@@ -23,6 +23,7 @@ from app.modules.classification.service import (
     audit_policy,
     effective_policy,
     input_resources,
+    lock_policy_input_graph,
     save_policy,
 )
 from app.platform.database.store import UnitOfWork, uid
@@ -209,7 +210,6 @@ def _rejection_target(
     """Undo only the request while retaining its current input restrictions."""
     kind = request["resource_type"]
     resource_id = request["resource_id"]
-    _lock_input_policy_graph(u, kind, resource_id, set())
     inherited = tuple(
         effective_policy(u, ref.resource_type, ref.resource_id)
         for ref in input_resources(u, kind, resource_id)
@@ -222,24 +222,6 @@ def _rejection_target(
         )
     except ValueError:
         raise AppError("CLASSIFICATION_DENIED", 403) from None
-
-
-def _lock_input_policy_graph(
-    u: UnitOfWork, kind: str, resource_id: str, locked: set[tuple[str, str]]
-) -> None:
-    for ref in input_resources(u, kind, resource_id):
-        identity = (ref.resource_type, ref.resource_id)
-        if identity in locked:
-            continue
-        locked.add(identity)
-        resource_row(u, ref.resource_type, ref.resource_id, lock=True)
-        u.one(
-            "classification_policies",
-            resource_type=ref.resource_type,
-            resource_id=ref.resource_id,
-            lock=True,
-        )
-        _lock_input_policy_graph(u, ref.resource_type, ref.resource_id, locked)
 
 
 def request_policy_change(
@@ -334,7 +316,17 @@ def decide_policy_request(
     decision_authorizer: Callable[[dict], None] | None = None,
 ) -> dict:
     request = u.get("classification_requests", request_id, lock=True)
+    locked_inputs = lock_policy_input_graph(
+        u, request["resource_type"], request["resource_id"]
+    )
     row = resource_row(u, request["resource_type"], request["resource_id"], lock=True)
+    if request["resource_type"] == "report":
+        require(
+            set(input_resources(u, "report", request["resource_id"]))
+            <= set(locked_inputs),
+            "CLASSIFICATION_CONFLICT",
+            409,
+        )
     require(actor != request["requested_by"], "SELF_APPROVAL", 403)
     if decision_authorizer:
         decision_authorizer(request)

@@ -10,9 +10,11 @@ from typing import TYPE_CHECKING
 from app.core.contracts import digest, dto, page
 from app.core.exceptions import require
 from app.modules import workflow
-from app.modules.auth import authorize_company, user_by_id
+from app.modules.auth import active_user_by_id, authorize_company, user_by_id
+from app.modules.classification.domain import ResourceRef
 from app.modules.lifecycle.signing import ManifestSigner
 from app.modules.report import (
+    backup_payload_for_company_pdf,
     backup_snapshot,
     commit_outputs,
     has_output,
@@ -24,10 +26,11 @@ from app.modules.report import (
     revision_by_id,
 )
 from app.modules.workflow import register_job
-from app.platform.database.store import UnitOfWork, uid
+from app.platform.database.store import UnitOfWork, run_db_transaction, uid
 from app.platform.storage.files import (
     create_ref,
     file_dto_for_id,
+    lock_object,
     prepare_object,
     queue_object_deletion,
     read_snapshot,
@@ -39,6 +42,29 @@ if TYPE_CHECKING:
     from app.platform.storage.files import PreparedObject
 
 Row = dict[str, object]
+
+
+def _lock_backup_policy_graph(
+    u: UnitOfWork,
+    report_id: str,
+    expected_inputs: tuple[ResourceRef, ...],
+) -> None:
+    """Serialize the final snapshot with policy, grant and source mutations."""
+    from app.modules.classification import lock_report_policy_graph
+
+    lock_report_policy_graph(u, report_id, expected_inputs)
+
+
+def _queue_unreferenced_prepared_objects(
+    runtime: Runtime, prepared_objects: list[PreparedObject]
+) -> None:
+    """Serialize cleanup with object-ref creation before queuing deletion."""
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        for prepared in sorted(prepared_objects, key=lambda item: item.key):
+            lock_object(u, prepared.key)
+            if not u.one("file_blobs", object_key=prepared.key, live=False):
+                queue_object_deletion(u, prepared.key)
 
 
 def record_backup_check(
@@ -180,20 +206,36 @@ def _authorize_company_backup(u: UnitOfWork, company_id: str, actor: str) -> Non
     authorize_company(u, company_id, actor, admin=True)
 
 
-def _ensure_company_pdf(runtime: Runtime, job: Row) -> None:
-    with runtime.engine.begin() as connection:
+def _live_backup_job(
+    u: UnitOfWork, job: Row, company_id: str | None, actor: str
+) -> Row:
+    # Keep workflow's shared user→company order, also used by account withdrawal.
+    workflow.live_job(u, job)
+    if company_id:
+        _authorize_company_backup(u, company_id, actor)
+    return job
+
+
+def _stage_company_pdf(
+    runtime: Runtime, job: Row, prepared_objects: list[PreparedObject]
+) -> tuple[dict, dict[str, tuple[bytes, PreparedObject]]]:
+    def snapshot_outputs(connection):
         u = UnitOfWork(connection)
-        workflow.live_job(u, job)
-        if has_output(u, job["target_id"], "full"):
-            return
+        _live_backup_job(
+            u,
+            job,
+            job.get("owner_company_id"),
+            job.get("actor_user_id") or job["owner_id"],
+        )
         snapshot = output_snapshot(u, job, runtime.config.max_report_recipients)
-        missing = missing_outputs(u, snapshot)
+        return snapshot, missing_outputs(u, snapshot)
+
+    snapshot, missing = run_db_transaction(runtime.engine, snapshot_outputs)
     with workflow.renewal(runtime, job):
-        rendered = render_outputs(runtime, snapshot, missing)
-    with runtime.engine.begin() as connection:
-        u = UnitOfWork(connection)
-        workflow.live_job(u, job)
-        commit_outputs(u, job, runtime, snapshot, rendered)
+        rendered = render_outputs(
+            runtime, snapshot, missing, prepared_objects=prepared_objects
+        )
+    return snapshot, rendered
 
 
 def _package_revision(u: UnitOfWork, job: Row, revision_id: str, *, lock=False) -> Row:
@@ -204,42 +246,122 @@ def _package_revision(u: UnitOfWork, job: Row, revision_id: str, *, lock=False) 
     return owned_revision(u, revision_id, job["owner_id"], lock=lock)
 
 
-def ensure_package(runtime: Runtime, job: Row, revision_id: str) -> str:
+def ensure_package(
+    runtime: Runtime,
+    job: Row,
+    revision_id: str,
+    *,
+    finalize_job: bool = False,
+) -> str:
     """Freeze facts, sign outside DB locks, then authorize and compare again."""
     owner_id = job["owner_id"]
     company_id = job.get("owner_company_id")
     actor = owner_id or job["actor_user_id"]
     owner = {"owner_id": owner_id, "owner_company_id": company_id}
     config = runtime.config
-    if company_id:
-        if job["kind"] == "prepare_backup":
-            _ensure_company_pdf(runtime, job)
-        else:
-            with runtime.engine.begin() as conn:
-                require(
-                    has_output(UnitOfWork(conn), revision_id, "full"),
-                    "BACKUP_INVALID",
-                    422,
-                )
-    with runtime.engine.begin() as conn:
-        u = UnitOfWork(conn)
-        workflow.live_job(u, job)
+
+    def load_backup_state(connection):
+        u = UnitOfWork(connection)
+        _live_backup_job(u, job, company_id, actor)
         revision = _package_revision(u, job, revision_id)
-        from app.modules.classification import authorize_resource_access
+        from app.modules.classification import (
+            authorize_resource_access,
+            input_resources,
+        )
 
         authorize_resource_access(u, actor, "report", revision["report_id"], "export")
+        policy_inputs = tuple(input_resources(u, "report", revision["report_id"]))
         previous = u.one("backup_packages", revision_id=revision_id, **owner)
-        if previous:
-            return previous["id"]
-        snapshot = backup_snapshot(
-            u,
-            revision_id,
-            owner_id,
-            company_id=company_id,
+        if previous and finalize_job:
+            workflow.success(u, job, previous["id"])
+        return (
+            revision["report_id"],
+            policy_inputs,
+            previous["id"] if previous else None,
         )
-    pdf_snapshot, data, facts = snapshot
+
+    report_id, policy_inputs, existing_package_id = run_db_transaction(
+        runtime.engine, load_backup_state
+    )
+    if existing_package_id:
+        return existing_package_id
+
     prepared_objects = []
     try:
+        staged_company_output = None
+        if company_id:
+            if job["kind"] == "prepare_backup":
+                staged_company_output = _stage_company_pdf(
+                    runtime, job, prepared_objects
+                )
+            else:
+
+                def require_company_output(connection):
+                    require(
+                        has_output(UnitOfWork(connection), revision_id, "full"),
+                        "BACKUP_INVALID",
+                        422,
+                    )
+
+                run_db_transaction(runtime.engine, require_company_output)
+
+        def capture_snapshot(connection):
+            u = UnitOfWork(connection)
+            _live_backup_job(u, job, company_id, actor)
+            revision = _package_revision(u, job, revision_id)
+            from app.modules.classification import (
+                authorize_resource_access,
+                input_resources,
+            )
+
+            authorize_resource_access(
+                u, actor, "report", revision["report_id"], "export"
+            )
+            require(
+                tuple(input_resources(u, "report", revision["report_id"]))
+                == policy_inputs,
+                "BACKUP_INVALID",
+                422,
+                "백업 중 보고서 원본 범위가 변경되었습니다.",
+            )
+            previous = u.one("backup_packages", revision_id=revision_id, **owner)
+            if previous:
+                for prepared in prepared_objects:
+                    queue_object_deletion(u, prepared.key)
+                if finalize_job:
+                    workflow.success(u, job, previous["id"])
+                return previous["id"], None
+
+            staged_pdf = None
+            if staged_company_output:
+                output_snapshot_value, rendered_outputs = staged_company_output
+                staged_pdf = rendered_outputs.get("full")
+            if staged_pdf:
+                data, facts = backup_payload_for_company_pdf(
+                    u,
+                    revision_id,
+                    company_id,
+                    staged_pdf[1].digest,
+                )
+                snapshot = (None, data, facts)
+            else:
+                snapshot = backup_snapshot(
+                    u,
+                    revision_id,
+                    owner_id,
+                    company_id=company_id,
+                )
+            pdf_snapshot = snapshot[0]
+            data, facts = snapshot[1], snapshot[2]
+            return None, (revision, snapshot, pdf_snapshot, data, facts, staged_pdf)
+
+        existing_package_id, captured = run_db_transaction(
+            runtime.engine, capture_snapshot
+        )
+        if existing_package_id:
+            return existing_package_id
+        revision, snapshot, pdf_snapshot, data, facts, staged_pdf = captured
+
         with workflow.renewal(runtime, job):
             if pdf_snapshot is not None:
                 read_snapshot(runtime.storage, pdf_snapshot)
@@ -253,11 +375,17 @@ def ensure_package(runtime: Runtime, job: Row, revision_id: str) -> str:
             prepared_objects.append(prepared_manifest)
             if pdf_snapshot is not None:
                 read_snapshot(runtime.storage, pdf_snapshot)
-        with runtime.engine.begin() as conn:
-            u = UnitOfWork(conn)
-            user_by_id(u, actor, lock=True)
-            workflow.live_job(u, job)
+
+        def commit_backup(connection) -> str:
+            u = UnitOfWork(connection)
+            _live_backup_job(u, job, company_id, actor)
+            if company_id:
+                require(active_user_by_id(u, actor), "ACCESS_DENIED", 403)
+            else:
+                user_by_id(u, actor, lock=True)
+            _lock_backup_policy_graph(u, report_id, policy_inputs)
             revision = _package_revision(u, job, revision_id, lock=True)
+            u.timestamp = u.clock()
             from app.modules.classification import authorize_resource_access
 
             authorize_resource_access(
@@ -267,19 +395,36 @@ def ensure_package(runtime: Runtime, job: Row, revision_id: str) -> str:
             if previous:
                 for prepared in prepared_objects:
                     queue_object_deletion(u, prepared.key)
+                if finalize_job:
+                    workflow.success(u, job, previous["id"])
                 return previous["id"]
-            require(
-                backup_snapshot(
-                    u,
-                    revision_id,
-                    owner_id,
-                    company_id=company_id,
-                )
-                == snapshot,
-                "BACKUP_INVALID",
-                422,
-                "서명 중 백업 대상이 변경되었습니다.",
+            if staged_company_output:
+                output_snapshot_value, rendered_outputs = staged_company_output
+                commit_outputs(u, job, runtime, output_snapshot_value, rendered_outputs)
+            final_snapshot = backup_snapshot(
+                u,
+                revision_id,
+                owner_id,
+                company_id=company_id,
             )
+            if staged_pdf:
+                require(
+                    final_snapshot[0] is not None
+                    and final_snapshot[0][-2] == staged_pdf[1].digest
+                    and final_snapshot[1:] == snapshot[1:],
+                    "BACKUP_INVALID",
+                    422,
+                    "서명 중 백업 대상이 변경되었습니다.",
+                )
+                pdf_snapshot = final_snapshot[0]
+            else:
+                require(
+                    final_snapshot == snapshot,
+                    "BACKUP_INVALID",
+                    422,
+                    "서명 중 백업 대상이 변경되었습니다.",
+                )
+                pdf_snapshot = final_snapshot[0]
             require(
                 all(manifest.get(key) == value for key, value in facts.items()),
                 "BACKUP_INVALID",
@@ -313,7 +458,7 @@ def ensure_package(runtime: Runtime, job: Row, revision_id: str) -> str:
                 company_id=company_id,
                 expires_at=expires_at,
             )
-            return u.add(
+            package_id = u.add(
                 "backup_packages",
                 id=pid,
                 revision_id=revision_id,
@@ -330,12 +475,17 @@ def ensure_package(runtime: Runtime, job: Row, revision_id: str) -> str:
                 signature_ref=signature,
                 package_digest=sha(raw),
             )["id"]
+            if finalize_job:
+                workflow.success(u, job, package_id)
+            return package_id
+
+        # The callback contains only DB work and prepared-object references.
+        # Rechecking job, policy and snapshots on each attempt makes deadlock
+        # retries safe; external writes remain outside the transaction.
+        return run_db_transaction(runtime.engine, commit_backup)
     except Exception:
         try:
-            with runtime.engine.begin() as conn:
-                u = UnitOfWork(conn)
-                for prepared in prepared_objects:
-                    queue_object_deletion(u, prepared.key)
+            _queue_unreferenced_prepared_objects(runtime, prepared_objects)
         except Exception:
             logging.getLogger("haejwo").exception(
                 "backup temporary object cleanup could not be queued"
@@ -344,15 +494,7 @@ def ensure_package(runtime: Runtime, job: Row, revision_id: str) -> str:
 
 
 def execute_prepare(runtime: Runtime, job: Row) -> None:
-    result = ensure_package(runtime, job, job["target_id"])
-    with runtime.engine.begin() as conn:
-        u = UnitOfWork(conn)
-        row = u.get("backup_packages", result)
-        require(
-            row["owner_id"] == job["owner_id"]
-            and row["owner_company_id"] == job.get("owner_company_id")
-        )
-        workflow.success(u, job, result)
+    ensure_package(runtime, job, job["target_id"], finalize_job=True)
 
 
 def list_backups(u: UnitOfWork, a: str, b: Row, p: Row, q: Row, app: Runtime) -> Row:

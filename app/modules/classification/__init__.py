@@ -49,6 +49,7 @@ from app.modules.classification.service import (
     inherit_policy,
     initialize_policy,
     input_resources,
+    lock_report_policy_graph,
     policy_summary,
 )
 
@@ -63,6 +64,7 @@ __all__ += [
     "effective_policy",
     "inherit_policy",
     "input_resources",
+    "lock_report_policy_graph",
     "initialize_policy",
     "policy_summary",
     "preview_policy_change",

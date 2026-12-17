@@ -330,6 +330,52 @@ def backup_snapshot(
             422,
         )
         pdf_snapshot = ref_snapshot(u, pdf)
+    data, facts = _backup_payload(
+        u,
+        revision,
+        owner_id,
+        company_id,
+        pdf_snapshot[-2] if pdf_snapshot is not None else None,
+        personal_finalization=personal_finalization,
+    )
+    return pdf_snapshot, data, facts
+
+
+def backup_payload_for_company_pdf(
+    u: UnitOfWork,
+    revision_id: str,
+    company_id: str,
+    pdf_sha256: str,
+) -> tuple[bytes, dict]:
+    """Build recovery facts for a privately staged company PDF without creating refs."""
+    require(
+        len(pdf_sha256) == 64
+        and all(character in "0123456789abcdef" for character in pdf_sha256),
+        "BACKUP_INVALID",
+        422,
+    )
+    revision = revision_by_id(u, revision_id)
+    require(revision["owner_company_id"] == company_id, "RESOURCE_NOT_FOUND", 404)
+    return _backup_payload(
+        u,
+        revision,
+        None,
+        company_id,
+        pdf_sha256,
+        personal_finalization=None,
+    )
+
+
+def _backup_payload(
+    u: UnitOfWork,
+    revision: dict,
+    owner_id: str | None,
+    company_id: str | None,
+    pdf_sha256: str | None,
+    *,
+    personal_finalization: dict | None,
+) -> tuple[bytes, dict]:
+    revision_id = revision["id"]
     report = u.get("reports", revision["report_id"])
     period = run_period(u, revision["run_id"]) if revision["run_id"] else None
     body = {
@@ -350,7 +396,7 @@ def backup_snapshot(
     facts = {
         "owner_id": owner_id,
         "revision_id": revision_id,
-        "pdf_sha256": pdf_snapshot[-2] if pdf_snapshot is not None else None,
+        "pdf_sha256": pdf_sha256,
         "json_sha256": sha(data),
     }
     is_flow = flow_body.is_flow(revision["body"])
@@ -373,7 +419,7 @@ def backup_snapshot(
         )
     if company_id is not None:
         facts.update(owner_kind="company", owner_company_id=company_id)
-    return pdf_snapshot, data, facts
+    return data, facts
 
 
 def ensure_restored_report(
@@ -2555,7 +2601,11 @@ def missing_outputs(u: UnitOfWork, snapshot: dict) -> list[tuple[str, dict]]:
 
 
 def render_outputs(
-    app: Runtime, snapshot: dict, missing: list[tuple[str, dict]]
+    app: Runtime,
+    snapshot: dict,
+    missing: list[tuple[str, dict]],
+    *,
+    prepared_objects: list[PreparedObject] | None = None,
 ) -> dict[str, tuple[bytes, PreparedObject]]:
     if not missing:
         return {}
@@ -2574,7 +2624,10 @@ def render_outputs(
                 if "document_digest" in body
                 else app.renderer.render(snapshot["title"], body, snapshot["author"])
             )
-            rendered[key] = (data, prepare_object(app.storage, data))
+            prepared = prepare_object(app.storage, data)
+            if prepared_objects is not None:
+                prepared_objects.append(prepared)
+            rendered[key] = (data, prepared)
         return rendered
     originals = verify_template_assets(app.storage, snapshot["template_assets"])
     require(
@@ -2601,7 +2654,10 @@ def render_outputs(
             template_document=document,
             table_header_rows=header_rows,
         )
-        result[key] = (data, prepare_object(app.storage, data))
+        prepared = prepare_object(app.storage, data)
+        if prepared_objects is not None:
+            prepared_objects.append(prepared)
+        result[key] = (data, prepared)
     return result
 
 
