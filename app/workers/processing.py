@@ -341,9 +341,7 @@ def _calculation_sources(u: UnitOfWork, run: dict, entries: list[dict]) -> list[
         else:
             require(
                 version["owner_id"] == current_run["owner_id"]
-                and version["owner_company_id"] is None
-                and item["ownership_user_id"] == current_run["owner_id"]
-                and item["ownership_company_id"] is None,
+                and version["owner_company_id"] is None,
                 "RESOURCE_NOT_FOUND",
                 404,
             )
