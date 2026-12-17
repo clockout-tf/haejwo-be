@@ -214,6 +214,113 @@ def test_수신_뒤_보고서가_L2로_변경되면_현재_외부수신자는_�
         assert error.value.info["code"] == "RESOURCE_NOT_FOUND"
 
 
+@pytest.mark.parametrize("change", ["L2", "L3", "revoke"])
+def test_수신자_PDF도_다운로드_시점의_보고서_반출정책을_다시_검사한다(
+    review_http_case,  # noqa: F811
+    change,
+):
+    from uuid import uuid4
+
+    from fastapi.testclient import TestClient
+
+    from app.main import create_app
+    from app.modules.auth.service import issue_session
+
+    runtime, seeded, outputs, _, post = review_http_case
+    recipient_id = str(uuid4())
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        u.add(
+            "users",
+            id=recipient_id,
+            google_sub=f"delivery-file-recipient-{recipient_id}",
+            email="recipient@example.test",
+            display_name="수신자",
+            status="active",
+            state_version=1,
+        )
+        recipient_session = issue_session(u, recipient_id)
+    summary = _request(runtime, seeded, outputs)
+    approved = _approve(post, seeded, summary, "approve-recipient-file-policy")
+    assert approved.status_code == 201, approved.json()
+    [message_id] = approved.json()["data"]["delivery_message_ids"]
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        [job] = u.rows("jobs", kind="send_message", target_id=message_id)
+    assert execute(runtime, job["id"])
+
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        file_ref_id = u.one(
+            "approval_files",
+            approval_id=approved.json()["data"]["id"],
+            audience_key=u.get("delivery_messages", message_id)["audience_key"],
+            role="pdf",
+        )["file_ref_id"]
+        policy = u.one(
+            "classification_policies",
+            resource_type="report",
+            resource_id=seeded["report_id"],
+        )
+        grant = u.one(
+            "resource_grants",
+            resource_kind="file_ref",
+            resource_id=file_ref_id,
+            user_id=recipient_id,
+        )
+        assert grant is not None
+        delivery_row = u.one(
+            "delivery_recipients",
+            message_id=message_id,
+            user_id_at_delivery=recipient_id,
+        )
+        assert delivery_service.received(u, recipient_id, delivery_row["id"])
+        assert u.one(
+            "delivery_recipients",
+            message_id=message_id,
+            user_id_at_delivery=recipient_id,
+        )
+        assert u.rows(
+            "resource_grants",
+            resource_kind="file_ref",
+            resource_id=file_ref_id,
+            user_id=recipient_id,
+        )
+
+    api = create_app(runtime.config)
+    api.state.runtime = runtime
+    with TestClient(api, raise_server_exceptions=False) as client:
+        client.cookies.set("haejwo_session", recipient_session)
+        initial = client.get(f"/api/v1/files/{file_ref_id}")
+        assert initial.status_code == 200
+        assert initial.content.startswith(b"%PDF-")
+
+        with runtime.engine.begin() as connection:
+            u = UnitOfWork(connection)
+            if change == "revoke":
+                u.change(
+                    "resource_grants",
+                    {"id": grant["id"]},
+                    revoked_at=u.timestamp,
+                    access_state="inaccessible",
+                )
+            else:
+                u.change(
+                    "classification_policies",
+                    {"id": policy["id"]},
+                    classification=change,
+                    confirmation_state="confirmed",
+                )
+
+        blocked = client.get(f"/api/v1/files/{file_ref_id}")
+        if change == "revoke":
+            assert blocked.status_code == 404
+            assert blocked.json()["error"]["code"] == "RESOURCE_NOT_FOUND"
+        else:
+            assert blocked.status_code == 403
+            assert blocked.json()["error"]["code"] == "CLASSIFICATION_DENIED"
+
+
 def test_발송시작_뒤_분류가_바뀌면_최종정책대조가_메일어댑터를_막는다(
     review_http_case,  # noqa: F811
     monkeypatch,
