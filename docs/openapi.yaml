@@ -28192,6 +28192,9 @@ components:
         status:
           type: string
           enum: [pending, approved, rejected, expired, owner_confirmed]
+        can_decide:
+          type: boolean
+          description: 현재 사용자에게 유효한 독립 승인 권한이 있고, 본인 요청이 아니며, 요청이 pending이고 승인 기한이 지나지 않았을 때만 true
         policy_version:
           type: integer
           format: int64
@@ -28206,7 +28209,7 @@ components:
             format: date-time
           - type: 'null'
       additionalProperties: false
-      required: [id, resource_type, resource_id, requested_classification, current_classification, effective_classification, status, policy_version, decision_due_at, effective_at]
+      required: [id, resource_type, resource_id, requested_classification, current_classification, effective_classification, status, can_decide, policy_version, decision_due_at, effective_at]
     ClassificationRequestList:
       type: object
       properties:

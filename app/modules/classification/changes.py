@@ -159,7 +159,7 @@ def preview_policy_change(
     }
 
 
-def _request_dto(u: UnitOfWork, row: dict) -> dict:
+def _request_dto(u: UnitOfWork, row: dict, *, can_decide: bool = False) -> dict:
     policy = effective_policy(u, row["resource_type"], row["resource_id"])
     owner_confirmed = row["status"] == "owner_confirmed"
     return {
@@ -170,6 +170,7 @@ def _request_dto(u: UnitOfWork, row: dict) -> dict:
         "current_classification": row["previous_policy"]["classification"],
         "effective_classification": policy.classification,
         "status": row["status"],
+        "can_decide": can_decide,
         "policy_version": policy.policy_version,
         "decision_due_at": None if owner_confirmed else row["decision_due_at"],
         "effective_at": row["decided_at"]
@@ -385,13 +386,25 @@ def replay_request(
     can_decide_request: Callable[[dict], bool] | None = None,
 ) -> dict:
     row = u.get("classification_requests", request_id)
+    decision_allowed = False
     if can_decide_request:
-        require(can_decide_request(row), "RESOURCE_NOT_FOUND", 404)
+        decision_allowed = can_decide_request(row)
+        require(decision_allowed, "RESOURCE_NOT_FOUND", 404)
     else:
         require_manager(
             u, actor, resource_row(u, row["resource_type"], row["resource_id"])
         )
-    return _request_dto(u, row)
+        decision_allowed = True
+    return _request_dto(
+        u,
+        row,
+        can_decide=(
+            decision_allowed
+            and actor != row["requested_by"]
+            and row["status"] == "pending"
+            and row["decision_due_at"] > u.timestamp
+        ),
+    )
 
 
 def list_policy_requests(
@@ -403,6 +416,7 @@ def list_policy_requests(
 ) -> dict:
     visible = []
     for row in u.rows("classification_requests"):
+        can_decide = False
         try:
             resource = resource_row(u, row["resource_type"], row["resource_id"])
             if row["requested_by"] == actor:
@@ -410,17 +424,30 @@ def list_policy_requests(
             elif row["status"] != "pending":
                 continue
             elif can_decide_request:
-                if not can_decide_request(row):
+                can_decide = can_decide_request(row)
+                if not can_decide:
                     continue
             else:
                 require_manager(u, actor, resource)
+                can_decide = True
         except AppError as error:
             if error.status not in {403, 404}:
                 raise
             continue
         if query.get("status") and query["status"] != row["status"]:
             continue
-        visible.append(_request_dto(u, row))
+        visible.append(
+            _request_dto(
+                u,
+                row,
+                can_decide=(
+                    can_decide
+                    and actor != row["requested_by"]
+                    and row["status"] == "pending"
+                    and row["decision_due_at"] > u.timestamp
+                ),
+            )
+        )
     visible.sort(key=lambda item: item["id"])
     return page(visible, query)
 

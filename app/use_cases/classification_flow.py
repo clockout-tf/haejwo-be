@@ -92,6 +92,8 @@ def _authorize_independent_request(u: UnitOfWork, actor: str, request: dict) -> 
 
 
 def _can_decide_request(u: UnitOfWork, actor: str, request: dict) -> bool:
+    if actor == request["requested_by"]:
+        return False
     try:
         _authorize_independent_request(u, actor, request)
     except AppError as error:

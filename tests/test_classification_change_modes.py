@@ -316,7 +316,7 @@ def test_list_and_replay_use_current_request_decision_callback(classification_ca
             expected_policy_version=3,
             status="pending",
             reason="다른 요청",
-            decision_due_at=uow.timestamp,
+            decision_due_at=uow.timestamp + timedelta(hours=24),
             decided_by=None,
             decision_reason=None,
             decided_at=None,
@@ -363,6 +363,9 @@ def test_list_and_replay_use_current_request_decision_callback(classification_ca
     visible_ids = {row["id"] for row in listed["items"]}
     assert visible_ids == {own["id"], other["id"]}
     assert expired_other["id"] not in visible_ids
+    by_id = {row["id"]: row for row in listed["items"]}
+    assert by_id[own["id"]]["can_decide"] is False
+    assert by_id[other["id"]]["can_decide"] is True
     assert replayed["id"] == other["id"]
 
 

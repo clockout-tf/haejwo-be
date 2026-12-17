@@ -475,6 +475,7 @@ def test_공유개인보고서_현재고정검토자가_독립승인하고_기�
     )
     assert request_response.status_code == 201, request_response.text
     request = request_response.json()["data"]
+    assert request["can_decide"] is False
     with runtime.engine.begin() as connection:
         UnitOfWork(connection).change(
             "classification_policies",
@@ -498,6 +499,17 @@ def test_공유개인보고서_현재고정검토자가_독립승인하고_기�
         "reason": "현재 배정 검토자의 독립 승인",
         "expected_policy_version": request["policy_version"],
     }
+    reviewer_list_before_revoke = client.get(
+        "/api/v1/classification-requests",
+        headers=as_user(seeded["reviewer_id"]),
+    )
+    assert reviewer_list_before_revoke.status_code == 200
+    visible_before_revoke = next(
+        item
+        for item in reviewer_list_before_revoke.json()["data"]["items"]
+        if item["id"] == request["id"]
+    )
+    assert visible_before_revoke["can_decide"] is True
     self_decision = client.post(
         decision_url, json=decision_body, headers=as_user(seeded["owner_id"])
     )
@@ -523,12 +535,27 @@ def test_공유개인보고서_현재고정검토자가_독립승인하고_기�
         )
         u.change("resource_grants", {"id": grants[0]["id"]}, revoked_at=u.timestamp)
 
+    reviewer_list_after_revoke = client.get(
+        "/api/v1/classification-requests",
+        headers=as_user(seeded["reviewer_id"]),
+    )
+    assert reviewer_list_after_revoke.status_code == 200
+    assert request["id"] not in {
+        item["id"] for item in reviewer_list_after_revoke.json()["data"]["items"]
+    }
+
     revoked_reviewer_decision = client.post(
         decision_url,
         json=decision_body,
         headers=as_user(seeded["reviewer_id"]),
     )
     assert_error(revoked_reviewer_decision, 403, "CLASSIFICATION_DENIED")
+    revoked_reviewer_rejection = client.post(
+        decision_url,
+        json={**decision_body, "decision": "reject"},
+        headers=as_user(seeded["reviewer_id"]),
+    )
+    assert_error(revoked_reviewer_rejection, 403, "CLASSIFICATION_DENIED")
 
     with runtime.engine.begin() as connection:
         u = UnitOfWork(connection)
@@ -544,6 +571,7 @@ def test_공유개인보고서_현재고정검토자가_독립승인하고_기�
     )
     assert approved_response.status_code == 200, approved_response.text
     assert approved_response.json()["data"]["status"] == "approved"
+    assert approved_response.json()["data"]["can_decide"] is False
 
     with runtime.engine.begin() as connection:
         u = UnitOfWork(connection)
