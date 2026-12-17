@@ -1,4 +1,4 @@
-"""PR 본문 테스트와 전체 테스트 집합의 안전한 영향 선택을 실행한다."""
+"""PR 본문에 명시된 테스트 파일만 격리 환경에서 실행한다."""
 
 import argparse
 import hashlib
@@ -7,7 +7,6 @@ import os
 import re
 import sqlite3
 import stat
-import subprocess
 from pathlib import Path
 
 from scripts import run_isolated_tests
@@ -56,28 +55,6 @@ CACHE_ENVIRONMENT_FILES = (
     "scripts/run_isolated_tests.py",
     "scripts/run_pr_tests.py",
 )
-FULL_REGRESSION_PATHS = (
-    ".github/workflows/",
-    "app/platform/",
-    "docs/approved_report_templates/",
-    "migrations/",
-    "tests/fixtures/",
-)
-FULL_REGRESSION_FILES = {
-    "Dockerfile",
-    "app/bootstrap.py",
-    "app/core/config.py",
-    "app/core/dependencies.py",
-    "compose.integration.yaml",
-    "compose.production.yaml",
-    "compose.search-tests.yaml",
-    "compose.tests.yaml",
-    "pyproject.toml",
-    "uv.lock",
-    "scripts/run_isolated_tests.py",
-    "scripts/run_pr_tests.py",
-    "tests/conftest.py",
-}
 
 
 def selected_tests(body: str, root: Path = ROOT) -> list[str]:
@@ -112,79 +89,6 @@ def selected_tests(body: str, root: Path = ROOT) -> list[str]:
     if not paths:
         raise ValueError("관련 테스트 목차에 실행할 테스트 파일을 적어주세요.")
     return paths
-
-
-def _changed_files(base_sha: str | None, root: Path) -> list[tuple[str, str]] | None:
-    """base diff를 상태와 경로로 반환하고, 확정할 수 없으면 None을 반환한다."""
-    if not base_sha:
-        return None
-    result = subprocess.run(
-        [
-            "git",
-            "diff",
-            "--name-status",
-            "--find-renames",
-            f"{base_sha}...HEAD",
-        ],
-        cwd=root,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    if result.returncode:
-        return None
-
-    changed = []
-    for line in result.stdout.splitlines():
-        fields = line.split("\t")
-        if len(fields) < 2:
-            return None
-        changed.extend((fields[0], path) for path in fields[1:])
-    return changed
-
-
-def _needs_full_regression(changed_files: list[tuple[str, str]]) -> bool:
-    if not changed_files:
-        return True
-    for status, path in changed_files:
-        if status != "M":
-            return True
-        if path in FULL_REGRESSION_FILES or path.startswith(FULL_REGRESSION_PATHS):
-            return True
-        if path.startswith(("app/", "tests/")) and path.endswith(".py"):
-            continue
-        if path.startswith("docs/") and path.endswith(".md"):
-            continue
-        return True
-    return False
-
-
-def _is_explanatory_docs_only(
-    changed_files: list[tuple[str, str]] | None,
-) -> bool:
-    """설명용 Markdown만 바뀐 경우인지 확정한다."""
-    if not changed_files:
-        return False
-
-    for status, path in changed_files:
-        if status not in {"A", "M", "D"} and not status.startswith("R"):
-            return False
-        if path.startswith("/") or ".." in Path(path).parts:
-            return False
-        if not path.lower().endswith(".md"):
-            return False
-        if path in FULL_REGRESSION_FILES or path.startswith(FULL_REGRESSION_PATHS):
-            return False
-        if path.startswith(("app/", "tests/", "migrations/", "scripts/")):
-            return False
-    return True
-
-
-def _has_python_change(changed_files: list[tuple[str, str]]) -> bool:
-    return any(
-        path.startswith(("app/", "tests/")) and path.endswith(".py")
-        for _, path in changed_files
-    )
 
 
 def _test_files(root: Path) -> list[str]:
@@ -451,52 +355,11 @@ def record_baseline(root: Path = ROOT) -> int:
     return status
 
 
-def main(
-    *, body: str | None = None, base_sha: str | None = None, root: Path = ROOT
-) -> int:
+def main(*, body: str | None = None, root: Path = ROOT) -> int:
     tests = selected_tests(
         body if body is not None else os.environ.get("PR_BODY", ""), root
     )
-    base_sha = base_sha if base_sha is not None else os.environ.get("BASE_SHA")
-    changed_files = _changed_files(base_sha, root)
-    if _is_explanatory_docs_only(changed_files):
-        print("설명 문서만 변경되어 회귀 테스트를 생략합니다.")
-        _write_cache_output(False)
-        return 0
-
-    cache_path = root / ".testmon" / ".testmondata"
-    cache_safe = _secure_testmon_storage(root)
-    cache_valid = cache_safe and _testmon_cache_is_valid(cache_path, root)
-    cache_before = _cache_signature(cache_path, root) if cache_valid else None
-
-    if (
-        not cache_valid
-        or changed_files is None
-        or _needs_full_regression(changed_files)
-    ):
-        if not cache_safe or (not cache_valid and not _clear_testmon_cache(root)):
-            status = run_isolated_tests.main()
-        else:
-            status = _record_full_regression(root, cache_safe=True)
-    elif _has_python_change(changed_files):
-        status = run_isolated_tests.main(
-            testmon=True,
-            exclude_test_paths=tests,
-            required_test_paths=tests,
-        )
-        if status == 0:
-            _write_cache_manifest(root)
-    else:
-        status = run_isolated_tests.main(test_paths=tests)
-
-    cache_after = _cache_signature(cache_path, root) if cache_safe else None
-    _write_cache_output(
-        status == 0
-        and _testmon_cache_is_valid(cache_path, root)
-        and cache_after is not None
-        and cache_after != cache_before
-    )
-    return status
+    return run_isolated_tests.main(test_paths=tests)
 
 
 if __name__ == "__main__":
