@@ -13,6 +13,8 @@ x-app: &app
     HF_HOME: /var/cache/haejwo/huggingface
     XDG_CACHE_HOME: /var/cache/haejwo
     TORCH_HOME: /var/cache/haejwo/torch
+    STT_MODEL: large-v3-turbo
+    STT_MODEL_REVISION: ${HAEJWO_STT_MODEL_REVISION:-0a363e9161cbc7ed1431c9597a8ceaf0c4f78fcf}
     ORIGIN: ${HAEJWO_ORIGIN:?Set the public HTTPS origin}
     S3_BUCKET: ${HAEJWO_S3_BUCKET:?Set the storage bucket}
     KMS_KEY_ID: ${HAEJWO_KMS_KEY_ID:?Set the encryption key ID}
@@ -94,8 +96,6 @@ services:
       --loglevel=INFO --queues stt --concurrency=1 --hostname=stt@%h
     environment:
       <<: *app-env
-      STT_MODEL: large-v3-turbo
-      STT_MODEL_REVISION: ${HAEJWO_STT_MODEL_REVISION:-0a363e9161cbc7ed1431c9597a8ceaf0c4f78fcf}
     deploy:
       resources:
         reservations:
