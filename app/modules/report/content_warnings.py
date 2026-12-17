@@ -188,4 +188,8 @@ def detect_content_warnings(
                     "source_refs": matching_sources,
                 }
             )
+    from app.modules.report.sensitive_guard import warning_findings
+
+    # sec#6: 민감정보 경고도 같은 통로로 검토 화면과 검수 기록에 실린다.
+    warnings.extend(warning_findings(body))
     return warnings
