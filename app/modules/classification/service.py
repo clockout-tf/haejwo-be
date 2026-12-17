@@ -49,16 +49,15 @@ def input_resources(u: UnitOfWork, kind: str, resource_id: str) -> list[Resource
     return [ResourceRef(*ref) for ref in sorted(refs)]
 
 
-def _lock_policy_resource(u: UnitOfWork, resource_type: str, resource_id: str) -> dict:
+def _lock_policy_resource(u: UnitOfWork, resource_type: str, resource_id: str) -> None:
     """Lock a policy owner and its row using the mutation path's order."""
-    row = resource_row(u, resource_type, resource_id, lock=True)
+    resource_row(u, resource_type, resource_id, lock=True)
     u.one(
         "classification_policies",
         resource_type=resource_type,
         resource_id=resource_id,
         lock=True,
     )
-    return row
 
 
 def lock_policy_input_graph(
@@ -138,9 +137,6 @@ def lock_report_policy_graph(
         (resource_type, resource_id) for resource_type, resource_id in source_targets
     }
     grant_targets.update(("file_ref", file_ref_id) for file_ref_id in pinned_file_ids)
-    for resource_type, resource_id in source_targets:
-        file_ids = resource_file_ids(u, resource_type, resource_id)
-        grant_targets.update(("file_ref", file_ref_id) for file_ref_id in file_ids)
 
     for resource_type, resource_id in sorted(grant_targets):
         u.rows(
