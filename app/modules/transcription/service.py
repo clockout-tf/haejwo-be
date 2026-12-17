@@ -454,6 +454,7 @@ def finish(u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime) -> di
             input_ref={
                 "dictionary_version_id": dictionary_for_run(u, run),
                 "model_id": app.config.stt_model,
+                "model_revision": app.config.stt_model_revision,
             },
         )
     return get_recording(u, a, b, p, q, app)

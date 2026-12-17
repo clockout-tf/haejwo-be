@@ -46,7 +46,9 @@ class RealAdapters:
         self.channels = ChannelAdapter(config)
         self.google = GoogleAdapter(config, engine)
         self.llm: OpenAIReportAdapter = OpenAIReportAdapter(config)
-        self.stt: SpeechRecognizer = FasterWhisperAdapter(config.stt_model)
+        self.stt: SpeechRecognizer = FasterWhisperAdapter(
+            config.stt_model, config.stt_model_revision
+        )
         self.extractor: DocumentExtractor = PdfPlumberAdapter()
 
     def _call(self, operation, function, *args, **kwargs):

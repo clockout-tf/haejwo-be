@@ -69,8 +69,9 @@ def _decode_pcm(data: bytes) -> ndarray:
 
 
 class FasterWhisperAdapter:
-    def __init__(self, model: str) -> None:
+    def __init__(self, model: str, revision: str | None = None) -> None:
         self.model_id = model
+        self.model_revision = revision
         self.model = None
 
     def transcribe(
@@ -96,6 +97,7 @@ class FasterWhisperAdapter:
                 self.model_id,
                 device="cpu",
                 compute_type="int8",
+                revision=self.model_revision,
             )
 
         segments, _ = self.model.transcribe(

@@ -61,8 +61,12 @@ from app.workers.reconciliation import reconcile_due
 
 
 def dispatch_options(job: dict[str, Any]) -> dict[str, Any]:
-    # STT and conversion never occupy the short-effect worker pool.
-    queue = "long" if job["kind"] in {"transcribe", "extract_document"} else "short"
+    if job["kind"] == "transcribe":
+        queue = "stt"
+    elif job["kind"] == "extract_document":
+        queue = "long"
+    else:
+        queue = "short"
     return {"queue": queue, "time_limit": limits(job)[0] + 5}
 
 

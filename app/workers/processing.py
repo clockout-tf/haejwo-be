@@ -225,6 +225,10 @@ def prepare_call(
             and fixed.get("model_id") == app.config.stt_model,
             "INVALID_STATE",
         )
+        require(
+            fixed.get("model_revision") == app.config.stt_model_revision,
+            "INVALID_STATE",
+        )
         dictionary = fixed["dictionary_version_id"]
         entries = recording_dictionary(
             u, r, j.get("actor_user_id") or j["owner_id"], dictionary
@@ -528,7 +532,11 @@ def finish_call(
             "INVALID_STATE",
         )
         segments, compressed, codec_info, prepared_object = result
-        require(j["input_ref"].get("model_id") == app.config.stt_model, "INVALID_STATE")
+        require(
+            j["input_ref"].get("model_id") == app.config.stt_model
+            and j["input_ref"].get("model_revision") == app.config.stt_model_revision,
+            "INVALID_STATE",
+        )
         result_id = transcribe_job(
             u,
             j,

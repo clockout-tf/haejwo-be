@@ -232,6 +232,10 @@ def test_stt_models_extra가_없으면_worker가_재시도없이_실패를_노�
             )
             job = u.one("jobs", target_id=recording["id"], kind="transcribe")
             job_id = job["id"]
+            assert job["input_ref"]["model_id"] == runtime.config.stt_model
+            assert job["input_ref"]["model_revision"] == (
+                runtime.config.stt_model_revision
+            )
 
         assert execute(runtime, job_id) is False
 

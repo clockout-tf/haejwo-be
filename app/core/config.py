@@ -78,6 +78,10 @@ class Config(BaseSettings):
         default_factory=dict, repr=False
     )
     stt_model: str = "large-v3-turbo"
+    stt_model_revision: str = Field(
+        default="0a363e9161cbc7ed1431c9597a8ceaf0c4f78fcf",
+        pattern=r"^[0-9a-f]{40}$",
+    )
     use_test_adapters: bool = False
     install_default_catalog_in_test: bool = False
     ai_adapter: Literal["auto", "openai"] = "auto"

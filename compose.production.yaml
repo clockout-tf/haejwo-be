@@ -5,7 +5,7 @@ x-app: &app
     context: .
     args:
       INSTALL_DEV: 0
-      INSTALL_MODELS: 1
+      INSTALL_MODELS: 0
   environment: &app-env
     APP_ENV: production
     USE_TEST_ADAPTERS: "false"
@@ -78,6 +78,32 @@ services:
   worker-long:
     <<: *app
     command: [celery, -A, "app.workers.celery_app:celery_app", worker, --loglevel=INFO, --queues, long, --concurrency=1, --hostname=long@%h]
+  worker-stt:
+    <<: *app
+    image: ${HAEJWO_STT_IMAGE:?Set HAEJWO_STT_IMAGE}
+    build:
+      context: .
+      args:
+        INSTALL_DEV: 0
+        INSTALL_MODELS: 1
+    entrypoint: ["/bin/sh", "-ec"]
+    # 모델 캐시·로드가 성공하기 전에는 worker 프로세스를 시작하지 않는다.
+    command: >-
+      python scripts/check_stt_runtime.py --load-model &&
+      exec celery -A app.workers.celery_app:celery_app worker
+      --loglevel=INFO --queues stt --concurrency=1 --hostname=stt@%h
+    environment:
+      <<: *app-env
+      STT_MODEL: large-v3-turbo
+      STT_MODEL_REVISION: ${HAEJWO_STT_MODEL_REVISION:-0a363e9161cbc7ed1431c9597a8ceaf0c4f78fcf}
+    deploy:
+      resources:
+        reservations:
+          cpus: "1.0"
+          memory: 4G
+        limits:
+          cpus: "2.0"
+          memory: 6G
   worker-control:
     <<: *app
     command: [celery, -A, "app.workers.celery_app:celery_app", worker, --loglevel=INFO, --queues, control, --concurrency=1, --hostname=control@%h]
