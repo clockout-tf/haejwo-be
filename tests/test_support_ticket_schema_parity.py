@@ -1,5 +1,7 @@
 """Forward migration keeps support-ticket schema and retention constraints in parity."""
 
+import importlib.util
+from pathlib import Path
 from uuid import uuid4
 
 import pytest
@@ -7,7 +9,6 @@ import sqlalchemy as sa
 from alembic import command
 from alembic.config import Config as AlembicConfig
 
-from app.platform.database.schema import metadata
 from app.platform.database.store import UnitOfWork
 
 CHECK_NAMES = {
@@ -16,10 +17,21 @@ CHECK_NAMES = {
 }
 
 
+def _fresh_metadata():
+    schema_path = Path(__file__).parents[1] / "app/platform/database/schema.py"
+    spec = importlib.util.spec_from_file_location(
+        "support_ticket_expected", schema_path
+    )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.metadata
+
+
 def test_기존_DB에_누락된_제약을_추가하고_자료와_신규_DB_구조를_보존한다(
     postgres_database_url, monkeypatch
 ):
     engine = sa.create_engine(postgres_database_url)
+    metadata = _fresh_metadata()
     metadata.create_all(engine)
     owner_id = str(uuid4())
     with engine.begin() as connection:
