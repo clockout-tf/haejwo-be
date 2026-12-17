@@ -8,6 +8,8 @@ from dataclasses import replace
 from typing import TYPE_CHECKING
 from uuid import uuid4
 
+import httpx2
+
 from app.core.ai_budget import (
     AIConfig,
     PricingSnapshot,
@@ -322,9 +324,7 @@ class OpenAIReportAdapter(ReportGenerator, ReportInspector):
             self.config, model, payload, schema, instruction, role=budget_role
         )
         text = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
-        import httpx
-
-        timeout = http_timeout(httpx, 180 if budget_role == "generation" else 90)
+        timeout = http_timeout(httpx2, 180 if budget_role == "generation" else 90)
         client = OpenAI(
             api_key=self.config.openai_api_key, max_retries=0, timeout=timeout
         )

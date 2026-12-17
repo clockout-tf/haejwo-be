@@ -719,6 +719,7 @@ dependencies = [
     { name = "psycopg", extra = ["binary"] },
     { name = "pydantic" },
     { name = "pydantic-settings" },
+    { name = "pypdf" },
     { name = "python-docx" },
     { name = "python-multipart" },
     { name = "pyyaml" },
@@ -750,7 +751,6 @@ audit = [
 ]
 dev = [
     { name = "httpx" },
-    { name = "pypdf" },
     { name = "pytest" },
     { name = "pytest-asyncio" },
     { name = "pytest-testmon" },
@@ -785,6 +785,7 @@ requires-dist = [
     { name = "psycopg", extras = ["binary"], specifier = "==3.3.9" },
     { name = "pydantic", specifier = "==2.14.4" },
     { name = "pydantic-settings", specifier = "==2.16.3" },
+    { name = "pypdf", specifier = "==7.2.0" },
     { name = "python-docx", specifier = "==1.2.0" },
     { name = "python-multipart", specifier = "==0.0.34" },
     { name = "pyyaml", specifier = "==6.0.3" },
@@ -800,7 +801,6 @@ provides-extras = ["models", "observability"]
 audit = [{ name = "pip-audit", specifier = "==2.10.1" }]
 dev = [
     { name = "httpx", specifier = "==0.28.1" },
-    { name = "pypdf", specifier = "==7.2.0" },
     { name = "pytest", specifier = "==9.2.0" },
     { name = "pytest-asyncio", specifier = "==1.5.0" },
     { name = "pytest-testmon", specifier = "==2.4.2" },
