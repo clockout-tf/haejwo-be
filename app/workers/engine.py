@@ -5,6 +5,7 @@ from app.bootstrap import Runtime
 from app.core.exceptions import AppError, require
 from app.modules.auth import lock_users_for_maintenance, withdrawing_user_ids_for_update
 from app.modules.delivery import (
+    authorize_approved_snapshot,
     execute_check,
     execute_store,
     prepare_send,
@@ -389,6 +390,7 @@ def _execute_claimed(runtime, j, before_claim):
                         snapshot["report_id"],
                         list(current_members.values()),
                     )
+                    authorize_approved_snapshot(u, j)
                 provider = runtime.adapters.send(integ, j["target_id"], mime)
             provider_accepted = True
             with runtime.engine.begin() as conn:
