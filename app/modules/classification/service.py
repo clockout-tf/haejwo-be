@@ -17,6 +17,7 @@ from app.modules.classification.domain import (
 from app.modules.classification.resources import (
     has_explicit_read_grant,
     require_boundary,
+    resource_file_ids,
     resource_row,
 )
 from app.platform.database.store import UnitOfWork
@@ -46,6 +47,46 @@ def input_resources(u: UnitOfWork, kind: str, resource_id: str) -> list[Resource
             elif source.get("kind") in {"transcript", "recording"}:
                 refs.add(("transcript", version_id))
     return [ResourceRef(*ref) for ref in sorted(refs)]
+
+
+def lock_policy_graph(
+    u: UnitOfWork,
+    resource_type: str,
+    resource_id: str,
+    locked: set[tuple[str, str]] | None = None,
+) -> None:
+    """Lock a resource and its live inherited policy inputs through commit.
+
+    Policy mutation paths lock the same resource graph before saving a policy.
+    Backup finalization uses this after all object I/O, so a policy change cannot
+    pass final authorization and commit concurrently.
+    """
+    seen = locked if locked is not None else set()
+    identity = (resource_type, resource_id)
+    if identity in seen:
+        return
+    seen.add(identity)
+    resource_row(u, resource_type, resource_id, lock=True)
+    u.one(
+        "classification_policies",
+        resource_type=resource_type,
+        resource_id=resource_id,
+        lock=True,
+    )
+    grant_targets = [(resource_type, resource_id)]
+    grant_targets.extend(
+        ("file_ref", file_ref_id)
+        for file_ref_id in sorted(resource_file_ids(u, resource_type, resource_id))
+    )
+    for kind, target_id in sorted(set(grant_targets)):
+        u.rows(
+            "resource_grants",
+            resource_kind=kind,
+            resource_id=target_id,
+            lock=True,
+        )
+    for ref in input_resources(u, resource_type, resource_id):
+        lock_policy_graph(u, ref.resource_type, ref.resource_id, seen)
 
 
 def effective_policy(
