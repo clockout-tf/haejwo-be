@@ -1,5 +1,9 @@
 """문서 모듈의 모듈 간 공개 기능."""
 
+from app.modules.document.classification_inputs import (
+    classification_document,
+    classification_version,
+)
 from app.modules.document.extraction import ExtractedDocument, catalog, from_blocks
 from app.modules.document.input_formats import STRUCTURED_MEDIA, input_format
 from app.modules.document.retention import RETENTION
@@ -53,6 +57,8 @@ from app.modules.document.tracking import (
 )
 
 __all__ = [
+    "classification_document",
+    "classification_version",
     "ExtractedDocument",
     "STRUCTURED_MEDIA",
     "from_blocks",

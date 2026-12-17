@@ -1,5 +1,9 @@
 """전사 모듈의 모듈 간 공개 기능."""
 
+from app.modules.transcription.classification_inputs import (
+    classification_recording,
+    classification_transcript,
+)
 from app.modules.transcription.contracts import SpeechRecognizer
 from app.modules.transcription.retention import RETENTION
 from app.modules.transcription.service import (
@@ -29,6 +33,8 @@ from app.modules.transcription.service import (
 )
 
 __all__ = [
+    "classification_recording",
+    "classification_transcript",
     "RETENTION",
     "SpeechRecognizer",
     "OPERATIONS",

@@ -32,17 +32,33 @@ def _snapshot(kind: str, resource_id: str, row: dict | None) -> PolicySnapshot:
 
 def input_resources(u: UnitOfWork, kind: str, resource_id: str) -> list[ResourceRef]:
     """실제 사용한 버전의 원본 식별자를 통해 현재 정책을 다시 합성한다."""
+    from app.modules.document import classification_version
+    from app.modules.report import classification_revisions
+    from app.modules.transcription import classification_transcript
+
     if kind == "transcript":
-        transcript = u.get("transcripts", resource_id)
+        transcript = classification_transcript(u, resource_id)
+        require(
+            transcript is not None,
+            "RESOURCE_NOT_FOUND",
+            404,
+            "조회할 수 없는 자원입니다.",
+        )
         return [ResourceRef("recording", transcript["recording_id"])]
     if kind != "report":
         return []
     refs = set()
-    for revision in u.rows("report_revisions", report_id=resource_id):
+    for revision in classification_revisions(u, resource_id):
         for source in revision.get("source_refs") or []:
             version_id = source.get("version_id")
             if source.get("kind") == "document":
-                version = u.get("document_versions", version_id)
+                version = classification_version(u, version_id)
+                require(
+                    version is not None,
+                    "RESOURCE_NOT_FOUND",
+                    404,
+                    "조회할 수 없는 자원입니다.",
+                )
                 refs.add(("document", version["document_id"]))
             elif source.get("kind") in {"transcript", "recording"}:
                 refs.add(("transcript", version_id))
@@ -97,17 +113,17 @@ def lock_report_policy_graph(
     expected_inputs: Sequence[ResourceRef],
 ) -> None:
     """Lock pinned source lineage and current grants before final report auth."""
-    revisions = u.rows("report_revisions", report_id=report_id, live=False)
+    from app.modules.document import classification_version
+    from app.modules.report import classification_revisions
+    from app.modules.transcription import classification_transcript
+
+    revisions = classification_revisions(u, report_id, live=False)
     signature = _source_ref_signature(revisions)
     version_ids: set[tuple[str, str]] = set()
     for revision in revisions:
         for source in revision.get("source_refs") or []:
-            table = {
-                "document": "document_versions",
-                "transcript": "transcripts",
-                "recording": "transcripts",
-            }[source["kind"]]
-            version_ids.add((table, source["version_id"]))
+            kind = "document" if source["kind"] == "document" else "transcript"
+            version_ids.add((kind, source["version_id"]))
 
     locked_sources = lock_policy_input_graph(u, "report", report_id)
     locked_source_keys = {
@@ -122,10 +138,14 @@ def lock_report_policy_graph(
     )
 
     pinned_file_ids: set[str] = set()
-    for table, version_id in sorted(version_ids):
-        version = u.one(table, id=version_id, live=False, lock=True)
+    for kind, version_id in sorted(version_ids):
+        version = (
+            classification_version(u, version_id, live=False, lock=True)
+            if kind == "document"
+            else classification_transcript(u, version_id, live=False, lock=True)
+        )
         require(version is not None, "CLASSIFICATION_DENIED", 403)
-        if table == "document_versions" and version.get("file_ref_id"):
+        if kind == "document" and version.get("file_ref_id"):
             pinned_file_ids.add(version["file_ref_id"])
 
     source_targets = sorted(locked_source_keys)
@@ -151,9 +171,7 @@ def lock_report_policy_graph(
         require(ref is not None, "CLASSIFICATION_DENIED", 403)
 
     _lock_policy_resource(u, "report", report_id)
-    locked_revisions = u.rows(
-        "report_revisions", report_id=report_id, live=False, lock=True
-    )
+    locked_revisions = classification_revisions(u, report_id, live=False, lock=True)
     require(
         _source_ref_signature(locked_revisions) == signature,
         "BACKUP_INVALID",
@@ -356,8 +374,15 @@ def authorize_report_review_read(
 
 
 def _live_report_inputs(u: UnitOfWork, report_id: str) -> tuple[ResourceRef, ...]:
+    from app.modules.document import classification_document, classification_version
+    from app.modules.report import classification_revisions
+    from app.modules.transcription import (
+        classification_recording,
+        classification_transcript,
+    )
+
     refs = set()
-    for revision in u.rows("report_revisions", report_id=report_id):
+    for revision in classification_revisions(u, report_id):
         source_refs = revision.get("source_refs") or []
         require(isinstance(source_refs, list), "CLASSIFICATION_DENIED", 403)
         for source in source_refs:
@@ -383,23 +408,21 @@ def _live_report_inputs(u: UnitOfWork, report_id: str) -> tuple[ResourceRef, ...
             except ValueError:
                 raise AppError("CLASSIFICATION_DENIED", 403) from None
             if source["kind"] == "document":
-                version = u.one("document_versions", id=version_id, live=False)
+                version = classification_version(u, version_id, live=False)
                 require(version is not None, "CLASSIFICATION_DENIED", 403)
                 if _retained_lineage(version, u.timestamp):
                     continue
-                document = u.one("documents", id=version["document_id"], live=False)
+                document = classification_document(u, version["document_id"])
                 require(document is not None, "CLASSIFICATION_DENIED", 403)
                 if _retained_lineage(document, u.timestamp):
                     continue
                 refs.add(ResourceRef("document", document["id"]))
             else:
-                transcript = u.one("transcripts", id=version_id, live=False)
+                transcript = classification_transcript(u, version_id, live=False)
                 require(transcript is not None, "CLASSIFICATION_DENIED", 403)
                 if _retained_lineage(transcript, u.timestamp):
                     continue
-                recording = u.one(
-                    "recordings", id=transcript["recording_id"], live=False
-                )
+                recording = classification_recording(u, transcript["recording_id"])
                 require(recording is not None, "CLASSIFICATION_DENIED", 403)
                 if _retained_lineage(recording, u.timestamp):
                     continue

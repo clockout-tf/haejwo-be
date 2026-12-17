@@ -2,6 +2,7 @@
 
 from app.core.contracts import validate_recipients
 from app.core.generation_prompt import SUPPORTED_GENERATION_PROMPT_VERSIONS
+from app.modules.report.classification_inputs import classification_revisions
 from app.modules.report.company_assets import company_report_assets
 from app.modules.report.contracts import (
     CURRENT_GENERATION_PROMPT_VERSION,
@@ -93,6 +94,7 @@ from app.modules.report.template_body import require_confirmed_template_fields
 
 __all__ = [
     "company_report_assets",
+    "classification_revisions",
     "guard_approval",
     "guard_delivery",
     "AIResponse",
