@@ -1,13 +1,13 @@
 openapi: 3.1.0
 info:
   title: 해줘 API 계약
-  version: 1.18.0
+  version: 1.19.0
   description: 검토용 목표 계약. 현재 제품 반영/실행 미검증.
   x-document-info:
-    current_version: 1.18.0
+    current_version: 1.19.0
     updated_at: '2026-12-17'
     responsibility: HTTP 기계 판독 계약
-    basis: 상세 기능 v3.19 · 유스케이스 v2.15 · 시스템 구조도 v2.26 · API v1.30 · ADR-018/019/021/022/027/028/029
+    basis: 상세 기능 v3.20 · 유스케이스 v2.16 · 시스템 구조도 v2.27 · API v1.31 · ADR-018/019/021/022/027/028/029
     status: 현행 설계 기준
 servers:
 - url: /api/v1
@@ -9191,7 +9191,13 @@ paths:
         추적: UC-06-01
 
 
-        처리: PDF·복구 JSON·서명 manifest 준비.
+        처리: PDF·복구 JSON·서명 manifest 준비. 내부 S3 임시 객체는 외부 저장이 아니며 비공개·암호화된 서비스 관리
+        저장소에서 사용자 접근·다운로드·공유 URL 없이 준비한다. 시작 시 현재 권한·기밀 정책을 확인하고 최종
+        패키지·파일 참조 확정 직전에 원본·상속 원본·파생 자료의 최신 정책 버전과 권한을 다시 검사한다. 정책 변경·
+        권한 회수·불일치 시 확정을 중단하고 임시 객체 삭제를 예약한다. 외부 Drive·다운로드·이메일·외부 전달에는 기존
+        기밀 정책을 적용하며 허용된 내부 S3 임시 저장을 이유로 백업을 거부하거나 실패 처리하지 않는다. 처리 단계의 S3·KMS 네트워크 호출 동안
+        DB 잠금을 유지하지 않는다. 최신 정책 비교와 파일 참조·패키지 확정은 공통 정책 잠금 규칙을 사용하는 짧은
+        트랜잭션에서 처리하고, 임시 객체 삭제 실패는 재처리한다.
 
 
         오류: x-error-codes의 HTTP 상태별 원인 코드. 실패 화면: 유효한 정식 버전과 준비 작업 상태를 확인한다. 저장된 Job/처리
@@ -29283,6 +29289,9 @@ x-request-body-policy:
     확정 시 재검사
   ops_json_max_bytes: 16384
 x-version-history:
+- version: 1.19.0
+  date: '2026-12-17'
+  change: 복구용 백업의 내부 S3 임시 저장·최종 정책 재검증 계약 추가
 - version: 1.18.0
   date: '2026-12-17'
   change: VUL-01 검사 실패 계약 및 ClassificationRequest의 필수 can_decide 결과 추가
