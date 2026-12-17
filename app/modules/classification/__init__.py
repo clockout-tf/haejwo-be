@@ -3,6 +3,7 @@
 from app.modules.classification.domain import (
     Capability,
     Classification,
+    ConfirmationState,
     PolicySnapshot,
     ResourceRef,
     authorize_policy,
@@ -17,6 +18,7 @@ __all__ = [
     "resource_file_ids",
     "Capability",
     "Classification",
+    "ConfirmationState",
     "PolicySnapshot",
     "ResourceRef",
     "authorize_policy",
