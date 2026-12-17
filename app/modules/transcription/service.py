@@ -5,7 +5,6 @@ from typing import TYPE_CHECKING, Any, Literal
 from app.core.contracts import dto, page
 from app.core.exceptions import require
 from app.modules.auth import (
-    active_memberships_for_user,
     advance_organization_revision,
     authorize_company,
     membership_for_user_org,
@@ -224,42 +223,60 @@ def chunk(
 
 
 def dictionary_for_run(u: UnitOfWork, run: dict) -> str | None:
-    """One version can be recorded by the existing contract; never guess an \
-ambiguous scope."""
-    template = template_by_id(u, run["template_id"], run["owner_id"])
-    company_id = run["owner_company_id"]
+    """Return an active dictionary only for the run's explicit team scope."""
+    company_id = run.get("owner_company_id")
+    template = template_by_id(
+        u,
+        run["template_id"],
+        run.get("owner_id"),
+        company_id=company_id,
+    )
+    context = run.get("work_context")
+    if not isinstance(context, dict) or context.get("kind") not in {"team", "company"}:
+        return None
+
+    org_id = context.get("org_id")
+    if org_id is None:
+        return None
+
+    team = service_team(u, org_id)
     if company_id:
-        org_id = (run["work_context"] or {}).get("org_id")
-        orgs = [org_id] if org_id else []
+        if team["company_id"] != company_id:
+            return None
+        actor_id = run.get("assignee_user_id")
     else:
-        orgs = [
-            member["org_id"]
-            for member in active_memberships_for_user(u, run["owner_id"])
-            if service_team(u, member["org_id"])["company_id"] is None
-        ]
+        if context["kind"] != "team" or team["company_id"] is not None:
+            return None
+        actor_id = run.get("owner_id")
+    if (
+        team["retired_at"] is not None
+        or actor_id is None
+        or membership_for_user_org(u, actor_id, org_id) is None
+    ):
+        return None
+
     exact, general = [], []
-    for org_id in orgs:
-        for dictionary in u.rows("dictionaries", org_id=org_id):
-            version = (
-                u.one(
-                    "dictionary_versions",
-                    id=dictionary["active_version_id"],
-                    active=True,
-                )
-                if dictionary["active_version_id"]
-                else None
+    for dictionary in u.rows("dictionaries", org_id=org_id):
+        version = (
+            u.one(
+                "dictionary_versions",
+                id=dictionary["active_version_id"],
+                active=True,
             )
-            if version is None:
-                continue
-            if dictionary["scope"] in {template["id"], template["template_key"]}:
-                exact.append(version)
-            elif dictionary["scope"].casefold() in {
-                "organization",
-                "org",
-                "all",
-                "조직",
-            }:
-                general.append(version)
+            if dictionary["active_version_id"]
+            else None
+        )
+        if version is None:
+            continue
+        if dictionary["scope"] in {template["id"], template["template_key"]}:
+            exact.append(version)
+        elif dictionary["scope"].casefold() in {
+            "organization",
+            "org",
+            "all",
+            "조직",
+        }:
+            general.append(version)
     candidates = exact or general
     require(
         len(candidates) <= 1,
