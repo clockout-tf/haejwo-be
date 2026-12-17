@@ -54,6 +54,14 @@ def test_명시_권한이_있는_회사_자료로_회사_보고서를_생성하�
     )
     with runtime.engine.begin() as connection:
         u = UnitOfWork(connection)
+        # This case tests explicit file grants; an unconfirmed L2 source is
+        # correctly blocked at export, so the synthetic source is confirmed L1.
+        u.change(
+            "classification_policies",
+            {"resource_type": "document", "resource_id": company_doc["document_id"]},
+            classification="L1",
+            confirmation_state="confirmed",
+        )
         for person in ("alice", "bob", "charlie"):
             initialize(u, ids[person])
         template = register_template(
