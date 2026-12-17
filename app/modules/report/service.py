@@ -500,9 +500,15 @@ def report_access(
             404,
         )
         require(not write, "INVALID_STATE")
-        from app.modules.classification import authorize_resource_access
+        from app.modules.classification import (
+            authorize_report_review_read,
+            authorize_resource_access,
+        )
 
-        authorize_resource_access(u, a, "report", id, "read")
+        if reviewer_assigned:
+            authorize_report_review_read(u, a, id)
+        else:
+            authorize_resource_access(u, a, "report", id, "read")
         return r
     if write and lock_report:
         user_by_id(u, r["owner_id"], lock=True)

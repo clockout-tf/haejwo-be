@@ -619,9 +619,9 @@ def list_reviews(
     for row in candidates:
         try:
             checked, _, report = review_access(u, row["id"], a)
-            from app.modules.classification import authorize_resource_access
+            from app.modules.classification import authorize_report_review_read
 
-            authorize_resource_access(u, a, "report", report["id"], "read")
+            authorize_report_review_read(u, a, report["id"])
             if checked["status"] == status:
                 result.append(summary(u, checked))
         except AppError as exc:
@@ -634,10 +634,10 @@ def get_review(u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime) -
     r, v, rep = review_access(u, p["review_id"], a)
     from app.modules.classification import (
         authorize_internal_output,
-        authorize_resource_access,
+        authorize_report_review_read,
     )
 
-    authorize_resource_access(u, a, "report", rep["id"], "read")
+    authorize_report_review_read(u, a, rep["id"])
     blockers = []
     if dirty(u, rep):
         blockers.append("UNCOMMITTED_CHANGES")
@@ -658,7 +658,10 @@ def get_review(u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime) -
         try:
             authorize_internal_output(u, a, "report", rep["id"])
         except AppError as error:
-            if error.info.get("code") != "CLASSIFICATION_DENIED":
+            if error.info.get("code") not in {
+                "CLASSIFICATION_DENIED",
+                "RESOURCE_NOT_FOUND",
+            }:
                 raise
             blockers.append("CLASSIFICATION_DENIED")
             can_approve = False

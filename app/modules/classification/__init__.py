@@ -42,6 +42,7 @@ from app.modules.classification.service import (
     authorize_file_export,
     authorize_internal_output,
     authorize_policy_access,
+    authorize_report_review_read,
     authorize_resource_access,
     create_from_source,
     effective_policy,
@@ -53,6 +54,7 @@ from app.modules.classification.service import (
 
 __all__ += [
     "authorize_delivery_boundary",
+    "authorize_report_review_read",
     "authorize_internal_output",
     "authorize_policy_access",
     "authorize_file_export",

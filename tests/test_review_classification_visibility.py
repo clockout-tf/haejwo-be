@@ -6,7 +6,11 @@ import pytest
 
 from app.core.contracts import digest
 from app.core.exceptions import AppError
-from app.modules.classification import initialize_policy
+from app.modules.classification import (
+    authorize_report_review_read,
+    authorize_resource_access,
+    initialize_policy,
+)
 from app.modules.review import service as review
 from app.platform.database.store import UnitOfWork
 from tests.test_company_workflows import _start_company_run
@@ -240,6 +244,157 @@ def test_파생_원본의_등급이_상향되면_이미_열어둔_검토의_승�
     assert after["can_approve"] is False
     assert after["can_reject"] is True
     assert "CLASSIFICATION_DENIED" in after["blocking_codes"]
+
+
+def test_회사_검토는_만료된_원본을_숨기고_보고서본문은_유지한다(company_case):
+    runtime, actor_id, _, _, review_id, source_document = _seed_company_review(
+        company_case, inherited_source=True
+    )
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        version = u.rows("document_versions", document_id=source_document["id"])[0]
+        u.change(
+            "document_versions",
+            {"id": version["id"]},
+            expires_at=u.timestamp - timedelta(seconds=1),
+        )
+
+    detail = _get_review(runtime, actor_id, review_id)
+
+    assert detail["can_reject"] is True
+    assert detail["revision"]["body"]["sections"][0]["text"] == "회사 내부 검토 내용"
+    assert detail["revision"]["body"]["sections"][0]["source_refs"] == []
+
+
+def test_보고서_L2_조회는_개인_원본의_기존_경계를_유지한다(company_case):
+    runtime, actor_id, report_id, revision_id, _, _ = _seed_company_review(company_case)
+    _, users, _ = company_case
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        source = u.add(
+            "documents",
+            owner_id=users["alice"],
+            owner_company_id=None,
+            owner_kind="user",
+            work_context={"kind": "personal"},
+            title="개인 L2 원본",
+            source_id=None,
+            external_id=None,
+            latest_version_id=None,
+            tracked=False,
+        )
+        version = u.add(
+            "document_versions",
+            owner_id=users["alice"],
+            owner_company_id=None,
+            owner_kind="user",
+            document_id=source["id"],
+            version_no=1,
+            parent_version_id=None,
+            file_ref_id=None,
+            extraction_version="review-source-v1",
+            extracted_text="개인 원본",
+            extraction_metadata={},
+        )
+        u.change("documents", {"id": source["id"]}, latest_version_id=version["id"])
+        initialize_policy(u, "document", source["id"], "L2", users["alice"])
+        revision = u.get("report_revisions", revision_id)
+        source_ref = {
+            "kind": "document",
+            "version_id": version["id"],
+            "locator": "fixture:private",
+        }
+        body = dict(revision["body"])
+        section = dict(body["sections"][0])
+        section["source_refs"] = [source_ref]
+        body["sections"] = [section]
+        u.change(
+            "report_revisions",
+            {"id": revision_id},
+            source_refs=[source_ref],
+            body=body,
+        )
+
+        with pytest.raises(AppError) as review_error:
+            authorize_report_review_read(u, actor_id, report_id)
+        assert review_error.value.info["code"] == "CLASSIFICATION_DENIED"
+        with pytest.raises(AppError) as read_error:
+            authorize_resource_access(u, actor_id, "report", report_id, "read")
+        assert read_error.value.info["code"] == "CLASSIFICATION_DENIED"
+
+
+def test_보고서_L2_조회는_같은_회사_경계의_원본을_허용한다(company_case):
+    runtime, actor_id, report_id, _, _, source_document = _seed_company_review(
+        company_case, inherited_source=True
+    )
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        policy = u.one(
+            "classification_policies",
+            resource_type="document",
+            resource_id=source_document["id"],
+        )
+        u.change(
+            "classification_policies",
+            {"id": policy["id"]},
+            classification="L2",
+            confirmation_state="confirmed",
+        )
+        assert (
+            authorize_report_review_read(u, actor_id, report_id).classification == "L2"
+        )
+
+
+def test_보고서_상속은_원본의_단일열람자를_유지한다(company_case):
+    _, users, _ = company_case
+    runtime, actor_id, report_id, _, _, source_document = _seed_company_review(
+        company_case, inherited_source=True
+    )
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        policy = u.one(
+            "classification_policies",
+            resource_type="document",
+            resource_id=source_document["id"],
+        )
+        u.change(
+            "classification_policies",
+            {"id": policy["id"]},
+            classification="L3",
+            owner_only_read=True,
+            sole_viewer_user_id=users["alice"],
+        )
+
+        with pytest.raises(AppError) as error:
+            authorize_report_review_read(u, actor_id, report_id)
+    assert error.value.info["code"] == "CLASSIFICATION_DENIED"
+
+
+def test_보고서_원본식별자를_확인할수없으면_검토본문을_차단한다(company_case):
+    runtime, actor_id, report_id, _, review_id, _ = _seed_company_review(
+        company_case, inherited_source=True
+    )
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        review_request = u.get("review_requests", review_id)
+        u.change(
+            "report_revisions",
+            {"id": review_request["revision_id"]},
+            source_refs=[
+                {
+                    "kind": "document",
+                    "version_id": f"missing-source-{report_id}",
+                    "locator": "fixture:summary",
+                }
+            ],
+        )
+
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        with pytest.raises(AppError) as error:
+            authorize_report_review_read(u, actor_id, report_id)
+    assert error.value.info["code"] == "CLASSIFICATION_DENIED"
+    assert error.value.status == 403
 
 
 def test_L3_공유권한이_없는_검토는_목록과_상세에서_본문을_노출하지_않는다(
