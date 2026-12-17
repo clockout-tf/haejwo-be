@@ -7,7 +7,10 @@ from app.modules.classification import initialize_policy, request_policy_change
 from app.platform.database.store import UnitOfWork
 from app.use_cases.classification_flow import authorize_ai_job
 
-pytest_plugins = ("tests.test_classification_service",)
+pytest_plugins = (
+    "tests.test_classification_service",
+    "tests.test_issue25_ai_pipeline",
+)
 
 
 @pytest.mark.parametrize("grade", [None, "L2", "L3"])
@@ -86,3 +89,45 @@ def test_큐등록후_등급상향은_이전정책을_재사용하지_않는다(
         )
         with pytest.raises(AppError):
             authorize_ai_job(u, job, external=True)
+
+
+def test_큐등록후_등급이_상향된_AI작업은_실행시_공급자를_호출하지_않는다(ai_case):
+    from app.workers.engine import execute
+
+    runtime, (run_id, owner_id) = ai_case
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        job = u.one("jobs", run_id=run_id, kind="generate_report")
+        item = u.one("input_items", run_id=run_id, status="valid")
+        version = u.get("document_versions", item["document_version_id"])
+        request_policy_change(
+            u,
+            owner_id,
+            "document",
+            version["document_id"],
+            {
+                "target_classification": "L3",
+                "expected_policy_version": 1,
+                "reason": "가상 작업 대기 중 등급 상향",
+            },
+        )
+
+    assert execute(runtime, job["id"]) is False
+    assert runtime.adapters.llm.calls == []
+
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        failed_job = u.get("jobs", job["id"])
+        attempt = u.one("job_attempts", job_id=job["id"])
+        run = u.get("workflow_runs", run_id)
+        assert failed_job["status"] == "failed"
+        assert failed_job["error_code"] == "AI_POLICY_BLOCKED"
+        assert failed_job["error_info"]["retryable"] is False
+        assert failed_job["next_attempt_at"] is None
+        assert attempt["usage_state"] == "not_started"
+        assert attempt["reserved_cost_microusd"] in (None, 0)
+        assert attempt["actual_cost_microusd"] is None
+        assert run["blocked_stage"] == "generation"
+
+    assert execute(runtime, job["id"]) is False
+    assert runtime.adapters.llm.calls == []
