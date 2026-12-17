@@ -301,3 +301,55 @@ def test_새팀문서는_조직별출처기본값을_사용하고_기존개인�
     assert created["work_context"] == {"kind": "team", "org_id": team_id}
     assert created_policy["classification"] == "L1"
     assert reused["work_context"] == {"kind": "personal"}
+
+
+@pytest.mark.parametrize("mismatched_context", [None, "other_team"])
+def test_업무와_실행맥락이_다르면_문서와_분류정책을_저장하지않는다(
+    input_case, tmp_path, mismatched_context
+):
+    case = input_case
+    _set_team_context(case)
+    owner_id = case["ids"]["author"]
+    storage = LocalStorage(tmp_path / f"mismatched-context-{uuid4()}")
+    app = SimpleNamespace(storage=storage, adapters=None)
+    data = b"must not persist on conflicting context"
+    with case["engine"].begin() as connection:
+        uow = UnitOfWork(connection)
+        source = uow.add(
+            "sources",
+            user_id=owner_id,
+            kind="manual",
+            purpose="classification_default_test",
+            integration_id=None,
+            device_id=None,
+            locator=f"mismatched-source-{uuid4()}",
+            status="active",
+        )
+        run = uow.get("workflow_runs", case["run"]["id"])
+        if mismatched_context == "other_team":
+            other_team = uow.add("organizations", name="충돌하는 독립 조직")
+            run["work_context"] = {"kind": "team", "org_id": other_team["id"]}
+        else:
+            run["work_context"] = None
+        documents_before = len(uow.rows("documents", owner_id=owner_id))
+        policies_before = len(uow.rows("classification_policies"))
+
+        with pytest.raises(AppError) as error:
+            persist_document(
+                uow,
+                app,
+                {
+                    "source_kind": "drive",
+                    "source_id": source["id"],
+                    "external_id": f"mismatch-{uuid4()}",
+                },
+                run,
+                data,
+                "mismatch.txt",
+                "text/plain",
+                prepared_text=ExtractedDocument(data.decode(), [], []),
+            )
+
+        assert error.value.info["code"] == "CLASSIFICATION_DENIED"
+        assert len(uow.rows("documents", owner_id=owner_id)) == documents_before
+        assert len(uow.rows("classification_policies")) == policies_before

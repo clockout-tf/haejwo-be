@@ -615,6 +615,7 @@ def persist_document(
     source_modified_at: datetime | None = None,
     initial_classification: str | None = None,
 ) -> dict:
+    _validate_run_context(u, run)
     extracted = (
         prepared_text
         if prepared_text is not None
@@ -735,6 +736,29 @@ def persist_document(
     )
     u.change("documents", {"id": doc["id"]}, latest_version_id=vid)
     return v
+
+
+def _validate_run_context(u: UnitOfWork, run: dict) -> None:
+    """문서 저장 전 실행과 업무의 소유권·맥락이 일치하는지 확인한다."""
+    workflow_id = run.get("workflow_id")
+    if not workflow_id:
+        require(
+            run.get("work_context") is None and run.get("owner_company_id") is None,
+            "CLASSIFICATION_DENIED",
+            403,
+        )
+        return
+
+    from app.modules import workflow
+
+    work = workflow.workflow_by_id(u, workflow_id)
+    require(
+        run.get("work_context") == work.get("work_context")
+        and run.get("owner_id") == work.get("owner_id")
+        and run.get("owner_company_id") == work.get("owner_company_id"),
+        "CLASSIFICATION_DENIED",
+        403,
+    )
 
 
 def parse_source_modified_at(value: str | None) -> datetime | None:
