@@ -76,6 +76,10 @@ def mark_published(runtime: Runtime, job_id: str) -> None:
 def claim(runtime: Runtime, job_id: str, worker: str) -> dict[str, Any] | None:
     config = getattr(runtime, "config", None)
     ai_adapter_selected = bool(getattr(config, "uses_real_ai", False))
+    company_budget_configured = bool(
+        getattr(config, "ai_company_daily_cost_limit_microusd", None)
+        and getattr(config, "ai_company_monthly_cost_limit_microusd", None)
+    )
 
     def claim_with_company_ai_policy(u: UnitOfWork) -> dict[str, Any] | None:
         job = claim_job(
@@ -84,7 +88,12 @@ def claim(runtime: Runtime, job_id: str, worker: str) -> dict[str, Any] | None:
             worker,
             ai_adapter_selected=ai_adapter_selected,
         )
-        if job and job["owner_company_id"] and job["ai_adapter_selected"]:
+        if (
+            job
+            and job["owner_company_id"]
+            and job["ai_adapter_selected"]
+            and not company_budget_configured
+        ):
             failure = fail_job(u, job, AppError("AI_PROVIDER_CONFIG_UNAVAILABLE", 503))
             if failure:
                 update_failure_target(u, *failure)
