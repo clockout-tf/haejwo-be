@@ -790,6 +790,9 @@ def freeze_approval(
     from app.modules.classification import authorize_internal_output
 
     authorize_internal_output(u, a, "report", rep["id"])
+    from app.modules.report import guard_approval
+
+    guard_approval(v)
     output_map = {o["audience_key"]: o for o in outputs}
     snap = {
         "output_ids": [o["id"] for o in outputs],
