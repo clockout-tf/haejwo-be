@@ -1351,12 +1351,9 @@ def generate_job(
     return v["id"]
 
 
-def _is_initial_check(run_status: str, target: dict) -> bool:
-    return (
-        run_status == "checking"
-        and not target.get("edit_session_id")
-        and not target.get("section_ids")
-    )
+def _is_initial_check(target: dict | None) -> bool:
+    """작업 등록 시 고정된 입력으로 최초 검수를 식별한다."""
+    return target == {}
 
 
 def check_job(
@@ -1411,7 +1408,7 @@ def check_job(
             and all(source_allowed(ref, valid_refs) for ref in warning["source_refs"])
         ):
             valid_findings.append(warning)
-    initial_check = _is_initial_check(r["status"], target)
+    initial_check = _is_initial_check(target)
     row = u.add(
         "report_checks",
         revision_id=v["id"],
@@ -1462,9 +1459,9 @@ def fail_check_for_limit(u: UnitOfWork, job: dict, error_code: str) -> None:
     if u.one("report_checks", job_id=job["id"]):
         return
     revision = u.get("report_revisions", job["target_id"])
-    run = run_by_id(u, job["run_id"])
+    run_by_id(u, job["run_id"])
     target = job["input_ref"]
-    initial_check = _is_initial_check(run["status"], target)
+    initial_check = _is_initial_check(target)
     u.add(
         "report_checks",
         revision_id=revision["id"],
