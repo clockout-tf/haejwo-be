@@ -11,7 +11,11 @@ from app.modules.settings import public_template_schema
 from app.modules.workflow import service as workflow_service
 from app.platform.database.store import UnitOfWork
 from tests.test_company_calculation_templates import _register_template
-from tests.test_company_workflows import _create, _set_company_member
+from tests.test_company_workflows import (
+    _create,
+    _set_company_member,
+    _set_company_team_member,
+)
 
 pytest_plugins = ["tests.test_company_workflows"]
 
@@ -348,3 +352,351 @@ def test_회사_권한이_회수된_예약회차는_실행되지_않는다(compa
         assert not u.one("workflows", occurrence_id=occurrence["id"])
         assert not generation_calls
         assert not recovery_requests
+
+
+def _add_input_source(u, user_id: str, *, status: str = "active") -> dict:
+    return u.add(
+        "sources",
+        user_id=user_id,
+        kind="drive",
+        purpose="input",
+        integration_id=None,
+        device_id=None,
+        locator=f"drive:{uuid4()}",
+        status=status,
+    )
+
+
+def _automatic_defaults(
+    company_id: str,
+    org_id: str | None,
+    template: dict,
+    source_id: str,
+    *,
+    role_id: str = "ledger",
+    scope_values: dict | None = None,
+):
+    return {
+        "template_id": template["id"],
+        "recipients": [],
+        "input_modes": ["automatic"],
+        "input_source_ids": [source_id],
+        "role_mappings": [
+            {"role_id": role_id, "source_ids": [source_id], "title_query": "장부"}
+        ],
+        "output_source_ids": [],
+        "work_context": {
+            "kind": "company",
+            "company_id": company_id,
+            "org_id": org_id,
+        },
+        "completion_policy": "independent_review",
+        "scope_values": scope_values or {},
+    }
+
+
+def _schedule_config(due, defaults: dict) -> dict:
+    return {
+        "frequency": "daily",
+        "timezone": "UTC",
+        "local_time": due.strftime("%H:%M"),
+        "period_rule": {"days": 7},
+        "enabled": True,
+        "defaults": defaults,
+    }
+
+
+@pytest.mark.parametrize("revoke_team_access", [False, True])
+def test_회사_자동일정은_역할과출처를_스냅샷하고_권한에따라_처리한다(
+    company_case, revoke_team_access
+):
+    request, ids, runtime = company_case
+    company = _create(request, ids["alice"], f"역할 출처 예약 {uuid4()}")
+    _set_company_member(request, runtime, company["id"], ids["bob"], True)
+    with runtime.engine.begin() as connection:
+        company_revision = UnitOfWork(connection).get("companies", company["id"])[
+            "revision"
+        ]
+    team_response = request(
+        "alice",
+        "POST",
+        f"/admin/companies/{company['id']}/teams",
+        json={
+            "expected_company_revision": company_revision,
+            "initial_admin_id": ids["alice"],
+            "name": "역할 예약 팀",
+        },
+    )
+    assert team_response.status_code == 201, team_response.text
+    org_id = team_response.json()["data"]["id"]
+    _set_company_team_member(request, runtime, company["id"], org_id, ids["bob"], True)
+
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        registered = _register_template(
+            u, company["id"], "declarative", runtime, ids["bob"]
+        )
+        source = _add_input_source(u, ids["bob"])
+        due = (u.timestamp + timedelta(minutes=5)).replace(second=0, microsecond=0)
+        u.timestamp = due - timedelta(minutes=1)
+        schedule = workflow_service.create_schedule(
+            u,
+            ids["bob"],
+            _schedule_config(
+                due,
+                _automatic_defaults(
+                    company["id"], org_id, registered["template"], source["id"]
+                ),
+            ),
+            {},
+            {},
+            runtime,
+        )
+        u.timestamp = due + timedelta(minutes=1)
+        workflow_service.register_occurrences(
+            u, owner_id=ids["bob"], schedule_id=schedule["id"]
+        )
+        [occurrence] = u.rows(
+            "schedule_occurrences", schedule_id=schedule["id"], live=False
+        )
+        assert occurrence["settings_snapshot"]["input_source_ids"] == [source["id"]]
+        assert occurrence["settings_snapshot"]["role_mappings"] == [
+            {"role_id": "ledger", "source_ids": [source["id"]], "title_query": "장부"}
+        ]
+        replacement_source = _add_input_source(u, ids["bob"])
+        updated = workflow_service.update_schedule(
+            u,
+            ids["bob"],
+            {
+                "expected_schedule_version": schedule["schedule_version"],
+                "config": _schedule_config(
+                    due,
+                    _automatic_defaults(
+                        company["id"],
+                        org_id,
+                        registered["template"],
+                        replacement_source["id"],
+                    ),
+                ),
+            },
+            {"schedule_id": schedule["id"]},
+            {},
+            runtime,
+        )
+        assert updated["config"]["defaults"]["input_source_ids"] == [
+            replacement_source["id"]
+        ]
+        assert u.get("schedule_occurrences", occurrence["id"])["settings_snapshot"][
+            "input_source_ids"
+        ] == [source["id"]]
+        if revoke_team_access:
+            membership = u.one("org_memberships", org_id=org_id, user_id=ids["bob"])
+            u.change("org_memberships", {"id": membership["id"]}, active=False)
+        generation_calls = []
+        recovery_requests = []
+        workflow_service.activate_occurrences(
+            u,
+            runtime,
+            lambda *_: False,
+            lambda work, run_id, _: generation_calls.append(run_id),
+            lambda unit, owner, workflow_id, run_id: recovery_requests.append(run_id),
+        )
+        workflow = u.one("workflows", occurrence_id=occurrence["id"])
+        if revoke_team_access:
+            assert u.get("schedule_occurrences", occurrence["id"])["status"] == "queued"
+            assert workflow is None
+            assert not recovery_requests
+        else:
+            run = u.one("workflow_runs", workflow_id=workflow["id"])
+            assert run["settings_snapshot"]["source_ids"] == [source["id"]]
+            assert (
+                run["settings_snapshot"]["role_mappings"]
+                == occurrence["settings_snapshot"]["role_mappings"]
+            )
+            assert run["status"] == "blocked"
+            assert run["blocked_stage"] == "input_collection"
+            assert recovery_requests == [run["id"]]
+        assert not generation_calls
+        if not revoke_team_access:
+            assert not u.rows("jobs", run_id=run["id"])
+
+
+@pytest.mark.parametrize("source_state", ["foreign_owner", "disconnected"])
+def test_회사_자동일정은_현재_출처권한이_없으면_등록과실행을_차단한다(
+    company_case, source_state
+):
+    request, ids, runtime = company_case
+    company = _create(request, ids["alice"], f"출처 권한 확인 {uuid4()}")
+    _set_company_member(request, runtime, company["id"], ids["bob"], True)
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        registered = _register_template(
+            u, company["id"], "declarative", runtime, ids["bob"]
+        )
+        source_owner = ids["charlie"] if source_state == "foreign_owner" else ids["bob"]
+        source = _add_input_source(
+            u,
+            source_owner,
+            status="disconnected" if source_state == "disconnected" else "active",
+        )
+        due = (u.timestamp + timedelta(minutes=5)).replace(second=0, microsecond=0)
+        u.timestamp = due - timedelta(minutes=1)
+        defaults = _automatic_defaults(
+            company["id"], None, registered["template"], source["id"]
+        )
+        with pytest.raises(AppError) as error:
+            workflow_service.create_schedule(
+                u,
+                ids["bob"],
+                _schedule_config(due, defaults),
+                {},
+                {},
+                runtime,
+            )
+        assert error.value.status == 409
+        assert not u.rows("schedules", owner_company_id=company["id"])
+
+
+def test_회사_자동일정은_출처회수후_회차를_시작하지_않는다(company_case):
+    request, ids, runtime = company_case
+    company = _create(request, ids["alice"], f"출처 회수 {uuid4()}")
+    _set_company_member(request, runtime, company["id"], ids["bob"], True)
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        registered = _register_template(
+            u, company["id"], "declarative", runtime, ids["bob"]
+        )
+        source = _add_input_source(u, ids["bob"])
+        due = (u.timestamp + timedelta(minutes=5)).replace(second=0, microsecond=0)
+        u.timestamp = due - timedelta(minutes=1)
+        schedule = workflow_service.create_schedule(
+            u,
+            ids["bob"],
+            _schedule_config(
+                due,
+                _automatic_defaults(
+                    company["id"], None, registered["template"], source["id"]
+                ),
+            ),
+            {},
+            {},
+            runtime,
+        )
+        u.timestamp = due + timedelta(minutes=1)
+        workflow_service.register_occurrences(
+            u, owner_id=ids["bob"], schedule_id=schedule["id"]
+        )
+        [occurrence] = u.rows(
+            "schedule_occurrences", schedule_id=schedule["id"], live=False
+        )
+        u.change("sources", {"id": source["id"]}, status="disconnected")
+        assert not workflow_service.eligible_queued_occurrences(
+            u, ids["bob"], include_company=True
+        )
+        generation_calls = []
+        recovery_requests = []
+        workflow_service.activate_occurrences(
+            u,
+            runtime,
+            lambda *_: False,
+            lambda work, run_id, _: generation_calls.append(run_id),
+            lambda unit, owner, workflow_id, run_id: recovery_requests.append(run_id),
+        )
+        assert u.get("schedule_occurrences", occurrence["id"])["status"] == "queued"
+        assert not u.one("workflows", occurrence_id=occurrence["id"])
+        assert not generation_calls
+        assert not recovery_requests
+
+
+def test_회사_자동일정은_역할스냅샷이_변조되면_회차를_시작하지_않는다(company_case):
+    request, ids, runtime = company_case
+    company = _create(request, ids["alice"], f"역할 스냅샷 변조 {uuid4()}")
+    _set_company_member(request, runtime, company["id"], ids["bob"], True)
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        registered = _register_template(
+            u, company["id"], "declarative", runtime, ids["bob"]
+        )
+        source = _add_input_source(u, ids["bob"])
+        due = (u.timestamp + timedelta(minutes=5)).replace(second=0, microsecond=0)
+        u.timestamp = due - timedelta(minutes=1)
+        schedule = workflow_service.create_schedule(
+            u,
+            ids["bob"],
+            _schedule_config(
+                due,
+                _automatic_defaults(
+                    company["id"], None, registered["template"], source["id"]
+                ),
+            ),
+            {},
+            {},
+            runtime,
+        )
+        u.timestamp = due + timedelta(minutes=1)
+        workflow_service.register_occurrences(
+            u, owner_id=ids["bob"], schedule_id=schedule["id"]
+        )
+        [occurrence] = u.rows(
+            "schedule_occurrences", schedule_id=schedule["id"], live=False
+        )
+        tampered = [
+            {
+                **occurrence["settings_snapshot"]["role_mappings"][0],
+                "role_id": "unknown",
+            }
+        ]
+        u.change(
+            "schedule_occurrences",
+            {"id": occurrence["id"]},
+            settings_snapshot={
+                **occurrence["settings_snapshot"],
+                "role_mappings": tampered,
+            },
+        )
+        generation_calls = []
+        recovery_requests = []
+        workflow_service.activate_occurrences(
+            u,
+            runtime,
+            lambda *_: False,
+            lambda work, run_id, _: generation_calls.append(run_id),
+            lambda unit, owner, workflow_id, run_id: recovery_requests.append(run_id),
+        )
+        assert u.get("schedule_occurrences", occurrence["id"])["status"] == "queued"
+        assert not u.one("workflows", occurrence_id=occurrence["id"])
+        assert not generation_calls
+        assert not recovery_requests
+
+
+def test_회사_domain_자동일정은_공식계약이_정해지기전까지_거부한다(company_case):
+    request, ids, runtime = company_case
+    company = _create(request, ids["alice"], f"도메인 자동 일정 거부 {uuid4()}")
+    _set_company_member(request, runtime, company["id"], ids["bob"], True)
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        registered = _register_template(u, company["id"], "domain", runtime, ids["bob"])
+        source = _add_input_source(u, ids["bob"])
+        due = (u.timestamp + timedelta(minutes=5)).replace(second=0, microsecond=0)
+        u.timestamp = due - timedelta(minutes=1)
+        with pytest.raises(AppError) as error:
+            workflow_service.create_schedule(
+                u,
+                ids["bob"],
+                _schedule_config(
+                    due,
+                    _automatic_defaults(
+                        company["id"],
+                        None,
+                        registered["template"],
+                        source["id"],
+                        role_id="investment_documents_dataset",
+                        scope_values=registered["scope"],
+                    ),
+                ),
+                {},
+                {},
+                runtime,
+            )
+        assert error.value.status == 409
+        assert not u.rows("schedules", owner_company_id=company["id"])

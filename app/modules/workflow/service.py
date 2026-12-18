@@ -116,6 +116,63 @@ def automatic_role_mappings_for_source(run: dict, source_id: str) -> list[dict]:
     ]
 
 
+def _schedule_sources_are_available(
+    u: UnitOfWork, actor: str, source_ids: list[str]
+) -> bool:
+    if (
+        not isinstance(source_ids, list)
+        or not source_ids
+        or any(not isinstance(source_id, str) for source_id in source_ids)
+        or len(source_ids) != len(set(source_ids))
+    ):
+        return False
+    return all(
+        (source := source_for_user(u, actor, source_id)) is not None
+        and source["status"] == "active"
+        and source["purpose"] == "input"
+        for source_id in source_ids
+    )
+
+
+def _company_schedule_input_is_valid(
+    u: UnitOfWork, actor: str, defaults: dict, template: dict
+) -> bool:
+    modes = defaults.get("input_modes")
+    source_ids = defaults.get("input_source_ids") or []
+    mappings = defaults.get("role_mappings") or []
+    if modes == ["direct"]:
+        return not source_ids and not mappings
+    if (
+        modes != ["automatic"]
+        or not source_ids
+        or not isinstance(mappings, list)
+        or not mappings
+    ):
+        return False
+    plan = template["schema"].get("calculation_plan") or {"mode": "none"}
+    if (
+        template["schema"].get("definition_format") != "flow_v2"
+        or plan.get("mode") != "declarative"
+        or not _schedule_sources_are_available(u, actor, source_ids)
+    ):
+        return False
+    try:
+        validated = _role_mappings_for_run(
+            template,
+            {
+                "input_modes": modes,
+                "source_ids": source_ids,
+                "role_mappings": mappings,
+            },
+        )
+    except AppError, KeyError, TypeError:
+        return False
+    mapped_source_ids = {
+        source_id for mapping in validated for source_id in mapping["source_ids"]
+    }
+    return mapped_source_ids == set(source_ids)
+
+
 def _authorize_company_work_context(
     u: UnitOfWork,
     row: dict,
@@ -1037,7 +1094,14 @@ def eligible_queued_occurrences(
                 enforce_catalog=enforce_catalog,
             )
         template = available_templates[template_key]
-        if template and _schedule_template_matches(defaults, template):
+        if (
+            template
+            and _schedule_template_matches(defaults, template)
+            and (
+                not company_id
+                or _company_schedule_input_is_valid(u, owner, defaults, template)
+            )
+        ):
             eligible.append(occurrence)
     return sorted(eligible, key=lambda o: (o["scheduled_at"], o["registration_order"]))
 
@@ -1641,7 +1705,11 @@ def schedule_values(
     )
     if template_id and b["defaults"].get("role_mappings"):
         template = template_if_enabled(
-            u, template_id, owner_id, enforce_catalog=enforce_catalog
+            u,
+            template_id,
+            owner_id,
+            company_id=company_id,
+            enforce_catalog=enforce_catalog,
         )
         _role_mappings_for_run(
             template,
@@ -1719,16 +1787,7 @@ def _validate_company_schedule(
     if org_id := context.get("org_id"):
         require_team_member(u, org_id, actor, company_id=company_id)
     require(
-        defaults["input_modes"] == ["direct"]
-        and not any(
-            defaults.get(key)
-            for key in (
-                "input_source_ids",
-                "output_source_ids",
-                "recipients",
-                "role_mappings",
-            )
-        )
+        not any(defaults.get(key) for key in ("output_source_ids", "recipients"))
         and defaults.get("completion_policy") in {None, "independent_review"}
     )
     template = template_if_enabled(
@@ -1752,6 +1811,15 @@ def _validate_company_schedule(
 
         plan = template["schema"].get("calculation_plan") or {"mode": "none"}
         require(plan.get("mode") in {"none", "declarative"})
+        require(_company_schedule_input_is_valid(u, actor, defaults, template))
+        if defaults.get("input_modes") == ["direct"]:
+            require(plan.get("mode") in {"none", "declarative"})
+    else:
+        require(
+            defaults.get("input_modes") == ["direct"]
+            and not defaults.get("input_source_ids")
+            and not defaults.get("role_mappings")
+        )
         validate_scope(
             template["schema"],
             defaults.get("scope_values") or {},
@@ -2236,6 +2304,8 @@ def activate_occurrences(
                 or not _schedule_template_matches(defaults, template)
             ):
                 continue
+            if not _company_schedule_input_is_valid(u, a, defaults, template):
+                continue
             scope = {
                 "owner_kind": "company",
                 "owner_company_id": company_id,
@@ -2303,7 +2373,17 @@ def activate_occurrences(
             else None
             for source in valid_sources
         ]
-        if "automatic" in modes and all(valid_sources):
+        if company_id:
+            # Company automatic sources are snapshotted and rechecked, but collection
+            # remains unavailable until its authorized worker path is implemented.
+            u.change(
+                "workflow_runs",
+                {"id": run["id"]},
+                status="blocked",
+                blocked_stage="input_collection",
+            )
+            input_recovery(u, a, w["id"], run["id"])
+        elif "automatic" in modes and all(valid_sources):
             begin_collection(u, run)
             u.change(
                 "workflow_runs",
