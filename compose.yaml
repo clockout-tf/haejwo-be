@@ -28,6 +28,8 @@ x-app: &app
     SESSION_SECRET: local-test-only-secret-do-not-use-production
     TEST_LOGIN_KEY: local-test-only
     TEST_RUN_ID: ${HAEJWO_E2E_RUN_ID:-}
+    STT_MODEL: ${STT_MODEL:-large-v3-turbo}
+    STT_MODEL_REVISION: ${HAEJWO_STT_MODEL_REVISION:-0a363e9161cbc7ed1431c9597a8ceaf0c4f78fcf}
     COOKIE_SECURE: "false"
     ORIGIN: ${ORIGIN:-http://localhost:8000}
     OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
@@ -125,6 +127,19 @@ services:
       migrate:
         condition: service_completed_successfully
     command: ["celery", "-A", "app.workers.celery_app:celery_app", "worker", "--loglevel=INFO", "--queues", "long", "--concurrency=1", "--hostname=long@%h"]
+  worker-stt:
+    <<: *app
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        INSTALL_DEV: 1
+        INSTALL_MODELS: 1
+        INSTALL_OBSERVABILITY: ${INSTALL_OBSERVABILITY:-0}
+    volumes:
+      - files:/data
+      - stt-model-cache:/var/cache/haejwo
+    command: ["celery", "-A", "app.workers.celery_app:celery_app", "worker", "--loglevel=INFO", "--queues", "stt", "--concurrency=1", "--hostname=stt@%h"]
   worker-control:
     <<: *app
     depends_on:
@@ -139,6 +154,7 @@ services:
     command: ["celery", "-A", "app.workers.celery_app:celery_app", "beat", "--loglevel=INFO", "--schedule=/tmp/celerybeat-schedule"]
 volumes:
   files:
+  stt-model-cache:
   pg:
   es:
 

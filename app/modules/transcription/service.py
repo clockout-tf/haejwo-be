@@ -5,7 +5,6 @@ from typing import TYPE_CHECKING, Any, Literal
 from app.core.contracts import dto, page
 from app.core.exceptions import require
 from app.modules.auth import (
-    active_memberships_for_user,
     advance_organization_revision,
     authorize_company,
     membership_for_user_org,
@@ -259,42 +258,55 @@ def chunk(
 
 
 def dictionary_for_run(u: UnitOfWork, run: dict) -> str | None:
-    """One version can be recorded by the existing contract; never guess an \
-ambiguous scope."""
-    template = template_by_id(u, run["template_id"], run["owner_id"])
-    company_id = run["owner_company_id"]
+    """Return an active dictionary only for the run's explicit team scope."""
+    company_id = run.get("owner_company_id")
+    template = template_by_id(
+        u,
+        run["template_id"],
+        run.get("owner_id"),
+        company_id=company_id,
+    )
+    context = run.get("work_context")
+    if not isinstance(context, dict) or context.get("kind") not in {"team", "company"}:
+        return None
+
+    org_id = context.get("org_id")
+    if org_id is None:
+        return None
+
+    team = service_team(u, org_id)
     if company_id:
-        org_id = (run["work_context"] or {}).get("org_id")
-        orgs = [org_id] if org_id else []
+        if team["company_id"] != company_id:
+            return None
+        actor_id = run.get("assignee_user_id")
     else:
-        orgs = [
-            member["org_id"]
-            for member in active_memberships_for_user(u, run["owner_id"])
-            if service_team(u, member["org_id"])["company_id"] is None
-        ]
+        if context["kind"] != "team" or team["company_id"] is not None:
+            return None
+        actor_id = run.get("owner_id")
+    if (
+        team["retired_at"] is not None
+        or actor_id is None
+        or membership_for_user_org(u, actor_id, org_id) is None
+    ):
+        return None
+
     exact, general = [], []
-    for org_id in orgs:
-        for dictionary in u.rows("dictionaries", org_id=org_id):
-            version = (
-                u.one(
-                    "dictionary_versions",
-                    id=dictionary["active_version_id"],
-                    active=True,
-                )
-                if dictionary["active_version_id"]
-                else None
+    for dictionary in u.rows("dictionaries", org_id=org_id):
+        version = (
+            u.one(
+                "dictionary_versions",
+                id=dictionary["active_version_id"],
+                active=True,
             )
-            if version is None:
-                continue
-            if dictionary["scope"] in {template["id"], template["template_key"]}:
-                exact.append(version)
-            elif dictionary["scope"].casefold() in {
-                "organization",
-                "org",
-                "all",
-                "조직",
-            }:
-                general.append(version)
+            if dictionary["active_version_id"]
+            else None
+        )
+        if version is None:
+            continue
+        if dictionary["scope"] in {template["id"], template["template_key"]}:
+            exact.append(version)
+        elif _is_general_dictionary_scope(dictionary["scope"]):
+            general.append(version)
     candidates = exact or general
     require(
         len(candidates) <= 1,
@@ -303,6 +315,10 @@ ambiguous scope."""
         "같은 적용 범위의 활성 단어집이 여러 개입니다. 관리자에게 범위 정리를 요청하세요.",
     )
     return candidates[0]["id"] if candidates else None
+
+
+def _is_general_dictionary_scope(scope: str) -> bool:
+    return scope.casefold() in {"organization", "org", "all", "조직"}
 
 
 def fixed_dictionary(
@@ -329,14 +345,59 @@ def fixed_dictionary(
 def recording_dictionary(
     u: UnitOfWork, recording: dict, actor: str, version_id: str | None
 ) -> list[dict]:
-    if not recording["owner_company_id"] or version_id is None:
-        return fixed_dictionary(u, actor, version_id)
+    if version_id is None:
+        return []
+
     run = run_by_id(u, recording["run_id"])
-    org_id = (run["work_context"] or {}).get("org_id")
     require(
-        org_id is not None and run["owner_company_id"] == recording["owner_company_id"]
+        run["owner_id"] == recording["owner_id"]
+        and run["owner_company_id"] == recording["owner_company_id"],
+        "INVALID_STATE",
     )
-    return fixed_dictionary(u, actor, version_id, company_org_id=org_id)
+    context = run.get("work_context")
+    require(isinstance(context, dict), "INVALID_STATE")
+    require(context.get("kind") in {"team", "company"}, "INVALID_STATE")
+
+    org_id = context.get("org_id")
+    require(org_id is not None, "INVALID_STATE")
+    team = service_team(u, org_id)
+    company_id = recording["owner_company_id"]
+    if company_id is not None:
+        require(
+            team["company_id"] == company_id and run.get("assignee_user_id") == actor,
+            "INVALID_STATE",
+        )
+    else:
+        require(
+            context["kind"] == "team"
+            and team["company_id"] is None
+            and run["owner_id"] == actor,
+            "INVALID_STATE",
+        )
+    require(
+        team["retired_at"] is None
+        and membership_for_user_org(u, actor, org_id) is not None,
+        "ACCESS_DENIED",
+        403,
+    )
+
+    template = template_by_id(
+        u,
+        run["template_id"],
+        run.get("owner_id"),
+        company_id=company_id,
+    )
+    version = u.get("dictionary_versions", version_id)
+    dictionary = u.get("dictionaries", version["dictionary_id"])
+    require(
+        dictionary["org_id"] == org_id
+        and (
+            dictionary["scope"] in {template["id"], template["template_key"]}
+            or _is_general_dictionary_scope(dictionary["scope"])
+        ),
+        "INVALID_STATE",
+    )
+    return [entry for entry in version["entries"] if entry["enabled"]]
 
 
 def correct_segments(segments: list[dict], entries: list[dict]) -> list[dict]:
@@ -489,6 +550,7 @@ def finish(u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime) -> di
             input_ref={
                 "dictionary_version_id": dictionary_for_run(u, run),
                 "model_id": app.config.stt_model,
+                "model_revision": app.config.stt_model_revision,
             },
         )
     return get_recording(u, a, b, p, q, app)

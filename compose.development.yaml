@@ -21,6 +21,8 @@ x-app: &app
     HF_HOME: /var/cache/haejwo/huggingface
     XDG_CACHE_HOME: /var/cache/haejwo
     TORCH_HOME: /var/cache/haejwo/torch
+    STT_MODEL: large-v3-turbo
+    STT_MODEL_REVISION: ${HAEJWO_STT_MODEL_REVISION:-0a363e9161cbc7ed1431c9597a8ceaf0c4f78fcf}
   secrets:
     - google_client_id
     - google_client_secret
@@ -135,6 +137,12 @@ services:
       migrate:
         condition: service_completed_successfully
     command: [celery, -A, "app.workers.celery_app:celery_app", worker, --loglevel=INFO, --queues, long, --concurrency=1]
+  worker-stt:
+    <<: *app
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    command: [celery, -A, "app.workers.celery_app:celery_app", worker, --loglevel=INFO, --queues, stt, --concurrency=1]
   worker-control:
     <<: *app
     depends_on:
