@@ -126,6 +126,7 @@ def approve(
             report.audience(recipient),
             integration_id,
             sender_id=company_sender["user_id"] if company_sender else None,
+            test_delivery_only=app.config.use_test_adapters,
         )
     pc_sender = approval["snapshot"].get("pc_sender")
     for source_id in revision["delivery_config"]["output_source_ids"]:

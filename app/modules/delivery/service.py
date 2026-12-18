@@ -52,6 +52,7 @@ def register_approved_delivery(
     integration_id: str | None,
     *,
     sender_id: str | None = None,
+    test_delivery_only: bool = False,
 ) -> None:
     from app.modules.workflow import register_job
 
@@ -83,10 +84,7 @@ def register_approved_delivery(
         sender_id or revision["owner_id"],
         workflow_id=revision["workflow_id"],
         run_id=revision["run_id"] if sender_id else None,
-        input_ref={"test_delivery_only": True}
-        if sender_id
-        or (revision.get("body") or {}).get("body_format") == "template_data_v2"
-        else None,
+        input_ref={"test_delivery_only": True} if test_delivery_only else None,
     )
 
 
