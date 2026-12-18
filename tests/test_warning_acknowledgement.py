@@ -256,6 +256,115 @@ def test_확인_대기_Job은_다음_dispatch_poll에서_같은_작업으로_재
         assert u.get("delivery_messages", message["id"])["status"] == "accepted"
 
 
+def test_검사실패한_WARN은_다른_due_작업을_막지_않고_복구후_한번_재개한다(
+    review_http_case, monkeypatch, caplog
+):
+    runtime, seeded, outputs, _, post = review_http_case
+    review = _request_review(post, seeded, outputs)
+    _plant_warning(runtime, seeded["revision_id"])
+    approved = post(
+        "reviewer",
+        f"/api/v1/review-requests/{review['id']}/approve",
+        {
+            "expected_revision_id": seeded["revision_id"],
+            "expected_config_digest": review["config_digest"],
+        },
+        f"warning-approve-{uuid4()}",
+    )
+    assert approved.status_code == 201, approved.json()
+    approval_id = approved.json()["data"]["id"]
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        [message] = u.rows("delivery_messages", approval_id=approval_id)
+        [warning_job] = u.rows("jobs", kind="send_message", target_id=message["id"])
+
+    sent = []
+    original_send = runtime.adapters.send
+
+    def record_send(*args):
+        sent.append(args)
+        return original_send(*args)
+
+    monkeypatch.setattr(runtime.adapters, "send", record_send)
+    assert not execute(runtime, warning_job["id"])
+    assert sent == []
+
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        unrelated = u.add(
+            "jobs",
+            owner_id=seeded["owner_id"],
+            kind="notify",
+            target_id=str(uuid4()),
+            effect_key=f"unrelated-due-{uuid4()}",
+            status="pending",
+            attempt_count=0,
+            recovery_round=0,
+            lease_epoch=0,
+            input_ref={},
+            reconcile_count=0,
+        )
+    from app.modules.report import sensitive_guard
+
+    original_scan_blocks = sensitive_guard.scan_blocks
+
+    def detector_failure(_blocks):
+        raise RuntimeError("synthetic detector failure")
+
+    monkeypatch.setattr(sensitive_guard, "scan_blocks", detector_failure)
+    reserved = reserve_dispatch(runtime)
+    assert unrelated["id"] in reserved
+    assert warning_job["id"] not in reserved
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        blocked = u.get("jobs", warning_job["id"])
+        assert blocked["status"] == "blocked"
+        assert blocked["error_code"] == "SENSITIVE_WARNING_ACK_REQUIRED"
+        assert blocked["next_dispatch_at"] is not None
+        assert u.get("delivery_messages", message["id"])["status"] == "blocked"
+    assert sent == []
+    assert WARN_VALUE not in caplog.text
+    assert "warning_job_resume_deferred" in caplog.text
+    assert "SENSITIVE_CHECK_UNAVAILABLE" in caplog.text
+
+    monkeypatch.setattr(sensitive_guard, "scan_blocks", original_scan_blocks)
+    detail = post(
+        "reviewer",
+        f"/api/v1/review-requests/{review['id']}",
+        {},
+        f"warning-detail-recovery-{uuid4()}",
+        method="GET",
+    ).json()["data"]
+    warning = detail["sensitive_warning_acknowledgement"]
+    acknowledged = _ack(
+        post,
+        review["id"],
+        seeded["revision_id"],
+        warning["warning_set_digest"],
+        f"warning-ack-recovery-{uuid4()}",
+    )
+    assert acknowledged.status_code == 201, acknowledged.json()
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        u.change(
+            "jobs",
+            {"id": warning_job["id"]},
+            next_dispatch_at=u.timestamp - timedelta(seconds=1),
+        )
+
+    resumed = reserve_dispatch(runtime)
+    assert resumed.count(warning_job["id"]) == 1
+    assert warning_job["id"] not in reserve_dispatch(runtime)
+    assert execute(runtime, warning_job["id"])
+    assert len(sent) == 1
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        assert u.get("jobs", warning_job["id"])["status"] == "succeeded"
+        assert u.rows(
+            "jobs", kind="send_message", target_id=message["id"], live=False
+        ) == [u.get("jobs", warning_job["id"])]
+
+
 def test_검토자_재배정은_기존_확인의_발송_효력을_무효화한다(
     review_http_case, monkeypatch
 ):
