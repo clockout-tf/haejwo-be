@@ -1,13 +1,14 @@
 """민감 WARN 확인과 전달 재개 경계를 검증한다."""
 
-import subprocess
-import sys
 from datetime import timedelta
 from uuid import uuid4
 
 import sqlalchemy as sa
+from alembic import command
+from alembic.config import Config as AlembicConfig
 
 from app.modules.review.retention import RETENTION as REVIEW_RETENTION
+from app.platform.database.schema import metadata
 from app.platform.database.store import UnitOfWork, create_engine
 from app.workers.engine import execute, reserve_dispatch
 from scripts.seed import seed
@@ -554,12 +555,27 @@ def test_0045_기존_데이터를_유지하며_확인_테이블을_추가한다(
     postgres_database_url, monkeypatch
 ):
     monkeypatch.setenv("DATABASE_URL", postgres_database_url)
-    subprocess.run(
-        [sys.executable, "-m", "alembic", "upgrade", "0045_support_ticket_parity"],
-        check=True,
-    )
     engine = create_engine(postgres_database_url)
     try:
+        # Build the 0046 predecessor locally: current ERD minus the new table,
+        # retaining existing checks and triggers from the metadata create hook.
+        metadata.create_all(engine)
+        with engine.begin() as connection:
+            connection.execute(sa.text("DROP TABLE report_warning_acknowledgements"))
+        with engine.begin() as connection:
+            assert not sa.inspect(connection).has_table(
+                "report_warning_acknowledgements"
+            )
+            assert connection.execute(
+                sa.text(
+                    "SELECT EXISTS (SELECT 1 FROM pg_trigger trigger "
+                    "JOIN pg_class relation ON relation.oid = trigger.tgrelid "
+                    "WHERE trigger.tgname = "
+                    "'trg_classification_audit_events_append_only' "
+                    "AND relation.relname = 'classification_audit_events' "
+                    "AND NOT trigger.tgisinternal)"
+                )
+            ).scalar_one()
         seed(engine)
         with engine.begin() as connection:
             before = {
@@ -569,7 +585,8 @@ def test_0045_기존_데이터를_유지하며_확인_테이블을_추가한다(
                 for table in ("users", "organizations", "report_templates")
             }
 
-        subprocess.run([sys.executable, "-m", "alembic", "upgrade", "head"], check=True)
+        command.stamp(AlembicConfig("alembic.ini"), "0045_support_ticket_parity")
+        command.upgrade(AlembicConfig("alembic.ini"), "head")
 
         with engine.begin() as connection:
             after = {
@@ -603,5 +620,14 @@ def test_0045_기존_데이터를_유지하며_확인_테이블을_추가한다(
                 "ownership_user_id",
                 "ownership_company_id",
             } <= columns
+            assert connection.execute(
+                sa.text(
+                    "SELECT EXISTS (SELECT 1 FROM pg_trigger trigger "
+                    "JOIN pg_class relation ON relation.oid = trigger.tgrelid "
+                    "WHERE trigger.tgname = 'inherit_ownership' "
+                    "AND relation.relname = 'report_warning_acknowledgements' "
+                    "AND NOT trigger.tgisinternal)"
+                )
+            ).scalar_one()
     finally:
         engine.dispose()

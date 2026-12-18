@@ -5,7 +5,6 @@ from alembic import op
 from sqlalchemy.dialects import postgresql
 
 from app.platform.database.ownership import OWNERSHIP_CHECK, install_ownership_triggers
-from app.platform.database.schema import metadata
 
 revision = "0046_warning_ack"
 down_revision = "0045_support_ticket_parity"
@@ -13,13 +12,28 @@ branch_labels = None
 depends_on = None
 
 TABLE = "report_warning_acknowledgements"
-COLUMNS = set(metadata.tables[TABLE].c.keys())
-UNIQUE_SCOPE = {
+COLUMNS = {
+    "id",
     "review_request_id",
     "revision_id",
     "reviewer_id",
     "warning_set_digest",
+    "warning_summary",
+    "rule_version",
+    "acknowledged_at",
+    "created_at",
+    "expires_at",
+    "access_state",
+    "ownership_kind",
+    "ownership_user_id",
+    "ownership_company_id",
 }
+UNIQUE_SCOPE = (
+    "review_request_id",
+    "revision_id",
+    "reviewer_id",
+    "warning_set_digest",
+)
 CHECKS = {
     "ck_report_warning_acknowledgements_0": (
         "access_state IN ('active','inaccessible','purge_pending','purged')"
@@ -162,7 +176,7 @@ def upgrade() -> None:
                 ondelete="RESTRICT",
             ),
         ),
-        sa.UniqueConstraint(*sorted(UNIQUE_SCOPE), name="uq_warning_ack_scope"),
+        sa.UniqueConstraint(*UNIQUE_SCOPE),
         *(
             sa.CheckConstraint(expression, name=name)
             for name, expression in CHECKS.items()
