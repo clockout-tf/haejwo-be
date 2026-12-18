@@ -28,8 +28,8 @@ def _add_role_to_seed_template(u: UnitOfWork, template_id: str) -> dict:
         "calculation_plan": {
             "mode": "declarative",
             "input_roles": [
-                {"id": "ledger", "required": True},
-                {"id": "payroll", "required": True},
+                {"id": "ledger", "required": True, "formats": ["csv"]},
+                {"id": "payroll", "required": True, "formats": ["csv"]},
             ],
         },
     }
@@ -520,3 +520,101 @@ def test_역할선택_HTTP는_최신권한과_상태버전을_검사하고_멱�
         )
     revoked_replay = client.patch(path, json=body, headers=headers)
     assert revoked_replay.status_code == 404, revoked_replay.json()
+
+
+def test_열린_입력수집에서_서로다른_역할을_연속_지정할수_있다(authenticated_clients):
+    clients, sessions = authenticated_clients
+    client = clients[ApiSurface.MEMBER]
+    runtime = client.app.state.runtime
+    ids = seed(runtime.engine)
+    actor = ids["author"]
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        template = u.get("report_templates", ids["template"])
+        u.change(
+            "report_templates",
+            {"id": template["id"]},
+            schema={
+                **template["schema"],
+                "input_roles": [
+                    {"id": "ledger", "required": True, "formats": ["csv"]},
+                    {"id": "payroll", "required": True, "formats": ["csv"]},
+                ],
+            },
+        )
+        template = u.get("report_templates", ids["template"])
+        created = workflow.start(
+            u,
+            actor,
+            {
+                "template_id": template["id"],
+                "input_modes": ["direct"],
+                "source_ids": [],
+            },
+            {},
+            {},
+            runtime,
+        )
+        run_id = created["run"]["id"]
+        inputs = [
+            _add_csv_input(
+                u,
+                {"ids": ids, "storage": runtime.storage},
+                run_id,
+                key,
+            )
+            for key in ("ledger-file", "payroll-file")
+        ]
+        run = workflow.run_by_id(u, run_id)
+        assert run["status"] == "collecting"
+        assert run["input_selection_closed_at"] is None
+        assert run["selection_finalized_at"] is None
+        expected_version = run["state_version"]
+
+    token = sessions[ApiSurface.MEMBER]
+    headers = {
+        "Origin": runtime.config.origin,
+        "X-CSRF-Token": csrf(runtime.config.session_secret, token),
+    }
+    path = f"/api/v1/runs/{run_id}/inputs/role-selection"
+    first = client.patch(
+        path,
+        json={
+            "role_id": "ledger",
+            "input_ids": [inputs[0]["id"]],
+            "expected_state_version": expected_version,
+        },
+        headers={**headers, "Idempotency-Key": "open-role-selection-ledger"},
+    )
+    assert first.status_code == 200, first.json()
+
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        run = workflow.run_by_id(u, run_id)
+        assert run["state_version"] == expected_version + 1
+        assert run["status"] == "collecting"
+        assert run["input_selection_closed_at"] is None
+        assert run["selection_finalized_at"] is None
+        second_version = run["state_version"]
+
+    second = client.patch(
+        path,
+        json={
+            "role_id": "payroll",
+            "input_ids": [inputs[1]["id"]],
+            "expected_state_version": second_version,
+        },
+        headers={**headers, "Idempotency-Key": "open-role-selection-payroll"},
+    )
+    assert second.status_code == 200, second.json()
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        run = workflow.run_by_id(u, run_id)
+        assert run["state_version"] == expected_version + 2
+        assert run["status"] == "collecting"
+        assert run["input_selection_closed_at"] is None
+        assert run["selection_finalized_at"] is None
+        assert run["generation_input_snapshot"] is None
+        assert not workflow.run_jobs(u, run_id)
+        assert document.input_item_by_id(u, inputs[0]["id"])["role_id"] == "ledger"
+        assert document.input_item_by_id(u, inputs[1]["id"])["role_id"] == "payroll"

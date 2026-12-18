@@ -227,9 +227,7 @@ def replace_input_role_selection(
     require(
         run["status"] in {"collecting", "blocked"}
         and run["blocked_stage"] in {None, "input_collection"}
-        and run["generation_input_snapshot"] is None
-        and run["input_selection_closed_at"] is not None
-        and run["selection_finalized_at"] is not None,
+        and run["generation_input_snapshot"] is None,
         "INVALID_STATE",
     )
     require(
