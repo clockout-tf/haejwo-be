@@ -17,7 +17,13 @@ from app.platform.storage.files import (
     read_snapshot,
     validate_stage,
 )
-from app.use_cases import owner_backups, pc_flow, settings_flow, template_registrations
+from app.use_cases import (
+    input_flow,
+    owner_backups,
+    pc_flow,
+    settings_flow,
+    template_registrations,
+)
 
 VERIFICATION_OPERATIONS = {
     "importBackup",
@@ -31,6 +37,7 @@ VERIFICATION_OPERATIONS = {
     "createMyTemplate",
     "createMyTemplateVersion",
     "createTemplateRegistration",
+    "replaceInputRoleSelection",
 } | company_documents.COMMANDS
 
 
@@ -50,6 +57,7 @@ class RequestPreparation:
     personal_template: personal_templates.VerifiedPersonalTemplate | None = None
     template_source: template_registrations.SourceUpload | None = None
     company_document: company_documents.VerifiedDocument | None = None
+    role_selection: input_flow.VerifiedRoleSelection | None = None
 
 
 def verification_context(
@@ -75,6 +83,8 @@ def verification_context(
     if op == "uploadContent":
         validate_stage(u, actor, path["upload_id"], body)
         return None
+    if op == "replaceInputRoleSelection":
+        return input_flow.role_selection_verification_context(u, actor, body, path)
     if op == "putAudioChunk":
         _, old_chunk = transcription.chunk_context(u, actor, body, path)
         return old_chunk is None
@@ -122,6 +132,10 @@ def verify_request(
         )
     if op == "uploadContent":
         return RequestPreparation(upload=prepare_object(app.storage, body))
+    if op == "replaceInputRoleSelection":
+        return RequestPreparation(
+            role_selection=input_flow.verify_role_selection(app.storage, context)
+        )
     if op == "putAudioChunk":
         return RequestPreparation(
             upload=prepare_object(app.storage, body["file"]) if context else None
@@ -191,6 +205,17 @@ def execute_prepared(
         require(prepared.upload is not None)
         return True, document.upload_content(
             u, actor, body, path, query, app, prepared=prepared.upload
+        )
+    if op == "replaceInputRoleSelection":
+        require(prepared.role_selection is not None)
+        return True, operation(
+            u,
+            actor,
+            body,
+            path,
+            query,
+            app,
+            verified=prepared.role_selection,
         )
     if op == "putAudioChunk":
         return True, transcription.chunk(
