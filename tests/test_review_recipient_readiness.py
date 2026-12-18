@@ -46,10 +46,12 @@ def test_회사_flow_v2_검토는_외부전송대역에서_한번만_전달된�
     # Keep the real worker authorization path while the provider is a local fake.
     runtime.config = runtime.config.model_copy(update={"use_test_adapters": False})
     artifact = runtime.adapters.root / f"{message['id']}.eml"
+    prior_artifacts = {path.name for path in runtime.adapters.root.glob("*.eml")}
     try:
         assert execute(runtime, job["id"])
         assert not execute(runtime, job["id"])
-        assert artifact.exists()
+        current_artifacts = {path.name for path in runtime.adapters.root.glob("*.eml")}
+        assert current_artifacts - prior_artifacts == {artifact.name}
         with runtime.engine.begin() as connection:
             u = UnitOfWork(connection)
             assert u.get("delivery_messages", message["id"])["status"] == "accepted"
