@@ -74,6 +74,38 @@ def _usage_amounts(totals: AiUsageTotals) -> dict[str, int]:
     }
 
 
+def _role_mappings_for_run(template: dict, body: dict) -> list[dict]:
+    mappings = body.get("role_mappings") or []
+    if not mappings:
+        return []
+
+    require("automatic" in body["input_modes"], "INVALID_CONTENT", 422)
+    plan = template["schema"].get("calculation_plan") or {}
+    valid_role_ids = {role["id"] for role in plan.get("input_roles", [])}
+    source_ids = set(body["source_ids"])
+    seen_role_ids: set[str] = set()
+    for mapping in mappings:
+        role_id = mapping["role_id"]
+        mapped_source_ids = mapping["source_ids"]
+        title_query = mapping["title_query"]
+        require(role_id in valid_role_ids, "INVALID_CONTENT", 422)
+        require(role_id not in seen_role_ids, "INVALID_CONTENT", 422)
+        require(
+            mapped_source_ids
+            and len(mapped_source_ids) == len(set(mapped_source_ids))
+            and set(mapped_source_ids) <= source_ids,
+            "INVALID_CONTENT",
+            422,
+        )
+        require(
+            isinstance(title_query, str) and len(title_query) <= 200,
+            "INVALID_CONTENT",
+            422,
+        )
+        seen_role_ids.add(role_id)
+    return mappings
+
+
 def _authorize_company_work_context(
     u: UnitOfWork,
     row: dict,
@@ -1219,6 +1251,7 @@ def start(
             source["purpose"] == "input" and source["status"] == "active",
             "INVALID_STATE",
         )
+    role_mappings = _role_mappings_for_run(template, b)
     start_at = (
         time_value(b["period_start"])
         if b.get("period_start")
@@ -1246,6 +1279,7 @@ def start(
         **preferences["defaults"],
         "input_modes": b["input_modes"],
         "source_ids": b["source_ids"],
+        "role_mappings": role_mappings,
         "template_id": b["template_id"],
         "timezone": preferences["timezone"],
     }
@@ -1537,6 +1571,18 @@ def schedule_values(
         "RESOURCE_NOT_FOUND",
         404,
     )
+    if template_id and b["defaults"].get("role_mappings"):
+        template = template_if_enabled(
+            u, template_id, owner_id, enforce_catalog=enforce_catalog
+        )
+        _role_mappings_for_run(
+            template,
+            {
+                "input_modes": b["defaults"]["input_modes"],
+                "source_ids": b["defaults"].get("input_source_ids", []),
+                "role_mappings": b["defaults"]["role_mappings"],
+            },
+        )
     try:
         time.fromisoformat(b["local_time"])
     except ValueError:
