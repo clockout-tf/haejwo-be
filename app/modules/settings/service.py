@@ -261,13 +261,12 @@ def _template_response(row: dict) -> dict:
 
         calculation_plan = public_schema.get("calculation_plan")
         calculation_mode = (
-            calculation_plan.get("mode")
-            if isinstance(calculation_plan, dict)
-            else None
+            calculation_plan.get("mode") if isinstance(calculation_plan, dict) else None
         )
-        if calculation_mode not in SCHEMAS["Template"]["properties"][
-            "calculation_mode"
-        ]["enum"]:
+        if (
+            calculation_mode
+            not in SCHEMAS["Template"]["properties"]["calculation_mode"]["enum"]
+        ):
             calculation_mode = None
 
         definition_digest = digest(public_schema)
