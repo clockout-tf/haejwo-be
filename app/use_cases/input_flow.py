@@ -8,7 +8,7 @@ from app.core.contracts import digest
 from app.core.exceptions import require
 from app.modules import document, review, settings, transcription, workflow
 from app.modules.document import STRUCTURED_MEDIA, input_format
-from app.modules.report.calculations import PreparedInput, normalize_input
+from app.modules.report.calculations import PreparedInput, validate_role_dataset
 from app.platform.database.store import UnitOfWork
 from app.platform.storage.files import (
     ObjectStorage,
@@ -32,6 +32,7 @@ class RoleSelectionVerificationContext:
     run_id: str
     role_id: str
     expected_state_version: int
+    plan_mode: str
     role_digest: str
     role: dict
     inputs: tuple[RoleInputVerification, ...]
@@ -80,7 +81,7 @@ def _required_roles_ready(
     for item in inputs:
         if item["status"] == "valid" and item["role_id"]:
             role_counts[item["role_id"]] = role_counts.get(item["role_id"], 0) + 1
-    return all(role_counts.get(role_id) == 1 for role_id in required_role_ids)
+    return all(role_counts.get(role_id, 0) >= 1 for role_id in required_role_ids)
 
 
 def _require_company_run_resumed(run: dict) -> None:
@@ -303,15 +304,10 @@ def replace_input_role_selection(
         "INVALID_STATE",
         409,
     )
-    require(
-        len(selected) <= 1,
-        "INVALID_CONTENT",
-        422,
-        "여러 파일 역할 선택은 데이터셋 검증 지원 후 사용할 수 있습니다.",
-    )
+    expected_by_id = {item.input_id: item for item in verified_context.inputs}
     for item in selected:
         ref = _authorize_role_input(u, run, a, item, role)
-        expected = verified_context.inputs[0] if verified_context.inputs else None
+        expected = expected_by_id.get(item["id"])
         require(expected is not None, "INVALID_STATE", 409)
         require(
             item["document_version_id"] == expected.version_id
@@ -372,7 +368,7 @@ def role_selection_verification_context(
         None,
     )
     require(role is not None, "INVALID_CONTENT", 422)
-    require(len(body["input_ids"]) <= 1, "INVALID_CONTENT", 422)
+    require(len(body["input_ids"]) <= 20, "FILE_COUNT_LIMIT", 413)
     inputs = document.inputs_for_run(u, run["id"])
     by_id = {item["id"]: item for item in inputs}
     require(
@@ -398,6 +394,7 @@ def role_selection_verification_context(
         run_id=run["id"],
         role_id=body["role_id"],
         expected_state_version=body["expected_state_version"],
+        plan_mode=plan["mode"],
         role_digest=digest(role),
         role=role,
         inputs=tuple(snapshots),
@@ -409,16 +406,21 @@ def verify_role_selection(
 ) -> VerifiedRoleSelection:
     role = context.role
     require(digest(role) == context.role_digest, "INVALID_STATE", 409)
+    sources = []
     for item in context.inputs:
         content = read_snapshot(storage, item.snapshot)
-        prepared = PreparedInput(
-            role_id=context.role_id,
-            version_id=item.version_id,
-            format=item.format,
-            content=content,
-            filename=item.filename,
+        sources.append(
+            PreparedInput(
+                role_id=context.role_id,
+                version_id=item.version_id,
+                format=item.format,
+                content=content,
+                filename=item.filename,
+                provenance=((item.version_id, item.snapshot[4]),),
+            )
         )
-        normalize_input(prepared, role)
+    if sources:
+        validate_role_dataset(context.plan_mode, role, sources)
     return VerifiedRoleSelection(context)
 
 

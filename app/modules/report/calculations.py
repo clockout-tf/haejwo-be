@@ -208,7 +208,7 @@ def _role_dataset(
     require(sources, "INVALID_CONTENT", 422)
     if len(sources) > 1:
         require(
-            plan["mode"] == "declarative" and role["columns"] and role["key_columns"],
+            plan["mode"] == "declarative" and role["columns"],
             "INVALID_CONTENT",
             422,
         )
@@ -233,11 +233,17 @@ def _role_dataset(
             require(previous_content == source.content, "INVALID_CONTENT", 422)
             continue
 
+        require(
+            not unique_sources or role["key_columns"],
+            "INVALID_CONTENT",
+            422,
+        )
         content_by_digest[source_digest] = source.content
         unique_sources += 1
         source_rows = _load(source, role, timezone)
         if not role["key_columns"]:
             rows.extend(source_rows)
+            require(len(rows) <= MAX_ROWS, "FILE_COUNT_LIMIT", 413)
             continue
 
         for row in source_rows:
@@ -266,6 +272,26 @@ def _role_dataset(
         provenance=tuple(sorted(provenance)),
     )
     return combined, tuple(rows)
+
+
+def validate_role_dataset(
+    plan_mode: str, role: dict, sources: list[PreparedInput]
+) -> None:
+    """Validate files as one role dataset without publishing calculated facts."""
+    try:
+        _role_dataset({"mode": plan_mode}, role, sources)
+    except (
+        KeyError,
+        TypeError,
+        ValueError,
+        OverflowError,
+        InvalidOperation,
+        csv.Error,
+        ZoneInfoNotFoundError,
+    ) as error:
+        raise AppError(
+            "INVALID_CONTENT", 422, "계산 규칙이나 정형 입력을 확인하세요."
+        ) from error
 
 
 def normalize_input(
