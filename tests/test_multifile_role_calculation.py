@@ -561,6 +561,50 @@ def test_역할선택_Patch는_고정키로_검증된_복수파일을_한번에_
             selected,
             required_role_ids={"tasks"},
             role_defined=True,
+            role_digests={"tasks": input_flow.digest(role)},
+            u=u,
+        )
+        assert not input_flow.input_ready(
+            readiness_run,
+            [{**selected[0], "document_version_id": str(uuid4())}, *selected[1:]],
+            required_role_ids={"tasks"},
+            role_defined=True,
+            role_digests={"tasks": input_flow.digest(role)},
+            u=u,
+        )
+        assert not input_flow.input_ready(
+            readiness_run,
+            selected,
+            required_role_ids={"tasks"},
+            role_defined=True,
+            role_digests={"tasks": "changed-role"},
+            u=u,
+        )
+        proofs = readiness_run["settings_snapshot"]["_verified_role_inputs"]
+        changed_proof = {
+            **proofs["tasks"],
+            "inputs": {
+                **proofs["tasks"]["inputs"],
+                selected[0]["id"]: {
+                    **proofs["tasks"]["inputs"][selected[0]["id"]],
+                    "snapshot_digest": "changed-content",
+                },
+            },
+        }
+        stale_run = {
+            **readiness_run,
+            "settings_snapshot": {
+                **readiness_run["settings_snapshot"],
+                "_verified_role_inputs": {"tasks": changed_proof},
+            },
+        }
+        assert not input_flow.input_ready(
+            stale_run,
+            selected,
+            required_role_ids={"tasks"},
+            role_defined=True,
+            role_digests={"tasks": digest(role)},
+            u=u,
         )
 
 

@@ -50,6 +50,8 @@ def input_ready(
     required_role_ids: set[str] | frozenset[str] = frozenset(),
     optional_role_ids: set[str] | frozenset[str] = frozenset(),
     role_defined: bool = False,
+    role_digests: dict[str, str] | None = None,
+    u: UnitOfWork | None = None,
 ) -> bool:
     if not run["input_selection_closed_at"] or not run["selection_finalized_at"]:
         return False
@@ -71,7 +73,43 @@ def input_ready(
     if not role_defined and not modes <= kinds:
         return False
 
-    return _required_roles_ready(valid, required_role_ids)
+    return _required_roles_ready(valid, required_role_ids) and _multi_roles_verified(
+        run, valid, role_digests, u
+    )
+
+
+def _multi_roles_verified(
+    run: dict, inputs: list[dict], role_digests: dict | None, u: UnitOfWork | None
+) -> bool:
+    roles: dict[str, list[dict]] = {}
+    for item in inputs:
+        if item.get("role_id"):
+            roles.setdefault(item["role_id"], []).append(item)
+    proofs = run["settings_snapshot"].get("_verified_role_inputs", {})
+    for role_id, items in roles.items():
+        if len(items) <= 1:
+            continue
+        proof = proofs.get(role_id, {})
+        if u is None:
+            return False
+        if role_digests is not None and proof.get("role_digest") != role_digests.get(
+            role_id
+        ):
+            return False
+        expected = proof.get("inputs", {})
+        if set(expected) != {item["id"] for item in items}:
+            return False
+        for item in items:
+            version_id = item.get("document_version_id")
+            if not version_id or expected[item["id"]].get("version_id") != version_id:
+                return False
+            version = document.version_by_id(u, version_id)
+            ref = u.get("file_refs", version["file_ref_id"])
+            if expected[item["id"]].get("snapshot_digest") != digest(
+                ref_snapshot(u, ref)
+            ):
+                return False
+    return True
 
 
 def _required_roles_ready(
@@ -113,6 +151,10 @@ def run_dto(u: UnitOfWork, run: dict, *, actor: str | None = None) -> dict:
             required_role_ids=_required_role_ids(plan),
             optional_role_ids=_optional_role_ids(plan),
             role_defined=_role_defined_plan(plan),
+            role_digests={
+                role["id"]: digest(role) for role in plan.get("input_roles", [])
+            },
+            u=u,
         ),
         calculation_input_roles=roles,
         role_mappings=role_mappings,
@@ -170,11 +212,21 @@ def try_generation(u: UnitOfWork, run_id: str, app: Runtime) -> None:
         required_role_ids=required_roles,
         optional_role_ids=_optional_role_ids(plan),
         role_defined=_role_defined_plan(plan),
+        role_digests={role["id"]: digest(role) for role in plan.get("input_roles", [])},
+        u=u,
     ):
         if (
             run["selection_finalized_at"]
             and _role_defined_plan(plan)
-            and not _required_roles_ready(all_inputs, required_roles)
+            and (
+                not _required_roles_ready(all_inputs, required_roles)
+                or not _multi_roles_verified(
+                    run,
+                    [item for item in all_inputs if item["status"] == "valid"],
+                    {role["id"]: digest(role) for role in plan.get("input_roles", [])},
+                    u,
+                )
+            )
             and run["status"] == "collecting"
         ):
             workflow.block_collection(u, run)
@@ -329,6 +381,20 @@ def replace_input_role_selection(
         u.change("input_items", {"id": item["id"]}, role_id=new_role_id)
         changes.append(item["id"])
 
+    snapshot = dict(run["settings_snapshot"])
+    proofs = dict(snapshot.get("_verified_role_inputs", {}))
+    proofs[b["role_id"]] = {
+        "role_digest": verified_context.role_digest,
+        "inputs": {
+            item.input_id: {
+                "version_id": item.version_id,
+                "snapshot_digest": digest(item.snapshot),
+            }
+            for item in verified_context.inputs
+        },
+    }
+    snapshot["_verified_role_inputs"] = proofs
+    u.change("workflow_runs", {"id": run["id"]}, settings_snapshot=snapshot)
     if changes:
         workflow.reopen_input_role_selection(u, run)
     selected_after = sorted(item["id"] for item in inputs if item["id"] in selected_ids)
