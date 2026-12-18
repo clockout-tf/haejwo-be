@@ -146,6 +146,8 @@ def test_확인_기록은_전달을_실행하지_않고_재요청에_멱등하�
         )
         assert WARN_VALUE not in str(row)
         assert row["warning_summary"] == acknowledgement["warning_summary"]
+        assert row["ownership_user_id"] == seeded["owner_id"]
+        assert row["ownership_company_id"] is None
         assert row["expires_at"] - row["created_at"] == timedelta(days=90)
         assert "report_warning_acknowledgements" in REVIEW_RETENTION.tables
         u.change(
