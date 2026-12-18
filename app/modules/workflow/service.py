@@ -957,6 +957,40 @@ def _occurrence_defaults(
     return defaults
 
 
+def _schedule_template_snapshot(
+    u: UnitOfWork, defaults: dict, actor_id: str, company_id: str
+) -> dict:
+    template = template_if_enabled(
+        u,
+        defaults.get("template_id"),
+        actor_id,
+        company_id=company_id,
+        enforce_catalog=True,
+    )
+    if (
+        not template
+        or template["owner_id"] is not None
+        or template["schema"].get("definition_format") != "flow_v2"
+    ):
+        return {}
+    return {
+        "template_version": template["version"],
+        "template_digest": digest(public_template_schema(template["schema"])),
+    }
+
+
+def _schedule_template_matches(defaults: dict, template: dict) -> bool:
+    version = defaults.get("template_version")
+    template_digest = defaults.get("template_digest")
+    if version is None and template_digest is None:
+        return template["schema"].get("definition_format") != "flow_v2"
+    if version is None or template_digest is None:
+        return False
+    return version == template["version"] and template_digest == digest(
+        public_template_schema(template["schema"])
+    )
+
+
 def eligible_queued_occurrences(
     u: UnitOfWork,
     owner: str,
@@ -992,14 +1026,18 @@ def eligible_queued_occurrences(
         if defaults is None:
             continue
         template_id = defaults.get("template_id")
-        if template_id not in available_templates:
-            available_templates[template_id] = (
-                template_if_enabled(
-                    u, template_id, owner, enforce_catalog=enforce_catalog
-                )
-                is not None
+        company_id = schedule["owner_company_id"]
+        template_key = (template_id, company_id)
+        if template_key not in available_templates:
+            available_templates[template_key] = template_if_enabled(
+                u,
+                template_id,
+                owner,
+                company_id=company_id,
+                enforce_catalog=enforce_catalog,
             )
-        if available_templates[template_id]:
+        template = available_templates[template_key]
+        if template and _schedule_template_matches(defaults, template):
             eligible.append(occurrence)
     return sorted(eligible, key=lambda o: (o["scheduled_at"], o["registration_order"]))
 
@@ -1586,10 +1624,16 @@ def schedule_values(
     require(b["frequency"] != "weekly" or "weekday" in b, "VALIDATION_ERROR", 422)
     require(b["frequency"] != "monthly" or "month_day" in b, "VALIDATION_ERROR", 422)
     template_id = b["defaults"].get("template_id")
+    context = b["defaults"].get("work_context") or {}
+    company_id = context.get("company_id") if context.get("kind") == "company" else None
     require(
         not template_id
         or template_if_enabled(
-            u, template_id, owner_id, enforce_catalog=enforce_catalog
+            u,
+            template_id,
+            owner_id,
+            company_id=company_id,
+            enforce_catalog=enforce_catalog,
         )
         is not None,
         "RESOURCE_NOT_FOUND",
@@ -1682,16 +1726,38 @@ def _validate_company_schedule(
                 "input_source_ids",
                 "output_source_ids",
                 "recipients",
-                "scope_values",
+                "role_mappings",
             )
         )
         and defaults.get("completion_policy") in {None, "independent_review"}
     )
     template = template_if_enabled(
-        u, defaults.get("template_id"), actor, enforce_catalog=True
+        u,
+        defaults.get("template_id"),
+        actor,
+        company_id=company_id,
+        enforce_catalog=True,
     )
-    require(template and template["owner_id"] is None, "RESOURCE_NOT_FOUND", 404)
-    require(template["schema"].get("definition_format") != "flow_v2")
+    require(
+        template
+        and template["owner_id"] is None
+        and template["owner_company_id"] in {None, company_id},
+        "RESOURCE_NOT_FOUND",
+        404,
+    )
+    is_flow = template["schema"].get("definition_format") == "flow_v2"
+    require(is_flow or not defaults.get("scope_values"))
+    if is_flow:
+        from app.modules.report.domain_calculations import validate_scope
+
+        plan = template["schema"].get("calculation_plan") or {"mode": "none"}
+        require(plan.get("mode") in {"none", "declarative"})
+        validate_scope(
+            template["schema"],
+            defaults.get("scope_values") or {},
+            u.timestamp - timedelta(days=7),
+            u.timestamp,
+        )
 
 
 def schedule_access(
@@ -1827,6 +1893,30 @@ def update_schedule(
                     {"id": occurrence["id"]},
                     template_override_id=selected_template,
                     template_override_missing=False,
+                    **(
+                        {
+                            "settings_snapshot": {
+                                **{
+                                    key: value
+                                    for key, value in (
+                                        occurrence["settings_snapshot"]
+                                        or r["settings_ref"]
+                                    ).items()
+                                    if key
+                                    not in {"template_version", "template_digest"}
+                                },
+                                "template_id": selected_template,
+                                **_schedule_template_snapshot(
+                                    u,
+                                    {**defaults, "template_id": selected_template},
+                                    _schedule_actor(r),
+                                    r["owner_company_id"],
+                                ),
+                            }
+                        }
+                        if r["owner_company_id"]
+                        else {}
+                    ),
                 )
     row = u.get("schedules", r["id"])
     save_schedule_version(u, row)
@@ -1855,14 +1945,19 @@ def occurrence_dto(u: UnitOfWork, r: dict, *, enforce_catalog: bool = True) -> d
     if r["status"] in {"scheduled", "queued"}:
         schedule = u.one("schedules", id=r["schedule_id"])
         defaults = _occurrence_defaults(u, schedule, r) if schedule else None
-        needs_template = not (
-            defaults
-            and template_if_enabled(
+        template = (
+            template_if_enabled(
                 u,
                 defaults.get("template_id"),
                 schedule["assignee_user_id"] or schedule["owner_id"],
+                company_id=schedule["owner_company_id"],
                 enforce_catalog=enforce_catalog,
             )
+            if defaults
+            else None
+        )
+        needs_template = not (
+            defaults and template and _schedule_template_matches(defaults, template)
         )
     return dto(
         "Occurrence",
@@ -2059,9 +2154,19 @@ def register_occurrences(
                         registration_order=seq,
                         status="queued",
                         schedule_version=s["schedule_version"],
-                        settings_snapshot=s["settings_ref"]
-                        if s["owner_company_id"]
-                        else None,
+                        settings_snapshot=(
+                            {
+                                **s["settings_ref"],
+                                **_schedule_template_snapshot(
+                                    u,
+                                    s["settings_ref"],
+                                    _schedule_actor(s),
+                                    s["owner_company_id"],
+                                ),
+                            }
+                            if s["owner_company_id"]
+                            else None
+                        ),
                     )
                     previous_occurrence = when
                     u.bump(_schedule_actor(s))
@@ -2114,15 +2219,21 @@ def activate_occurrences(
             if activate_edit(u, waiting[0]):
                 continue
         template = template_if_enabled(
-            u, defaults.get("template_id"), a, enforce_catalog=enforce_catalog
+            u,
+            defaults.get("template_id"),
+            a,
+            company_id=company_id,
+            enforce_catalog=enforce_catalog,
         )
         if not template:
             continue
+        is_flow = template["schema"].get("definition_format") == "flow_v2"
         scope = {"owner_id": a}
         if company_id:
             if (
                 template["owner_id"]
-                or template["schema"].get("definition_format") == "flow_v2"
+                or template["owner_company_id"] not in {None, company_id}
+                or not _schedule_template_matches(defaults, template)
             ):
                 continue
             scope = {
@@ -2131,6 +2242,20 @@ def activate_occurrences(
                 "assignee_user_id": a,
                 "work_context": defaults["work_context"],
             }
+        if is_flow:
+            from app.modules.report.domain_calculations import validate_scope
+
+            try:
+                validate_scope(
+                    template["schema"],
+                    defaults.get("scope_values") or {},
+                    o["period_start"],
+                    o["period_end"],
+                )
+            except AppError as error:
+                if error.status == 422:
+                    continue
+                raise
         w = u.add(
             "workflows",
             start_key=f"occurrence:{o['id']}",
@@ -2147,6 +2272,8 @@ def activate_occurrences(
             "template_id": template["id"],
             "timezone": o["timezone"],
         }
+        if is_flow:
+            snapshot["scope_values"] = defaults.get("scope_values") or {}
         run = u.add(
             "workflow_runs",
             workflow_id=w["id"],
@@ -2159,6 +2286,7 @@ def activate_occurrences(
             state_version=1,
             assignment_epoch=1 if company_id else None,
             completion_policy="independent_review" if company_id else None,
+            **({"scope_values": defaults.get("scope_values") or {}} if is_flow else {}),
             **scope,
         )
         acquire(u, a, run["id"])
@@ -2168,9 +2296,6 @@ def activate_occurrences(
             status="started",
             started_at=u.timestamp,
         )
-        if company_id:
-            u.bump(a)
-            continue
         valid_sources = [source_for_user(u, a, x) for x in source_ids]
         valid_sources = [
             source
