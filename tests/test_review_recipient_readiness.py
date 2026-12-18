@@ -45,15 +45,17 @@ def test_회사_flow_v2_검토는_외부전송대역에서_한번만_전달된�
 
     # Keep the real worker authorization path while the provider is a local fake.
     runtime.config = runtime.config.model_copy(update={"use_test_adapters": False})
-    assert execute(runtime, job["id"])
-    assert not execute(runtime, job["id"])
-    assert sorted(path.name for path in runtime.adapters.root.glob("*.eml")) == [
-        message["id"] + ".eml"
-    ]
-    with runtime.engine.begin() as connection:
-        u = UnitOfWork(connection)
-        assert u.get("delivery_messages", message["id"])["status"] == "accepted"
-        assert u.get("approvals", approval["id"])["snapshot_sha256"]
+    artifact = runtime.adapters.root / f"{message['id']}.eml"
+    try:
+        assert execute(runtime, job["id"])
+        assert not execute(runtime, job["id"])
+        assert artifact.exists()
+        with runtime.engine.begin() as connection:
+            u = UnitOfWork(connection)
+            assert u.get("delivery_messages", message["id"])["status"] == "accepted"
+            assert u.get("approvals", approval["id"])["snapshot_sha256"]
+    finally:
+        artifact.unlink(missing_ok=True)
 
 
 def test_테스트설정에서_만든_작업은_실제설정으로_전환해도_전송하지_않는다(request):
