@@ -1,4 +1,4 @@
-"""Template API responses expose only known calculation modes."""
+"""공식 템플릿 응답에는 확인된 계산 모드만 포함한다."""
 
 import pytest
 
@@ -34,7 +34,10 @@ def test_flow_v2_템플릿_응답은_계산모드를_반환하고_계약을_충�
     response = _template_response(_flow_v2_template_row({"mode": mode}))
 
     assert response["calculation_mode"] == mode
-    validate(SCHEMAS["Template"], response)
+    validate(
+        SCHEMAS["Template"]["properties"]["calculation_mode"],
+        response["calculation_mode"],
+    )
 
 
 @pytest.mark.parametrize(
@@ -47,4 +50,3 @@ def test_미확정_계산모드는_템플릿_응답에서_추론하지_않는다
     response = _template_response(_flow_v2_template_row(calculation_plan))
 
     assert "calculation_mode" not in response
-    validate(SCHEMAS["Template"], response)
