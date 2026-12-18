@@ -1,13 +1,13 @@
 openapi: 3.1.0
 info:
   title: 해줘 API 계약
-  version: 1.22.1
+  version: 1.22.2
   description: 검토용 목표 계약. 현재 제품 반영/실행 미검증.
   x-document-info:
-    current_version: 1.22.1
+    current_version: 1.22.2
     updated_at: '2026-12-18'
     responsibility: HTTP 기계 판독 계약
-    basis: 상세 기능 v3.23 · 유스케이스 v2.19 · 시스템 구조도 v2.30 · API v1.35 · ADR-018/019/021/022/027/028/029
+    basis: 상세 기능 v3.24 · 유스케이스 v2.20 · 시스템 구조도 v2.30 · API v1.36 · ADR-018/019/021/022/027/028/029
     status: 현행 설계 기준
 servers:
 - url: /api/v1
@@ -3951,6 +3951,101 @@ paths:
       - PC_OFFLINE
       - PC_REAUTH_REQUIRED
       - EXTRACTION_FAILED
+  /runs/{run_id}/inputs/role-selection:
+    patch:
+      tags:
+      - 자료·음성·PC
+      summary: 기존 입력의 역할 선택 교체
+      description: '권한: 현재 업무 쓰기 권한자
+
+        추적: UC-01-08/10/12, UC-03-01
+
+
+        처리: 같은 Run에 이미 저장된 input ID를 지정 역할의 전체 선택 집합으로 설정한다. 선택 자료를 새로 만들지 않는다. 요청 목록에서 빠진 기존 역할 입력은 role_id만 해제하고 행·원본·근거·출처 관계를 보존한다. 빈 input_ids는 해당 역할 연결만 해제한다. 현재 Run·역할·자료 권한과 고정 양식의 형식·열·키를 검증한다. 다중 파일 데이터셋은 고정 schema/key 검증을 모두 통과한 경우에만 준비된 것으로 본다.
+
+
+        경합: 비종료 입력 수집 또는 input_collection 해결 대기에서만 허용한다. 생성 입력 snapshot 또는 생성 Job 확정 전에 Run과 영향받는 input 행을 안정된 순서로 잠그고 expected_state_version, 현재 수행 권한·자료 접근, 원본 digest를 재검증한다. 전체 교체를 원자 적용하고 실제 변경이면 Run state_version을 한 번 증가시킨다. 동일 집합 재요청은 no-op이며 버전을 증가시키지 않는다.
+
+
+        재개: 필수 역할이 없거나 자동 후보가 모호하면 Run은 input_collection 해결 대기로 남고 입력 준비·생성 snapshot·생성 Job·계산·AI 호출을 시작하지 않는다. 역할 집합 보완은 input_selection_closed_at과 selection_finalized_at만 초기화하며 저장된 후보를 삭제하거나 탐색을 예약하지 않는다. 보완 뒤 completeInputSelection을 명시 호출해 저장된 후보를 재사용하고 공통 준비 조건을 다시 검사한다. 권한은 수집 완료 후와 snapshot 직전에도 재검사한다.
+
+
+        오류: x-error-codes의 HTTP 상태별 원인 코드. 실패 화면: 역할 선택 충돌·자료 접근·스키마/키 검증 원인을 표시한다.'
+      operationId: replaceInputRoleSelection
+      parameters:
+      - $ref: '#/components/parameters/HeaderExpectedUser'
+      - $ref: '#/components/parameters/PathRunId'
+      - $ref: '#/components/parameters/HeaderIdempotencyKey'
+      - $ref: '#/components/parameters/HeaderXCsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InputRoleSelection'
+      responses:
+        '200':
+          description: 역할 입력 집합 교체 완료 또는 동일 집합 확인
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - data
+                - request_id
+                - server_time
+                properties:
+                  data:
+                    $ref: '#/components/schemas/InputRoleSelectionResult'
+                  request_id:
+                    type: string
+                    format: uuid
+                  server_time:
+                    type: string
+                    format: date-time
+                  state_version:
+                    type: integer
+                    format: int64
+                additionalProperties: false
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '413':
+          $ref: '#/components/responses/Error413'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '500':
+          $ref: '#/components/responses/Error500'
+      x-error-codes:
+        '400':
+        - VALIDATION_ERROR
+        '401':
+        - AUTH_REQUIRED
+        - SESSION_EXPIRED
+        '403':
+        - ACCESS_DENIED
+        - CSRF_INVALID
+        '404':
+        - RESOURCE_EXPIRED
+        - RESOURCE_NOT_FOUND
+        '409':
+        - IDEMPOTENCY_CONFLICT
+        - INVALID_STATE
+        '413':
+        - FILE_COUNT_LIMIT
+        '422':
+        - SOURCE_ACCESS_FAILED
+        - VALIDATION_ERROR
+        '500':
+        - INTERNAL_ERROR
+      x-ui-error-action: 최신 입력·역할 선택과 현재 자료 권한을 다시 확인한다.
   /inputs/{input_id}/upload:
     post:
       tags:
@@ -4147,14 +4242,14 @@ paths:
         추적: UC-01-07~09, UC-03-01
 
 
-        처리: 선택 종료 기록과 탐색 확정 후 필수 역할 준비를 검사한다. 역할 정의 양식은 필수 역할의 유효 입력과 유효 입력 1개 이상을 요구하며 선택 역할 누락은 표시 후 진행한다. 역할 정의가 없는 기존 양식은 기존 전체 선택 입력 준비 규칙을 적용한다. 조건 충족 시 자동 생성 Job을 한 번 등록.
+        처리: 최초 입력 선택 종료 또는 보완 뒤 명시 완료 시 공통 준비 게이트를 검사한다. 역할 정의 양식은 모든 필수 역할에 유효 자료가 있고 유효 입력이 1개 이상이어야 한다. 같은 역할의 여러 파일은 고정 양식의 형식·schema·key 검증을 통과한 논리 데이터셋만 준비된 것으로 본다. 자동 후보가 모호하거나 필수 역할이 누락되면 Run을 blocked_stage=input_collection으로 유지하고 생성 입력 snapshot·Job·계산·AI 호출을 만들지 않는다. 선택 역할의 누락·실패·제외는 다른 필수 역할이 준비되면 진행을 막지 않는다. 역할 정의가 없는 기존 양식은 기존 전체 선택 입력 준비 규칙을 적용한다. 조건 충족 시 현재 권한과 입력을 Run 잠금 아래 재검사하고 자동 생성 Job을 한 번 등록.
 
 
         오류: x-error-codes의 HTTP 상태별 원인 코드. 실패 화면: 선택 종료·각 입력 역할의 준비/누락·전사 상태를 구분해 표시한다.
         저장된 Job/처리 오류는 정상 조회 또는 접수 응답의 상태·오류를 확인한다.
 
 
-        입력 역할 정의 양식은 모든 필수 역할과 유효 입력 1개 이상이 준비되어야 한다. 선택 역할 누락은 표시 후 진행한다. 역할이 없는 기존 양식은 기존 비제외 전체 선택 입력 준비 규칙을 적용한다.'
+        입력 역할 정의 양식은 모든 필수 역할과 유효 입력 1개 이상이 준비되어야 한다. 다중 파일은 동일 schema·key 검증을 통과해야 한다. 자동 후보가 모호하거나 필수 역할이 없으면 input_collection 해결 대기로 저장하고 입력 역할 보완 뒤 이 endpoint를 명시 호출한다. 보완 재개는 저장된 후보를 재사용하며 새 탐색을 요청하지 않는다. 선택 역할 누락·실패·제외는 진행을 막지 않는다. 역할 정의가 없는 기존 양식은 기존 비제외 전체 선택 입력 준비 규칙을 적용한다.'
       operationId: completeInputSelection
       parameters:
       - $ref: '#/components/parameters/HeaderExpectedUser'
@@ -16449,7 +16544,7 @@ components:
           description: 마감 시각
         blocked_stage:
           type: string
-          description: 해결이 필요한 처리 단계
+          description: 해결이 필요한 처리 단계. 필수 역할 누락 또는 모호한 자동 후보로 입력 보완이 필요하면 input_collection.
         error_code:
           type: string
           description: 실패 원인 식별 코드
@@ -16481,7 +16576,7 @@ components:
           description: 자동 탐색 종료 및 실제 수집 대상 목록 확정 시각.
         input_ready:
           type: boolean
-          description: 선택 종료·자동 탐색 확정·유효 입력 존재를 서버가 계산한다. 역할 정의 양식은 모든 필수 역할을 요구하고 선택 역할 누락은 차단하지 않는다. 역할 정의가 없는 기존 양식은 기존 전체 선택 입력 준비 규칙을 유지한다.
+          description: 공통 준비 게이트 결과. 역할 정의 양식은 모든 필수 역할의 유효 입력과 전체 유효 입력 1개 이상을 요구한다. 자동 후보가 모호하거나 다중 파일 schema/key 검증이 끝나지 않으면 false다. 선택 역할의 누락·실패·제외는 차단하지 않는다. 역할 정의가 없는 기존 양식은 비제외 전체 선택 입력 준비 규칙을 유지한다. 입력 수집 완료·권한 확인 후 계산되며 생성 snapshot/job 등록 직전에 같은 Run 잠금 아래 다시 계산한다.
         error:
           anyOf:
           - $ref: '#/components/schemas/Error'
@@ -17083,6 +17178,56 @@ components:
               - upload_id
             - required:
               - recording_id
+    InputRoleSelection:
+      type: object
+      properties:
+        role_id:
+          $ref: '#/components/schemas/Key'
+          description: 고정 양식 버전에 정의된 대상 입력 역할 ID
+        input_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+          maxItems: 20
+          uniqueItems: true
+          description: 같은 Run에 이미 저장된 입력 ID의 전체 희망 집합. 빈 목록은 해당 역할 연결만 해제하며 입력 자료를 삭제하거나 제외하지 않는다.
+        expected_state_version:
+          type: integer
+          format: int64
+          minimum: 1
+          description: 요청자가 조회한 Run 상태 버전. 다른 입력 변경이 있으면 전체 교체를 거절한다.
+      additionalProperties: false
+      required:
+      - role_id
+      - input_ids
+      - expected_state_version
+      description: 새 자료를 만들지 않고 한 역할의 기존 입력 멤버십 전체를 교체한다.
+    InputRoleSelectionResult:
+      type: object
+      properties:
+        role_id:
+          $ref: '#/components/schemas/Key'
+        selected_input_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+          maxItems: 20
+          uniqueItems: true
+          description: 교체 후 해당 역할에 연결된 전체 입력 ID
+        changed_inputs:
+          type: array
+          items:
+            $ref: '#/components/schemas/InputItem'
+          maxItems: 20
+          description: role_id가 변경되거나 해제된 기존 입력 자료. no-op이면 빈 목록.
+      additionalProperties: false
+      required:
+      - role_id
+      - selected_input_ids
+      - changed_inputs
+      description: 기존 입력 행에 적용한 역할 연결 교체 결과. 새 입력 행은 만들지 않는다.
     InputItem:
       type: object
       properties:
@@ -17247,8 +17392,7 @@ components:
       additionalProperties: false
       required:
       - input_modes
-      description: 선택 범위 종료. 자동 탐색이 끝나고 실제 대상 목록이 확정되어야 생성 가능. 선택 방식 0건은 범위 변경/자료
-        추가 안내. 생성 Job 등록 전 입력 변경은 잠금 아래 종료·확정을 무효화하고 다시 검증.
+      description: 선택 범위 종료 또는 역할 보완 후 명시 완료. 자동 탐색이 끝나고 실제 대상 목록이 확정되어야 생성 가능. input_modes는 입력 방식을 선택하며 역할 정의 양식의 별도 필수 조건이 아니다. InputRole.required와 전체 유효 입력 최소 1개가 준비되면 자료가 없는 선택 방식 안내만으로 생성을 막지 않는다. 실제 선택된 녹음은 전사 완료가 필요하다. 선택 방식 0건은 범위 변경/자료 추가/방식 제외를 안내한다. 역할 없는 기존 양식은 비제외 전체 선택 입력 준비 조건을 유지한다. 역할 집합 PATCH가 선택 종료를 다시 열면 이 요청은 저장된 후보를 재사용하며, pending collection이 없으면 새 탐색을 예약하지 않는다. 생성 Job 등록 전 입력 변경은 잠금 아래 종료·확정을 무효화하고 다시 검증.
     Job:
       type: object
       properties:
