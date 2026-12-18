@@ -5,6 +5,7 @@ from app.bootstrap import Runtime
 from app.core.exceptions import AppError, require
 from app.modules.auth import lock_users_for_maintenance, withdrawing_user_ids_for_update
 from app.modules.delivery import (
+    authorize_approved_snapshot,
     execute_check,
     execute_store,
     prepare_send,
@@ -50,6 +51,7 @@ from app.modules.workflow import (
     recover_expired_jobs,
     renewal,
     reserve_dispatch_jobs,
+    run_access,
     success,
 )
 from app.platform.database.store import UnitOfWork, run_uow_transaction
@@ -84,14 +86,64 @@ def claim(runtime: Runtime, job_id: str, worker: str) -> dict[str, Any] | None:
             worker,
             ai_adapter_selected=ai_adapter_selected,
         )
-        if job and job["owner_company_id"] and job["ai_adapter_selected"]:
-            failure = fail_job(u, job, AppError("AI_PROVIDER_CONFIG_UNAVAILABLE", 503))
-            if failure:
-                update_failure_target(u, *failure)
-            return None
-        return job
+        if not job or not job["owner_company_id"] or not job["ai_adapter_selected"]:
+            return job
+        budget = config.ai_company_budgets.get(job["owner_company_id"])
+        if budget and budget.daily_limit_microusd and budget.monthly_limit_microusd:
+            return job
+        failure = fail_job(
+            u,
+            job,
+            AppError(
+                "COMPANY_AI_BUDGET_CONFIG_UNAVAILABLE",
+                503,
+                "회사 AI 일·월 예산 한도 설정이 필요합니다.",
+                owner="operator",
+                auto_retry=False,
+            ),
+        )
+        if failure:
+            update_failure_target(u, *failure)
+        return None
 
     return run_uow_transaction(runtime.engine, claim_with_company_ai_policy)
+
+
+def _authorize_ai_execution(
+    u: UnitOfWork,
+    job: dict[str, Any],
+    *,
+    external: bool,
+    expected_policies: list[dict] | None = None,
+) -> list[dict]:
+    try:
+        from app.modules.report import sensitive_guard
+        from app.use_cases.classification_flow import authorize_ai_job
+
+        if not callable(sensitive_guard.guard_sources) or not callable(
+            authorize_ai_job
+        ):
+            raise ImportError("AI source guard is unavailable")
+    except ImportError, AttributeError:
+        raise AppError(
+            "AI_POLICY_BLOCKED",
+            403,
+            "AI 처리에 필요한 공통 기밀·보호 정책을 확인할 수 없습니다.",
+            owner="operator",
+            auto_retry=False,
+        ) from None
+    actor = job.get("actor_user_id") or job["owner_id"]
+    run = run_access(u, job["run_id"], actor, write=True)
+    require(
+        run["owner_id"] == job["owner_id"]
+        and run["owner_company_id"] == job["owner_company_id"],
+        "RESOURCE_NOT_FOUND",
+        404,
+    )
+    policies = authorize_ai_job(u, job, external=external)
+    if expected_policies is not None:
+        require(policies == expected_policies, "CLASSIFICATION_CONFLICT", 409)
+    return policies
 
 
 def update_failure_target(
@@ -211,6 +263,16 @@ def _execute_claimed(runtime, j, before_claim):
         with runtime.engine.begin() as conn:
             u = UnitOfWork(conn)
             live_job(u, j)
+            _authorize_ai_execution(
+                u,
+                j,
+                external=runtime.config.uses_real_ai,
+                expected_policies=prepared["classification_policies"],
+            )
+            fresh = prepare_call(u, j, runtime, lock_edit=True)
+            from app.core.contracts import digest
+
+            require(digest(fresh) == digest(prepared), "CLASSIFICATION_CONFLICT", 409)
             request_started(u, j)
         started = True
 
@@ -227,7 +289,11 @@ def _execute_claimed(runtime, j, before_claim):
         transcription_result_received = True
 
     try:
-        if j["kind"] == "index_document":
+        if j["kind"] == "classification_reassessment":
+            from app.modules.classification.reevaluation import execute_reassessment
+
+            execute_reassessment(runtime, j)
+        elif j["kind"] == "index_document":
             from app.modules.document.search import execute_index
 
             execute_index(runtime, j)
@@ -306,6 +372,17 @@ def _execute_claimed(runtime, j, before_claim):
                 record_send_start(u, j["attempt_id"], members)
             started = True
             with renewal(runtime, j):
+                with runtime.engine.begin() as conn:
+                    from app.modules.auth import active_user_by_email
+
+                    u = UnitOfWork(conn)
+                    live_job(u, j)
+                    current_members = {}
+                    for recipient in snapshot["recipients"]:
+                        user = active_user_by_email(u, recipient["email"])
+                        current_members[recipient["id"]] = user["id"] if user else None
+                    require(current_members == members, "CLASSIFICATION_DENIED", 403)
+                    authorize_approved_snapshot(u, j)
                 provider = runtime.adapters.send(integ, j["target_id"], mime)
             provider_accepted = True
             with runtime.engine.begin() as conn:
@@ -356,7 +433,24 @@ def _execute_claimed(runtime, j, before_claim):
             with runtime.engine.begin() as conn:
                 u = UnitOfWork(conn)
                 live_job(u, j)
+                if (
+                    j["kind"] in {"generate_report", "check_report"}
+                    and ai_adapter_selected
+                ):
+                    _authorize_ai_execution(u, j, external=runtime.config.uses_real_ai)
                 prepared = prepare_call(u, j, runtime)
+                if (
+                    j["kind"] in {"generate_report", "check_report"}
+                    and ai_adapter_selected
+                ):
+                    if "classification_policies" not in prepared:
+                        raise AppError(
+                            "AI_POLICY_BLOCKED",
+                            403,
+                            "AI 처리에 필요한 기밀 정책 연결을 확인할 수 없습니다.",
+                            owner="operator",
+                            auto_retry=False,
+                        )
             calculated = None
             generation_sources = None
             if "calculation" in prepared:
@@ -406,6 +500,12 @@ def _execute_claimed(runtime, j, before_claim):
                 ):
                     from app.modules.workflow.ai_usage import reserve
 
+                    _authorize_ai_execution(
+                        u,
+                        j,
+                        external=runtime.config.uses_real_ai,
+                        expected_policies=prepared["classification_policies"],
+                    )
                     llm = runtime.adapters.llm
                     require(llm is not None, "AI_PROVIDER_CONFIG_UNAVAILABLE", 503)
                     estimate = (
@@ -433,6 +533,20 @@ def _execute_claimed(runtime, j, before_claim):
                 "check_report",
             }
             with renewal(runtime, j):
+                if j["kind"] in {"generate_report", "check_report"}:
+                    from app.use_cases.classification_flow import authorize_ai_job
+
+                    with runtime.engine.begin() as conn:
+                        u = UnitOfWork(conn)
+                        live_job(u, j)
+                        current_policies = authorize_ai_job(
+                            u, j, external=runtime.config.uses_real_ai
+                        )
+                        require(
+                            current_policies == prepared["classification_policies"],
+                            "CLASSIFICATION_CONFLICT",
+                            409,
+                        )
                 result = perform_call(
                     j,
                     prepared,
@@ -578,6 +692,9 @@ def recover(runtime: Runtime) -> None:
         # A single bounded internal sweep can touch many owners. Lock users
         # in ID order before jobs, reports, references or state bumps.
         lock_users_for_maintenance(u)
+        from app.modules.classification.expiration import expire_requests
+
+        expire_requests(u)
         for failure in recover_expired_jobs(u):
             update_failure_target(u, *failure)
         from app.modules.lifecycle.maintenance import expire_temporary

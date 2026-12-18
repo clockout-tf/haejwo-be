@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 from datetime import datetime, timedelta
-from typing import TYPE_CHECKING, Callable
+from typing import TYPE_CHECKING, Callable, Literal, Sequence
 
 from app.core.contracts import (
     SCHEMAS,
@@ -20,7 +20,12 @@ from app.modules.auth import (
     user_by_id,
 )
 from app.modules.document import input_item_by_id, version_by_id, version_if_exists
-from app.modules.report import flow_body, flow_generation, flow_history
+from app.modules.report import (
+    flow_body,
+    flow_generation,
+    flow_history,
+    sensitive_guard,
+)
 from app.modules.report.bound_document import bind as bind_flow_document
 from app.modules.report.docx_output import fill_docx
 from app.modules.report.flow_chart_projection import attach_chart_svgs
@@ -325,6 +330,52 @@ def backup_snapshot(
             422,
         )
         pdf_snapshot = ref_snapshot(u, pdf)
+    data, facts = _backup_payload(
+        u,
+        revision,
+        owner_id,
+        company_id,
+        pdf_snapshot[-2] if pdf_snapshot is not None else None,
+        personal_finalization=personal_finalization,
+    )
+    return pdf_snapshot, data, facts
+
+
+def backup_payload_for_company_pdf(
+    u: UnitOfWork,
+    revision_id: str,
+    company_id: str,
+    pdf_sha256: str,
+) -> tuple[bytes, dict]:
+    """Build recovery facts for a privately staged company PDF without creating refs."""
+    require(
+        len(pdf_sha256) == 64
+        and all(character in "0123456789abcdef" for character in pdf_sha256),
+        "BACKUP_INVALID",
+        422,
+    )
+    revision = revision_by_id(u, revision_id)
+    require(revision["owner_company_id"] == company_id, "RESOURCE_NOT_FOUND", 404)
+    return _backup_payload(
+        u,
+        revision,
+        None,
+        company_id,
+        pdf_sha256,
+        personal_finalization=None,
+    )
+
+
+def _backup_payload(
+    u: UnitOfWork,
+    revision: dict,
+    owner_id: str | None,
+    company_id: str | None,
+    pdf_sha256: str | None,
+    *,
+    personal_finalization: dict | None,
+) -> tuple[bytes, dict]:
+    revision_id = revision["id"]
     report = u.get("reports", revision["report_id"])
     period = run_period(u, revision["run_id"]) if revision["run_id"] else None
     body = {
@@ -345,7 +396,7 @@ def backup_snapshot(
     facts = {
         "owner_id": owner_id,
         "revision_id": revision_id,
-        "pdf_sha256": pdf_snapshot[-2] if pdf_snapshot is not None else None,
+        "pdf_sha256": pdf_sha256,
         "json_sha256": sha(data),
     }
     is_flow = flow_body.is_flow(revision["body"])
@@ -368,7 +419,7 @@ def backup_snapshot(
         )
     if company_id is not None:
         facts.update(owner_kind="company", owner_company_id=company_id)
-    return pdf_snapshot, data, facts
+    return data, facts
 
 
 def ensure_restored_report(
@@ -495,6 +546,15 @@ def report_access(
             404,
         )
         require(not write, "INVALID_STATE")
+        from app.modules.classification import (
+            authorize_report_review_read,
+            authorize_resource_access,
+        )
+
+        if reviewer_assigned:
+            authorize_report_review_read(u, a, id)
+        else:
+            authorize_resource_access(u, a, "report", id, "read")
         return r
     if write and lock_report:
         user_by_id(u, r["owner_id"], lock=True)
@@ -513,6 +573,9 @@ def report_access(
                 "RESOURCE_NOT_FOUND",
                 404,
             )
+    from app.modules.classification import authorize_resource_access
+
+    authorize_resource_access(u, a, "report", id, "read")
     return r
 
 
@@ -539,6 +602,9 @@ def revision_access(
             "RESOURCE_NOT_FOUND",
             404,
         )
+        from app.modules.classification import authorize_resource_access
+
+        authorize_resource_access(u, a, "report", r["report_id"], "read")
         return r
     if r["owner_id"] != a:
         require(
@@ -551,6 +617,9 @@ def revision_access(
         "RESOURCE_NOT_FOUND",
         404,
     )
+    from app.modules.classification import authorize_resource_access
+
+    authorize_resource_access(u, a, "report", r["report_id"], "read")
     return r
 
 
@@ -756,6 +825,9 @@ def get_report(
     reviewer_assignment: dict | None = None,
 ) -> dict:
     r = report_access(u, p["report_id"], a, reviewer_assigned=reviewer_assigned)
+    from app.modules.classification import policy_summary
+
+    classification = policy_summary(u, "report", r["id"])
     v = (
         u.one("report_revisions", id=r["latest_revision_id"])
         if r["latest_revision_id"]
@@ -778,6 +850,7 @@ def get_report(
         ),
         latest_revision_id=v["id"] if v else None,
         reviewer_assignment=reviewer_assignment,
+        classification=classification,
     )
 
 
@@ -1285,6 +1358,12 @@ def generate_job(
         body = _legacy_generation_body(
             body, template, prepared["template_definition"], refs
         )
+    body, title = sensitive_guard.guard_body(
+        body,
+        template.get("title", "보고서"),
+        point="generate",
+        attack=sensitive_guard.has_directive(prepared["sources"]),
+    )
     owner = {"owner_id": r["owner_id"]}
     if r["owner_company_id"]:
         owner = {
@@ -1311,7 +1390,7 @@ def generate_job(
         rep,
         r,
         body,
-        template.get("title", "보고서"),
+        title,
         config,
         [
             {
@@ -1328,6 +1407,11 @@ def generate_job(
             "test_adapter": not job["ai_adapter_selected"],
         },
     )
+    from app.modules.classification import inherit_policy, input_resources
+
+    source_policies = input_resources(u, "report", rep["id"])
+    if source_policies:
+        inherit_policy(u, "report", rep["id"], source_policies, r["owner_id"])
     report_generated(u, r["id"])
     register_job(
         u,
@@ -1340,12 +1424,9 @@ def generate_job(
     return v["id"]
 
 
-def _is_initial_check(run_status: str, target: dict) -> bool:
-    return (
-        run_status == "checking"
-        and not target.get("edit_session_id")
-        and not target.get("section_ids")
-    )
+def _is_initial_check(target: dict | None) -> bool:
+    """작업 등록 시 고정된 입력으로 최초 검수를 식별한다."""
+    return target == {}
 
 
 def check_job(
@@ -1359,14 +1440,19 @@ def check_job(
     v = u.get("report_revisions", job["target_id"])
     r = run_by_id(u, job["run_id"])
     require(r["status"] not in {"ended", "approved"})
+    findings = sensitive_guard.guard_findings(
+        findings,
+        attack=any(w["kind"] == "instruction_warning" for w in safety_findings or []),
+    )
     target = job["input_ref"]
     inspected = flow_generation.review_view(v["body"])
     valid_sections = set(
         target.get("section_ids", [s["id"] for s in inspected["sections"]])
     )
     valid_followups = {item["action_key"] for item in v["body"]["followups"]}
+    valid_facts = set(inspected.get("facts") or {})
     valid_refs = allowed_sources(v["source_refs"])
-    warning_kinds = {"link_warning", "instruction_warning"}
+    warning_kinds = {"link_warning", "instruction_warning", "sensitive_warning"}
     valid_findings = []
     excluded_finding_count = 0
     for f in findings:
@@ -1384,6 +1470,10 @@ def check_job(
         is_valid_target = (
             warning["section_id"] in valid_sections
             or warning["section_id"] in valid_followups
+            or (
+                warning["kind"] == "sensitive_warning"
+                and warning["section_id"] in valid_facts
+            )
         )
         if (
             warning["kind"] in warning_kinds
@@ -1391,7 +1481,7 @@ def check_job(
             and all(source_allowed(ref, valid_refs) for ref in warning["source_refs"])
         ):
             valid_findings.append(warning)
-    initial_check = _is_initial_check(r["status"], target)
+    initial_check = _is_initial_check(target)
     row = u.add(
         "report_checks",
         revision_id=v["id"],
@@ -1442,9 +1532,9 @@ def fail_check_for_limit(u: UnitOfWork, job: dict, error_code: str) -> None:
     if u.one("report_checks", job_id=job["id"]):
         return
     revision = u.get("report_revisions", job["target_id"])
-    run = run_by_id(u, job["run_id"])
+    run_by_id(u, job["run_id"])
     target = job["input_ref"]
-    initial_check = _is_initial_check(run["status"], target)
+    initial_check = _is_initial_check(target)
     u.add(
         "report_checks",
         revision_id=revision["id"],
@@ -1754,9 +1844,12 @@ def save_draft(u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime) -
         "REVISION_CONFLICT",
     )
     if flow_body.is_flow(v["body"]):
-        flow_body.merge_edit(v["body"], b["draft"]["body"], flow_definition(u, v))
+        merged = flow_body.merge_edit(
+            v["body"], b["draft"]["body"], flow_definition(u, v)
+        )
     else:
         validate_body(b["draft"]["body"], v["source_refs"])
+        merged = b["draft"]["body"]
     if revision_completion_policy(u, v) == "private_finalize":
         config = b["draft"]["delivery_config"]
         require(
@@ -1767,11 +1860,15 @@ def save_draft(u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime) -
         b["draft"]["delivery_config"]["recipients"],
         app.config.max_report_recipients,
     )
-    dirty = digest(b["draft"]) != digest(_draft_from_revision(v))
+    body, title = sensitive_guard.guard_draft(
+        merged, b["draft"]["body"], b["draft"]["title"]
+    )
+    draft = {**b["draft"], "body": body, "title": title}
+    dirty = digest(draft) != digest(_draft_from_revision(v))
     u.change(
         "edit_sessions",
         {"id": row["id"]},
-        draft_body=b["draft"],
+        draft_body=draft,
         dirty=dirty,
         draft_version=row["draft_version"] + 1,
         last_saved_at=u.timestamp,
@@ -1810,12 +1907,13 @@ def commit_edit(
         if flow_body.is_flow(v["body"])
         else draft["body"]
     )
+    body, title = sensitive_guard.guard_body(body, draft["title"], point="edit")
     new = new_revision(
         u,
         rep,
         run,
         body,
-        draft["title"],
+        title,
         draft["delivery_config"],
         v["source_refs"],
     )
@@ -1906,6 +2004,7 @@ def restore(
                 dirty=False,
                 draft_body=None,
             )
+    body, title = sensitive_guard.guard_body(v["body"], v["title"], point="restore")
     resume_editing(u, run["id"])
     return revision_dto(
         u,
@@ -1913,8 +2012,8 @@ def restore(
             u,
             rep,
             run,
-            v["body"],
-            v["title"],
+            body,
+            title,
             v["delivery_config"],
             v["source_refs"],
             restored=v["id"],
@@ -2224,10 +2323,13 @@ def output_snapshot(
     u: UnitOfWork, job: dict, max_recipients: int, *, allow_local_delivery: bool = False
 ) -> dict:
     revision = u.get("report_revisions", job["target_id"])
+    from app.modules.classification import authorize_internal_output
+
+    actor = job.get("actor_user_id") or revision["owner_id"] or revision["created_by"]
+    authorize_internal_output(u, actor, "report", revision["report_id"])
     config = revision["delivery_config"]
     validate_recipients(config["recipients"], max_recipients)
     company_id = revision["owner_company_id"]
-    actor = revision["owner_id"] or revision["created_by"] or job.get("actor_user_id")
     if company_id:
         require_internal_company_review(
             revision, allow_local_delivery=allow_local_delivery
@@ -2499,7 +2601,11 @@ def missing_outputs(u: UnitOfWork, snapshot: dict) -> list[tuple[str, dict]]:
 
 
 def render_outputs(
-    app: Runtime, snapshot: dict, missing: list[tuple[str, dict]]
+    app: Runtime,
+    snapshot: dict,
+    missing: list[tuple[str, dict]],
+    *,
+    prepared_objects: list[PreparedObject] | None = None,
 ) -> dict[str, tuple[bytes, PreparedObject]]:
     if not missing:
         return {}
@@ -2518,7 +2624,10 @@ def render_outputs(
                 if "document_digest" in body
                 else app.renderer.render(snapshot["title"], body, snapshot["author"])
             )
-            rendered[key] = (data, prepare_object(app.storage, data))
+            prepared = prepare_object(app.storage, data)
+            if prepared_objects is not None:
+                prepared_objects.append(prepared)
+            rendered[key] = (data, prepared)
         return rendered
     originals = verify_template_assets(app.storage, snapshot["template_assets"])
     require(
@@ -2545,7 +2654,10 @@ def render_outputs(
             template_document=document,
             table_header_rows=header_rows,
         )
-        result[key] = (data, prepare_object(app.storage, data))
+        prepared = prepare_object(app.storage, data)
+        if prepared_objects is not None:
+            prepared_objects.append(prepared)
+        result[key] = (data, prepared)
     return result
 
 
@@ -2652,3 +2764,90 @@ def template_has_revision(u: UnitOfWork, template_id: str) -> bool:
 
 def run_revision_ids(u: UnitOfWork, run_id: str) -> list[str]:
     return [row["id"] for row in u.rows("report_revisions", run_id=run_id)]
+
+
+def resource_run_ids(
+    u: UnitOfWork,
+    input_kind: Literal["document", "transcript"],
+    version_ids: Sequence[str],
+) -> tuple[str, ...]:
+    """Return every workflow run connected to reports citing these source versions.
+
+    Incomplete source or workflow history raises ValueError so callers can fail
+    closed instead of treating an untraceable resource as personal-only.
+    """
+    if input_kind not in {"document", "transcript"}:
+        raise ValueError("지원하지 않는 입력 자료 종류입니다.")
+    if isinstance(version_ids, (str, bytes)) or any(
+        not isinstance(version_id, str) or not version_id for version_id in version_ids
+    ):
+        raise ValueError("원본 버전 식별자가 올바르지 않습니다.")
+    wanted_versions = set(version_ids)
+    if not wanted_versions:
+        return ()
+
+    revisions = u.rows("report_revisions", live=False)
+    revision_rows_by_report: dict[str, list[dict]] = {}
+    matching_report_ids = set()
+    for revision in revisions:
+        report_id = revision.get("report_id")
+        if not isinstance(report_id, str) or not report_id:
+            raise ValueError("보고서 버전의 보고서 식별자가 없습니다.")
+        revision_rows_by_report.setdefault(report_id, []).append(revision)
+        source_refs = revision.get("source_refs")
+        if source_refs is None:
+            source_refs = []
+        if not isinstance(source_refs, list):
+            raise ValueError("보고서 원본 참조 형식이 올바르지 않습니다.")
+        for source_ref in source_refs:
+            if not isinstance(source_ref, dict):
+                raise ValueError("보고서 원본 참조 항목이 올바르지 않습니다.")
+            kind = source_ref.get("kind")
+            version_id = source_ref.get("version_id")
+            locator = source_ref.get("locator")
+            extraction_version = source_ref.get("extraction_version")
+            if (
+                kind not in {"document", "transcript"}
+                or not isinstance(version_id, str)
+                or not version_id
+                or not isinstance(locator, str)
+                or not locator
+                or set(source_ref)
+                - {"kind", "version_id", "locator", "extraction_version"}
+                or (
+                    extraction_version is not None
+                    and not isinstance(extraction_version, str)
+                )
+            ):
+                raise ValueError("보고서 원본 참조 식별자가 올바르지 않습니다.")
+            if kind == input_kind and version_id in wanted_versions:
+                matching_report_ids.add(report_id)
+
+    from app.modules.workflow import runs_for_workflow
+
+    run_ids = set()
+    for report_id in matching_report_ids:
+        try:
+            report = report_by_id(u, report_id)
+        except AppError as error:
+            if error.info["code"] == "RESOURCE_NOT_FOUND":
+                raise ValueError("원본을 참조하는 보고서를 찾을 수 없습니다.") from None
+            raise
+        workflow_id = report.get("workflow_id")
+        if not isinstance(workflow_id, str) or not workflow_id:
+            raise ValueError("보고서 워크플로 식별자가 없습니다.")
+        runs = runs_for_workflow(u, workflow_id)
+        workflow_run_ids = set()
+        for run in runs:
+            run_id = run.get("id")
+            if not isinstance(run_id, str) or not run_id:
+                raise ValueError("워크플로 실행 식별자가 올바르지 않습니다.")
+            workflow_run_ids.add(run_id)
+        for revision in revision_rows_by_report[report_id]:
+            revision_run_id = revision.get("run_id")
+            if revision_run_id is not None:
+                if revision_run_id not in workflow_run_ids:
+                    raise ValueError("보고서 버전의 워크플로 실행을 찾을 수 없습니다.")
+                run_ids.add(revision_run_id)
+        run_ids.update(workflow_run_ids)
+    return tuple(sorted(run_ids))

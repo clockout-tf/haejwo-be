@@ -1,5 +1,9 @@
 """문서 모듈의 모듈 간 공개 기능."""
 
+from app.modules.document.classification_inputs import (
+    classification_document,
+    classification_version,
+)
 from app.modules.document.extraction import ExtractedDocument, catalog, from_blocks
 from app.modules.document.input_formats import STRUCTURED_MEDIA, input_format
 from app.modules.document.retention import RETENTION
@@ -14,6 +18,7 @@ from app.modules.document.service import (
     deletion_version_ids,
     diff_document,
     doc_version_dto,
+    document_dto,
     document_tracking_fields,
     documents_for_source,
     fail_input,
@@ -33,6 +38,8 @@ from app.modules.document.service import (
     record_input_failure,
     register_discovered_inputs,
     resolve_input,
+    resource_run_ids,
+    resource_version_ids,
     restore_context,
     retry_failed_input,
     select_input,
@@ -50,6 +57,8 @@ from app.modules.document.tracking import (
 )
 
 __all__ = [
+    "classification_document",
+    "classification_version",
     "ExtractedDocument",
     "STRUCTURED_MEDIA",
     "from_blocks",
@@ -65,6 +74,7 @@ __all__ = [
     "documents_for_source",
     "owned_document",
     "doc_version_dto",
+    "document_dto",
     "document_tracking_fields",
     "execute",
     "execute_index",
@@ -88,6 +98,8 @@ __all__ = [
     "queue_pending",
     "record_input_failure",
     "register_discovered_inputs",
+    "resource_run_ids",
+    "resource_version_ids",
     "restore_context",
     "resolve_input",
     "retry_failed_input",
@@ -96,6 +108,8 @@ __all__ = [
     "version_by_id",
     "version_if_exists",
     "remove_stale",
+    "resource_run_ids",
+    "resource_version_ids",
     "tick",
     "mark_reauthorized",
     "reauthorized",

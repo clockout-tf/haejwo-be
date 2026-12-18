@@ -151,6 +151,73 @@
     },
     "unique": []
   },
+  "classification_policies": {
+    "columns": {
+      "id": {"type":"uuid","pk":true,"unique":false,"nullable":false},
+      "resource_type": {"type":"text","pk":false,"unique":false,"nullable":false},
+      "resource_id": {"type":"uuid","pk":false,"unique":false,"nullable":false},
+      "classification": {"type":"text","pk":false,"unique":false,"nullable":false},
+      "confirmation_state": {"type":"text","pk":false,"unique":false,"nullable":false},
+      "owner_only_read": {"type":"boolean","pk":false,"unique":false,"nullable":false},
+      "sole_viewer_user_id": {"type":"uuid","pk":false,"unique":false,"nullable":true,"fk":["users","id","SET NULL"]},
+      "policy_version": {"type":"bigint","pk":false,"unique":false,"nullable":false},
+      "updated_by": {"type":"uuid","pk":false,"unique":false,"nullable":true,"fk":["users","id","SET NULL"]},
+      "updated_at": {"type":"timestamptz","pk":false,"unique":false,"nullable":false},
+      "reassessment_state": {"type":"text","pk":false,"unique":false,"nullable":false}
+    },
+    "unique": [["resource_type","resource_id"]]
+  },
+  "classification_source_defaults": {
+    "columns": {
+      "id": {"type":"uuid","pk":true,"unique":false,"nullable":false},
+      "source_id": {"type":"uuid","pk":false,"unique":false,"nullable":false},
+      "scope_type": {"type":"text","pk":false,"unique":false,"nullable":false},
+      "scope_id": {"type":"uuid","pk":false,"unique":false,"nullable":false},
+      "classification_default": {"type":"text","pk":false,"unique":false,"nullable":true},
+      "policy_version": {"type":"bigint","pk":false,"unique":false,"nullable":false},
+      "updated_by": {"type":"uuid","pk":false,"unique":false,"nullable":true,"fk":["users","id","SET NULL"]},
+      "updated_at": {"type":"timestamptz","pk":false,"unique":false,"nullable":false}
+    },
+    "unique": [["source_id","scope_type","scope_id"]]
+  },
+  "classification_requests": {
+    "columns": {
+      "id": {"type":"uuid","pk":true,"unique":false,"nullable":false},
+      "resource_type": {"type":"text","pk":false,"unique":false,"nullable":false},
+      "resource_id": {"type":"uuid","pk":false,"unique":false,"nullable":false},
+      "requested_by": {"type":"uuid","pk":false,"unique":false,"nullable":false,"fk":["users","id","RESTRICT"]},
+      "requested_classification": {"type":"text","pk":false,"unique":false,"nullable":false},
+      "requested_owner_only_read": {"type":"boolean","pk":false,"unique":false,"nullable":false},
+      "requested_sole_viewer_user_id": {"type":"uuid","pk":false,"unique":false,"nullable":true,"fk":["users","id","SET NULL"]},
+      "previous_policy": {"type":"jsonb","pk":false,"unique":false,"nullable":false},
+      "expected_policy_version": {"type":"bigint","pk":false,"unique":false,"nullable":false},
+      "status": {"type":"text","pk":false,"unique":false,"nullable":false},
+      "reason": {"type":"text","pk":false,"unique":false,"nullable":false},
+      "decision_due_at": {"type":"timestamptz","pk":false,"unique":false,"nullable":false},
+      "decided_by": {"type":"uuid","pk":false,"unique":false,"nullable":true,"fk":["users","id","SET NULL"]},
+      "decision_reason": {"type":"text","pk":false,"unique":false,"nullable":true},
+      "created_at": {"type":"timestamptz","pk":false,"unique":false,"nullable":false},
+      "decided_at": {"type":"timestamptz","pk":false,"unique":false,"nullable":true}
+    },
+    "unique": []
+  },
+  "classification_audit_events": {
+    "columns": {
+      "id": {"type":"uuid","pk":true,"unique":false,"nullable":false},
+      "resource_type": {"type":"text","pk":false,"unique":false,"nullable":false},
+      "resource_id": {"type":"uuid","pk":false,"unique":false,"nullable":false},
+      "actor_user_id": {"type":"uuid","pk":false,"unique":false,"nullable":true,"fk":["users","id","SET NULL"]},
+      "request_id": {"type":"uuid","pk":false,"unique":false,"nullable":true,"fk":["classification_requests","id","SET NULL"]},
+      "event_type": {"type":"text","pk":false,"unique":false,"nullable":false},
+      "policy_version": {"type":"bigint","pk":false,"unique":false,"nullable":false},
+      "before_policy": {"type":"jsonb","pk":false,"unique":false,"nullable":true},
+      "after_policy": {"type":"jsonb","pk":false,"unique":false,"nullable":false},
+      "reason": {"type":"text","pk":false,"unique":false,"nullable":true},
+      "created_at": {"type":"timestamptz","pk":false,"unique":false,"nullable":false},
+      "expires_at": {"type":"timestamptz","pk":false,"unique":false,"nullable":false}
+    },
+    "unique": []
+  },
   "team_purge_tasks": {
     "columns": {
       "id": {"type": "uuid", "pk": true, "unique": false, "nullable": false},

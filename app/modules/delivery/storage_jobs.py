@@ -90,6 +90,12 @@ def setup(
     task = u.get("storage_tasks", j["target_id"], lock=True)
     ap = approval_by_id(u, task["approval_id"])
     v = revision_by_id(u, ap["revision_id"], owner_id=j["owner_id"])
+    from app.modules.delivery.service import authorize_approved_snapshot
+
+    authorize_approved_snapshot(u, j)
+    from app.modules.report import guard_delivery
+
+    guard_delivery(v, point="storage")
     source = _output_source(u, j, task, ap)
     company_id = j.get("owner_company_id")
     if company_id:
@@ -128,6 +134,15 @@ def prepare_item(
     ref = owned_file_ref(u, item["file_ref_id"], j["owner_id"])
     it = integration(u, j["owner_id"], "drive_write")
     require(it["id"] == source["integration_id"], "OAUTH_SCOPE_REQUIRED", 403)
+    from app.modules.classification import authorize_resource_access
+
+    authorize_resource_access(
+        u,
+        j.get("actor_user_id") or j["owner_id"],
+        "report",
+        v["report_id"],
+        "export",
+    )
     return (
         it,
         source,
@@ -451,6 +466,9 @@ def execute_store(
         live_job(u, j)
         task = u.get("storage_tasks", j["target_id"])
         ap = approval_by_id(u, task["approval_id"])
+        from app.modules.delivery.service import authorize_approved_snapshot
+
+        authorize_approved_snapshot(u, j)
         source = _output_source(u, j, task, ap)
         if j.get("owner_company_id"):
             require(company_pc_enabled(runtime))

@@ -103,7 +103,10 @@ def _use_company_template(
     _data(request("charlie", "PUT", f"/uploads/{upload}/content", content=data), 200)
     _data(
         request(
-            "charlie", "POST", f"/inputs/{input_id}/upload", json={"upload_id": upload}
+            "charlie",
+            "POST",
+            f"/inputs/{input_id}/upload",
+            json={"upload_id": upload, "initial_classification": "L1"},
         ),
         202,
     )

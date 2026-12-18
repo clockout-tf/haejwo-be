@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING
 
 from app.core.contracts import digest
 from app.core.exceptions import AppError, require
-from app.core.template_payload import FLOW_PRINT_LAYOUT, USER_AUTHORED_SECTIONS
+from app.core.template_payload import FLOW_PRINT_LAYOUT
 from app.modules.report import flow_body
 from app.modules.report.public_calculations.initial_layout import (
     assemble_initial_layout,
@@ -33,24 +33,32 @@ def writer_contract(
     # Template example content is intentionally omitted from provider inputs.
     from app.modules.report.flow_print_layout import inactive_writing_fields
 
-    user_fields = set(definition.get(USER_AUTHORED_SECTIONS, ()))
-    user_fields.update(inactive_writing_fields(definition, facts or {}))
-    authored_schema = definition["authored_schema"]
-    if user_fields:
-        authored_schema = {
-            **authored_schema,
-            "properties": {
-                key: spec
-                for key, spec in authored_schema["properties"].items()
-                if key not in user_fields
-            },
-        }
-        if "required" in authored_schema:
-            authored_schema["required"] = [
-                key for key in authored_schema["required"] if key not in user_fields
-            ]
+    # ``x-user-authored-sections`` describes who edits these fields after the
+    # initial draft. The first successful generation may draft them once.
+    # Fields hidden by the current facts remain outside the writer contract.
+    user_fields = inactive_writing_fields(definition, facts or {})
+    editable_fields = {
+        field["field_id"]
+        for field in definition["fields"]
+        if field["origin"] == "authored"
+    }
+    original_authored_schema = definition["authored_schema"]
+    writer_properties = {
+        key: spec
+        for key, spec in original_authored_schema["properties"].items()
+        if key in editable_fields and key not in user_fields and "const" not in spec
+    }
+    authored_schema = {
+        **original_authored_schema,
+        "properties": writer_properties,
+    }
+    if "required" in authored_schema:
+        authored_schema["required"] = [
+            key for key in authored_schema["required"] if key in writer_properties
+        ]
     custom_fields = initial_writing_cells(definition, facts or {})
     if custom_fields:
+        editable_fields.update(field["field_id"] for field in custom_fields)
         authored_schema = deepcopy(authored_schema)
         for field in custom_fields:
             authored_schema["properties"][field["field_id"]] = {
@@ -107,7 +115,9 @@ def writer_contract(
         "fields": [
             row
             for row in [*definition["fields"], *custom_fields]
-            if row["origin"] == "authored" and row["field_id"] not in user_fields
+            if row["origin"] == "authored"
+            and row["field_id"] in editable_fields
+            and row["field_id"] not in user_fields
         ],
         "writing_guide": definition["writing_guide"],
         "authored_row_sources": [

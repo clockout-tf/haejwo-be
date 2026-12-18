@@ -2,6 +2,7 @@
 
 from app.core.contracts import validate_recipients
 from app.core.generation_prompt import SUPPORTED_GENERATION_PROMPT_VERSIONS
+from app.modules.report.classification_inputs import classification_revisions
 from app.modules.report.company_assets import company_report_assets
 from app.modules.report.contracts import (
     CURRENT_GENERATION_PROMPT_VERSION,
@@ -14,6 +15,7 @@ from app.modules.report.contracts import (
 )
 from app.modules.report.retention import RETENTION
 from app.modules.report.selection import select_sources
+from app.modules.report.sensitive_guard import guard_approval, guard_delivery
 from app.modules.report.service import (
     OPERATIONS,
     accessible_revision_source_refs,
@@ -21,6 +23,7 @@ from app.modules.report.service import (
     all_revisions,
     audience,
     auto_review_context,
+    backup_payload_for_company_pdf,
     backup_restore_context,
     backup_snapshot,
     cancel_run_edits,
@@ -66,6 +69,7 @@ from app.modules.report.service import (
     require_independent_review,
     require_internal_company_review,
     require_internal_flow_review,
+    resource_run_ids,
     restore,
     retain_known_version,
     review_output_config_digest,
@@ -90,6 +94,9 @@ from app.modules.report.template_body import require_confirmed_template_fields
 
 __all__ = [
     "company_report_assets",
+    "classification_revisions",
+    "guard_approval",
+    "guard_delivery",
     "AIResponse",
     "accessible_revision_source_refs",
     "CURRENT_GENERATION_PROMPT_VERSION",
@@ -109,6 +116,7 @@ __all__ = [
     "auto_review_context",
     "backup_restore_context",
     "backup_snapshot",
+    "backup_payload_for_company_pdf",
     "cancel_run_edits",
     "commit_edit",
     "commit_outputs",
@@ -139,6 +147,7 @@ __all__ = [
     "output_snapshot",
     "owned_edit_session",
     "outputs_for_revision",
+    "resource_run_ids",
     "owned_revision",
     "register_restored_revision",
     "sources",

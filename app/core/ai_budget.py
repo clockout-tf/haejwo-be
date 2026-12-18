@@ -39,6 +39,7 @@ class JobIdentity(TypedDict):
     id: str
     lease_epoch: int
     attempt_id: str
+    owner_company_id: NotRequired[str | None]
 
 
 def estimate_input_bytes(

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
 from app.core.contracts import SCHEMAS, digest, dto, page, validate
@@ -617,30 +618,53 @@ def list_reviews(
     result = []
     for row in candidates:
         try:
-            checked, _, _ = review_access(u, row["id"], a)
+            checked, _, report = review_access(u, row["id"], a)
+            from app.modules.classification import authorize_report_review_read
+
+            authorize_report_review_read(u, a, report["id"])
             if checked["status"] == status:
                 result.append(summary(u, checked))
         except AppError as exc:
-            if exc.status != 404:
+            if exc.status not in {403, 404}:
                 raise
     return page(result, q)
 
 
 def get_review(u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime) -> dict:
     r, v, rep = review_access(u, p["review_id"], a)
+    from app.modules.classification import (
+        authorize_internal_output,
+        authorize_report_review_read,
+    )
+
+    authorize_report_review_read(u, a, rep["id"])
     blockers = []
     if dirty(u, rep):
         blockers.append("UNCOMMITTED_CHANGES")
     if rep["latest_revision_id"] != v["id"]:
         blockers.append("REVISION_CONFLICT")
-    allowed = r["status"] == "pending" and a == r["reviewer_id"] and not blockers
-    if allowed and v["owner_company_id"]:
+    decision_eligible = (
+        r["status"] == "pending" and a == r["reviewer_id"] and not blockers
+    )
+    if decision_eligible and v["owner_company_id"]:
         try:
             review_access(u, r["id"], a, True, lock=False)
         except AppError as error:
             if error.status not in {403, 404, 409}:
                 raise
-            allowed = False
+            decision_eligible = False
+    can_approve = decision_eligible
+    if can_approve:
+        try:
+            authorize_internal_output(u, a, "report", rep["id"])
+        except AppError as error:
+            if error.info.get("code") not in {
+                "CLASSIFICATION_DENIED",
+                "RESOURCE_NOT_FOUND",
+            }:
+                raise
+            blockers.append("CLASSIFICATION_DENIED")
+            can_approve = False
     findings = [
         f
         for c in checks_for_revision(u, v["id"])
@@ -686,8 +710,8 @@ def get_review(u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime) -
             file_dto_for_id(u, id) for id in v["delivery_config"]["attachment_ref_ids"]
         ],
         "outputs": [output_dto(u, o) for o in output_rows(u, r)],
-        "can_approve": allowed,
-        "can_reject": allowed,
+        "can_approve": can_approve,
+        "can_reject": decision_eligible,
         "blocking_codes": blockers,
     }
 
@@ -776,6 +800,12 @@ def freeze_approval(
     verified: VerifiedFiles | None = None,
 ) -> tuple[dict, dict, dict, dict]:
     r, v, rep, outputs = approval_context(u, a, b, p, app, lock=True, verified=verified)
+    from app.modules.classification import authorize_internal_output
+
+    authorize_internal_output(u, a, "report", rep["id"])
+    from app.modules.report import guard_approval
+
+    guard_approval(v)
     output_map = {o["audience_key"]: o for o in outputs}
     snap = {
         "output_ids": [o["id"] for o in outputs],
@@ -905,3 +935,13 @@ def approval_records(u: UnitOfWork, a: str, report_id: str) -> list[dict]:
 
 
 OPERATIONS = {"listReviewRequests": list_reviews, "getReview": get_review}
+
+
+def current_reviewer_ids(u: UnitOfWork, workflow_ids: Sequence[str]) -> set[str]:
+    """Return only reviewers assigned to workflows at the current moment."""
+    return {
+        assignment["reviewer_id"]
+        for workflow_id in set(workflow_ids)
+        if (assignment := u.one("review_assignments", workflow_id=workflow_id))
+        and assignment["reviewer_id"]
+    }

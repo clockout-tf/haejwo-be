@@ -5,7 +5,7 @@ from pathlib import PurePath
 from app.bootstrap import Runtime
 from app.core.exceptions import require
 from app.modules import document, review, settings, transcription, workflow
-from app.modules.document import STRUCTURED_MEDIA
+from app.modules.document import STRUCTURED_MEDIA, input_format
 from app.platform.database.store import UnitOfWork
 from app.platform.storage.files import file_access
 
@@ -40,11 +40,16 @@ def run_dto(u: UnitOfWork, run: dict, *, actor: str | None = None) -> dict:
     assignee = run.get("assignee_user_id") or run["owner_id"]
     roles = None
     if actor is not None and actor == assignee and run["template_id"]:
-        template = u.one("report_templates", id=run["template_id"])
+        template = settings.template_by_id(
+            u,
+            run["template_id"],
+            run["owner_id"],
+            company_id=run["owner_company_id"],
+        )
         if template and template["schema"].get("definition_format") == "flow_v2":
-            plan = template["schema"]["calculation_plan"]
-            if plan["mode"] in {"declarative", "domain"}:
-                roles = plan["input_roles"]
+            plan = template["schema"].get("calculation_plan") or {}
+            if plan.get("mode") in {"declarative", "domain"}:
+                roles = plan.get("input_roles", [])
     return workflow.run_dto(
         u,
         run,
@@ -71,6 +76,26 @@ def try_generation(u: UnitOfWork, run_id: str, app: Runtime) -> None:
     if not settings.new_template_allowed(template, enforce_catalog=True):
         workflow.block_job_run(u, run_id, "generation")
         return
+    from app.use_cases.classification_flow import authorize_ai_resource
+
+    for item in inputs:
+        if item["document_version_id"]:
+            version = document.version_by_id(u, item["document_version_id"])
+            authorize_ai_resource(
+                u,
+                run["assignee_user_id"] or run["owner_id"],
+                "document",
+                version["document_id"],
+                external=True,
+            )
+        else:
+            authorize_ai_resource(
+                u,
+                run["assignee_user_id"] or run["owner_id"],
+                "transcript",
+                item["transcript_id"],
+                external=True,
+            )
     frozen = [
         document.freeze_input_version(u, item)
         if item["document_version_id"]
@@ -141,11 +166,19 @@ def select_input(
 ) -> dict:
     run = workflow.run_access(u, p["run_id"], a, True)
     if run["owner_company_id"]:
+        plan = _plan(u, run)
         if b["source_kind"] == "company_library":
-            return _select_company_library(u, run, a, b, app)
-        require(
-            b["source_kind"] == "direct" and "role_id" not in b, "INVALID_CONTENT", 422
+            return _select_company_library(u, run, a, b, app, plan=plan)
+        require(b["source_kind"] == "direct", "INVALID_CONTENT", 422)
+        _validate_calculation_role(
+            u,
+            run,
+            plan,
+            b.get("role_id"),
+            filename=b["client_filename"],
         )
+        if plan["mode"] not in {"declarative", "domain"}:
+            require("role_id" not in b, "INVALID_CONTENT", 422)
         return document.select_input(u, a, b, p, q, app)
     require(b["source_kind"] != "company_library", "RESOURCE_NOT_FOUND", 404)
     plan = _plan(u, run)
@@ -179,7 +212,9 @@ def select_input(
     return document.select_input(u, a, b, p, q, app, recording=recording)
 
 
-def _company_version(u: UnitOfWork, run: dict, version_id: str, actor: str) -> dict:
+def _company_version(
+    u: UnitOfWork, run: dict, version_id: str, actor: str
+) -> tuple[dict, dict]:
     version = u.one(
         "document_versions", id=version_id, owner_company_id=run["owner_company_id"]
     )
@@ -188,23 +223,35 @@ def _company_version(u: UnitOfWork, run: dict, version_id: str, actor: str) -> d
     require(
         ref["owner_company_id"] == run["owner_company_id"], "RESOURCE_NOT_FOUND", 404
     )
-    return version
+    return version, ref
 
 
 def _select_company_library(
-    u: UnitOfWork, run: dict, actor: str, body: dict, app: Runtime
+    u: UnitOfWork,
+    run: dict,
+    actor: str,
+    body: dict,
+    app: Runtime,
+    *,
+    plan: dict,
 ) -> dict:
     _require_company_run_resumed(run)
     require(
         run["generation_input_snapshot"] is None
         and run["status"] in {"collecting", "blocked"}
     )
-    require(
-        body["source_kind"] == "company_library" and "role_id" not in body,
-        "INVALID_CONTENT",
-        422,
+    require(body["source_kind"] == "company_library", "INVALID_CONTENT", 422)
+    version, ref = _company_version(u, run, body["company_document_version_id"], actor)
+    _validate_calculation_role(
+        u,
+        run,
+        plan,
+        body.get("role_id"),
+        filename=ref["filename"],
+        media_type=ref["media_type"],
     )
-    version = _company_version(u, run, body["company_document_version_id"], actor)
+    if plan["mode"] not in {"declarative", "domain"}:
+        require("role_id" not in body, "INVALID_CONTENT", 422)
     selected = [
         item
         for item in document.inputs_for_run(u, run["id"])
@@ -223,11 +270,12 @@ def _select_company_library(
         source_kind="company_library",
         status="valid",
         document_version_id=version["id"],
+        role_id=body.get("role_id"),
         ownership_kind="company",
         ownership_company_id=run["owner_company_id"],
     )
     workflow.reopen_selection(u, run["id"])
-    return document.input_dto(item)
+    return document.input_dto(u, item)
 
 
 def _plan(u: UnitOfWork, run: dict) -> dict:
@@ -236,8 +284,46 @@ def _plan(u: UnitOfWork, run: dict) -> dict:
             u, run["template_id"], run["owner_id"], company_id=run["owner_company_id"]
         )
         if template["schema"].get("definition_format") == "flow_v2":
-            return template["schema"]["calculation_plan"]
+            return template["schema"].get("calculation_plan") or {"mode": "none"}
     return {"mode": "none"}
+
+
+def _validate_calculation_role(
+    u: UnitOfWork,
+    run: dict,
+    plan: dict,
+    role_id: str | None,
+    *,
+    filename: str,
+    media_type: str | None = None,
+) -> None:
+    if plan["mode"] not in {"declarative", "domain"}:
+        require(role_id is None, "INVALID_CONTENT", 422)
+        return
+    require(role_id is not None, "INVALID_CONTENT", 422)
+    roles = plan.get("input_roles")
+    require(isinstance(roles, list), "INVALID_CONTENT", 422)
+    role = next((item for item in roles if item.get("id") == role_id), None)
+    require(role is not None, "INVALID_CONTENT", 422, "계산 자료 역할을 확인하세요.")
+    file_format = (
+        input_format(filename, media_type)
+        if media_type
+        else PurePath(filename).suffix.casefold().removeprefix(".")
+    )
+    require(
+        file_format in STRUCTURED_MEDIA and file_format in role.get("formats", []),
+        "UNSUPPORTED_FORMAT",
+        422,
+    )
+    require(
+        not any(
+            item["role_id"] == role_id and item["status"] != "excluded"
+            for item in document.inputs_for_run(u, run["id"])
+        ),
+        "INVALID_CONTENT",
+        422,
+        "같은 자료 역할은 한 번만 선택할 수 있습니다.",
+    )
 
 
 def list_inputs(u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime) -> dict:

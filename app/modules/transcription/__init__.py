@@ -1,5 +1,9 @@
 """전사 모듈의 모듈 간 공개 기능."""
 
+from app.modules.transcription.classification_inputs import (
+    classification_recording,
+    classification_transcript,
+)
 from app.modules.transcription.contracts import SpeechRecognizer
 from app.modules.transcription.retention import RETENTION
 from app.modules.transcription.service import (
@@ -17,6 +21,8 @@ from app.modules.transcription.service import (
     recording_dto,
     recording_for_owner,
     recording_if_exists,
+    resource_run_ids,
+    resource_version_ids,
     team_backup_dictionaries,
     transcribe_job,
     transcript,
@@ -27,6 +33,8 @@ from app.modules.transcription.service import (
 )
 
 __all__ = [
+    "classification_recording",
+    "classification_transcript",
     "RETENTION",
     "SpeechRecognizer",
     "OPERATIONS",
@@ -48,6 +56,10 @@ __all__ = [
     "recording_dictionary",
     "recording_if_exists",
     "recording_for_owner",
+    "resource_run_ids",
+    "resource_version_ids",
     "recording_dto",
+    "resource_run_ids",
+    "resource_version_ids",
     "validate_recording_timeline",
 ]

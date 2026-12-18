@@ -12,7 +12,7 @@ from app.core.contracts import digest
 from app.core.exceptions import require
 from app.modules import document, report, settings, workflow
 from app.modules.document import input_format
-from app.modules.report import SUPPORTED_GENERATION_PROMPT_VERSIONS
+from app.modules.report import SUPPORTED_GENERATION_PROMPT_VERSIONS, flow_body
 from app.modules.report.calculations import (
     CalculatedFacts,
     PreparedInput,
@@ -37,6 +37,7 @@ from app.platform.storage.files import (
     sha,
     upload_reservation,
 )
+from app.use_cases.classification_flow import authorize_ai_job
 from app.use_cases.input_flow import finalize_collection, try_generation
 
 
@@ -97,6 +98,9 @@ def prepare_call(
                 "sources": _calculation_sources(u, run, snapshot["inputs"]),
                 "scope_values": snapshot.get("scope_values", {}),
             }
+        prepared["classification_policies"] = authorize_ai_job(
+            u, j, external=app.config.uses_real_ai
+        )
         return prepared
     if kind == "check_report":
         v = report.revision_by_id(u, j["target_id"])
@@ -183,6 +187,8 @@ def prepare_call(
             body = edit["draft_body"]["body"]
         if "body_digest" in target:
             require(digest(body) == target["body_digest"], "DRAFT_VERSION_CONFLICT")
+        if target.get("edit_session_id") and flow_body.is_flow(v["body"]):
+            body = flow_body.merge_edit(v["body"], body, report.flow_definition(u, v))
         model = (
             target.get("review_model")
             or (v["model_meta"] or {}).get("review_model")
@@ -201,7 +207,14 @@ def prepare_call(
                 # 후속 업무에는 섹션 식별자가 없어 부분 재검수 범위를 판정할 수 없다.
                 "followups": [],
             }
-        return {"sources": refs, "body": body, "review_model": model}
+        return {
+            "sources": refs,
+            "body": body,
+            "review_model": model,
+            "classification_policies": authorize_ai_job(
+                u, j, external=app.config.uses_real_ai
+            ),
+        }
     if kind == "transcribe":
         r = recording_by_id(u, j["target_id"])
         require(
@@ -262,7 +275,12 @@ def prepare_call(
             "media": upload["media_type"],
         }
         if item["role_id"]:
-            template = settings.template_by_id(u, run["template_id"], run["owner_id"])
+            template = settings.template_by_id(
+                u,
+                run["template_id"],
+                run["owner_id"],
+                company_id=run["owner_company_id"],
+            )
             plan = template["schema"]["calculation_plan"]
             role = next(
                 (role for role in plan["input_roles"] if role["id"] == item["role_id"]),
@@ -284,15 +302,63 @@ def prepare_call(
 
 
 def _calculation_sources(u: UnitOfWork, run: dict, entries: list[dict]) -> list[dict]:
+    company_id = run.get("owner_company_id")
+    if company_id:
+        assignee_id = run.get("assignee_user_id")
+        require(assignee_id, "RESOURCE_NOT_FOUND", 404)
+        current_run = workflow.run_access(u, run["id"], assignee_id, True)
+        require(
+            current_run["owner_company_id"] == company_id,
+            "RESOURCE_NOT_FOUND",
+            404,
+        )
+    else:
+        owner_id = run.get("owner_id")
+        require(owner_id, "RESOURCE_NOT_FOUND", 404)
+        current_run = workflow.run_access(u, run["id"], owner_id, True)
+        require(
+            current_run["owner_id"] == owner_id
+            and current_run["owner_company_id"] is None,
+            "RESOURCE_NOT_FOUND",
+            404,
+        )
+
     sources = []
     for entry in entries:
         require(
             entry["kind"] == "document" and entry.get("role_id"), "INVALID_CONTENT", 422
         )
         item = document.input_item_by_id(u, entry["input_id"])
-        require(item["role_id"] == entry["role_id"], "INVALID_STATE")
+        require(
+            item["run_id"] == current_run["id"]
+            and item["status"] == "valid"
+            and item["document_version_id"] == entry["version_id"]
+            and item["role_id"] == entry["role_id"],
+            "INVALID_STATE",
+        )
         version = document.version_by_id(u, entry["version_id"])
-        ref = owned_file_ref(u, version["file_ref_id"], run["owner_id"])
+        require(version["file_ref_id"], "RESOURCE_NOT_FOUND", 404)
+        if company_id:
+            require(
+                version["owner_id"] is None
+                and version["owner_company_id"] == company_id
+                and item["ownership_user_id"] is None
+                and item["ownership_company_id"] == company_id,
+                "RESOURCE_NOT_FOUND",
+                404,
+            )
+            ref = file_access(
+                u, current_run["assignee_user_id"], version["file_ref_id"]
+            )
+            require(ref["owner_company_id"] == company_id, "RESOURCE_NOT_FOUND", 404)
+        else:
+            require(
+                version["owner_id"] == current_run["owner_id"]
+                and version["owner_company_id"] is None,
+                "RESOURCE_NOT_FOUND",
+                404,
+            )
+            ref = owned_file_ref(u, version["file_ref_id"], current_run["owner_id"])
         current = ref_snapshot(u, ref)
         require(list(current) == entry["source_snapshot"], "INVALID_STATE")
         sources.append(
@@ -345,6 +411,20 @@ def perform_call(
 ) -> Any:
     kind = j["kind"]
     p = prepared
+    if kind in {"generate_report", "check_report"}:
+        from app.modules.report import sensitive_guard
+
+        # 외부 AI 로 나가기 전에 높은 등급 값을 막는다. 시험 대역도 같은 길을 탄다.
+        checked = p["sources"] if generation_sources is None else generation_sources
+        if kind == "generate_report":
+            sensitive_guard.guard_sources(checked, point="ai_generate")
+        else:
+            sensitive_guard.scan(
+                sensitive_guard.body_blocks(p["body"]),
+                point="ai_check",
+                attack=sensitive_guard.has_directive(checked),
+            )
+            sensitive_guard.guard_sources(checked, point="ai_check")
     if kind == "generate_report":
         sources = p["sources"] if generation_sources is None else generation_sources
         if not j.get("ai_adapter_selected", False):
@@ -519,6 +599,7 @@ def finish_call(
         prepared_text=text,
         prepared_object=prepared_object,
         source_modified_at=modified_at,
+        initial_classification=j["input_ref"].get("initial_classification"),
     )
     from app.modules.document import complete_document_input
 
