@@ -770,8 +770,8 @@ def _validate_run_context(u: UnitOfWork, run: dict) -> None:
         if workflow_context is None:
             workflow_context = {"kind": "personal"}
     valid_contexts = _valid_work_context(
-        run_context, run.get("owner_company_id")
-    ) and _valid_work_context(workflow_context, work.get("owner_company_id"))
+        u, run_context, run.get("owner_company_id")
+    ) and _valid_work_context(u, workflow_context, work.get("owner_company_id"))
     require(
         valid_contexts
         and run_context == workflow_context
@@ -780,9 +780,14 @@ def _validate_run_context(u: UnitOfWork, run: dict) -> None:
         "CLASSIFICATION_DENIED",
         403,
     )
+    actor = run.get("assignee_user_id") or run.get("owner_id")
+    require(actor is not None, "CLASSIFICATION_DENIED", 403)
+    workflow.run_access(u, run["id"], actor, True)
 
 
-def _valid_work_context(context: object, owner_company_id: str | None) -> bool:
+def _valid_work_context(
+    u: UnitOfWork, context: object, owner_company_id: str | None
+) -> bool:
     if context is None:
         return owner_company_id is None
     try:
@@ -792,8 +797,25 @@ def _valid_work_context(context: object, owner_company_id: str | None) -> bool:
     if not isinstance(context, dict):
         return False
     if context["kind"] == "company":
-        return context["company_id"] == owner_company_id
-    return owner_company_id is None
+        if context["company_id"] != owner_company_id:
+            return False
+        return _active_context_team_matches(u, context.get("org_id"), owner_company_id)
+    if context["kind"] == "team":
+        return _active_context_team_matches(u, context["org_id"], owner_company_id)
+    return context["kind"] == "personal" and owner_company_id is None
+
+
+def _active_context_team_matches(
+    u: UnitOfWork, org_id: str | None, owner_company_id: str | None
+) -> bool:
+    if org_id is None:
+        return owner_company_id is not None
+    from app.modules.auth import service_team_if_exists
+
+    team = service_team_if_exists(u, org_id)
+    return bool(
+        team and team["retired_at"] is None and team["company_id"] == owner_company_id
+    )
 
 
 def parse_source_modified_at(value: str | None) -> datetime | None:
