@@ -5,6 +5,7 @@ from uuid import uuid4
 import pytest
 
 from app.core.exceptions import AppError
+from app.modules.workflow import automatic_role_mappings_for_source
 from app.modules.workflow import service as workflow
 from app.platform.database.store import UnitOfWork
 
@@ -63,6 +64,12 @@ def test_자동수집_역할매핑은_검증후_실행설정에_고정된다(col
         )
 
         assert created["run"]["settings_snapshot"]["role_mappings"] == mappings
+        assert (
+            automatic_role_mappings_for_source(
+                created["run"], case["drive_source"]["id"]
+            )
+            == mappings
+        )
 
 
 def test_하나의_출처를_서로다른_역할에_매핑할수_있다(collection_case):
@@ -96,6 +103,7 @@ def test_하나의_출처를_서로다른_역할에_매핑할수_있다(collecti
         )
 
         assert created["run"]["settings_snapshot"]["role_mappings"] == mappings
+        assert automatic_role_mappings_for_source(created["run"], source_id) == mappings
 
 
 def test_예약_역할매핑은_검증후_기본설정에_고정된다(collection_case):

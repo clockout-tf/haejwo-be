@@ -106,6 +106,15 @@ def _role_mappings_for_run(template: dict, body: dict) -> list[dict]:
     return mappings
 
 
+def automatic_role_mappings_for_source(run: dict, source_id: str) -> list[dict]:
+    """Return every configured role mapping that uses this source."""
+    return [
+        {**mapping, "source_ids": list(mapping["source_ids"])}
+        for mapping in run["settings_snapshot"].get("role_mappings", [])
+        if source_id in mapping["source_ids"]
+    ]
+
+
 def _authorize_company_work_context(
     u: UnitOfWork,
     row: dict,

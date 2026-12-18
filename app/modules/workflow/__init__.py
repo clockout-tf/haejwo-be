@@ -58,6 +58,7 @@ from app.modules.workflow.service import (
     active_slot_for_run,
     actor_scope,
     all_personal_runs,
+    automatic_role_mappings_for_source,
     await_review,
     backup_restore_context,
     block_collection,
@@ -137,6 +138,7 @@ from app.modules.workflow.service import (
 )
 
 __all__ = [
+    "automatic_role_mappings_for_source",
     "company_pc_enabled",
     "company_pc_jobs",
     "job_actor",
