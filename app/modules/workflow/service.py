@@ -78,27 +78,28 @@ def _role_mappings_for_run(template: dict, body: dict) -> list[dict]:
     mappings = body.get("role_mappings") or []
     if not mappings:
         return []
-
     require("automatic" in body["input_modes"], "INVALID_CONTENT", 422)
-    plan = template["schema"].get("calculation_plan") or {}
-    valid_role_ids = {role["id"] for role in plan.get("input_roles", [])}
+    schema = template["schema"]
+    plan = schema.get("calculation_plan") or {}
+    roles = plan.get("input_roles") or schema.get("input_roles", [])
+    valid_role_ids = {role["id"] for role in roles}
     source_ids = set(body["source_ids"])
     seen_role_ids: set[str] = set()
     for mapping in mappings:
         role_id = mapping["role_id"]
-        mapped_source_ids = mapping["source_ids"]
-        title_query = mapping["title_query"]
+        mapped_sources = mapping["source_ids"]
         require(role_id in valid_role_ids, "INVALID_CONTENT", 422)
         require(role_id not in seen_role_ids, "INVALID_CONTENT", 422)
         require(
-            mapped_source_ids
-            and len(mapped_source_ids) == len(set(mapped_source_ids))
-            and set(mapped_source_ids) <= source_ids,
+            mapped_sources
+            and len(mapped_sources) == len(set(mapped_sources))
+            and set(mapped_sources) <= source_ids,
             "INVALID_CONTENT",
             422,
         )
         require(
-            isinstance(title_query, str) and len(title_query) <= 200,
+            isinstance(mapping["title_query"], str)
+            and len(mapping["title_query"]) <= 200,
             "INVALID_CONTENT",
             422,
         )
@@ -107,7 +108,7 @@ def _role_mappings_for_run(template: dict, body: dict) -> list[dict]:
 
 
 def automatic_role_mappings_for_source(run: dict, source_id: str) -> list[dict]:
-    """Return every configured role mapping that uses this source."""
+    """Return configured mappings without exposing the snapshot's source list."""
     return [
         {**mapping, "source_ids": list(mapping["source_ids"])}
         for mapping in run["settings_snapshot"].get("role_mappings", [])
@@ -256,6 +257,18 @@ def reopen_selection(u: UnitOfWork, run_id: str) -> None:
     )
 
 
+def reopen_input_role_selection(u: UnitOfWork, run: dict) -> None:
+    """역할 연결을 바꾸고 입력 선택의 확정만 다시 열어 둔다."""
+    changes = {
+        "input_selection_closed_at": None,
+        "selection_finalized_at": None,
+        "state_version": run["state_version"] + 1,
+    }
+    if run["status"] == "blocked" and run["blocked_stage"] == "input_collection":
+        changes.update(status="collecting", blocked_stage=None)
+    u.change("workflow_runs", {"id": run["id"]}, **changes)
+
+
 def finalize_selection(u: UnitOfWork, run_id: str) -> None:
     u.change("workflow_runs", {"id": run_id}, selection_finalized_at=u.timestamp)
 
@@ -285,7 +298,7 @@ def block_collection(u: UnitOfWork, run: dict) -> None:
         status="blocked",
         blocked_stage="input_collection",
     )
-    u.bump(run["owner_id"])
+    u.bump(run.get("assignee_user_id") or run["owner_id"])
 
 
 def handoff_to_pc(u: UnitOfWork, job: dict) -> None:
@@ -538,6 +551,7 @@ def run_dto(
     *,
     input_ready: bool,
     calculation_input_roles: list[dict] | None = None,
+    role_mappings: list[dict] | None = None,
 ) -> dict:
     return dto(
         "Run",
@@ -547,6 +561,7 @@ def run_dto(
         actor_scope=actor_scope(u, row),
         input_ready=input_ready,
         calculation_input_roles=calculation_input_roles,
+        role_mappings=role_mappings,
     )
 
 
