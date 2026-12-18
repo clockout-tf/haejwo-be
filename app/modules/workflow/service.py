@@ -74,6 +74,47 @@ def _usage_amounts(totals: AiUsageTotals) -> dict[str, int]:
     }
 
 
+def _role_mappings_for_run(template: dict, body: dict) -> list[dict]:
+    mappings = body.get("role_mappings") or []
+    if not mappings:
+        return []
+    require("automatic" in body["input_modes"], "INVALID_CONTENT", 422)
+    schema = template["schema"]
+    plan = schema.get("calculation_plan") or {}
+    roles = plan.get("input_roles") or schema.get("input_roles", [])
+    valid_role_ids = {role["id"] for role in roles}
+    source_ids = set(body["source_ids"])
+    seen_role_ids: set[str] = set()
+    for mapping in mappings:
+        role_id = mapping["role_id"]
+        mapped_sources = mapping["source_ids"]
+        require(role_id in valid_role_ids, "INVALID_CONTENT", 422)
+        require(role_id not in seen_role_ids, "INVALID_CONTENT", 422)
+        require(
+            mapped_sources
+            and len(mapped_sources) == len(set(mapped_sources))
+            and set(mapped_sources) <= source_ids,
+            "INVALID_CONTENT",
+            422,
+        )
+        require(
+            isinstance(mapping["title_query"], str)
+            and len(mapping["title_query"]) <= 200,
+            "INVALID_CONTENT",
+            422,
+        )
+        seen_role_ids.add(role_id)
+    return mappings
+
+
+def automatic_role_mappings_for_source(run: dict, source_id: str) -> list[dict]:
+    return [
+        mapping
+        for mapping in run["settings_snapshot"].get("role_mappings", [])
+        if source_id in mapping["source_ids"]
+    ]
+
+
 def _authorize_company_work_context(
     u: UnitOfWork,
     row: dict,
@@ -215,6 +256,18 @@ def reopen_selection(u: UnitOfWork, run_id: str) -> None:
     )
 
 
+def reopen_input_role_selection(u: UnitOfWork, run: dict) -> None:
+    """역할 연결을 바꾸고 입력 선택의 확정만 다시 열어 둔다."""
+    changes = {
+        "input_selection_closed_at": None,
+        "selection_finalized_at": None,
+        "state_version": run["state_version"] + 1,
+    }
+    if run["status"] == "blocked" and run["blocked_stage"] == "input_collection":
+        changes.update(status="collecting", blocked_stage=None)
+    u.change("workflow_runs", {"id": run["id"]}, **changes)
+
+
 def finalize_selection(u: UnitOfWork, run_id: str) -> None:
     u.change("workflow_runs", {"id": run_id}, selection_finalized_at=u.timestamp)
 
@@ -244,7 +297,7 @@ def block_collection(u: UnitOfWork, run: dict) -> None:
         status="blocked",
         blocked_stage="input_collection",
     )
-    u.bump(run["owner_id"])
+    u.bump(run.get("assignee_user_id") or run["owner_id"])
 
 
 def handoff_to_pc(u: UnitOfWork, job: dict) -> None:
@@ -497,6 +550,7 @@ def run_dto(
     *,
     input_ready: bool,
     calculation_input_roles: list[dict] | None = None,
+    role_mappings: list[dict] | None = None,
 ) -> dict:
     return dto(
         "Run",
@@ -506,6 +560,7 @@ def run_dto(
         actor_scope=actor_scope(u, row),
         input_ready=input_ready,
         calculation_input_roles=calculation_input_roles,
+        role_mappings=role_mappings,
     )
 
 
@@ -1219,6 +1274,7 @@ def start(
             source["purpose"] == "input" and source["status"] == "active",
             "INVALID_STATE",
         )
+    role_mappings = _role_mappings_for_run(template, b)
     start_at = (
         time_value(b["period_start"])
         if b.get("period_start")
@@ -1246,6 +1302,7 @@ def start(
         **preferences["defaults"],
         "input_modes": b["input_modes"],
         "source_ids": b["source_ids"],
+        "role_mappings": role_mappings,
         "template_id": b["template_id"],
         "timezone": preferences["timezone"],
     }
@@ -1537,6 +1594,18 @@ def schedule_values(
         "RESOURCE_NOT_FOUND",
         404,
     )
+    if template_id and b["defaults"].get("role_mappings"):
+        template = template_if_enabled(
+            u, template_id, owner_id, enforce_catalog=enforce_catalog
+        )
+        _role_mappings_for_run(
+            template,
+            {
+                "input_modes": b["defaults"]["input_modes"],
+                "source_ids": b["defaults"].get("input_source_ids", []),
+                "role_mappings": b["defaults"]["role_mappings"],
+            },
+        )
     try:
         time.fromisoformat(b["local_time"])
     except ValueError:

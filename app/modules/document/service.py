@@ -146,9 +146,9 @@ def owned_version(u: UnitOfWork, version_id: str, owner_id: str) -> dict:
     return u.owner("document_versions", version_id, owner_id)
 
 
-def inputs_for_run(u: UnitOfWork, run_id: str) -> list[dict]:
+def inputs_for_run(u: UnitOfWork, run_id: str, *, lock: bool = False) -> list[dict]:
     """실행에 등록된 입력을 반환한다."""
-    return u.rows("input_items", run_id=run_id)
+    return u.rows("input_items", run_id=run_id, lock=lock)
 
 
 def complete_recording_input(
