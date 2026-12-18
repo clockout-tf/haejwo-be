@@ -1,28 +1,86 @@
 """Freeze inputs and register generation in the same run transaction."""
 
+from dataclasses import dataclass
 from pathlib import PurePath
 
 from app.bootstrap import Runtime
+from app.core.contracts import digest
 from app.core.exceptions import require
 from app.modules import document, review, settings, transcription, workflow
 from app.modules.document import STRUCTURED_MEDIA, input_format
+from app.modules.report.calculations import PreparedInput, normalize_input
 from app.platform.database.store import UnitOfWork
-from app.platform.storage.files import file_access
+from app.platform.storage.files import (
+    ObjectStorage,
+    file_access,
+    read_snapshot,
+    ref_snapshot,
+)
 
 
-def input_ready(run: dict, inputs: list[dict]) -> bool:
+@dataclass(frozen=True)
+class RoleInputVerification:
+    input_id: str
+    version_id: str
+    snapshot: tuple[str, str, str, str, str, int]
+    filename: str
+    format: str
+
+
+@dataclass(frozen=True)
+class RoleSelectionVerificationContext:
+    run_id: str
+    role_id: str
+    expected_state_version: int
+    role_digest: str
+    role: dict
+    inputs: tuple[RoleInputVerification, ...]
+
+
+@dataclass(frozen=True)
+class VerifiedRoleSelection:
+    context: RoleSelectionVerificationContext
+
+
+def input_ready(
+    run: dict,
+    inputs: list[dict],
+    *,
+    required_role_ids: set[str] | frozenset[str] = frozenset(),
+    optional_role_ids: set[str] | frozenset[str] = frozenset(),
+    role_defined: bool = False,
+) -> bool:
     if not run["input_selection_closed_at"] or not run["selection_finalized_at"]:
         return False
     selected = [item for item in inputs if item["status"] != "excluded"]
-    if not selected or any(item["status"] != "valid" for item in selected):
+    valid = [item for item in selected if item["status"] == "valid"]
+    if not valid or any(
+        item["status"] != "valid"
+        and not (item["status"] == "failed" and item["role_id"] in optional_role_ids)
+        for item in selected
+    ):
         return False
     kinds = {
         {"pc": "automatic", "drive": "automatic", "company_library": "direct"}.get(
             item["source_kind"], item["source_kind"]
         )
-        for item in selected
+        for item in valid
     }
-    return set(run["settings_snapshot"].get("input_modes") or ["direct"]) <= kinds
+    modes = set(run["settings_snapshot"].get("input_modes") or ["direct"])
+    if not role_defined and not modes <= kinds:
+        return False
+
+    return _required_roles_ready(valid, required_role_ids)
+
+
+def _required_roles_ready(
+    inputs: list[dict], required_role_ids: set[str] | frozenset[str]
+) -> bool:
+    role_counts: dict[str, int] = {}
+    for item in inputs:
+        if item["status"] == "valid" and item["role_id"]:
+            role_counts[item["role_id"]] = role_counts.get(item["role_id"], 0) + 1
+    return all(role_counts.get(role_id) == 1 for role_id in required_role_ids)
 
 
 def _require_company_run_resumed(run: dict) -> None:
@@ -39,23 +97,53 @@ def _require_company_run_resumed(run: dict) -> None:
 def run_dto(u: UnitOfWork, run: dict, *, actor: str | None = None) -> dict:
     assignee = run.get("assignee_user_id") or run["owner_id"]
     roles = None
+    role_mappings = None
+    plan = _plan(u, run)
     if actor is not None and actor == assignee and run["template_id"]:
-        template = settings.template_by_id(
-            u,
-            run["template_id"],
-            run["owner_id"],
-            company_id=run["owner_company_id"],
-        )
-        if template and template["schema"].get("definition_format") == "flow_v2":
-            plan = template["schema"].get("calculation_plan") or {}
-            if plan.get("mode") in {"declarative", "domain"}:
-                roles = plan.get("input_roles", [])
+        role_mappings = run["settings_snapshot"].get("role_mappings") or []
+        if plan["mode"] in {"declarative", "domain"}:
+            roles = plan.get("input_roles", [])
     return workflow.run_dto(
         u,
         run,
-        input_ready=input_ready(run, document.inputs_for_run(u, run["id"])),
+        input_ready=input_ready(
+            run,
+            document.inputs_for_run(u, run["id"]),
+            required_role_ids=_required_role_ids(plan),
+            optional_role_ids=_optional_role_ids(plan),
+            role_defined=_role_defined_plan(plan),
+        ),
         calculation_input_roles=roles,
+        role_mappings=role_mappings,
     )
+
+
+def _required_role_ids(plan: dict) -> set[str]:
+    if plan.get("mode") not in {"declarative", "domain"}:
+        return set()
+    return {role["id"] for role in plan.get("input_roles", []) if role.get("required")}
+
+
+def _optional_role_ids(plan: dict) -> set[str]:
+    if plan.get("mode") not in {"declarative", "domain"}:
+        return set()
+    return {
+        role["id"] for role in plan.get("input_roles", []) if not role.get("required")
+    }
+
+
+def _role_defined_plan(plan: dict) -> bool:
+    return plan.get("mode") in {"declarative", "domain"} and bool(
+        plan.get("input_roles")
+    )
+
+
+def _plan_from_schema(schema: dict) -> dict:
+    if schema.get("definition_format") == "flow_v2":
+        return schema.get("calculation_plan") or {"mode": "none"}
+    if isinstance(schema.get("input_roles"), list) and schema["input_roles"]:
+        return {"mode": "declarative", "input_roles": schema["input_roles"]}
+    return {"mode": "none"}
 
 
 def try_generation(u: UnitOfWork, run_id: str, app: Runtime) -> None:
@@ -67,15 +155,30 @@ def try_generation(u: UnitOfWork, run_id: str, app: Runtime) -> None:
     ):
         return
     all_inputs = document.inputs_for_run(u, run_id)
-    if not input_ready(run, all_inputs):
-        return
-    inputs = [item for item in all_inputs if item["status"] == "valid"]
     template = settings.template_by_id(
         u, run["template_id"], run["owner_id"], company_id=run["owner_company_id"]
     )
     if not settings.new_template_allowed(template, enforce_catalog=True):
         workflow.block_job_run(u, run_id, "generation")
         return
+    plan = _plan_from_schema(template["schema"])
+    required_roles = _required_role_ids(plan)
+    if not input_ready(
+        run,
+        all_inputs,
+        required_role_ids=required_roles,
+        optional_role_ids=_optional_role_ids(plan),
+        role_defined=_role_defined_plan(plan),
+    ):
+        if (
+            run["selection_finalized_at"]
+            and _role_defined_plan(plan)
+            and not _required_roles_ready(all_inputs, required_roles)
+            and run["status"] == "collecting"
+        ):
+            workflow.block_collection(u, run)
+        return
+    inputs = [item for item in all_inputs if item["status"] == "valid"]
     from app.use_cases.classification_flow import authorize_ai_resource
 
     for item in inputs:
@@ -134,19 +237,6 @@ def close_selection(
 ) -> dict:
     run = workflow.run_access(u, p["run_id"], a, True)
     _require_company_run_resumed(run)
-    plan = _plan(u, run)
-    if plan["mode"] in {"declarative", "domain"}:
-        present = {
-            item["role_id"]
-            for item in document.inputs_for_run(u, run["id"])
-            if item["status"] != "excluded"
-        }
-        require(
-            {role["id"] for role in plan["input_roles"] if role["required"]} <= present,
-            "INVALID_CONTENT",
-            422,
-            "계산에 필요한 자료 역할을 선택하세요.",
-        )
     run_id = document.close_selection(u, a, b, p, q, app)
     try_generation(u, run_id, app)
     return run_dto(u, workflow.run_by_id(u, run_id), actor=a)
@@ -159,6 +249,233 @@ def resolve_input(
     if run_id:
         try_generation(u, run_id, app)
     return result
+
+
+def replace_input_role_selection(
+    u: UnitOfWork,
+    a: str,
+    b: dict,
+    p: dict,
+    q: dict,
+    app: Runtime,
+    *,
+    verified: VerifiedRoleSelection | None = None,
+) -> dict:
+    require(verified is not None, "INVALID_STATE", 409)
+    verified_context = verified.context
+    require(
+        verified_context.run_id == p["run_id"]
+        and verified_context.role_id == b["role_id"]
+        and verified_context.expected_state_version == b["expected_state_version"],
+        "INVALID_STATE",
+        409,
+    )
+    run = workflow.run_access(u, p["run_id"], a, True)
+    _require_company_run_resumed(run)
+    require(
+        run["status"] in {"collecting", "blocked"}
+        and run["blocked_stage"] in {None, "input_collection"}
+        and run["generation_input_snapshot"] is None,
+        "INVALID_STATE",
+    )
+    require(
+        run["state_version"] == b["expected_state_version"],
+        "INVALID_STATE",
+        409,
+        "업무 상태가 변경되었습니다. 최신 상태를 다시 확인하세요.",
+    )
+
+    plan = _plan(u, run)
+    roles = plan.get("input_roles") or []
+    role = next((item for item in roles if item.get("id") == b["role_id"]), None)
+    require(role is not None, "INVALID_CONTENT", 422)
+    require(digest(role) == verified_context.role_digest, "INVALID_STATE", 409)
+    require(len(b["input_ids"]) <= 20, "FILE_COUNT_LIMIT", 413)
+
+    inputs = document.inputs_for_run(u, run["id"], lock=True)
+    by_id = {item["id"]: item for item in inputs}
+    selected_ids = set(b["input_ids"])
+    require(selected_ids <= by_id.keys(), "RESOURCE_NOT_FOUND", 404)
+    selected = [by_id[input_id] for input_id in b["input_ids"]]
+    require(
+        tuple(item["id"] for item in selected)
+        == tuple(item.input_id for item in verified_context.inputs),
+        "INVALID_STATE",
+        409,
+    )
+    require(
+        len(selected) <= 1,
+        "INVALID_CONTENT",
+        422,
+        "여러 파일 역할 선택은 데이터셋 검증 지원 후 사용할 수 있습니다.",
+    )
+    for item in selected:
+        ref = _authorize_role_input(u, run, a, item, role)
+        expected = verified_context.inputs[0] if verified_context.inputs else None
+        require(expected is not None, "INVALID_STATE", 409)
+        require(
+            item["document_version_id"] == expected.version_id
+            and ref_snapshot(u, ref) == expected.snapshot,
+            "INVALID_STATE",
+            409,
+        )
+
+    changes = []
+    for item in inputs:
+        if item["id"] in selected_ids:
+            new_role_id = b["role_id"]
+        elif item["role_id"] == b["role_id"]:
+            new_role_id = None
+        else:
+            continue
+        if item["role_id"] == new_role_id:
+            continue
+        u.change("input_items", {"id": item["id"]}, role_id=new_role_id)
+        changes.append(item["id"])
+
+    if changes:
+        workflow.reopen_input_role_selection(u, run)
+    selected_after = sorted(item["id"] for item in inputs if item["id"] in selected_ids)
+    changed_inputs = [
+        document.input_dto(u, document.input_item_by_id(u, input_id))
+        for input_id in changes
+    ]
+    return {
+        "role_id": b["role_id"],
+        "selected_input_ids": selected_after,
+        "changed_inputs": changed_inputs,
+    }
+
+
+def role_selection_verification_context(
+    u: UnitOfWork, actor: str, body: dict, path: dict
+) -> RoleSelectionVerificationContext:
+    run = workflow.run_access(u, path["run_id"], actor, True)
+    require(
+        run["status"] in {"collecting", "blocked"}
+        and run["blocked_stage"] in {None, "input_collection"}
+        and run["generation_input_snapshot"] is None,
+        "INVALID_STATE",
+    )
+    require(
+        run["state_version"] == body["expected_state_version"],
+        "INVALID_STATE",
+        409,
+    )
+    plan = _plan(u, run)
+    role = next(
+        (
+            item
+            for item in plan.get("input_roles", [])
+            if item.get("id") == body["role_id"]
+        ),
+        None,
+    )
+    require(role is not None, "INVALID_CONTENT", 422)
+    require(len(body["input_ids"]) <= 1, "INVALID_CONTENT", 422)
+    inputs = document.inputs_for_run(u, run["id"])
+    by_id = {item["id"]: item for item in inputs}
+    require(
+        len(set(body["input_ids"])) == len(body["input_ids"]), "INVALID_CONTENT", 422
+    )
+    require(set(body["input_ids"]) <= by_id.keys(), "RESOURCE_NOT_FOUND", 404)
+
+    snapshots = []
+    for input_id in body["input_ids"]:
+        item = by_id[input_id]
+        ref = _authorize_role_input(u, run, actor, item, role)
+        version = document.version_by_id(u, item["document_version_id"])
+        snapshots.append(
+            RoleInputVerification(
+                input_id=input_id,
+                version_id=version["id"],
+                snapshot=ref_snapshot(u, ref),
+                filename=ref["filename"],
+                format=input_format(ref["filename"], ref["media_type"]),
+            )
+        )
+    return RoleSelectionVerificationContext(
+        run_id=run["id"],
+        role_id=body["role_id"],
+        expected_state_version=body["expected_state_version"],
+        role_digest=digest(role),
+        role=role,
+        inputs=tuple(snapshots),
+    )
+
+
+def verify_role_selection(
+    storage: ObjectStorage, context: RoleSelectionVerificationContext
+) -> VerifiedRoleSelection:
+    role = context.role
+    require(digest(role) == context.role_digest, "INVALID_STATE", 409)
+    for item in context.inputs:
+        content = read_snapshot(storage, item.snapshot)
+        prepared = PreparedInput(
+            role_id=context.role_id,
+            version_id=item.version_id,
+            format=item.format,
+            content=content,
+            filename=item.filename,
+        )
+        normalize_input(prepared, role)
+    return VerifiedRoleSelection(context)
+
+
+def role_selection_replay(u: UnitOfWork, actor: str, run_id: str, role_id: str) -> dict:
+    return role_selection_result(u, actor, run_id, role_id)
+
+
+def _authorize_role_input(
+    u: UnitOfWork, run: dict, actor: str, item: dict, role: dict
+) -> dict:
+    require(item["status"] == "valid", "INVALID_CONTENT", 422)
+    require(item["document_version_id"], "INVALID_CONTENT", 422)
+    version = document.version_by_id(u, item["document_version_id"])
+    require(version["file_ref_id"], "RESOURCE_NOT_FOUND", 404)
+    if run["owner_company_id"]:
+        require(
+            version["owner_id"] is None
+            and version["owner_company_id"] == run["owner_company_id"],
+            "RESOURCE_NOT_FOUND",
+            404,
+        )
+    else:
+        require(
+            version["owner_id"] == run["owner_id"]
+            and version["owner_company_id"] is None,
+            "RESOURCE_NOT_FOUND",
+            404,
+        )
+    ref = file_access(u, actor, version["file_ref_id"])
+    from app.modules.classification import authorize_resource_access
+
+    authorize_resource_access(u, actor, "document", version["document_id"], "read")
+    fmt = input_format(ref["filename"], ref["media_type"])
+    require(fmt in role.get("formats", []), "UNSUPPORTED_FORMAT", 422)
+    return ref
+
+
+def role_selection_result(u: UnitOfWork, actor: str, run_id: str, role_id: str) -> dict:
+    run = workflow.run_access(u, run_id, actor, True)
+    plan = _plan(u, run)
+    role = next(
+        (item for item in plan.get("input_roles", []) if item.get("id") == role_id),
+        None,
+    )
+    require(role is not None, "RESOURCE_NOT_FOUND", 404)
+    selected = [
+        item
+        for item in document.inputs_for_run(u, run_id)
+        if item["role_id"] == role_id
+    ]
+    for item in selected:
+        _authorize_role_input(u, run, actor, item, role)
+    return {
+        "role_id": role_id,
+        "selected_input_ids": sorted(item["id"] for item in selected),
+        "changed_inputs": [],
+    }
 
 
 def select_input(
@@ -283,8 +600,8 @@ def _plan(u: UnitOfWork, run: dict) -> dict:
         template = settings.template_by_id(
             u, run["template_id"], run["owner_id"], company_id=run["owner_company_id"]
         )
-        if template["schema"].get("definition_format") == "flow_v2":
-            return template["schema"].get("calculation_plan") or {"mode": "none"}
+        if template:
+            return _plan_from_schema(template["schema"])
     return {"mode": "none"}
 
 
@@ -341,5 +658,6 @@ OPERATIONS = {
     "listInputs": list_inputs,
     "selectInput": select_input,
     "completeInputSelection": close_selection,
+    "replaceInputRoleSelection": replace_input_role_selection,
     "resolveInput": resolve_input,
 }

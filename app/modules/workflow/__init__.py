@@ -58,6 +58,7 @@ from app.modules.workflow.service import (
     active_slot_for_run,
     actor_scope,
     all_personal_runs,
+    automatic_role_mappings_for_source,
     await_review,
     backup_restore_context,
     block_collection,
@@ -105,6 +106,7 @@ from app.modules.workflow.service import (
     release,
     release_run_slot,
     reopen_collection,
+    reopen_input_role_selection,
     reopen_selection,
     report_generated,
     requeue_job,
@@ -137,6 +139,7 @@ from app.modules.workflow.service import (
 )
 
 __all__ = [
+    "automatic_role_mappings_for_source",
     "company_pc_enabled",
     "company_pc_jobs",
     "job_actor",
@@ -171,6 +174,7 @@ __all__ = [
     "active_slot_for_owner",
     "active_slot_for_run",
     "all_personal_runs",
+    "automatic_role_mappings_for_source",
     "backup_restore_context",
     "block_collection",
     "cancel_unstarted_notification",
@@ -213,6 +217,7 @@ __all__ = [
     "resume_pc_unstarted",
     "report_generated",
     "reopen_collection",
+    "reopen_input_role_selection",
     "reopen_selection",
     "requeue_job",
     "run_access",

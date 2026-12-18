@@ -21,6 +21,7 @@ from app.modules import (
 from app.modules.lifecycle import deletion, pdf_only_preservation_choice
 from app.platform.database.store import UnitOfWork
 from app.platform.storage.files import file_access, upload_dto, upload_reservation
+from app.use_cases.input_flow import role_selection_replay
 from app.use_cases.input_flow import run_dto as _run_dto
 
 
@@ -137,6 +138,8 @@ def replay(
         return workflow.occurrence_dto(u, r)
     if op in {"endRun", "completeInputSelection"}:
         return _run_dto(u, workflow.run_access(u, p["run_id"], a, True), actor=a)
+    if op == "replaceInputRoleSelection":
+        return role_selection_replay(u, a, p["run_id"], b["role_id"])
     if op in {"retryJob", "reconcileUnknown"}:
         return workflow.job_dto(u.owner("jobs", id or p["job_id"], a))
     if op in {"prepareOutputs", "requestRecheck", "prepareBackup", "checkBackup"}:
