@@ -668,8 +668,14 @@ def register_job(
     elif run and run["owner_company_id"]:
         company_id = run["owner_company_id"]
         company_backup = kind == "prepare_backup"
+        company_input_collection = (
+            kind in {"collect_document", "pc_command"}
+            and bool((input_ref or {}).get("automatic_input_collection"))
+            and run["assignee_user_id"] == actor
+        )
         require(
             company_backup
+            or company_input_collection
             or (
                 kind
                 in {

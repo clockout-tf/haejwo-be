@@ -13,7 +13,11 @@ from app.core.exceptions import require
 from app.modules.auth import token_digest
 from app.modules.settings import device_for_user, owned_source
 from app.modules.workflow.jobs import _valid_company_assignment, job_actor
-from app.modules.workflow.service import register_job
+from app.modules.workflow.service import (
+    automatic_role_mappings_for_source,
+    register_job,
+    run_access,
+)
 from app.platform.database.store import utc
 
 if TYPE_CHECKING:
@@ -30,6 +34,8 @@ def queue(
     *,
     recovery_key: str | None = None,
 ) -> dict:
+    actor = run.get("assignee_user_id") or run["owner_id"]
+    require(actor, "RESOURCE_NOT_FOUND", 404)
     key = f"pc:{run['id']}:{source['id']}:{action}:{target.get('relative_locator', '')}"
     if recovery_key is not None:
         key += f":retry:{recovery_key}"
@@ -40,15 +46,21 @@ def queue(
         u,
         "pc_command",
         run["id"],
-        run["owner_id"],
+        actor,
         workflow_id=run["workflow_id"],
         run_id=run["id"],
+        input_ref=(
+            {"automatic_input_collection": True}
+            if action in {"list", "read"}
+            and "automatic" in run["settings_snapshot"].get("input_modes", [])
+            else None
+        ),
         effect_key=key,
     )
     u.change("jobs", {"id": job["id"]}, status="blocked")
     return u.add(
         "pc_commands",
-        owner_id=run["owner_id"],
+        owner_id=actor,
         job_id=job["id"],
         device_id=source["device_id"],
         source_id=source["id"],
@@ -213,21 +225,38 @@ def expire_claims(
 
 
 def begin_collection(u: UnitOfWork, run: dict) -> None:
+    actor = run.get("assignee_user_id") or run.get("owner_id")
+    require(actor, "RESOURCE_NOT_FOUND", 404)
+    run = run_access(u, run["id"], actor, write=True)
     for sid in run["settings_snapshot"]["source_ids"]:
-        s = owned_source(u, run["owner_id"], sid)
+        s = owned_source(u, actor, sid)
+        require(s["status"] == "active" and s["purpose"] == "input")
         if s["kind"] == "pc":
             queue(u, run, s, "list", {})
         elif s["kind"] == "drive":
-            register_job(
-                u,
-                "collect_document",
-                s["id"],
-                run["owner_id"],
-                workflow_id=run["workflow_id"],
-                run_id=run["id"],
-                input_ref={"discover": True},
-                effect_key=f"discover:{run['id']}:{s['id']}",
-            )
+            mappings = automatic_role_mappings_for_source(run, s["id"])
+            discoveries = mappings or [None]
+            for mapping in discoveries:
+                input_ref = {
+                    "discover": True,
+                    "automatic_input_collection": True,
+                }
+                role_suffix = "default"
+                if mapping is not None:
+                    input_ref["role_id"] = mapping["role_id"]
+                    role_suffix = mapping["role_id"]
+                register_job(
+                    u,
+                    "collect_document",
+                    s["id"],
+                    actor,
+                    workflow_id=run["workflow_id"],
+                    run_id=run["id"],
+                    input_ref=input_ref,
+                    effect_key=f"discover:{run['id']}:{s['id']}:{role_suffix}",
+                )
+        else:
+            require(False, "INVALID_CONTENT", 422)
 
 
 def active_device(u: UnitOfWork, a: str, device: str) -> dict:
@@ -252,13 +281,32 @@ def _command_job(
     job = u.one("jobs", id=command["job_id"])
     if not job or job_actor(job) != command["owner_id"]:
         return None
+    company_input_collection = bool(
+        job["owner_company_id"]
+        and job["kind"] == "pc_command"
+        and job["input_ref"].get("automatic_input_collection")
+        and command["action"] in {"list", "read"}
+    )
     if job["owner_company_id"] and not (
         allow_company
-        and job["kind"] == "store_backup"
-        and job["input_ref"].get("test_pc_delivery_only")
+        and (
+            (
+                job["kind"] == "store_backup"
+                and job["input_ref"].get("test_pc_delivery_only")
+            )
+            or company_input_collection
+        )
         and _valid_company_assignment(u, job, lock=lock)
     ):
         return None
+    if company_input_collection:
+        run = u.one("workflow_runs", id=job["run_id"])
+        if (
+            not run
+            or run["generation_input_snapshot"] is not None
+            or run["status"] not in {"collecting", "blocked"}
+        ):
+            return None
     return job
 
 
