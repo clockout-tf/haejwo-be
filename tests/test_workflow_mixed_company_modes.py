@@ -17,7 +17,10 @@ def _add_role_to_seed_template(u: UnitOfWork, template_id: str) -> dict:
         **template["schema"],
         "calculation_plan": {
             "mode": "declarative",
-            "input_roles": [{"id": "ledger", "required": True}],
+            "input_roles": [
+                {"id": "ledger", "required": True},
+                {"id": "payroll", "required": True},
+            ],
         },
     }
     u.change("report_templates", {"id": template_id}, schema=schema)
@@ -52,6 +55,39 @@ def test_자동수집_역할매핑은_검증후_실행설정에_고정된다(col
                     case["drive_source"]["id"],
                     case["pc_source"]["id"],
                 ],
+                "role_mappings": mappings,
+            },
+            {},
+            {},
+            app,
+        )
+
+        assert created["run"]["settings_snapshot"]["role_mappings"] == mappings
+
+
+def test_하나의_출처를_서로다른_역할에_매핑할수_있다(collection_case):
+    case = collection_case
+    actor = case["ids"]["author"]
+    app = case["runtime"]
+    app.command_key = f"q5-shared-role-source-{uuid4()}"
+
+    with case["engine"].begin() as connection:
+        u = UnitOfWork(connection)
+        workflow.end_run(u, actor, {}, {"run_id": case["run"]["id"]}, {}, app)
+        template = _add_role_to_seed_template(u, case["ids"]["template"])
+        source_id = case["drive_source"]["id"]
+        mappings = [
+            {"role_id": role_id, "source_ids": [source_id], "title_query": role_id}
+            for role_id in ("ledger", "payroll")
+        ]
+
+        created = workflow.start(
+            u,
+            actor,
+            {
+                "template_id": template["id"],
+                "input_modes": ["automatic", "direct"],
+                "source_ids": [source_id],
                 "role_mappings": mappings,
             },
             {},
