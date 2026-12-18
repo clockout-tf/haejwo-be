@@ -172,7 +172,10 @@ def prepare_call(
         body = v["body"]
         if target.get("edit_session_id"):
             edit = report.owned_edit_session(
-                u, target["edit_session_id"], j["owner_id"], lock=lock_edit
+                u,
+                target["edit_session_id"],
+                j.get("actor_user_id") or j["owner_id"],
+                lock=lock_edit,
             )
             require(
                 edit["status"] == "editing"
