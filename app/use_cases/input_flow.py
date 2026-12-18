@@ -1,13 +1,45 @@
 """Freeze inputs and register generation in the same run transaction."""
 
+from dataclasses import dataclass
 from pathlib import PurePath
 
 from app.bootstrap import Runtime
+from app.core.contracts import digest
 from app.core.exceptions import require
 from app.modules import document, review, settings, transcription, workflow
 from app.modules.document import STRUCTURED_MEDIA, input_format
+from app.modules.report.calculations import PreparedInput, normalize_input
 from app.platform.database.store import UnitOfWork
-from app.platform.storage.files import file_access
+from app.platform.storage.files import (
+    ObjectStorage,
+    file_access,
+    read_snapshot,
+    ref_snapshot,
+)
+
+
+@dataclass(frozen=True)
+class RoleInputVerification:
+    input_id: str
+    version_id: str
+    snapshot: tuple[str, str, str, str, str, int]
+    filename: str
+    format: str
+
+
+@dataclass(frozen=True)
+class RoleSelectionVerificationContext:
+    run_id: str
+    role_id: str
+    expected_state_version: int
+    role_digest: str
+    role: dict
+    inputs: tuple[RoleInputVerification, ...]
+
+
+@dataclass(frozen=True)
+class VerifiedRoleSelection:
+    context: RoleSelectionVerificationContext
 
 
 def input_ready(
@@ -220,8 +252,24 @@ def resolve_input(
 
 
 def replace_input_role_selection(
-    u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime
+    u: UnitOfWork,
+    a: str,
+    b: dict,
+    p: dict,
+    q: dict,
+    app: Runtime,
+    *,
+    verified: VerifiedRoleSelection | None = None,
 ) -> dict:
+    require(verified is not None, "INVALID_STATE", 409)
+    verified_context = verified.context
+    require(
+        verified_context.run_id == p["run_id"]
+        and verified_context.role_id == b["role_id"]
+        and verified_context.expected_state_version == b["expected_state_version"],
+        "INVALID_STATE",
+        409,
+    )
     run = workflow.run_access(u, p["run_id"], a, True)
     _require_company_run_resumed(run)
     require(
@@ -241,6 +289,7 @@ def replace_input_role_selection(
     roles = plan.get("input_roles") or []
     role = next((item for item in roles if item.get("id") == b["role_id"]), None)
     require(role is not None, "INVALID_CONTENT", 422)
+    require(digest(role) == verified_context.role_digest, "INVALID_STATE", 409)
     require(len(b["input_ids"]) <= 20, "FILE_COUNT_LIMIT", 413)
 
     inputs = document.inputs_for_run(u, run["id"], lock=True)
@@ -248,8 +297,28 @@ def replace_input_role_selection(
     selected_ids = set(b["input_ids"])
     require(selected_ids <= by_id.keys(), "RESOURCE_NOT_FOUND", 404)
     selected = [by_id[input_id] for input_id in b["input_ids"]]
+    require(
+        tuple(item["id"] for item in selected)
+        == tuple(item.input_id for item in verified_context.inputs),
+        "INVALID_STATE",
+        409,
+    )
+    require(
+        len(selected) <= 1,
+        "INVALID_CONTENT",
+        422,
+        "여러 파일 역할 선택은 데이터셋 검증 지원 후 사용할 수 있습니다.",
+    )
     for item in selected:
-        _authorize_role_input(u, run, a, item, role)
+        ref = _authorize_role_input(u, run, a, item, role)
+        expected = verified_context.inputs[0] if verified_context.inputs else None
+        require(expected is not None, "INVALID_STATE", 409)
+        require(
+            item["document_version_id"] == expected.version_id
+            and ref_snapshot(u, ref) == expected.snapshot,
+            "INVALID_STATE",
+            409,
+        )
 
     changes = []
     for item in inputs:
@@ -278,13 +347,88 @@ def replace_input_role_selection(
     }
 
 
+def role_selection_verification_context(
+    u: UnitOfWork, actor: str, body: dict, path: dict
+) -> RoleSelectionVerificationContext:
+    run = workflow.run_access(u, path["run_id"], actor, True)
+    require(
+        run["status"] in {"collecting", "blocked"}
+        and run["blocked_stage"] in {None, "input_collection"}
+        and run["generation_input_snapshot"] is None,
+        "INVALID_STATE",
+    )
+    require(
+        run["state_version"] == body["expected_state_version"],
+        "INVALID_STATE",
+        409,
+    )
+    plan = _plan(u, run)
+    role = next(
+        (
+            item
+            for item in plan.get("input_roles", [])
+            if item.get("id") == body["role_id"]
+        ),
+        None,
+    )
+    require(role is not None, "INVALID_CONTENT", 422)
+    require(len(body["input_ids"]) <= 1, "INVALID_CONTENT", 422)
+    inputs = document.inputs_for_run(u, run["id"])
+    by_id = {item["id"]: item for item in inputs}
+    require(
+        len(set(body["input_ids"])) == len(body["input_ids"]), "INVALID_CONTENT", 422
+    )
+    require(set(body["input_ids"]) <= by_id.keys(), "RESOURCE_NOT_FOUND", 404)
+
+    snapshots = []
+    for input_id in body["input_ids"]:
+        item = by_id[input_id]
+        ref = _authorize_role_input(u, run, actor, item, role)
+        version = document.version_by_id(u, item["document_version_id"])
+        snapshots.append(
+            RoleInputVerification(
+                input_id=input_id,
+                version_id=version["id"],
+                snapshot=ref_snapshot(u, ref),
+                filename=ref["filename"],
+                format=input_format(ref["filename"], ref["media_type"]),
+            )
+        )
+    return RoleSelectionVerificationContext(
+        run_id=run["id"],
+        role_id=body["role_id"],
+        expected_state_version=body["expected_state_version"],
+        role_digest=digest(role),
+        role=role,
+        inputs=tuple(snapshots),
+    )
+
+
+def verify_role_selection(
+    storage: ObjectStorage, context: RoleSelectionVerificationContext
+) -> VerifiedRoleSelection:
+    role = context.role
+    require(digest(role) == context.role_digest, "INVALID_STATE", 409)
+    for item in context.inputs:
+        content = read_snapshot(storage, item.snapshot)
+        prepared = PreparedInput(
+            role_id=context.role_id,
+            version_id=item.version_id,
+            format=item.format,
+            content=content,
+            filename=item.filename,
+        )
+        normalize_input(prepared, role)
+    return VerifiedRoleSelection(context)
+
+
 def role_selection_replay(u: UnitOfWork, actor: str, run_id: str, role_id: str) -> dict:
     return role_selection_result(u, actor, run_id, role_id)
 
 
 def _authorize_role_input(
     u: UnitOfWork, run: dict, actor: str, item: dict, role: dict
-) -> None:
+) -> dict:
     require(item["status"] == "valid", "INVALID_CONTENT", 422)
     require(item["document_version_id"], "INVALID_CONTENT", 422)
     version = document.version_by_id(u, item["document_version_id"])
@@ -309,6 +453,7 @@ def _authorize_role_input(
     authorize_resource_access(u, actor, "document", version["document_id"], "read")
     fmt = input_format(ref["filename"], ref["media_type"])
     require(fmt in role.get("formats", []), "UNSUPPORTED_FORMAT", 422)
+    return ref
 
 
 def role_selection_result(u: UnitOfWork, actor: str, run_id: str, role_id: str) -> dict:

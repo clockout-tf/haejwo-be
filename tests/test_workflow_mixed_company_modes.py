@@ -60,6 +60,7 @@ def _add_csv_input(
     key: str,
     *,
     role_id: str | None = None,
+    content: bytes = b"key,value\n1,2\n",
 ) -> dict:
     owner_id = case["ids"]["author"]
     document_id, version_id = str(uuid4()), str(uuid4())
@@ -82,7 +83,7 @@ def _add_csv_input(
         version_id,
         f"{key}.csv",
         "text/csv",
-        b"key,value\n1,2\n",
+        content,
     )
     version = u.add(
         "document_versions",
@@ -430,7 +431,7 @@ def test_역할선택_HTTP는_최신권한과_상태버전을_검사하고_멱�
         template = u.get("report_templates", ids["template"])
         schema = {
             **template["schema"],
-            "input_roles": [{"id": "ledger", "required": True, "formats": ["csv"]}],
+            "input_roles": [_validation_role()],
         }
         u.change("report_templates", {"id": template["id"]}, schema=schema)
         created = workflow.start(
@@ -537,8 +538,8 @@ def test_열린_입력수집에서_서로다른_역할을_연속_지정할수_�
             schema={
                 **template["schema"],
                 "input_roles": [
-                    {"id": "ledger", "required": True, "formats": ["csv"]},
-                    {"id": "payroll", "required": True, "formats": ["csv"]},
+                    _validation_role(),
+                    {**_validation_role(), "id": "payroll"},
                 ],
             },
         )
@@ -618,3 +619,220 @@ def test_열린_입력수집에서_서로다른_역할을_연속_지정할수_�
         assert not workflow.run_jobs(u, run_id)
         assert document.input_item_by_id(u, inputs[0]["id"])["role_id"] == "ledger"
         assert document.input_item_by_id(u, inputs[1]["id"])["role_id"] == "payroll"
+
+
+def _validation_role(*, required_column: str = "value") -> dict:
+    columns = [
+        {"name": "key", "type": "string", "nullable": False, "unit": "id"},
+        {
+            "name": required_column,
+            "type": "integer",
+            "nullable": False,
+            "unit": "count",
+        },
+    ]
+    return {
+        "id": "ledger",
+        "required": True,
+        "formats": ["csv"],
+        "columns": columns,
+        "key_columns": ["key"],
+        "time_column": None,
+        "timezone": "UTC",
+        "duplicate_policy": "reject",
+    }
+
+
+def _role_selection_fixture(runtime, ids):
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        template = u.get("report_templates", ids["template"])
+        u.change(
+            "report_templates",
+            {"id": template["id"]},
+            schema={
+                **template["schema"],
+                "input_roles": [_validation_role()],
+            },
+        )
+        run = workflow.start(
+            u,
+            ids["author"],
+            {
+                "template_id": template["id"],
+                "input_modes": ["direct"],
+                "source_ids": [],
+            },
+            {},
+            {},
+            runtime,
+        )["run"]
+        candidate = _add_csv_input(
+            u,
+            {"ids": ids, "storage": runtime.storage},
+            run["id"],
+            "validated-ledger",
+        )
+        ref_id = u.get("document_versions", candidate["document_version_id"])[
+            "file_ref_id"
+        ]
+        return run["id"], candidate["id"], ref_id
+
+
+def _role_selection_headers(runtime, token: str, key: str) -> dict:
+    return {
+        "Origin": runtime.config.origin,
+        "X-CSRF-Token": csrf(runtime.config.session_secret, token),
+        "Idempotency-Key": key,
+    }
+
+
+def test_역할선택은_실제_열과_키가_유효한_파일만_저장한다(authenticated_clients):
+    clients, sessions = authenticated_clients
+    client = clients[ApiSurface.MEMBER]
+    runtime = client.app.state.runtime
+    ids = seed(runtime.engine)
+    run_id, input_id, _ = _role_selection_fixture(runtime, ids)
+    body = {
+        "role_id": "ledger",
+        "input_ids": [input_id],
+        "expected_state_version": 1,
+    }
+    response = client.patch(
+        f"/api/v1/runs/{run_id}/inputs/role-selection",
+        json=body,
+        headers=_role_selection_headers(
+            runtime, sessions[ApiSurface.MEMBER], "role-selection-valid-content"
+        ),
+    )
+    assert response.status_code == 200, response.json()
+    assert response.json()["data"]["selected_input_ids"] == [input_id]
+
+
+def test_역할선택은_필수열누락을_거부하고_기존상태를_보존한다(authenticated_clients):
+    clients, sessions = authenticated_clients
+    client = clients[ApiSurface.MEMBER]
+    runtime = client.app.state.runtime
+    ids = seed(runtime.engine)
+    run_id, input_id, _ = _role_selection_fixture(runtime, ids)
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        template = u.get("report_templates", ids["template"])
+        schema = {
+            **template["schema"],
+            "input_roles": [_validation_role(required_column="amount")],
+        }
+        u.change("report_templates", {"id": template["id"]}, schema=schema)
+    body = {
+        "role_id": "ledger",
+        "input_ids": [input_id],
+        "expected_state_version": 1,
+    }
+    response = client.patch(
+        f"/api/v1/runs/{run_id}/inputs/role-selection",
+        json=body,
+        headers=_role_selection_headers(
+            runtime, sessions[ApiSurface.MEMBER], "role-selection-invalid-columns"
+        ),
+    )
+    assert response.status_code == 422, response.json()
+    assert response.json()["error"]["code"] == "INVALID_CONTENT"
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        assert workflow.run_by_id(u, run_id)["state_version"] == 1
+        assert document.input_item_by_id(u, input_id)["role_id"] is None
+
+
+def test_역할선택은_업무키열누락을_거부한다(authenticated_clients):
+    clients, sessions = authenticated_clients
+    client = clients[ApiSurface.MEMBER]
+    runtime = client.app.state.runtime
+    ids = seed(runtime.engine)
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        template = u.get("report_templates", ids["template"])
+        u.change(
+            "report_templates",
+            {"id": template["id"]},
+            schema={**template["schema"], "input_roles": [_validation_role()]},
+        )
+        run = workflow.start(
+            u,
+            ids["author"],
+            {
+                "template_id": template["id"],
+                "input_modes": ["direct"],
+                "source_ids": [],
+            },
+            {},
+            {},
+            runtime,
+        )["run"]
+        candidate = _add_csv_input(
+            u,
+            {"ids": ids, "storage": runtime.storage},
+            run["id"],
+            "missing-key-column",
+            content=b"value\n2\n",
+        )
+    response = client.patch(
+        f"/api/v1/runs/{run['id']}/inputs/role-selection",
+        json={
+            "role_id": "ledger",
+            "input_ids": [candidate["id"]],
+            "expected_state_version": run["state_version"],
+        },
+        headers=_role_selection_headers(
+            runtime,
+            sessions[ApiSurface.MEMBER],
+            "role-selection-missing-business-key",
+        ),
+    )
+    assert response.status_code == 422, response.json()
+    assert response.json()["error"]["code"] == "INVALID_CONTENT"
+
+
+@pytest.mark.parametrize("change", ["state_version", "revoke_access"])
+def test_역할선택은_검증중_상태나_권한이_바뀌면_적용하지_않는다(
+    authenticated_clients, monkeypatch, change
+):
+    clients, sessions = authenticated_clients
+    client = clients[ApiSurface.MEMBER]
+    runtime = client.app.state.runtime
+    ids = seed(runtime.engine)
+    run_id, input_id, ref_id = _role_selection_fixture(runtime, ids)
+    original_read = runtime.storage.read
+
+    def read_then_change_access(key: str) -> bytes:
+        content = original_read(key)
+        with runtime.engine.begin() as connection:
+            u = UnitOfWork(connection)
+            if change == "state_version":
+                run = workflow.run_by_id(u, run_id)
+                u.change(
+                    "workflow_runs",
+                    {"id": run_id},
+                    state_version=run["state_version"] + 1,
+                )
+            else:
+                u.change("file_refs", {"id": ref_id}, access_state="expired")
+        return content
+
+    monkeypatch.setattr(runtime.storage, "read", read_then_change_access)
+    response = client.patch(
+        f"/api/v1/runs/{run_id}/inputs/role-selection",
+        json={
+            "role_id": "ledger",
+            "input_ids": [input_id],
+            "expected_state_version": 1,
+        },
+        headers=_role_selection_headers(
+            runtime, sessions[ApiSurface.MEMBER], f"role-selection-race-{change}"
+        ),
+    )
+    assert response.status_code == (409 if change == "state_version" else 404), (
+        response.json()
+    )
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        assert document.input_item_by_id(u, input_id)["role_id"] is None
