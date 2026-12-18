@@ -46,6 +46,7 @@ class PreparedInput:
     format: str
     content: bytes
     filename: str | None = None
+    provenance: tuple[tuple[str, str], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -62,7 +63,6 @@ class Selection:
     columns: dict
     timezone: str
     period: str
-    source_digest: str
 
 
 @dataclass(frozen=True)
@@ -200,6 +200,74 @@ def _load(
     return tuple(accepted)
 
 
+def _role_dataset(
+    plan: dict,
+    role: dict,
+    sources: list[PreparedInput],
+) -> tuple[PreparedInput, tuple[Row, ...]]:
+    require(sources, "INVALID_CONTENT", 422)
+    if len(sources) > 1:
+        require(
+            plan["mode"] == "declarative" and role["columns"] and role["key_columns"],
+            "INVALID_CONTENT",
+            422,
+        )
+
+    timezone = ZoneInfo(role["timezone"])
+    rows: list[Row] = []
+    rows_by_key: dict[tuple, Row] = {}
+    content_by_digest: dict[str, bytes] = {}
+    provenance: set[tuple[str, str]] = set()
+    unique_sources = 0
+    for source in sources:
+        source_digest = hashlib.sha256(source.content).hexdigest()
+        source_refs = source.provenance or ((source.version_id, source_digest),)
+        require(
+            all(ref_digest == source_digest for _, ref_digest in source_refs),
+            "INVALID_CONTENT",
+            422,
+        )
+        provenance.update(source_refs)
+        previous_content = content_by_digest.get(source_digest)
+        if previous_content is not None:
+            require(previous_content == source.content, "INVALID_CONTENT", 422)
+            continue
+
+        content_by_digest[source_digest] = source.content
+        unique_sources += 1
+        source_rows = _load(source, role, timezone)
+        if not role["key_columns"]:
+            rows.extend(source_rows)
+            continue
+
+        for row in source_rows:
+            key = tuple(row[name] for name in role["key_columns"])
+            previous_row = rows_by_key.get(key)
+            if previous_row is not None:
+                require(
+                    role["duplicate_policy"] == "dedupe_identical"
+                    and previous_row == row,
+                    "INVALID_CONTENT",
+                    422,
+                )
+                continue
+            rows_by_key[key] = row
+            rows.append(row)
+
+    if unique_sources > 1:
+        require(role["key_columns"], "INVALID_CONTENT", 422)
+    first = sources[0]
+    combined = PreparedInput(
+        role_id=first.role_id,
+        version_id=first.version_id,
+        format=first.format,
+        content=first.content,
+        filename=first.filename,
+        provenance=tuple(sorted(provenance)),
+    )
+    return combined, tuple(rows)
+
+
 def normalize_input(
     source: PreparedInput, role: dict, *, csv_limit: int = MAX_ROWS
 ) -> tuple[Row, ...]:
@@ -284,7 +352,6 @@ def _select(
         columns,
         role["timezone"],
         step["period"],
-        hashlib.sha256(source.content).hexdigest(),
     )
 
 
@@ -435,10 +502,13 @@ def _evidence(
 ) -> dict:
     inputs = sorted(
         {
-            (source.source.version_id, source.source_digest)
+            reference
             for source in value.selections
+            for reference in source.source.provenance
         }
     )
+    input_hashes = sorted({source_digest for _, source_digest in inputs})
+    input_digest = digest(inputs) if len(inputs) == 1 else digest(input_hashes)
     rows = [
         [{key: _encode(cell) for key, cell in row.items()} for row in source.rows]
         for source in value.selections
@@ -447,8 +517,8 @@ def _evidence(
         "kind": "calculation",
         "rule_key": step,
         "rule_version": rule_version,
-        "input_version_ids": [key for key, _ in inputs],
-        "input_digest": digest(inputs),
+        "input_version_ids": sorted({version_id for version_id, _ in inputs}),
+        "input_digest": input_digest,
         "scope": {
             "start": start.isoformat(),
             "end": end.isoformat(),
@@ -480,20 +550,23 @@ def calculate(
         422,
     )
     roles = {role["id"]: role for role in plan["input_roles"]}
-    sources = {item.role_id: item for item in inputs}
+    source_groups: dict[str, list[PreparedInput]] = defaultdict(list)
+    for item in inputs:
+        source_groups[item.role_id].append(item)
     require(
         len(roles) == len(plan["input_roles"])
-        and len(sources) == len(inputs)
-        and sources.keys() <= roles.keys()
-        and {key for key, role in roles.items() if role["required"]} <= sources.keys(),
+        and source_groups.keys() <= roles.keys()
+        and {key for key, role in roles.items() if role["required"]}
+        <= source_groups.keys(),
         "INVALID_CONTENT",
         422,
     )
     try:
-        records = {
-            key: _load(item, roles[key], ZoneInfo(roles[key]["timezone"]))
-            for key, item in sources.items()
-        }
+        sources: dict[str, PreparedInput] = {}
+        records: dict[str, tuple[Row, ...]] = {}
+        for role_id, role_sources in source_groups.items():
+            role = roles[role_id]
+            sources[role_id], records[role_id] = _role_dataset(plan, role, role_sources)
         with localcontext() as context:
             context.prec = 96
             return _calculate(plan, sources, roles, records, start, end)
