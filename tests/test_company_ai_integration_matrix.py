@@ -76,13 +76,12 @@ def _register_ordinary_template(u, owner_company_id):
         "company_team_member",
         "unauthorized_other_team",
         "other_company",
-        "budget_exceeded",
     ],
 )
 def test_조건별_양식시작_권한을_검증한다(
     company_case, scenario: str, template_category: str
 ):
-    """One of the 16 cells; worker generation/check/recheck is separate evidence."""
+    """One of 14 start-only cells; worker budget and full-flow evidence are separate."""
     request, ids, runtime = company_case
     company, foreign_company, main_team, _ = _company_and_teams(request, ids, runtime)
     actor_name = {
@@ -93,7 +92,6 @@ def test_조건별_양식시작_권한을_검증한다(
         "company_team_member": "bob",
         "unauthorized_other_team": "charlie",
         "other_company": "alice",
-        "budget_exceeded": "bob",
     }[scenario]
     actor_id = ids[actor_name]
     target_company_id = (
@@ -127,7 +125,6 @@ def test_조건별_양식시작_권한을_검증한다(
         "company_team_member": ("declarative", "public"),
         "unauthorized_other_team": ("domain", "own-company"),
         "other_company": ("declarative", "own-company"),
-        "budget_exceeded": ("domain", "public"),
     }[scenario]
     if template_category == "calculation":
         mode, template_scope = calculation_variant
