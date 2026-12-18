@@ -1,13 +1,13 @@
 openapi: 3.1.0
 info:
   title: 해줘 API 계약
-  version: 1.22.0
+  version: 1.22.1
   description: 검토용 목표 계약. 현재 제품 반영/실행 미검증.
   x-document-info:
-    current_version: 1.22.0
+    current_version: 1.22.1
     updated_at: '2026-12-18'
     responsibility: HTTP 기계 판독 계약
-    basis: 상세 기능 v3.22 · 유스케이스 v2.18 · 시스템 구조도 v2.30 · API v1.34 · ADR-018/019/021/022/027/028/029
+    basis: 상세 기능 v3.23 · 유스케이스 v2.19 · 시스템 구조도 v2.30 · API v1.35 · ADR-018/019/021/022/027/028/029
     status: 현행 설계 기준
 servers:
 - url: /api/v1
@@ -23741,11 +23741,11 @@ components:
           type: string
           minLength: 1
           maxLength: 200
-          description: 사용자가 역할을 구분하기 위한 양식 작성자의 표시명
+          description: 양식 작성자가 지정한 입력 역할 표시명. 생략하면 안정 role id를 표시한다.
         guidance:
           type: string
           maxLength: 2000
-          description: 역할에 연결할 자료와 입력 기준에 대한 양식 작성자의 안내
+          description: 역할에 연결할 자료와 입력 기준에 대한 양식 작성자의 안내. 생략하면 안내를 표시하지 않는다.
         formats:
           type: array
           items:
@@ -23791,8 +23791,6 @@ components:
           type: boolean
       required:
       - id
-      - display_name
-      - guidance
       - formats
       - columns
       - key_columns
@@ -23801,7 +23799,7 @@ components:
       - duplicate_policy
       - required
       additionalProperties: false
-      description: 양식 작성자가 버전마다 정의하는 입력 역할. required는 작성자만 설정하며 해당 역할이 계산 필수 의존성이면 true여야 한다.
+      description: 양식 작성자가 버전마다 정의하는 입력 역할. display_name과 guidance는 선택 필드이며 생략 시 각각 role id 표시와 안내 숨김을 적용한다. required는 작성자만 설정하며 해당 역할이 계산 필수 의존성이면 true여야 한다.
     FieldRole:
       type: object
       properties:
