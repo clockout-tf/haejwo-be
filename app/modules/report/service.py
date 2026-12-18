@@ -2396,7 +2396,6 @@ def require_internal_company_review(
     config = revision["delivery_config"]
     require(
         revision["completion_policy"] == "independent_review"
-        and (allow_local_delivery or not config["recipients"])
         and not config["attachment_ref_ids"]
         and (
             not config["output_source_ids"]
@@ -2447,7 +2446,6 @@ def require_internal_flow_review(
     config = revision["delivery_config"]
     require(
         revision_completion_policy(u, revision) == "independent_review"
-        and (allow_local_delivery or not config["recipients"])
         and not config["attachment_ref_ids"]
         and (
             not config["output_source_ids"]

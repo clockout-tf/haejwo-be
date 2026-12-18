@@ -351,7 +351,7 @@ def _execute_claimed(runtime, j, before_claim):
                 mark_accepted(u, snapshot.delivery_id, provider)
                 success(u, j, snapshot.delivery_id)
         elif j["kind"] == "send_message":
-            if j["owner_company_id"] or j["input_ref"].get("test_delivery_only"):
+            if (j.get("input_ref") or {}).get("test_delivery_only"):
                 require(
                     runtime.config.use_test_adapters,
                     "OAUTH_SCOPE_REQUIRED",
