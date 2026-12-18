@@ -301,11 +301,10 @@ def prepare_call(
                 run["owner_id"],
                 company_id=run["owner_company_id"],
             )
-            plan = template["schema"]["calculation_plan"]
-            role = next(
-                (role for role in plan["input_roles"] if role["id"] == item["role_id"]),
-                None,
-            )
+            schema = template["schema"]
+            plan = schema.get("calculation_plan") or {}
+            roles = plan.get("input_roles") or schema.get("input_roles", [])
+            role = next((role for role in roles if role["id"] == item["role_id"]), None)
             fmt = input_format(prepared["name"], prepared["media"])
             require(role and fmt in role["formats"], "UNSUPPORTED_FORMAT", 422)
             prepared["structured_format"] = fmt
