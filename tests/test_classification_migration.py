@@ -17,7 +17,7 @@ _POLICY_TABLES = {
     "classification_requests",
     "classification_audit_events",
 }
-_HEAD_REVISION = "0045_support_ticket_parity"
+_HEAD_REVISION = "0046_warning_ack"
 _MAIN_MERGE_REVISION = "0043_merge_0042_heads"
 _RESUME_MINIMUM_CHECK = import_module(
     "migrations.versions.0042_resume_minimum_check"
@@ -127,7 +127,7 @@ def test_0042_database_upgrades_to_classification_policy_head(
     engine = sa.create_engine(postgres_database_url)
     old_metadata = sa.MetaData()
     for table in metadata.sorted_tables:
-        if table.name not in _POLICY_TABLES:
+        if table.name not in _POLICY_TABLES | {"report_warning_acknowledgements"}:
             table.to_metadata(old_metadata)
     old_metadata.create_all(engine)
     with engine.begin() as connection:
@@ -197,7 +197,7 @@ def test_main_merge_database_upgrades_without_losing_main_constraints(
     engine = sa.create_engine(postgres_database_url)
     old_metadata = sa.MetaData()
     for table in metadata.sorted_tables:
-        if table.name not in _POLICY_TABLES:
+        if table.name not in _POLICY_TABLES | {"report_warning_acknowledgements"}:
             table.to_metadata(old_metadata)
     old_metadata.create_all(engine)
     with engine.begin() as connection:
@@ -266,7 +266,7 @@ def test_policy_migration_matches_metadata_constraints_and_indexes(
     engine = sa.create_engine(postgres_database_url)
     old_metadata = sa.MetaData()
     for table in metadata.sorted_tables:
-        if table.name not in _POLICY_TABLES:
+        if table.name not in _POLICY_TABLES | {"report_warning_acknowledgements"}:
             table.to_metadata(old_metadata)
     old_metadata.create_all(engine)
     with engine.begin() as connection:
