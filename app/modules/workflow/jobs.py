@@ -156,6 +156,28 @@ def reserve_dispatch_jobs(u: UnitOfWork) -> list[str]:
     """Bound each queue batch; first take one oldest job per owner."""
     import sqlalchemy as sa
 
+    from app.modules.delivery import resume_warning_blocked, warning_blocked_job_ready
+
+    for candidate in u.rows("jobs", status="blocked"):
+        if candidate["error_code"] != "SENSITIVE_WARNING_ACK_REQUIRED":
+            continue
+        job = u.one("jobs", id=candidate["id"], status="blocked", lock=True)
+        if job and warning_blocked_job_ready(u, job):
+            if resume_warning_blocked(u, job):
+                u.change(
+                    "jobs",
+                    {"id": job["id"]},
+                    status="pending",
+                    error_code=None,
+                    error_info=None,
+                    next_attempt_at=None,
+                    next_dispatch_at=None,
+                    dispatch_until=None,
+                    unknown_since=None,
+                    next_reconcile_at=None,
+                    reconcile_count=0,
+                )
+
     table = u.table("jobs")
     due = sa.and_(
         table.c.status.in_(["pending", "retry_wait"]),
@@ -421,6 +443,7 @@ def fail_job(u: UnitOfWork, j: dict, error: AppError) -> tuple[dict, str, dict] 
             "AI_POLICY_BLOCKED",
             "COMPANY_AI_BUDGET_CONFIG_UNAVAILABLE",
             "COMPANY_AI_BUDGET_EXCEEDED",
+            "SENSITIVE_WARNING_ACK_REQUIRED",
         }
         else "failed"
     )

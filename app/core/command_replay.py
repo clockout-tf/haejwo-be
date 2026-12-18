@@ -86,6 +86,8 @@ def replay(
         from app.use_cases.review_flow import approval_dto
 
         return approval_dto(u, u.get("approvals", id))
+    if op == "acknowledgeSensitiveWarnings":
+        return review.replay_warning_acknowledgement(u, a, b, p)
     if op in {"reserveUpload", "uploadContent"} and id:
         return upload_dto(upload_reservation(u, id, a))
     if op == "updateMyNickname":

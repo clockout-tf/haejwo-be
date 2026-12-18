@@ -35,6 +35,16 @@ PARENTS = {
     "schedule_occurrences": Parent("schedules", "schedule_id"),
 }
 
+# These tables were added after migration 0036 captured its owned-child list.
+# Keep them separate so replaying that historical migration cannot inspect a
+# table that did not exist yet.
+LATE_PARENTS = {
+    "report_warning_acknowledgements": Parent(
+        "review_requests", "review_request_id", copied_scope=True
+    ),
+}
+OWNED_CHILDREN = PARENTS | LATE_PARENTS
+
 OWNERSHIP_COLUMNS = ("ownership_kind", "ownership_user_id", "ownership_company_id")
 OWNERSHIP_CHECK = """
 CASE
@@ -97,10 +107,10 @@ $scope$;
 
 
 def install_ownership_triggers(connection: Connection, tables: set[str]) -> None:
-    if connection.dialect.name != "postgresql" or not tables & PARENTS.keys():
+    if connection.dialect.name != "postgresql" or not tables & OWNED_CHILDREN.keys():
         return
     sql = [_FUNCTION]
-    for table, parent in PARENTS.items():
+    for table, parent in OWNED_CHILDREN.items():
         if table not in tables:
             continue
         columns = (

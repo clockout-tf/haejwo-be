@@ -197,17 +197,40 @@ def guard_approval(revision: dict) -> None:
     )
 
 
-def guard_delivery(revision: dict, *, point: str) -> None:
-    """메일·드라이브 저장 전달의 공통 관문. 승인본과 발송본이 달라지지 않게 바꾸지 않고 막는다.
+def warning_snapshot(revision: dict) -> dict:
+    """현재 Revision의 WARN 종류·건수만 안전한 확인 요약으로 돌려준다."""
+    findings = detect(
+        [("title", revision["title"]), *body_blocks(revision["body"], provenance=True)],
+        point="review_acknowledgement",
+    )
+    counts: dict[str, int] = {}
+    for finding in findings:
+        if finding["action"] == WARN:
+            kind = finding["kind"]
+            counts[kind] = counts.get(kind, 0) + finding["count"]
+    summary = [{"kind": kind, "count": count} for kind, count in sorted(counts.items())]
+    rule_version = findings[0]["rule_version"] if findings else RULE_VERSION
+    return {
+        "warning_summary": summary,
+        "warning_set_digest": (
+            digest({"warning_summary": summary, "rule_version": rule_version})
+            if summary
+            else None
+        ),
+        "rule_version": rule_version,
+        "has_block": any(finding["action"] == BLOCK for finding in findings),
+    }
 
-    높은 등급과 그 외 등급(확신도 충분)은 전달 차단이다. 확신도 낮은 후보(warn)도 지금은
-    막는다. 이것은 임시 제한이다: 경고 확인 기록 기능이 생기면 같은 버전에서 확인·승인한
-    경우 통과로 바뀐다.
-    """
+
+def guard_delivery(revision: dict, *, point: str, allow_warning: bool = False) -> None:
+    """차단·마스킹 보호를 유지하고 승인된 현재 WARN 확인만 허용한다."""
+    stops = {BLOCK, MASK}
+    if not allow_warning:
+        stops.add(WARN)
     scan(
         [("title", revision["title"]), *body_blocks(revision["body"], provenance=True)],
         point=point,
-        stop=frozenset({BLOCK, MASK, WARN}),
+        stop=frozenset(stops),
     )
 
 
