@@ -9,6 +9,7 @@ RETENTION = RetentionOwner(
             "approval_files",
             "approvals",
             "review_assignments",
+            "report_warning_acknowledgements",
             "review_request_outputs",
             "review_requests",
         }

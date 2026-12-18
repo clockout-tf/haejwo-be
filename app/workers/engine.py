@@ -9,6 +9,7 @@ from app.modules.delivery import (
     execute_check,
     execute_store,
     prepare_send,
+    recheck_send_warning,
     record_send_failure,
     record_storage_failure,
     render_send,
@@ -404,6 +405,7 @@ def _execute_claimed(runtime, j, before_claim):
                         current_members[recipient["id"]] = user["id"] if user else None
                     require(current_members == members, "CLASSIFICATION_DENIED", 403)
                     authorize_approved_snapshot(u, j)
+                    recheck_send_warning(u, j)
                 provider = runtime.adapters.send(integ, j["target_id"], mime)
             provider_accepted = True
             with runtime.engine.begin() as conn:
