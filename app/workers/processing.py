@@ -390,17 +390,51 @@ def calculate_generation(app: Runtime, prepared: dict) -> CalculatedFacts | None
     if "calculation" not in prepared:
         return None
     spec = prepared["calculation"]
-    sources = [
-        PreparedInput(
-            entry["role_id"],
-            entry["version_id"],
-            entry["source_format"],
-            read_snapshot(app.storage, entry["source_snapshot"]),
-            filename=entry.get("filename"),
-        )
-        for entry in spec["sources"]
-    ]
     definition = prepared["template"]
+    plan = definition["calculation_plan"]
+    if plan["mode"] == "domain":
+        role_by_digest: dict[str, str] = {}
+        for entry in spec["sources"]:
+            source_digest = entry["source_snapshot"][4]
+            prior_role = role_by_digest.setdefault(source_digest, entry["role_id"])
+            require(prior_role == entry["role_id"], "INVALID_CONTENT", 422)
+
+    content_by_object_key: dict[str, bytes] = {}
+    content_by_digest: dict[str, bytes] = {}
+    sources = []
+    for entry in spec["sources"]:
+        snapshot = entry["source_snapshot"]
+        object_key, expected_digest, expected_size = (
+            snapshot[3],
+            snapshot[4],
+            snapshot[5],
+        )
+        content = content_by_object_key.get(object_key)
+        if content is None:
+            content = read_snapshot(app.storage, snapshot)
+            content_by_object_key[object_key] = content
+        else:
+            require(
+                sha(content) == expected_digest and len(content) == expected_size,
+                "INVALID_CONTENT",
+                422,
+            )
+        canonical = content_by_digest.get(expected_digest)
+        if canonical is not None:
+            require(canonical == content, "INVALID_CONTENT", 422)
+            content = canonical
+        else:
+            content_by_digest[expected_digest] = content
+        sources.append(
+            PreparedInput(
+                entry["role_id"],
+                entry["version_id"],
+                entry["source_format"],
+                content,
+                filename=entry.get("filename"),
+                provenance=((entry["version_id"], expected_digest),),
+            )
+        )
     if definition["calculation_plan"]["mode"] == "domain":
         from app.modules.report.domain_calculations import compute
 
