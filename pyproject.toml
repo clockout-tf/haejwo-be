@@ -31,6 +31,7 @@ package = false
 no-build = true
 required-version = "==0.13.10"
 [tool.pytest.ini_options]
+asyncio_default_fixture_loop_scope = "function"
 testpaths = ["tests"]
 [tool.ruff]
 line-length = 88
