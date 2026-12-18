@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 from typing import TYPE_CHECKING
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from app.core.contracts import dto, page, validate_recipients
+from app.core.contracts import SCHEMAS, dto, page, validate_recipients
 from app.core.exceptions import AppError, require
 from app.core.template_payload import public_template_schema as public_template_schema
 from app.modules.auth import (
@@ -259,6 +259,17 @@ def _template_response(row: dict) -> dict:
     if public_schema.get("definition_format") == "flow_v2":
         from app.core.contracts import digest
 
+        calculation_plan = public_schema.get("calculation_plan")
+        calculation_mode = (
+            calculation_plan.get("mode")
+            if isinstance(calculation_plan, dict)
+            else None
+        )
+        if calculation_mode not in SCHEMAS["Template"]["properties"][
+            "calculation_mode"
+        ]["enum"]:
+            calculation_mode = None
+
         definition_digest = digest(public_schema)
         editor_definition = {
             key: public_schema[key]
@@ -268,6 +279,7 @@ def _template_response(row: dict) -> dict:
             "Template",
             row,
             definition_format="flow_v2",
+            calculation_mode=calculation_mode,
             catalog_visibility=public_schema["catalog_visibility"],
             owner=public_schema["owner"],
             title=public_schema["title"],
