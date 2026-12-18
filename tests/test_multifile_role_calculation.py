@@ -606,6 +606,9 @@ def test_역할선택_Patch는_고정키로_검증된_복수파일을_한번에_
             role_digests={"tasks": digest(role)},
             u=u,
         )
+        workflow.close_input_selection(u, current, ["direct"], pending=False)
+        input_flow.try_generation(u, run["id"], case["app"])
+        assert len(u.rows("jobs", run_id=run["id"], kind="generate_report")) == 1
 
 
 def test_역할선택_Patch는_서로다른_파일의_중복키충돌을_거부한다(input_case):
