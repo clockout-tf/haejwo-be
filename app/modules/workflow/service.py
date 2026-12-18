@@ -1806,26 +1806,34 @@ def _validate_company_schedule(
     )
     is_flow = template["schema"].get("definition_format") == "flow_v2"
     require(is_flow or not defaults.get("scope_values"))
-    if is_flow:
-        from app.modules.report.domain_calculations import validate_scope
-
-        plan = template["schema"].get("calculation_plan") or {"mode": "none"}
-        require(plan.get("mode") in {"none", "declarative"})
-        require(_company_schedule_input_is_valid(u, actor, defaults, template))
-        if defaults.get("input_modes") == ["direct"]:
-            require(plan.get("mode") in {"none", "declarative"})
-    else:
+    if not is_flow:
         require(
             defaults.get("input_modes") == ["direct"]
             and not defaults.get("input_source_ids")
             and not defaults.get("role_mappings")
         )
-        validate_scope(
-            template["schema"],
-            defaults.get("scope_values") or {},
-            u.timestamp - timedelta(days=7),
-            u.timestamp,
-        )
+        return
+
+    plan = template["schema"].get("calculation_plan") or {"mode": "none"}
+    require(plan.get("mode") in {"none", "declarative"})
+    require(_company_schedule_input_is_valid(u, actor, defaults, template))
+    _validate_flow_schedule_scope(
+        template,
+        defaults.get("scope_values") or {},
+        u.timestamp - timedelta(days=7),
+        u.timestamp,
+    )
+
+
+def _validate_flow_schedule_scope(
+    template: dict, scope_values: dict, period_start: datetime, period_end: datetime
+) -> None:
+    from app.modules.report.domain_calculations import validate_scope
+
+    definition = template["schema"]
+    if not definition.get("calculation_plan"):
+        definition = {**definition, "calculation_plan": {"mode": "none"}}
+    validate_scope(definition, scope_values, period_start, period_end)
 
 
 def schedule_access(
@@ -2313,11 +2321,9 @@ def activate_occurrences(
                 "work_context": defaults["work_context"],
             }
         if is_flow:
-            from app.modules.report.domain_calculations import validate_scope
-
             try:
-                validate_scope(
-                    template["schema"],
+                _validate_flow_schedule_scope(
+                    template,
                     defaults.get("scope_values") or {},
                     o["period_start"],
                     o["period_end"],
