@@ -341,6 +341,208 @@ def dirty(u: UnitOfWork, rep: dict) -> bool:
     return has_dirty_edit_session(u, rep["id"])
 
 
+def _warning_ack_record(
+    u: UnitOfWork,
+    request: dict,
+    revision: dict,
+    snapshot: dict,
+) -> dict | None:
+    reviewer_id = request.get("reviewer_id")
+    if (
+        not reviewer_id
+        or request["status"] not in {"pending", "approved"}
+        or request["revision_id"] != revision["id"]
+        or not snapshot["warning_set_digest"]
+    ):
+        return None
+    if (
+        not u.one(
+            "review_assignments",
+            workflow_id=request["workflow_id"],
+            reviewer_id=reviewer_id,
+        )
+        or active_user_by_id(u, reviewer_id) is None
+    ):
+        return None
+    try:
+        review_access(u, request["id"], reviewer_id)
+        from app.modules.classification import authorize_report_review_read
+
+        authorize_report_review_read(u, reviewer_id, revision["report_id"])
+    except AppError as error:
+        if error.status in {403, 404, 409}:
+            return None
+        raise
+    record = u.one(
+        "report_warning_acknowledgements",
+        review_request_id=request["id"],
+        revision_id=revision["id"],
+        reviewer_id=reviewer_id,
+        warning_set_digest=snapshot["warning_set_digest"],
+    )
+    if (
+        not record
+        or record["rule_version"] != snapshot["rule_version"]
+        or record["warning_summary"] != snapshot["warning_summary"]
+    ):
+        return None
+    from app.modules.delivery import first_external_effect_started_at
+
+    first_effect = first_external_effect_started_at(u, request["id"])
+    if first_effect and record["acknowledged_at"] >= first_effect:
+        return None
+    return record
+
+
+def _warning_acknowledgement_dto(
+    u: UnitOfWork, request: dict, revision: dict, report: dict, actor: str
+) -> dict:
+    from app.modules.delivery import first_external_effect_started_at
+    from app.modules.report import warning_snapshot
+
+    snapshot = warning_snapshot(revision)
+    record = _warning_ack_record(u, request, revision, snapshot)
+    first_effect = first_external_effect_started_at(u, request["id"])
+    can_acknowledge = bool(
+        snapshot["warning_summary"]
+        and not snapshot["has_block"]
+        and actor == request.get("reviewer_id")
+        and record is None
+        and request["status"] in {"pending", "approved"}
+        and not first_effect
+    )
+    return dto(
+        "SensitiveWarningAcknowledgement",
+        {},
+        status=(
+            "not_required"
+            if not snapshot["warning_summary"]
+            else "acknowledged"
+            if record
+            else "required"
+        ),
+        can_acknowledge=can_acknowledge,
+        revision_id=revision["id"],
+        warning_set_digest=snapshot["warning_set_digest"],
+        warning_summary=snapshot["warning_summary"],
+        rule_version=snapshot["rule_version"],
+        acknowledged_by=record["reviewer_id"] if record else None,
+        acknowledged_at=record["acknowledged_at"] if record else None,
+    )
+
+
+def require_warning_acknowledgement(
+    u: UnitOfWork, request_id: str, revision: dict, *, point: str
+) -> None:
+    from app.modules.report import guard_delivery, warning_snapshot
+
+    guard_delivery(revision, point=point, allow_warning=True)
+    snapshot = warning_snapshot(revision)
+    if not snapshot["warning_summary"]:
+        return
+    request = u.one("review_requests", id=request_id)
+    if request:
+        record = _warning_ack_record(u, request, revision, snapshot)
+        if record:
+            return
+    raise AppError(
+        "SENSITIVE_WARNING_ACK_REQUIRED",
+        409,
+        "현재 보고서 Revision의 민감 WARN 확인이 필요합니다.",
+        stage=point,
+        owner="user",
+        external_result="not_started",
+        retryable=False,
+        auto_retry=False,
+    )
+
+
+def warning_acknowledgement_ready_to_resume(
+    u: UnitOfWork, request_id: str, revision_id: str
+) -> bool:
+    request = u.one("review_requests", id=request_id)
+    if not request or request["revision_id"] != revision_id:
+        return False
+    revision = revision_by_id(u, revision_id)
+    from app.modules.report import warning_snapshot
+
+    snapshot = warning_snapshot(revision)
+    if snapshot["has_block"]:
+        return False
+    if not snapshot["warning_summary"]:
+        return True
+    return _warning_ack_record(u, request, revision, snapshot) is not None
+
+
+def acknowledge_sensitive_warnings(
+    u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime
+) -> dict:
+    request, revision, parent = review_access(u, p["review_id"], a, True, lock=True)
+    require(
+        request["status"] in {"pending", "approved"},
+        "INVALID_STATE",
+        409,
+    )
+    require(
+        request["revision_id"] == revision["id"] == b["expected_revision_id"],
+        "REVISION_CONFLICT",
+        409,
+    )
+    from app.modules.classification import authorize_report_review_read
+    from app.modules.delivery import first_external_effect_started_at
+    from app.modules.report import guard_approval, warning_snapshot
+
+    authorize_report_review_read(u, a, parent["id"])
+    guard_approval(revision)
+    snapshot = warning_snapshot(revision)
+    require(bool(snapshot["warning_summary"]), "INVALID_STATE", 409)
+    require(
+        b["expected_warning_set_digest"] == snapshot["warning_set_digest"],
+        "REVISION_CONFLICT",
+        409,
+    )
+    require(
+        first_external_effect_started_at(u, request["id"]) is None,
+        "INVALID_STATE",
+        409,
+    )
+    existing = u.one(
+        "report_warning_acknowledgements",
+        review_request_id=request["id"],
+        revision_id=revision["id"],
+        reviewer_id=a,
+        warning_set_digest=snapshot["warning_set_digest"],
+    )
+    if not existing:
+        u.add(
+            "report_warning_acknowledgements",
+            review_request_id=request["id"],
+            revision_id=revision["id"],
+            reviewer_id=a,
+            warning_set_digest=snapshot["warning_set_digest"],
+            warning_summary=snapshot["warning_summary"],
+            rule_version=snapshot["rule_version"],
+            acknowledged_at=u.timestamp,
+        )
+    return _warning_acknowledgement_dto(u, request, revision, parent, a)
+
+
+def replay_warning_acknowledgement(u: UnitOfWork, a: str, b: dict, p: dict) -> dict:
+    request, revision, parent = review_access(u, p["review_id"], a)
+    from app.modules.classification import authorize_report_review_read
+    from app.modules.report import warning_snapshot
+
+    authorize_report_review_read(u, a, parent["id"])
+    snapshot = warning_snapshot(revision)
+    require(
+        b["expected_revision_id"] == revision["id"]
+        and b["expected_warning_set_digest"] == snapshot["warning_set_digest"],
+        "REVISION_CONFLICT",
+        409,
+    )
+    return _warning_acknowledgement_dto(u, request, revision, parent, a)
+
+
 def summary(u: UnitOfWork, r: dict) -> dict:
     v = revision_by_id(u, r["revision_id"])
     editing = has_active_edit_session(u, v["report_id"])
@@ -694,6 +896,7 @@ def get_review(u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime) -
         if key not in seen_findings:
             findings.append(finding)
             seen_findings.add(key)
+    warning_ack = _warning_acknowledgement_dto(u, r, v, rep, a)
     return {
         "review": summary(u, r),
         "revision": revision_dto(
@@ -713,6 +916,7 @@ def get_review(u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime) -
         "can_approve": can_approve,
         "can_reject": decision_eligible,
         "blocking_codes": blockers,
+        "sensitive_warning_acknowledgement": warning_ack,
     }
 
 
@@ -934,7 +1138,11 @@ def approval_records(u: UnitOfWork, a: str, report_id: str) -> list[dict]:
     ]
 
 
-OPERATIONS = {"listReviewRequests": list_reviews, "getReview": get_review}
+OPERATIONS = {
+    "listReviewRequests": list_reviews,
+    "getReview": get_review,
+    "acknowledgeSensitiveWarnings": acknowledge_sensitive_warnings,
+}
 
 
 def current_reviewer_ids(u: UnitOfWork, workflow_ids: Sequence[str]) -> set[str]:

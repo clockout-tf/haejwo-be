@@ -154,9 +154,72 @@ def lock_unknown_job(u: UnitOfWork, job_id: str) -> dict | None:
 
 def reserve_dispatch_jobs(u: UnitOfWork) -> list[str]:
     """Bound each queue batch; first take one oldest job per owner."""
+    import logging
+
     import sqlalchemy as sa
 
-    table = u.table("jobs")
+    from app.core.exceptions import AppError
+    from app.modules.delivery import resume_warning_blocked, warning_blocked_job_ready
+
+    jobs = u.table("jobs")
+    warning_candidates = (
+        sa.select(jobs)
+        .where(
+            jobs.c.status == "blocked",
+            jobs.c.error_code == "SENSITIVE_WARNING_ACK_REQUIRED",
+            jobs.c.expires_at > u.timestamp,
+            sa.or_(
+                jobs.c.next_dispatch_at.is_(None),
+                jobs.c.next_dispatch_at <= u.timestamp,
+            ),
+        )
+        .order_by(
+            sa.func.coalesce(jobs.c.next_dispatch_at, jobs.c.created_at),
+            jobs.c.created_at,
+            jobs.c.id,
+        )
+        .limit(32)
+        .with_for_update(skip_locked=True)
+    )
+    for row in u.connection.execute(warning_candidates).mappings():
+        job = dict(row)
+        for column in ("created_at", "expires_at", "next_dispatch_at"):
+            if job[column] is not None:
+                job[column] = utc(job[column])
+        try:
+            ready = warning_blocked_job_ready(u, job)
+            resumed = ready and resume_warning_blocked(u, job)
+        except AppError as error:
+            # A broken detector must defer only this blocked item, not roll back
+            # reservations for unrelated due jobs in the same poll.
+            logging.getLogger("haejwo").warning(
+                "warning_job_resume_deferred job_id=%s error_code=%s",
+                job["id"],
+                error.info["code"],
+            )
+            resumed = False
+        if resumed:
+            u.change(
+                "jobs",
+                {"id": job["id"]},
+                status="pending",
+                error_code=None,
+                error_info=None,
+                next_attempt_at=None,
+                next_dispatch_at=None,
+                dispatch_until=None,
+                unknown_since=None,
+                next_reconcile_at=None,
+                reconcile_count=0,
+            )
+        else:
+            u.change(
+                "jobs",
+                {"id": job["id"]},
+                next_dispatch_at=u.timestamp + timedelta(seconds=15),
+            )
+
+    table = jobs
     due = sa.and_(
         table.c.status.in_(["pending", "retry_wait"]),
         table.c.access_state == "active",
@@ -421,6 +484,7 @@ def fail_job(u: UnitOfWork, j: dict, error: AppError) -> tuple[dict, str, dict] 
             "AI_POLICY_BLOCKED",
             "COMPANY_AI_BUDGET_CONFIG_UNAVAILABLE",
             "COMPANY_AI_BUDGET_EXCEEDED",
+            "SENSITIVE_WARNING_ACK_REQUIRED",
         }
         else "failed"
     )

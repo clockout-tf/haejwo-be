@@ -11,6 +11,7 @@ from app.platform.storage.files import owned_file_ref, ref_snapshot, sha
 REVIEW_MUTATIONS = {
     "approveReport",
     "rejectReport",
+    "acknowledgeSensitiveWarnings",
     "setReviewer",
     "requestReview",
     "commitEdit",
@@ -24,7 +25,7 @@ def mutation_users(
 ) -> set[str]:
     """Freeze known review participants before the first write-side lock."""
     users = {actor}
-    if operation in {"approveReport", "rejectReport"}:
+    if operation in {"approveReport", "rejectReport", "acknowledgeSensitiveWarnings"}:
         request, revision, _ = review.review_access(
             u, path["review_id"], actor, True, lock=False
         )

@@ -7,9 +7,9 @@ import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import JSONB
 
 from app.platform.database.ownership import (
+    OWNED_CHILDREN,
     OWNERSHIP_CHECK,
     OWNERSHIP_COLUMNS,
-    PARENTS,
     install_ownership_triggers,
 )
 from app.platform.database.scope_metadata import PRIMARY_SCOPE_CHECKS
@@ -71,6 +71,11 @@ for name, spec in SPEC.items():
         )
     sa.Table(name, metadata, *cols, *(sa.UniqueConstraint(*u) for u in spec["unique"]))
 CHECKS = {
+    "report_warning_acknowledgements": [
+        "access_state IN ('active','inaccessible','purge_pending','purged')",
+        "warning_set_digest IS NULL OR length(warning_set_digest) = 64",
+        "acknowledged_at IS NULL OR acknowledged_at >= created_at",
+    ],
     "classification_policies": [
         "classification IN ('L1','L2','L3')",
         "confirmation_state IN ('confirmed','unconfirmed')",
@@ -352,6 +357,10 @@ ACTIVE_REQUIRED = {
     "review_requests": (
         "revision_id workflow_id status assigned_at requested_at config_digest"
     ),
+    "report_warning_acknowledgements": (
+        "review_request_id revision_id reviewer_id warning_set_digest "
+        "warning_summary rule_version acknowledged_at"
+    ),
     "approvals": "review_request_id revision_id approved_at snapshot snapshot_sha256",
     "delivery_messages": "approval_id audience_key message_key status",
     "delivery_recipients": "message_id email address_kind audience_key delivery_roles",
@@ -367,7 +376,7 @@ ACTIVE_REQUIRED = {
 for name, required in ACTIVE_REQUIRED.items():
     table = metadata.tables[name]
     # Historical migrations install this check before the new derivation fields.
-    inherited = set(OWNERSHIP_COLUMNS) if name in PARENTS else set()
+    inherited = set(OWNERSHIP_COLUMNS) if name in OWNED_CHILDREN else set()
     if name == "delivery_messages":
         inherited.discard("ownership_company_id")
     if name == "deletion_tasks":
@@ -442,7 +451,7 @@ for name in ("audio_chunks", "transcripts"):
         )
     )
 
-for name in PARENTS:
+for name in OWNED_CHILDREN:
     metadata.tables[name].append_constraint(
         sa.CheckConstraint(OWNERSHIP_CHECK, name=f"ck_{name}_inherited_owner")
     )
