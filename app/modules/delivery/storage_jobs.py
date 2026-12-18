@@ -93,9 +93,9 @@ def setup(
     from app.modules.delivery.service import authorize_approved_snapshot
 
     authorize_approved_snapshot(u, j)
-    from app.modules.report import guard_delivery
+    from app.modules.review import require_warning_acknowledgement
 
-    guard_delivery(v, point="storage")
+    require_warning_acknowledgement(u, ap["review_request_id"], v, point="storage")
     source = _output_source(u, j, task, ap)
     company_id = j.get("owner_company_id")
     if company_id:

@@ -1337,13 +1337,17 @@ def generate_job(
         provenance = calculated.provenance if calculated else {}
         if template["render_spec"]["renderer_key"] == RENDERER_KEY:
             actor = r["assignee_user_id"] or r["owner_id"]
+            timezone_name = r["settings_snapshot"].get("timezone")
+            if timezone_name is None:
+                # Legacy runs predate timezone snapshots; preserve their prior behavior.
+                timezone_name = settings(u, actor)["timezone"]
             metadata = document_facts(
                 template,
                 actor_name=user_by_id(u, actor)["display_name"],
                 created_at=job["created_at"],
                 report_start=r["period_start"],
                 report_end=r["period_end"],
-                zone=tz(settings(u, actor)["timezone"]),
+                zone=tz(timezone_name),
             )
             facts = {**facts, **metadata.facts}
             provenance = {**provenance, **metadata.provenance}
@@ -1599,7 +1603,17 @@ def list_checks(
 def request_recheck(
     u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime
 ) -> dict:
-    rep = report_access(u, p["report_id"], a, True)
+    unverified_report = u.get("reports", p["report_id"])
+    if unverified_report["owner_company_id"]:
+        # Company reports require the current assignee and active company/team scope.
+        access(u, unverified_report["workflow_id"], a, True)
+        rep = review_report_access(u, p["report_id"], a)
+        from app.modules.classification import authorize_resource_access
+
+        authorize_resource_access(u, a, "report", rep["id"], "read")
+    else:
+        # Keep the existing personal-owner write and lock checks unchanged.
+        rep = report_access(u, p["report_id"], a, True)
     require(rep["latest_revision_id"] == b["revision_id"], "REVISION_CONFLICT")
     v = u.get("report_revisions", b["revision_id"])
     body = v["body"]
@@ -1623,9 +1637,12 @@ def request_recheck(
         target.update(edit_session_id=edit["id"], draft_version=edit["draft_version"])
     else:
         require(b.get("expected_draft_version") is None, "VALIDATION_ERROR", 422)
+    review_body = body
+    if b.get("edit_session_id") and flow_body.is_flow(v["body"]):
+        review_body = flow_body.merge_edit(v["body"], body, flow_definition(u, v))
     require(
         bool(b["section_ids"])
-        and set(b["section_ids"]) <= {s["id"] for s in body["sections"]},
+        and set(b["section_ids"]) <= reviewable_section_ids(review_body),
         "VALIDATION_ERROR",
         422,
     )
@@ -1641,7 +1658,7 @@ def request_recheck(
             and sorted(set(job["input_ref"].get("section_ids") or [])) == section_ids
             and job["input_ref"].get("edit_session_id") == target.get("edit_session_id")
             and job["input_ref"].get("draft_version") == target.get("draft_version")
-            for job in target_jobs(u, v["id"], owner_id=a, kind="check_report")
+            for job in target_jobs(u, v["id"], kind="check_report")
         ),
         "INVALID_STATE",
         409,
@@ -2392,7 +2409,6 @@ def require_internal_company_review(
     config = revision["delivery_config"]
     require(
         revision["completion_policy"] == "independent_review"
-        and (allow_local_delivery or not config["recipients"])
         and not config["attachment_ref_ids"]
         and (
             not config["output_source_ids"]
@@ -2443,7 +2459,6 @@ def require_internal_flow_review(
     config = revision["delivery_config"]
     require(
         revision_completion_policy(u, revision) == "independent_review"
-        and (allow_local_delivery or not config["recipients"])
         and not config["attachment_ref_ids"]
         and (
             not config["output_source_ids"]

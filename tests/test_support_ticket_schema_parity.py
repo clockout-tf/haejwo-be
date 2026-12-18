@@ -33,7 +33,14 @@ def test_기존_DB에_누락된_제약을_추가하고_자료와_신규_DB_구�
     engine = sa.create_engine(postgres_database_url)
     request.addfinalizer(engine.dispose)
     metadata = _fresh_metadata()
-    metadata.create_all(engine)
+    metadata.create_all(
+        engine,
+        tables=[
+            table
+            for table in metadata.sorted_tables
+            if table.name != "report_warning_acknowledgements"
+        ],
+    )
     owner_id = str(uuid4())
     with engine.begin() as connection:
         uow = UnitOfWork(connection)
@@ -210,7 +217,7 @@ def test_신규_DB를_head까지_이행하고_동일한_기존_제약은_재생�
                 connection.execute(
                     sa.text("SELECT version_num FROM alembic_version")
                 ).scalar_one()
-                == "0045_support_ticket_parity"
+                == "0046_warning_ack"
             )
         command.upgrade(config, "head")
         with engine.begin() as connection:

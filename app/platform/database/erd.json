@@ -4084,6 +4084,25 @@
     },
     "unique": []
   },
+  "report_warning_acknowledgements": {
+    "columns": {
+      "id": {"type": "uuid", "pk": true, "unique": false, "nullable": false},
+      "review_request_id": {"type": "uuid", "pk": false, "unique": false, "nullable": true, "fk": ["review_requests", "id", "RESTRICT"]},
+      "revision_id": {"type": "uuid", "pk": false, "unique": false, "nullable": true, "fk": ["report_revisions", "id", "RESTRICT"]},
+      "reviewer_id": {"type": "uuid", "pk": false, "unique": false, "nullable": true, "fk": ["users", "id", "SET NULL"]},
+      "warning_set_digest": {"type": "text", "pk": false, "unique": false, "nullable": true},
+      "warning_summary": {"type": "jsonb", "pk": false, "unique": false, "nullable": true},
+      "rule_version": {"type": "text", "pk": false, "unique": false, "nullable": true},
+      "acknowledged_at": {"type": "timestamptz", "pk": false, "unique": false, "nullable": true},
+      "created_at": {"type": "timestamptz", "pk": false, "unique": false, "nullable": false},
+      "expires_at": {"type": "timestamptz", "pk": false, "unique": false, "nullable": false},
+      "access_state": {"type": "text", "pk": false, "unique": false, "nullable": false},
+      "ownership_kind": {"type": "text", "pk": false, "unique": false, "nullable": true},
+      "ownership_user_id": {"type": "uuid", "pk": false, "unique": false, "nullable": true, "fk": ["users", "id", "RESTRICT"]},
+      "ownership_company_id": {"type": "uuid", "pk": false, "unique": false, "nullable": true, "fk": ["companies", "id", "RESTRICT"]}
+    },
+    "unique": [["review_request_id", "revision_id", "reviewer_id", "warning_set_digest"]]
+  },
   "review_request_outputs": {
     "columns": {
       "id": {

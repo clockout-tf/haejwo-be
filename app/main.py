@@ -596,6 +596,8 @@ def create_app(config: Config | None = None) -> FastAPI:
                                 ref = value.get("integration_id")
                             if op == "startWorkflow":
                                 ref = value["workflow"]["id"]
+                            if op == "replaceInputRoleSelection":
+                                ref = path["run_id"]
                             if op in company_documents.COMMANDS:
                                 ref = value["version_id"]
                             # UUID result 참조만 저장한다.

@@ -9,6 +9,7 @@ from app.modules.delivery import (
     execute_check,
     execute_store,
     prepare_send,
+    recheck_send_warning,
     record_send_failure,
     record_storage_failure,
     render_send,
@@ -62,8 +63,12 @@ from app.workers.reconciliation import reconcile_due
 
 
 def dispatch_options(job: dict[str, Any]) -> dict[str, Any]:
-    # STT and conversion never occupy the short-effect worker pool.
-    queue = "long" if job["kind"] in {"transcribe", "extract_document"} else "short"
+    if job["kind"] == "transcribe":
+        queue = "stt"
+    elif job["kind"] == "extract_document":
+        queue = "long"
+    else:
+        queue = "short"
     return {"queue": queue, "time_limit": limits(job)[0] + 5}
 
 
@@ -278,9 +283,26 @@ def _execute_claimed(runtime, j, before_claim):
 
     def on_transcription_request_started() -> None:
         nonlocal started
+        if not runtime.config.use_test_adapters:
+            prepare_transcription = getattr(
+                runtime.adapters, "prepare_transcription", None
+            )
+            if not callable(prepare_transcription):
+                raise AppError(
+                    "INTEGRATION_UNAVAILABLE",
+                    503,
+                    "음성 인식 런타임 준비 기능이 없습니다.",
+                    external_result="not_started",
+                    auto_retry=False,
+                )
+            prepare_transcription()
         with runtime.engine.begin() as conn:
             u = UnitOfWork(conn)
             live_job(u, j)
+            fresh = prepare_call(u, j, runtime)
+            from app.core.contracts import digest
+
+            require(digest(fresh) == digest(prepared), "INVALID_STATE", 409)
             record_external_effect_start(u, j["attempt_id"])
         started = True
 
@@ -351,7 +373,7 @@ def _execute_claimed(runtime, j, before_claim):
                 mark_accepted(u, snapshot.delivery_id, provider)
                 success(u, j, snapshot.delivery_id)
         elif j["kind"] == "send_message":
-            if j["owner_company_id"] or j["input_ref"].get("test_delivery_only"):
+            if (j.get("input_ref") or {}).get("test_delivery_only"):
                 require(
                     runtime.config.use_test_adapters,
                     "OAUTH_SCOPE_REQUIRED",
@@ -383,6 +405,7 @@ def _execute_claimed(runtime, j, before_claim):
                         current_members[recipient["id"]] = user["id"] if user else None
                     require(current_members == members, "CLASSIFICATION_DENIED", 403)
                     authorize_approved_snapshot(u, j)
+                    recheck_send_warning(u, j)
                 provider = runtime.adapters.send(integ, j["target_id"], mime)
             provider_accepted = True
             with runtime.engine.begin() as conn:

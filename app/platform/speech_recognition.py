@@ -69,9 +69,43 @@ def _decode_pcm(data: bytes) -> ndarray:
 
 
 class FasterWhisperAdapter:
-    def __init__(self, model: str) -> None:
+    def __init__(self, model: str, revision: str | None = None) -> None:
         self.model_id = model
+        self.model_revision = revision
         self.model = None
+
+    def preload(self) -> None:
+        """모델과 런타임 의존성이 준비됐는지 외부 효과 전에 확인한다."""
+        try:
+            import av  # noqa: F401
+            import numpy  # noqa: F401
+            from faster_whisper import WhisperModel
+
+            if self.model is None:
+                self.model = WhisperModel(
+                    self.model_id,
+                    device="cpu",
+                    compute_type="int8",
+                    revision=self.model_revision,
+                )
+        except ImportError as exc:
+            raise AppError(
+                "INTEGRATION_UNAVAILABLE",
+                503,
+                "선정 음성 처리 의존성을 설치하세요.",
+                external_result="not_started",
+                auto_retry=False,
+            ) from exc
+        except Exception:
+            # 로컬 모델 캐시·네트워크·네이티브 런타임 오류를 외부 결과로
+            # 오인하지 않도록, 실패 원문을 노출하지 않고 실행 전 오류로 정규화한다.
+            raise AppError(
+                "INTEGRATION_UNAVAILABLE",
+                503,
+                "음성 인식 모델을 준비할 수 없습니다.",
+                external_result="not_started",
+                auto_retry=False,
+            ) from None
 
     def transcribe(
         self,
@@ -79,24 +113,8 @@ class FasterWhisperAdapter:
         container: str,
         terms: list[str],
     ) -> list[dict[str, object]]:
-        try:
-            from faster_whisper import WhisperModel
-        except ImportError as exc:
-            raise AppError(
-                "INTEGRATION_UNAVAILABLE",
-                503,
-                "선정 음성 처리 의존성을 설치하세요.",
-                external_result="not_started",
-            ) from exc
-
+        self.preload()
         audio = _decode_pcm(data)
-
-        if self.model is None:
-            self.model = WhisperModel(
-                self.model_id,
-                device="cpu",
-                compute_type="int8",
-            )
 
         segments, _ = self.model.transcribe(
             audio,

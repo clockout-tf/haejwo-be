@@ -95,42 +95,12 @@ jobs:
       - name: PostgreSQL·Redis·Elasticsearch 전체 회귀 테스트
         run: python3 scripts/run_isolated_tests.py
 
-  baseline:
-    name: dev 기준 영향 캐시 준비
-    if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    steps:
-      - name: 소스 가져오기
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-        with:
-          persist-credentials: false
-
-      - name: dev 기준 영향 기록 캐시 복원
-        uses: actions/cache/restore@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
-        with:
-          path: .testmon
-          key: testmon-${{ runner.os }}-py3.14-${{ hashFiles('uv.lock') }}-baseline-${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: |
-            testmon-${{ runner.os }}-py3.14-${{ hashFiles('uv.lock') }}-baseline-
-
-      - name: 기준 캐시 검증 또는 전체 회귀 기록
-        id: baseline-tests
-        run: python3 -m scripts.run_pr_tests --record-baseline
-
-      - name: dev 기준 영향 기록 캐시 저장
-        if: success() && steps.baseline-tests.outputs.cache_changed == 'true'
-        uses: actions/cache/save@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
-        with:
-          path: .testmon
-          key: testmon-${{ runner.os }}-py3.14-${{ hashFiles('uv.lock') }}-baseline-${{ github.run_id }}-${{ github.run_attempt }}
-
   publish:
-    name: CPU API 이미지 GHCR 발행
+    name: API·STT 이미지 GHCR 발행
     needs: [verify, regression]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 40
     permissions:
       contents: read
       packages: write
@@ -145,7 +115,7 @@ jobs:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
 
-      - name: CPU API 이미지 빌드·발행
+      - name: API 이미지 빌드·발행
         id: publish
         env:
           COMMIT_SHA: ${{ github.sha }}
@@ -165,12 +135,30 @@ jobs:
 
           docker run --rm --platform linux/amd64 --network none \
             "$IMAGE:$TAG" python scripts/check_cpu_dependencies.py
-
           docker push "$IMAGE:$TAG"
           echo "발행 이미지: $IMAGE:$TAG"
           DIGEST="$(docker inspect --format '{{index .RepoDigests 0}}' "$IMAGE:$TAG" | cut -d@ -f2)"
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "digest=$DIGEST" >> "$GITHUB_OUTPUT"
+
+          STT_TAG="stt-${COMMIT_SHA:0:12}-${RUN_ID}-${RUN_ATTEMPT}"
+          STT_IMAGE="ghcr.io/${GITHUB_REPOSITORY,,}-stt"
+          docker build --platform linux/amd64 \
+            --build-arg INSTALL_DEV=0 \
+            --build-arg INSTALL_MODELS=1 \
+            --build-arg INSTALL_OBSERVABILITY=0 \
+            --label "org.opencontainers.image.revision=$COMMIT_SHA" \
+            --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
+            --tag "$STT_IMAGE:$STT_TAG" .
+
+          docker run --rm --platform linux/amd64 --network none \
+            "$STT_IMAGE:$STT_TAG" python scripts/check_cpu_dependencies.py
+          docker run --rm --platform linux/amd64 --network none \
+            "$STT_IMAGE:$STT_TAG" python scripts/check_stt_runtime.py --dependencies-only
+          docker push "$STT_IMAGE:$STT_TAG"
+          STT_DIGEST="$(docker inspect --format '{{index .RepoDigests 0}}' "$STT_IMAGE:$STT_TAG" | cut -d@ -f2)"
+          echo "stt_tag=$STT_TAG" >> "$GITHUB_OUTPUT"
+          echo "stt_digest=$STT_DIGEST" >> "$GITHUB_OUTPUT"
 
       # haejwo-infra의 이미지 태그·digest만 갱신한다. 배포는 Argo CD 수동 Sync(#216).
       - name: 인프라 매니페스트 이미지 갱신
@@ -178,10 +166,14 @@ jobs:
           DEPLOY_KEY: ${{ secrets.HAEJWO_INFRA_DEPLOY_KEY }}
           TAG: ${{ steps.publish.outputs.tag }}
           DIGEST: ${{ steps.publish.outputs.digest }}
+          STT_TAG: ${{ steps.publish.outputs.stt_tag }}
+          STT_DIGEST: ${{ steps.publish.outputs.stt_digest }}
         run: |
           set -euo pipefail
           [[ "$TAG" =~ ^api-[0-9a-f]{12}-[0-9]+-[0-9]+$ ]] || { echo "태그 형식 오류"; exit 1; }
           [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "digest 형식 오류"; exit 1; }
+          [[ "$STT_TAG" =~ ^stt-[0-9a-f]{12}-[0-9]+-[0-9]+$ ]] || { echo "STT 태그 형식 오류"; exit 1; }
+          [[ "$STT_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "STT digest 형식 오류"; exit 1; }
 
           install -m 700 -d ~/.ssh
           printf '%s\n' "$DEPLOY_KEY" > ~/.ssh/infra && chmod 600 ~/.ssh/infra
@@ -196,7 +188,7 @@ jobs:
             -v "$PWD:/infra" \
             -v "$GITHUB_WORKSPACE/scripts/ci:/scripts:ro" \
             -w /infra "$IMAGE:$TAG" \
-            python /scripts/update_infra_image_manifests.py "$TAG" "$DIGEST"
+            python /scripts/update_infra_image_manifests.py "$TAG" "$DIGEST" "$STT_TAG" "$STT_DIGEST"
           if git diff --quiet; then echo "변경 없음"; exit 0; fi
           git -c user.name="haejwo-be-ci" -c user.email="haejwo-be-ci@users.noreply.github.com" \
             commit -am "chore(deploy): BE 이미지 ${TAG}" \

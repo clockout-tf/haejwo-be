@@ -41,6 +41,23 @@ from app.use_cases.classification_flow import authorize_ai_job
 from app.use_cases.input_flow import finalize_collection, try_generation
 
 
+def _pin_transcription_revision(u: UnitOfWork, job: dict, app: Runtime) -> dict:
+    input_ref = job.get("input_ref")
+    require(isinstance(input_ref, dict), "INVALID_STATE")
+    require(input_ref.get("model_id") == app.config.stt_model, "INVALID_STATE")
+
+    if input_ref.get("model_revision") is None:
+        input_ref = {**input_ref, "model_revision": app.config.stt_model_revision}
+        u.change("jobs", {"id": job["id"]}, input_ref=input_ref)
+        job["input_ref"] = input_ref
+
+    require(
+        input_ref.get("model_revision") == app.config.stt_model_revision,
+        "INVALID_STATE",
+    )
+    return input_ref
+
+
 def prepare_call(
     u: UnitOfWork,
     j: dict[str, Any],
@@ -172,7 +189,10 @@ def prepare_call(
         body = v["body"]
         if target.get("edit_session_id"):
             edit = report.owned_edit_session(
-                u, target["edit_session_id"], j["owner_id"], lock=lock_edit
+                u,
+                target["edit_session_id"],
+                j.get("actor_user_id") or j["owner_id"],
+                lock=lock_edit,
             )
             require(
                 edit["status"] == "editing"
@@ -230,7 +250,7 @@ def prepare_call(
                 503,
             )
         chunks = audio_snapshot(u, r)
-        fixed = j["input_ref"]
+        fixed = _pin_transcription_revision(u, j, app)
         require(
             "dictionary_version_id" in fixed
             and fixed.get("model_id") == app.config.stt_model,
@@ -281,11 +301,10 @@ def prepare_call(
                 run["owner_id"],
                 company_id=run["owner_company_id"],
             )
-            plan = template["schema"]["calculation_plan"]
-            role = next(
-                (role for role in plan["input_roles"] if role["id"] == item["role_id"]),
-                None,
-            )
+            schema = template["schema"]
+            plan = schema.get("calculation_plan") or {}
+            roles = plan.get("input_roles") or schema.get("input_roles", [])
+            role = next((role for role in roles if role["id"] == item["role_id"]), None)
             fmt = input_format(prepared["name"], prepared["media"])
             require(role and fmt in role["formats"], "UNSUPPORTED_FORMAT", 422)
             prepared["structured_format"] = fmt
@@ -371,17 +390,51 @@ def calculate_generation(app: Runtime, prepared: dict) -> CalculatedFacts | None
     if "calculation" not in prepared:
         return None
     spec = prepared["calculation"]
-    sources = [
-        PreparedInput(
-            entry["role_id"],
-            entry["version_id"],
-            entry["source_format"],
-            read_snapshot(app.storage, entry["source_snapshot"]),
-            filename=entry.get("filename"),
-        )
-        for entry in spec["sources"]
-    ]
     definition = prepared["template"]
+    plan = definition["calculation_plan"]
+    if plan["mode"] == "domain":
+        role_by_digest: dict[str, str] = {}
+        for entry in spec["sources"]:
+            source_digest = entry["source_snapshot"][4]
+            prior_role = role_by_digest.setdefault(source_digest, entry["role_id"])
+            require(prior_role == entry["role_id"], "INVALID_CONTENT", 422)
+
+    content_by_object_key: dict[str, bytes] = {}
+    content_by_digest: dict[str, bytes] = {}
+    sources = []
+    for entry in spec["sources"]:
+        snapshot = entry["source_snapshot"]
+        object_key, expected_digest, expected_size = (
+            snapshot[3],
+            snapshot[4],
+            snapshot[5],
+        )
+        content = content_by_object_key.get(object_key)
+        if content is None:
+            content = read_snapshot(app.storage, snapshot)
+            content_by_object_key[object_key] = content
+        else:
+            require(
+                sha(content) == expected_digest and len(content) == expected_size,
+                "INVALID_CONTENT",
+                422,
+            )
+        canonical = content_by_digest.get(expected_digest)
+        if canonical is not None:
+            require(canonical == content, "INVALID_CONTENT", 422)
+            content = canonical
+        else:
+            content_by_digest[expected_digest] = content
+        sources.append(
+            PreparedInput(
+                entry["role_id"],
+                entry["version_id"],
+                entry["source_format"],
+                content,
+                filename=entry.get("filename"),
+                provenance=((entry["version_id"], expected_digest),),
+            )
+        )
     if definition["calculation_plan"]["mode"] == "domain":
         from app.modules.report.domain_calculations import compute
 
@@ -539,7 +592,11 @@ def finish_call(
             "INVALID_STATE",
         )
         segments, compressed, codec_info, prepared_object = result
-        require(j["input_ref"].get("model_id") == app.config.stt_model, "INVALID_STATE")
+        require(
+            j["input_ref"].get("model_id") == app.config.stt_model
+            and j["input_ref"].get("model_revision") == app.config.stt_model_revision,
+            "INVALID_STATE",
+        )
         result_id = transcribe_job(
             u,
             j,

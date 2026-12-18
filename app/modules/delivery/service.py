@@ -1,4 +1,4 @@
-from datetime import timedelta
+from datetime import datetime, timedelta
 from email.message import EmailMessage
 from typing import TYPE_CHECKING
 
@@ -52,6 +52,7 @@ def register_approved_delivery(
     integration_id: str | None,
     *,
     sender_id: str | None = None,
+    test_delivery_only: bool = False,
 ) -> None:
     from app.modules.workflow import register_job
 
@@ -83,10 +84,7 @@ def register_approved_delivery(
         sender_id or revision["owner_id"],
         workflow_id=revision["workflow_id"],
         run_id=revision["run_id"] if sender_id else None,
-        input_ref={"test_delivery_only": True}
-        if sender_id
-        or (revision.get("body") or {}).get("body_format") == "template_data_v2"
-        else None,
+        input_ref={"test_delivery_only": True} if test_delivery_only else None,
     )
 
 
@@ -377,6 +375,100 @@ def accepted_messages_for_approval(u: UnitOfWork, approval_id: str) -> list[Row]
     return u.rows("delivery_messages", approval_id=approval_id, status="accepted")
 
 
+def first_external_effect_started_at(
+    u: UnitOfWork, review_request_id: str
+) -> datetime | None:
+    """Return the first recorded send or storage effect for this review."""
+    approval = u.one("approvals", review_request_id=review_request_id, live=False)
+    if not approval:
+        return None
+    started = []
+    targets = [
+        ("delivery_messages", "send_message"),
+        ("storage_tasks", "store_backup"),
+    ]
+    for table, kind in targets:
+        for target in u.rows(table, approval_id=approval["id"], live=False):
+            jobs = target_jobs(u, target["id"], kind=kind, live=False)
+            attempts = job_attempts_for_jobs(u, {job["id"] for job in jobs}, live=False)
+            started.extend(
+                attempt["effect_started_at"]
+                for attempt in attempts
+                if attempt["effect_started_at"] is not None
+            )
+            if table == "delivery_messages" and target["accepted_at"]:
+                started.append(target["accepted_at"])
+            if table == "storage_tasks":
+                started.extend(
+                    item["written_at"]
+                    for item in u.rows(
+                        "storage_items", storage_task_id=target["id"], live=False
+                    )
+                    if item["written_at"] is not None
+                )
+    return min(started) if started else None
+
+
+def resume_warning_blocked(u: UnitOfWork, job: Row) -> bool:
+    """Restore the target status for a same-job, ack-only dispatcher resume."""
+    if job["kind"] == "send_message":
+        message = u.one("delivery_messages", id=job["target_id"], live=False)
+        if not message or message["status"] != "blocked":
+            return False
+        require(message["error_code"] == "SENSITIVE_WARNING_ACK_REQUIRED")
+        u.change(
+            "delivery_messages",
+            {"id": message["id"]},
+            status="pending",
+            error_code=None,
+        )
+        return True
+    if job["kind"] == "store_backup":
+        task = u.one("storage_tasks", id=job["target_id"], live=False)
+        if not task or task["status"] != "blocked":
+            return False
+        require(task["error_code"] == "SENSITIVE_WARNING_ACK_REQUIRED")
+        u.change("storage_tasks", {"id": task["id"]}, status="pending", error_code=None)
+        for item in u.rows(
+            "storage_items", storage_task_id=task["id"], status="blocked", live=False
+        ):
+            u.change("storage_items", {"id": item["id"]}, status="pending")
+        return True
+    return False
+
+
+def warning_blocked_job_ready(u: UnitOfWork, job: Row) -> bool:
+    """검토 확인으로 막힌 기존 Job만 현재 상태를 재검사해 재개한다."""
+    if (
+        job["status"] != "blocked"
+        or job["error_code"] != "SENSITIVE_WARNING_ACK_REQUIRED"
+        or job["kind"] not in {"send_message", "store_backup"}
+    ):
+        return False
+    table = "delivery_messages" if job["kind"] == "send_message" else "storage_tasks"
+    target = u.one(table, id=job["target_id"], status="blocked", lock=True)
+    if not target or target["error_code"] != "SENSITIVE_WARNING_ACK_REQUIRED":
+        return False
+    approval = approval_by_id(u, target["approval_id"])
+    from app.modules.review import warning_acknowledgement_ready_to_resume
+
+    return warning_acknowledgement_ready_to_resume(
+        u, approval["review_request_id"], approval["revision_id"]
+    )
+
+
+def recheck_send_warning(u: UnitOfWork, job: Row) -> None:
+    """발송 어댑터 호출 직전 현재 Revision의 민감 경고를 다시 확인한다."""
+    message = u.get("delivery_messages", job["target_id"])
+    approval = approval_by_id(u, message["approval_id"])
+    revision = revision_by_id(u, approval["revision_id"])
+    from app.modules.review import require_warning_acknowledgement
+
+    require_warning_acknowledgement(
+        u, approval["review_request_id"], revision, point="send"
+    )
+
+
 def storage_task_by_id(u: UnitOfWork, task_id: str) -> Row:
     """승인된 저장 작업의 대조 대상을 반환한다."""
     return u.get("storage_tasks", task_id)
@@ -539,10 +631,12 @@ def send_snapshot(u: UnitOfWork, job: Row) -> Row:
     authorize_approved_snapshot(u, job)
     approval = approval_by_id(u, message["approval_id"])
     revision = revision_by_id(u, approval["revision_id"])
-    from app.modules.report import guard_delivery
+    from app.modules.review import require_warning_acknowledgement
 
-    # 렌더·발송 전에 막는다. 같은 승인본의 모든 메시지가 같은 판정을 받아 부분 발송이 없다.
-    guard_delivery(revision, point="send")
+    # 승인 출력·현재 경고 확인을 렌더 전에 재검사한다.
+    require_warning_acknowledgement(
+        u, approval["review_request_id"], revision, point="send"
+    )
     owner = revision["owner_id"]
     if company_id := message["ownership_company_id"]:
         owner = message["sender_user_id"]

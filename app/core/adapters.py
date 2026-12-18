@@ -46,7 +46,9 @@ class RealAdapters:
         self.channels = ChannelAdapter(config)
         self.google = GoogleAdapter(config, engine)
         self.llm: OpenAIReportAdapter = OpenAIReportAdapter(config)
-        self.stt: SpeechRecognizer = FasterWhisperAdapter(config.stt_model)
+        self.stt: SpeechRecognizer = FasterWhisperAdapter(
+            config.stt_model, config.stt_model_revision
+        )
         self.extractor: DocumentExtractor = PdfPlumberAdapter()
 
     def _call(self, operation, function, *args, **kwargs):
@@ -93,6 +95,9 @@ class RealAdapters:
         self, data: bytes, container: str, terms: list[str]
     ) -> list[JsonObject]:
         return self._call("transcribe", self.stt.transcribe, data, container, terms)
+
+    def prepare_transcription(self) -> None:
+        self.stt.preload()
 
     def verify_folder(self, integration: JsonObject, folder: str, purpose: str) -> None:
         return self._call(

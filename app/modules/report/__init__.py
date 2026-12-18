@@ -15,7 +15,11 @@ from app.modules.report.contracts import (
 )
 from app.modules.report.retention import RETENTION
 from app.modules.report.selection import select_sources
-from app.modules.report.sensitive_guard import guard_approval, guard_delivery
+from app.modules.report.sensitive_guard import (
+    guard_approval,
+    guard_delivery,
+    warning_snapshot,
+)
 from app.modules.report.service import (
     OPERATIONS,
     accessible_revision_source_refs,
@@ -97,6 +101,7 @@ __all__ = [
     "classification_revisions",
     "guard_approval",
     "guard_delivery",
+    "warning_snapshot",
     "AIResponse",
     "accessible_revision_source_refs",
     "CURRENT_GENERATION_PROMPT_VERSION",

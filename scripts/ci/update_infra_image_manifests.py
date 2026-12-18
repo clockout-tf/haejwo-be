@@ -11,12 +11,15 @@ from yaml.events import AliasEvent
 from yaml.nodes import MappingNode, Node, ScalarNode, SequenceNode
 
 TARGET_IMAGE = "ghcr.io/clockout-tf/haejwo-be"
+STT_IMAGE = "ghcr.io/clockout-tf/haejwo-be-stt"
 IMAGE_FIELDS = {"name", "newName", "newTag", "digest"}
 MANIFESTS = (
     Path("apps/haejwo-api/kustomization.yaml"),
     Path("apps/haejwo-workers/kustomization.yaml"),
 )
+STT_MANIFEST = Path("apps/haejwo-workers/kustomization.yaml")
 TAG_PATTERN = re.compile(r"api-[0-9a-f]{12}-[0-9]+-[0-9]+")
+STT_TAG_PATTERN = re.compile(r"stt-[0-9a-f]{12}-[0-9]+-[0-9]+")
 DIGEST_PATTERN = re.compile(r"sha256:[0-9a-f]{64}")
 
 
@@ -99,16 +102,18 @@ def _image_items(content: str, path: str) -> list[dict[str, Node]]:
     return items
 
 
-def _target_fields(content: str, path: str) -> dict[str, Node]:
+def _target_fields(
+    content: str, path: str, image_name: str = TARGET_IMAGE
+) -> dict[str, Node]:
     targets = [
         fields
         for fields in _image_items(content, path)
-        if _string_value(fields["name"], path, "images.name") == TARGET_IMAGE
+        if _string_value(fields["name"], path, "images.name") == image_name
     ]
     if not targets:
-        raise ManifestError(f"{path}: 대상 이미지 누락: {TARGET_IMAGE}")
+        raise ManifestError(f"{path}: 대상 이미지 누락: {image_name}")
     if len(targets) != 1:
-        raise ManifestError(f"{path}: 대상 이미지 중복: {TARGET_IMAGE}")
+        raise ManifestError(f"{path}: 대상 이미지 중복: {image_name}")
     target = targets[0]
     for field_name in ("newTag", "digest"):
         if field_name not in target:
@@ -124,8 +129,14 @@ def _replacement(value: str, style: str | None) -> str:
     return value
 
 
-def _updated_manifest(content: str, tag: str, digest: str, path: str) -> str:
-    fields = _target_fields(content, path)
+def _updated_manifest(
+    content: str,
+    tag: str,
+    digest: str,
+    path: str,
+    image_name: str = TARGET_IMAGE,
+) -> str:
+    fields = _target_fields(content, path, image_name)
     replacements: list[tuple[int, int, str]] = []
     for field_name, value in (("newTag", tag), ("digest", digest)):
         node = fields[field_name]
@@ -142,7 +153,7 @@ def _updated_manifest(content: str, tag: str, digest: str, path: str) -> str:
     for start, end, value in sorted(replacements, reverse=True):
         updated = updated[:start] + value + updated[end:]
 
-    verified = _target_fields(updated, path)
+    verified = _target_fields(updated, path, image_name)
     if (
         _string_value(verified["newTag"], path, "BE 이미지 newTag") != tag
         or _string_value(verified["digest"], path, "BE 이미지 digest") != digest
@@ -151,26 +162,31 @@ def _updated_manifest(content: str, tag: str, digest: str, path: str) -> str:
     return updated
 
 
-def _validate_arguments(tag: str, digest: str) -> None:
-    if not TAG_PATTERN.fullmatch(tag):
+def _validate_arguments(tag: str, digest: str, stt_tag: str, stt_digest: str) -> None:
+    if not TAG_PATTERN.fullmatch(tag) or not STT_TAG_PATTERN.fullmatch(stt_tag):
         raise ManifestError("TAG 형식 오류")
-    if not DIGEST_PATTERN.fullmatch(digest):
+    if not DIGEST_PATTERN.fullmatch(digest) or not DIGEST_PATTERN.fullmatch(stt_digest):
         raise ManifestError("DIGEST 형식 오류")
 
 
 def main(arguments: list[str]) -> int:
-    if len(arguments) != 2:
-        raise SystemExit("사용법: update_infra_image_manifests.sh TAG DIGEST")
-    tag, digest = arguments
+    if len(arguments) != 4:
+        raise SystemExit(
+            "사용법: update_infra_image_manifests.sh API_TAG API_DIGEST STT_TAG STT_DIGEST"
+        )
+    tag, digest, stt_tag, stt_digest = arguments
     try:
-        _validate_arguments(tag, digest)
+        _validate_arguments(tag, digest, stt_tag, stt_digest)
         pending_writes: list[tuple[Path, str]] = []
         for path in MANIFESTS:
             with path.open(encoding="utf-8", newline="") as manifest:
                 original = manifest.read()
-            pending_writes.append(
-                (path, _updated_manifest(original, tag, digest, str(path)))
-            )
+            updated = _updated_manifest(original, tag, digest, str(path))
+            if path == STT_MANIFEST:
+                updated = _updated_manifest(
+                    updated, stt_tag, stt_digest, str(path), STT_IMAGE
+                )
+            pending_writes.append((path, updated))
     except (OSError, ManifestError) as error:
         raise SystemExit(str(error)) from None
 

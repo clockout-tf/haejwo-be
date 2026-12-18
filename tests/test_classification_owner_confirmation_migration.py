@@ -19,7 +19,14 @@ def test_0043_database_preserves_requests_and_allows_owner_confirmation(
     postgres_database_url, monkeypatch
 ):
     engine = sa.create_engine(postgres_database_url)
-    metadata.create_all(engine)
+    metadata.create_all(
+        engine,
+        tables=[
+            table
+            for table in metadata.sorted_tables
+            if table.name != "report_warning_acknowledgements"
+        ],
+    )
     identities = seed(engine)
     now = datetime.now(timezone.utc)
     with engine.begin() as connection:
@@ -108,5 +115,5 @@ def test_0043_database_preserves_requests_and_allows_owner_confirmation(
     assert saved["status"] == "pending"
     assert saved["decided_by"] is None
     assert result == ("owner_confirmed", None)
-    assert version == "0045_support_ticket_parity"
+    assert version == "0046_warning_ack"
     engine.dispose()
