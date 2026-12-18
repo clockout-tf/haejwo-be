@@ -1337,13 +1337,17 @@ def generate_job(
         provenance = calculated.provenance if calculated else {}
         if template["render_spec"]["renderer_key"] == RENDERER_KEY:
             actor = r["assignee_user_id"] or r["owner_id"]
+            timezone_name = r["settings_snapshot"].get("timezone")
+            if timezone_name is None:
+                # Legacy runs predate timezone snapshots; preserve their prior behavior.
+                timezone_name = settings(u, actor)["timezone"]
             metadata = document_facts(
                 template,
                 actor_name=user_by_id(u, actor)["display_name"],
                 created_at=job["created_at"],
                 report_start=r["period_start"],
                 report_end=r["period_end"],
-                zone=tz(settings(u, actor)["timezone"]),
+                zone=tz(timezone_name),
             )
             facts = {**facts, **metadata.facts}
             provenance = {**provenance, **metadata.provenance}

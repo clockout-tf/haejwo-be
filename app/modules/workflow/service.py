@@ -1241,11 +1241,13 @@ def start(
         created_by=a if current_context else None,
         **owner,
     )
+    preferences = settings(u, a)
     snapshot = {
-        **settings(u, a)["defaults"],
+        **preferences["defaults"],
         "input_modes": b["input_modes"],
         "source_ids": b["source_ids"],
         "template_id": b["template_id"],
+        "timezone": preferences["timezone"],
     }
     if is_flow or policy == "private_finalize" or owner.get("owner_kind") == "company":
         snapshot["output_source_ids"] = []
@@ -2073,6 +2075,7 @@ def activate_occurrences(
             "input_modes": modes,
             "source_ids": source_ids,
             "template_id": template["id"],
+            "timezone": o["timezone"],
         }
         run = u.add(
             "workflow_runs",
