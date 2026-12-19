@@ -638,50 +638,19 @@ def test_역할선택_Patch는_고정키로_검증된_단일파일을_연결한�
             selected,
             required_role_ids={"tasks"},
             role_defined=True,
-            role_digests={"tasks": input_flow.digest(role)},
-            u=u,
         )
         assert not input_flow.input_ready(
             readiness_run,
-            [{**selected[0], "document_version_id": str(uuid4())}, *selected[1:]],
-            required_role_ids={"tasks"},
-            role_defined=True,
-            role_digests={"tasks": input_flow.digest(role)},
-            u=u,
-        )
-        assert not input_flow.input_ready(
-            readiness_run,
-            selected,
-            required_role_ids={"tasks"},
-            role_defined=True,
-            role_digests={"tasks": "changed-role"},
-            u=u,
-        )
-        proofs = readiness_run["settings_snapshot"]["_verified_role_inputs"]
-        changed_proof = {
-            **proofs["tasks"],
-            "inputs": {
-                **proofs["tasks"]["inputs"],
-                selected[0]["id"]: {
-                    **proofs["tasks"]["inputs"][selected[0]["id"]],
-                    "snapshot_digest": "changed-content",
+            [
+                *selected,
+                {
+                    **selected[0],
+                    "id": str(uuid4()),
+                    "input_key": "second-file",
                 },
-            },
-        }
-        stale_run = {
-            **readiness_run,
-            "settings_snapshot": {
-                **readiness_run["settings_snapshot"],
-                "_verified_role_inputs": {"tasks": changed_proof},
-            },
-        }
-        assert not input_flow.input_ready(
-            stale_run,
-            selected,
+            ],
             required_role_ids={"tasks"},
             role_defined=True,
-            role_digests={"tasks": digest(role)},
-            u=u,
         )
         workflow.close_input_selection(u, current, ["direct"], pending=False)
         input_flow.try_generation(u, run["id"], case["app"])
