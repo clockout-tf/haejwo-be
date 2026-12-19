@@ -89,6 +89,73 @@ def test_원본_상향과_파생물_보류가_원자적이며_실제_재평가_�
         assert u.get("jobs", job["id"])["status"] == "succeeded"
 
 
+def test_오래된_재평가_작업은_최신_정책의_보류를_해제하지_않는다(classification_http):
+    client, seeded, document_id, _, _ = classification_http
+    runtime = client.app.state.runtime
+    _use_document(runtime, seeded, document_id)
+    change = {
+        "target_classification": "L3",
+        "reason": "가상 정책 강화",
+        "owner_confirmation": True,
+    }
+
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        first = request_policy_change(
+            u,
+            seeded["owner_id"],
+            "document",
+            document_id,
+            {**change, "expected_policy_version": 1},
+            change_mode_checker=lambda: "owner_confirmation",
+        )
+        first_job = next(
+            job
+            for job in u.rows(
+                "jobs", kind="classification_reassessment", target_id=document_id
+            )
+            if job["input_ref"].get("policy_version") == first["policy_version"]
+        )
+
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        second = request_policy_change(
+            u,
+            seeded["owner_id"],
+            "document",
+            document_id,
+            {**change, "expected_policy_version": first["policy_version"]},
+            change_mode_checker=lambda: "owner_confirmation",
+        )
+        second_job = next(
+            job
+            for job in u.rows(
+                "jobs", kind="classification_reassessment", target_id=document_id
+            )
+            if job["input_ref"].get("policy_version") == second["policy_version"]
+        )
+        assert second["policy_version"] > first["policy_version"]
+
+    assert execute(runtime, first_job["id"])
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        assert (
+            effective_policy(u, "report", seeded["report_id"]).reassessment_state
+            == "pending"
+        )
+        assert u.get("jobs", first_job["id"])["status"] == "succeeded"
+
+    assert execute(runtime, second_job["id"])
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        assert (
+            authorize_resource_access(
+                u, seeded["owner_id"], "report", seeded["report_id"], "read"
+            ).reassessment_state
+            == "ready"
+        )
+
+
 def test_감사_저장_실패시_정책과_요청과_재평가_등록이_모두_롤백된다(
     classification_http, monkeypatch
 ):
@@ -238,5 +305,37 @@ def test_공유개인보고서의_기존독립배정을_재검사하고_새열�
     else:
         assert decision.status_code == 200, decision.text
         assert decision.json()["data"]["status"] == "approved"
+        approved_version = decision.json()["data"]["policy_version"]
         with runtime.engine.begin() as connection:
-            assert UnitOfWork(connection).rows("resource_grants") == grants_before
+            u = UnitOfWork(connection)
+            reassessments = u.rows(
+                "jobs", kind="classification_reassessment", target_id=report_id
+            )
+            latest_job = next(
+                item
+                for item in reassessments
+                if item["input_ref"].get("policy_version") == approved_version
+            )
+
+        with runtime.engine.begin() as connection:
+            u = UnitOfWork(connection)
+            assert (
+                effective_policy(u, "report", report_id).reassessment_state == "pending"
+            )
+            for actor in (seeded["owner_id"], seeded["reviewer_id"]):
+                with pytest.raises(AppError):
+                    authorize_resource_access(u, actor, "report", report_id, "read")
+
+        # 독립 승인자 명의로 등록된 최신 작업도 소유자 권한을 가장하지 않고 완료한다.
+        assert execute(runtime, latest_job["id"])
+        with runtime.engine.begin() as connection:
+            u = UnitOfWork(connection)
+            owner_policy = authorize_resource_access(
+                u, seeded["owner_id"], "report", report_id, "read"
+            )
+            reviewer_policy = authorize_resource_access(
+                u, seeded["reviewer_id"], "report", report_id, "read"
+            )
+            assert owner_policy.reassessment_state == "ready"
+            assert reviewer_policy.reassessment_state == "ready"
+            assert u.rows("resource_grants") == grants_before
