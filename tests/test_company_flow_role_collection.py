@@ -6,8 +6,15 @@ from app.bootstrap import COMMAND_KEY
 from app.core.exceptions import AppError
 from app.modules.auth.service import SCOPES
 from app.modules.settings.service import initialize
+from app.modules.workflow.service import (
+    close_input_selection as close_run_input_selection,
+)
 from app.platform.database.store import UnitOfWork
-from app.use_cases.input_flow import assign_unique_automatic_input_roles
+from app.use_cases.input_flow import (
+    assign_unique_automatic_input_roles,
+    close_selection,
+    input_ready,
+)
 from app.use_cases.workflow_flow import start_workflow
 from app.workers.engine import execute
 from tests.test_company_calculation_templates import _register_template
@@ -88,18 +95,25 @@ def _start_company_flow(company_case, *, source_locators: tuple[str, ...]):
     }
 
 
-def _configure_file_adapters(runtime, *, failed_locators: frozenset[str] = frozenset()):
+def _configure_file_adapters(
+    runtime,
+    *,
+    failed_locators: frozenset[str] = frozenset(),
+    collected_filenames: dict[str, str] | None = None,
+):
     discovered_queries: list[tuple[str, str]] = []
+    collected_filenames = collected_filenames or {}
 
     def discover(integration, folder, start, end, title_query=""):
         discovered_queries.append((folder, title_query))
         if folder in failed_locators:
             raise AppError("SOURCE_ACCESS_FAILED", 422)
-        return [{"id": "company-ledger", "name": "ledger.csv"}]
+        return [{"id": f"{folder}-ledger", "name": "ledger.csv"}]
 
     def collect(integration, folder, file_id):
         assert folder not in failed_locators
-        return b"account,amount\nA,12\n", "ledger.csv", "text/csv", None
+        filename = collected_filenames.get(folder, "ledger.csv")
+        return b"account,amount\nA,12\n", filename, "text/csv", None
 
     def extract(data, name, media):
         from app.modules.document.extraction import txt_extract
@@ -110,6 +124,29 @@ def _configure_file_adapters(runtime, *, failed_locators: frozenset[str] = froze
     runtime.adapters.collect = collect
     runtime.adapters.extract = extract
     return discovered_queries
+
+
+def _collect_from_source(case, locator: str) -> str:
+    runtime = case["runtime"]
+    source = next(source for source in case["sources"] if source["locator"] == locator)
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        discovery = u.one(
+            "jobs",
+            kind="collect_document",
+            target_id=source["id"],
+            live=False,
+        )
+    assert execute(runtime, discovery["id"])
+
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        item = u.one("input_items", run_id=case["run"]["id"], source_id=source["id"])
+        acquisition = u.one(
+            "jobs", kind="collect_document", target_id=item["id"], live=False
+        )
+    assert execute(runtime, acquisition["id"])
+    return item["id"]
 
 
 def test_회사_flow_v2_선언형_역할을_자동수집하고_유일자료에_연결한다(company_case):
@@ -155,7 +192,7 @@ def test_회사_flow_v2_선언형_역할을_자동수집하고_유일자료에_�
         [item] = u.rows("input_items", run_id=run["id"])
         acquisition = u.one("jobs", kind="collect_document", target_id=item["id"])
         assert item["source_id"] == case["sources"][0]["id"]
-        assert item["external_id"] == "company-ledger"
+        assert item["external_id"] == "company-drive-ledger"
 
     assert execute(runtime, acquisition["id"])
 
@@ -167,6 +204,111 @@ def test_회사_flow_v2_선언형_역할을_자동수집하고_유일자료에_�
         assert item["ownership_company_id"] == case["company"]["id"]
         assert version["owner_company_id"] == case["company"]["id"]
         assert version["owner_id"] is None
+
+
+def test_수집_파일명이바뀌어도검색조건을충족하면역할에연결한다(company_case):
+    case = _start_company_flow(company_case, source_locators=("company-drive",))
+    runtime = case["runtime"]
+    _configure_file_adapters(
+        runtime,
+        collected_filenames={"company-drive": "ledger-final.csv"},
+    )
+
+    item_id = _collect_from_source(case, "company-drive")
+
+    with runtime.engine.begin() as connection:
+        item = UnitOfWork(connection).get("input_items", item_id)
+    assert item["role_id"] == "ledger"
+
+
+def test_수집_파일명이검색조건을벗어나면역할에자동연결하지않는다(company_case):
+    case = _start_company_flow(company_case, source_locators=("company-drive",))
+    runtime = case["runtime"]
+    _configure_file_adapters(
+        runtime,
+        collected_filenames={"company-drive": "unrelated.csv"},
+    )
+
+    item_id = _collect_from_source(case, "company-drive")
+
+    with runtime.engine.begin() as connection:
+        item = UnitOfWork(connection).get("input_items", item_id)
+    assert item["status"] == "valid"
+    assert item["role_id"] is None
+
+
+def test_필수역할이누락되면보고서생성을차단한다(company_case):
+    case = _start_company_flow(company_case, source_locators=("company-drive",))
+    runtime = case["runtime"]
+    _configure_file_adapters(
+        runtime,
+        collected_filenames={"company-drive": "unrelated.csv"},
+    )
+
+    item_id = _collect_from_source(case, "company-drive")
+
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        close_selection(
+            u,
+            case["ids"]["bob"],
+            {"input_modes": ["automatic"]},
+            {"run_id": case["run"]["id"]},
+            {},
+            runtime,
+        )
+        item = u.get("input_items", item_id)
+        run = u.get("workflow_runs", case["run"]["id"])
+        assert item["role_id"] is None
+        assert run["status"] == "blocked"
+        assert run["blocked_stage"] == "input_collection"
+        assert run["generation_input_snapshot"] is None
+        assert not u.rows("jobs", run_id=run["id"], kind="generate_report")
+
+
+def test_기존업무는정상자료를보완하면보고서생성을재개한다(company_case):
+    case = _start_company_flow(
+        company_case,
+        source_locators=("company-drive", "backup-drive"),
+    )
+    runtime = case["runtime"]
+    _configure_file_adapters(
+        runtime,
+        collected_filenames={
+            "company-drive": "unrelated.csv",
+            "backup-drive": "ledger-recovered.csv",
+        },
+    )
+
+    first_item_id = _collect_from_source(case, "company-drive")
+    with runtime.engine.begin() as connection:
+        first_item = UnitOfWork(connection).get("input_items", first_item_id)
+    assert first_item["role_id"] is None
+
+    second_item_id = _collect_from_source(case, "backup-drive")
+
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        run = u.get("workflow_runs", case["run"]["id"])
+        close_run_input_selection(
+            u,
+            run,
+            ["automatic"],
+            pending=False,
+        )
+        first_item = u.get("input_items", first_item_id)
+        second_item = u.get("input_items", second_item_id)
+        run = u.get("workflow_runs", case["run"]["id"])
+        ready = input_ready(
+            run,
+            u.rows("input_items", run_id=run["id"]),
+            required_role_ids={"ledger"},
+            role_defined=True,
+        )
+    assert first_item["role_id"] is None
+    assert second_item["role_id"] == "ledger"
+    assert ready is True
+    assert run["input_selection_closed_at"] is not None
 
 
 def test_실패한_역할탐색은_남은자료를_유일후보로_간주하지_않는다(company_case):

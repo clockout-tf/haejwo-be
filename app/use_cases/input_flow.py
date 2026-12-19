@@ -564,10 +564,7 @@ def assign_unique_automatic_input_roles(
             role_id = mapping["role_id"]
             role = roles.get(role_id)
             query = mapping["title_query"].strip().casefold()
-            if (
-                role is None
-                or item["source_id"] not in mapping["source_ids"]
-            ):
+            if role is None or item["source_id"] not in mapping["source_ids"]:
                 continue
             try:
                 ref = _authorize_role_input(u, run, actor, item, role)
