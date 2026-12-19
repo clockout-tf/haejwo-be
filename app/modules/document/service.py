@@ -513,6 +513,16 @@ def finalize_collection(
     return False
 
 
+def _exclude_input(u: UnitOfWork, input_id: str, actor: str) -> None:
+    u.change(
+        "input_items",
+        {"id": input_id},
+        status="excluded",
+        excluded_at=u.timestamp,
+        excluded_by=actor,
+    )
+
+
 def close_selection(
     u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime
 ) -> str:
@@ -525,6 +535,19 @@ def close_selection(
     inputs = [
         i for i in u.rows("input_items", run_id=r["id"]) if i["status"] != "excluded"
     ]
+    excluded_ids = set(b.get("excluded_recording_input_ids", []))
+    eligible = {
+        item["id"]
+        for item in inputs
+        if item["source_kind"] == "recording" and item["status"] in {"valid", "failed"}
+    }
+    require(
+        excluded_ids <= eligible,
+        "INVALID_STATE",
+        409,
+        "녹음 목록을 다시 확인해 주세요.",
+    )
+    inputs = [item for item in inputs if item["id"] not in excluded_ids]
     pending = collection_pending(u, r)
     require(inputs or pending, "ALL_INPUTS_INVALID", 422)
     require(
@@ -532,6 +555,8 @@ def close_selection(
         "VALIDATION_ERROR",
         422,
     )
+    for input_id in excluded_ids:
+        _exclude_input(u, input_id, a)
     close_input_selection(u, r, b["input_modes"], pending)
     return r["id"]
 
@@ -584,13 +609,7 @@ def resolve_input(
     item, run = input_access(u, p["input_id"], a)
     ready_run = None
     if b["action"] == "exclude":
-        u.change(
-            "input_items",
-            {"id": item["id"]},
-            status="excluded",
-            excluded_at=u.timestamp,
-            excluded_by=a,
-        )
+        _exclude_input(u, item["id"], a)
         if finalize_collection(u, run, app):
             ready_run = run["id"]
     else:

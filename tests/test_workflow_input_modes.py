@@ -451,3 +451,79 @@ def test_서로_다른_수동_업무는_동시에_열고_독립적으로_종료�
         assert workflow.active_slot_for_run(u, actor, runs[0]["id"])
         assert not workflow.active_slot_for_run(u, actor, runs[1]["id"])
         assert workflow.active_run_for_owner(u, actor)["id"] == runs[0]["id"]
+
+
+def test_recording_selection_is_atomic(input_case):
+    case = input_case
+    run_id = case["run"]["id"]
+    actor = case["ids"]["author"]
+    path = {"run_id": run_id}
+    with case["engine"].begin() as connection:
+        u = UnitOfWork(connection)
+        run = u.get("workflow_runs", run_id)
+        u.change(
+            "workflow_runs",
+            {"id": run_id},
+            settings_snapshot={
+                **run["settings_snapshot"],
+                "input_modes": ["recording"],
+            },
+        )
+        ids = []
+        for status in ("failed", "valid", "valid"):
+            rec = u.add(
+                "recordings",
+                run_id=run_id,
+                owner_id=actor,
+                mode="meeting",
+                codec="opus",
+                container="webm",
+                status="ready",
+                duration_ms=1000,
+                missing_ranges=[],
+            )
+            document.add_recording_input(u, run_id, rec["id"])
+            item = u.one("input_items", recording_id=rec["id"])
+            ids.append(item["id"])
+            if status == "failed":
+                document.fail_input(u, item["id"], "RESULT_UNKNOWN")
+            else:
+                transcript = u.add(
+                    "transcripts",
+                    recording_id=rec["id"],
+                    status="ready",
+                    model_id="test-model",
+                    codec_info={},
+                    segments=[],
+                )
+                document.complete_recording_input(u, rec["id"], transcript["id"])
+
+    def close(u, excluded):
+        body = {"input_modes": ["recording"], "excluded_recording_input_ids": excluded}
+        document.close_selection(u, actor, body, path, {}, case["app"])
+
+    for invalid in (ids, [ids[0], str(uuid4())]):
+        with pytest.raises(AppError), case["engine"].begin() as connection:
+            close(UnitOfWork(connection), invalid)
+    with (
+        pytest.raises(RuntimeError, match="rollback"),
+        case["engine"].begin() as connection,
+    ):
+        close(UnitOfWork(connection), ids[:2])
+        raise RuntimeError("rollback")
+    with case["engine"].begin() as connection:
+        u = UnitOfWork(connection)
+        assert u.get("workflow_runs", run_id)["input_selection_closed_at"] is None
+        assert [u.get("input_items", key)["status"] for key in ids] == [
+            "failed",
+            "valid",
+            "valid",
+        ]
+        close(u, ids[:2])
+        assert [u.get("input_items", key)["status"] for key in ids] == [
+            "excluded",
+            "excluded",
+            "valid",
+        ]
+        assert u.get("input_items", ids[0])["excluded_by"] == actor
+        assert u.get("workflow_runs", run_id)["input_selection_closed_at"]
