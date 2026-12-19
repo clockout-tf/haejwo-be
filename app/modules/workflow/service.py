@@ -668,8 +668,14 @@ def register_job(
     elif run and run["owner_company_id"]:
         company_id = run["owner_company_id"]
         company_backup = kind == "prepare_backup"
+        company_input_collection = (
+            kind in {"collect_document", "pc_command"}
+            and bool((input_ref or {}).get("automatic_input_collection"))
+            and run["assignee_user_id"] == actor
+        )
         require(
             company_backup
+            or company_input_collection
             or (
                 kind
                 in {
@@ -1296,11 +1302,6 @@ def start(
             company_id = team["company_id"]
             authorize_company(u, company_id, a, write=True)
             require_team_member(u, context["org_id"], a, company_id=company_id)
-            require(
-                b["input_modes"] == ["direct"] and not b["source_ids"],
-                "INVALID_CONTENT",
-                422,
-            )
             owner = {
                 "owner_id": None,
                 "owner_kind": "company",
@@ -1314,11 +1315,6 @@ def start(
         company_id = context["company_id"]
         authorize_company(u, company_id, a, write=True)
         require(policy != "private_finalize")
-        require(
-            b["input_modes"] == ["direct"] and not b["source_ids"],
-            "INVALID_CONTENT",
-            422,
-        )
         if org_id := context["org_id"]:
             require_team_member(u, org_id, a, company_id=company_id)
         owner = {
@@ -1356,8 +1352,13 @@ def start(
         require(template["owner_id"] is None, "RESOURCE_NOT_FOUND", 404)
     is_flow = template["schema"].get("definition_format") == "flow_v2"
     if is_flow:
-        require(b["input_modes"] == ["direct"] and not b["source_ids"])
         if company_id:
+            require(
+                set(b["input_modes"]) <= {"automatic", "direct"}
+                and (("automatic" in b["input_modes"]) == bool(b["source_ids"])),
+                "INVALID_CONTENT",
+                422,
+            )
             calculation_mode = (
                 template["schema"].get("calculation_plan") or {"mode": "none"}
             ).get("mode")
@@ -1367,10 +1368,17 @@ def start(
                 and policy in {None, "independent_review"}
             )
         else:
+            require(b["input_modes"] == ["direct"] and not b["source_ids"])
             require(
                 context in (None, {"kind": "personal"})
                 and policy in {"private_finalize", "independent_review"}
             )
+    elif company_id:
+        require(
+            b["input_modes"] == ["direct"] and not b["source_ids"],
+            "INVALID_CONTENT",
+            422,
+        )
     for sid in b["source_ids"]:
         source = owned_source(u, a, sid)
         require(

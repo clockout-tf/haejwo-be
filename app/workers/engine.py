@@ -53,6 +53,7 @@ from app.modules.workflow import (
     renewal,
     reserve_dispatch_jobs,
     run_access,
+    run_by_id,
     success,
 )
 from app.platform.database.store import UnitOfWork, run_uow_transaction
@@ -174,8 +175,15 @@ def update_failure_target(
     elif status not in {"pending", "retry_wait"}:
         if job["input_ref"].get("discover"):
             block_job_run(u, job["run_id"], "input_collection")
+            from app.use_cases.input_flow import assign_unique_automatic_input_roles
+
+            assign_unique_automatic_input_roles(u, run_by_id(u, job["run_id"]))
         elif kind in {"extract_document", "collect_document"}:
             record_input_failure(u, job["target_id"], info)
+            if kind == "collect_document":
+                from app.use_cases.input_flow import assign_unique_automatic_input_roles
+
+                assign_unique_automatic_input_roles(u, run_by_id(u, job["run_id"]))
         elif kind == "transcribe":
             input_item = next(
                 (

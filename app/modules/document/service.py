@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta
 from difflib import SequenceMatcher
+from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Literal
 
 from fastapi.responses import Response
@@ -474,7 +475,8 @@ def collection_pending(u: UnitOfWork, run: dict, ignore_job: str | None = None) 
         item["id"]
         for item in u.rows("input_items", run_id=run["id"], status="excluded")
     }
-    for command in pc_commands_for_owner(u, run["owner_id"]):
+    actor = run.get("assignee_user_id") or run["owner_id"]
+    for command in pc_commands_for_owner(u, actor):
         if command["job_id"] not in job_ids:
             continue
         if (
@@ -636,18 +638,38 @@ def persist_document(
     company_id = run.get("owner_company_id")
     ownership = {"owner_id": owner}
     if company_id:
+        actor = run.get("assignee_user_id")
         require(
-            item["source_kind"] == "direct"
-            and upload is not None
-            and upload["owner_company_id"] == item["ownership_company_id"] == company_id
-            and upload["actor_user_id"] == run["assignee_user_id"],
+            item["ownership_kind"] == "company"
+            and item["ownership_company_id"] == company_id
+            and item["ownership_user_id"] is None
+            and item["source_kind"] in {"direct", "drive"}
+            and actor,
             "RESOURCE_NOT_FOUND",
             404,
         )
+        if item["source_kind"] == "direct":
+            require(
+                upload is not None
+                and upload["owner_company_id"] == company_id
+                and upload["actor_user_id"] == actor,
+                "RESOURCE_NOT_FOUND",
+                404,
+            )
+        elif item["source_kind"] == "drive":
+            source = owned_source(u, actor, item.get("source_id"))
+            require(
+                source["kind"] == "drive"
+                and source["status"] == "active"
+                and source["purpose"] == "input"
+                and item.get("external_id"),
+                "RESOURCE_NOT_FOUND",
+                404,
+            )
         ownership = {
             "owner_kind": "company",
             "owner_company_id": company_id,
-            "created_by": run["assignee_user_id"],
+            "created_by": actor,
             "expires_at": run["expires_at"],
         }
     doc = None
@@ -1450,18 +1472,37 @@ def record_input_failure(u: UnitOfWork, input_id: str, info: dict) -> None:
 
 
 def register_discovered_inputs(
-    u: UnitOfWork, run: dict, source_id: str, files: list[dict]
+    u: UnitOfWork,
+    run: dict,
+    source_id: str,
+    files: list[dict],
+    *,
+    title_query: str = "",
 ) -> None:
     """Register new Drive inputs and their acquisition jobs in the same transaction."""
+    actor = run.get("assignee_user_id") or run["owner_id"]
+    require(actor, "RESOURCE_NOT_FOUND", 404)
+    run_access(u, run["id"], actor, write=True)
     existing = u.rows("input_items", run_id=run["id"])
-    new = [
-        file
-        for file in files
-        if not any(
-            item["source_id"] == source_id and item["external_id"] == file["id"]
-            for item in existing
-        )
-    ]
+    query = title_query.strip().casefold()
+    known_ids = {
+        item["external_id"]
+        for item in existing
+        if item["source_id"] == source_id and item["external_id"]
+    }
+    new_by_id: dict[str, dict] = {}
+    for file in files:
+        file_id = file.get("id")
+        filename = file.get("name")
+        if (
+            not isinstance(file_id, str)
+            or not isinstance(filename, str)
+            or query not in PurePosixPath(filename).name.casefold()
+            or file_id in known_ids
+        ):
+            continue
+        new_by_id.setdefault(file_id, file)
+    new = list(new_by_id.values())
     require(
         len([item for item in existing if item["status"] != "excluded"]) + len(new)
         <= 20,
@@ -1469,6 +1510,14 @@ def register_discovered_inputs(
         413,
     )
     for file in new:
+        ownership = (
+            {
+                "ownership_kind": "company",
+                "ownership_company_id": run["owner_company_id"],
+            }
+            if run.get("owner_company_id")
+            else {}
+        )
         item = u.add(
             "input_items",
             run_id=run["id"],
@@ -1478,14 +1527,16 @@ def register_discovered_inputs(
             external_id=file["id"],
             client_filename=file["name"],
             status="acquiring",
+            **ownership,
         )
         register_job(
             u,
             "collect_document",
             item["id"],
-            run["owner_id"],
+            actor,
             workflow_id=run["workflow_id"],
             run_id=run["id"],
+            input_ref={"automatic_input_collection": True},
         )
 
 

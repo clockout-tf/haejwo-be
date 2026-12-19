@@ -38,7 +38,11 @@ from app.platform.storage.files import (
     upload_reservation,
 )
 from app.use_cases.classification_flow import authorize_ai_job
-from app.use_cases.input_flow import finalize_collection, try_generation
+from app.use_cases.input_flow import (
+    assign_unique_automatic_input_roles,
+    finalize_collection,
+    try_generation,
+)
 
 
 def _pin_transcription_revision(u: UnitOfWork, job: dict, app: Runtime) -> dict:
@@ -271,16 +275,31 @@ def prepare_call(
     if j["input_ref"].get("discover"):
         from app.modules.auth import integration
 
-        source = settings.owned_source(u, run["owner_id"], j["target_id"])
+        actor = run.get("assignee_user_id") or run["owner_id"]
+        require(actor, "RESOURCE_NOT_FOUND", 404)
+        run = workflow.run_access(u, run["id"], actor, write=True)
+        source = settings.owned_source(u, actor, j["target_id"])
         require(source["status"] == "active" and source["purpose"] == "input")
-        integ = integration(u, run["owner_id"], "drive_read")
+        mappings = workflow.automatic_role_mappings_for_source(run, source["id"])
+        role_id = j["input_ref"].get("role_id")
+        if mappings:
+            mapping = next(
+                (item for item in mappings if item["role_id"] == role_id), None
+            )
+            require(mapping is not None, "INVALID_STATE")
+            title_query = mapping["title_query"]
+        else:
+            require(role_id is None, "INVALID_STATE")
+            title_query = run["settings_snapshot"].get("title_query", "")
+        integ = integration(u, actor, "drive_read")
         require(integ["id"] == source["integration_id"], "OAUTH_SCOPE_REQUIRED", 403)
         return {
             "source": source,
             "integration": integ,
             "start": run["period_start"],
             "end": run["period_end"],
-            "title_query": run["settings_snapshot"].get("title_query", ""),
+            "role_id": role_id,
+            "title_query": title_query,
         }
     item = document.input_item_by_id(u, j["target_id"])
     require(item["status"] == "acquiring" and run["generation_input_snapshot"] is None)
@@ -311,11 +330,14 @@ def prepare_call(
             if plan["mode"] == "domain":
                 prepared["domain_role"] = role
         return prepared
-    source = settings.owned_source(u, run["owner_id"], item["source_id"])
+    actor = run.get("assignee_user_id") or run["owner_id"]
+    require(actor, "RESOURCE_NOT_FOUND", 404)
+    run = workflow.run_access(u, run["id"], actor, write=True)
+    source = settings.owned_source(u, actor, item["source_id"])
     require(source["status"] == "active" and source["purpose"] == "input")
     from app.modules.auth import integration
 
-    integ = integration(u, run["owner_id"], "drive_read")
+    integ = integration(u, actor, "drive_read")
     require(integ["id"] == source["integration_id"], "OAUTH_SCOPE_REQUIRED", 403)
     return {"source": source, "integration": integ, "external_id": item["external_id"]}
 
@@ -615,12 +637,21 @@ def finish_call(
         fresh = prepare_call(u, j, app)
         require(
             fresh["source"]["id"] == prepared["source"]["id"]
-            and fresh["source"]["locator"] == prepared["source"]["locator"],
+            and fresh["source"]["locator"] == prepared["source"]["locator"]
+            and fresh["role_id"] == prepared["role_id"]
+            and fresh["title_query"] == prepared["title_query"],
             "SOURCE_ACCESS_FAILED",
             422,
         )
         require(run["generation_input_snapshot"] is None)
-        register_discovered_inputs(u, run, fresh["source"]["id"], result)
+        register_discovered_inputs(
+            u,
+            run,
+            fresh["source"]["id"],
+            result,
+            title_query=fresh["title_query"],
+        )
+        assign_unique_automatic_input_roles(u, run, completing_discovery_job_id=j["id"])
         finalize_collection(u, run, app, ignore_job=j["id"])
         return None
     item = document.input_item_by_id(u, j["target_id"], lock=True)
@@ -661,5 +692,6 @@ def finish_call(
     from app.modules.document import complete_document_input
 
     complete_document_input(u, item["id"], v["id"])
+    assign_unique_automatic_input_roles(u, run)
     try_generation(u, run["id"], app)
     return v["id"]

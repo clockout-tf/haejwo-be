@@ -15,7 +15,12 @@ from app.modules.workflow import automatic_role_mappings_for_source
 from app.modules.workflow import service as workflow
 from app.platform.database.store import UnitOfWork
 from app.platform.storage.files import create_ref
-from app.use_cases.input_flow import close_selection, run_dto, try_generation
+from app.use_cases.input_flow import (
+    assign_unique_automatic_input_roles,
+    close_selection,
+    run_dto,
+    try_generation,
+)
 from scripts.seed import seed
 
 pytest_plugins = ["tests.test_input_readiness", "tests.test_api_anonymous_contract"]
@@ -25,13 +30,10 @@ def _add_role_to_seed_template(u: UnitOfWork, template_id: str) -> dict:
     template = u.get("report_templates", template_id)
     schema = {
         **template["schema"],
-        "calculation_plan": {
-            "mode": "declarative",
-            "input_roles": [
-                {"id": "ledger", "required": True, "formats": ["csv"]},
-                {"id": "payroll", "required": True, "formats": ["csv"]},
-            ],
-        },
+        "input_roles": [
+            {"id": "ledger", "required": True, "formats": ["csv"]},
+            {"id": "payroll", "required": True, "formats": ["csv"]},
+        ],
     }
     u.change("report_templates", {"id": template_id}, schema=schema)
     return u.get("report_templates", template_id)
@@ -61,6 +63,8 @@ def _add_csv_input(
     *,
     role_id: str | None = None,
     content: bytes = b"key,value\n1,2\n",
+    source_id: str | None = None,
+    source_kind: str = "direct",
 ) -> dict:
     owner_id = case["ids"]["author"]
     document_id, version_id = str(uuid4()), str(uuid4())
@@ -103,12 +107,41 @@ def _add_csv_input(
         "input_items",
         run_id=run_id,
         input_key=key,
-        source_kind="direct",
+        source_kind=source_kind,
+        source_id=source_id,
+        external_id=key if source_kind in {"drive", "pc"} else None,
         client_filename=f"{key}.csv",
         status="valid",
         document_version_id=version["id"],
         role_id=role_id,
     )
+
+
+def _start_mapped_collection(
+    case: dict, mappings: list[dict], *, source_id: str | None = None
+) -> dict:
+    actor = case["ids"]["author"]
+    app = case["runtime"]
+    source_id = source_id or case["drive_source"]["id"]
+    app.command_key = f"q5-role-collection-{uuid4()}"
+    with case["engine"].begin() as connection:
+        u = UnitOfWork(connection)
+        workflow.end_run(u, actor, {}, {"run_id": case["run"]["id"]}, {}, app)
+        template = _add_role_to_seed_template(u, case["ids"]["template"])
+        created = workflow.start(
+            u,
+            actor,
+            {
+                "template_id": template["id"],
+                "input_modes": ["automatic"],
+                "source_ids": [source_id],
+                "role_mappings": mappings,
+            },
+            {},
+            {},
+            app,
+        )
+        return {"template": template, **created}
 
 
 def test_필수역할누락은_생성을막고_보완후선택사항없이_실행한다(input_case):
@@ -282,6 +315,304 @@ def test_자동수집_역할매핑은_검증후_실행설정에_고정된다(col
             )
             == mappings
         )
+
+
+def test_드라이브_역할검색은_고정된검색어를사용하고_불일치자료를등록하지않는다(
+    collection_case,
+):
+    from app.workers.processing import finish_call, perform_call, prepare_call
+
+    case = collection_case
+    source_id = case["drive_source"]["id"]
+    created = _start_mapped_collection(
+        case,
+        [
+            {
+                "role_id": "ledger",
+                "source_ids": [source_id],
+                "title_query": "ledger",
+            }
+        ],
+    )
+    case["runtime"].adapters.files = [
+        {"id": "drive-ledger", "name": "ledger-2026.csv"},
+        {"id": "drive-payroll", "name": "payroll-2026.csv"},
+        {"id": "drive-ledger", "name": "ledger-2026.csv"},
+    ]
+
+    with case["engine"].begin() as connection:
+        u = UnitOfWork(connection)
+        job = next(
+            job
+            for job in workflow.run_jobs(u, created["run"]["id"])
+            if job["kind"] == "collect_document" and job["input_ref"].get("discover")
+        )
+        prepared = prepare_call(u, job, case["runtime"])
+        discovered = perform_call(job, prepared, case["runtime"])
+        finish_call(u, job, case["runtime"], prepared, discovered)
+        inputs = document.inputs_for_run(u, created["run"]["id"])
+
+        assert case["runtime"].adapters.discover_queries == ["ledger"]
+        assert [item["client_filename"] for item in inputs] == ["ledger-2026.csv"]
+        assert inputs[0]["role_id"] is None
+
+
+def test_pc_자동수집은_역할별검색어와형식으로목록을필터링한다(collection_case):
+    from app.modules.workflow.pc import claim as claim_pc_command
+    from app.use_cases.pc_flow import result as submit_pc_result
+
+    case = collection_case
+    source_id = case["pc_source"]["id"]
+    created = _start_mapped_collection(
+        case,
+        [
+            {
+                "role_id": "ledger",
+                "source_ids": [source_id],
+                "title_query": "ledger",
+            }
+        ],
+        source_id=source_id,
+    )
+
+    with case["engine"].begin() as connection:
+        u = UnitOfWork(connection)
+        command = next(
+            command
+            for command in workflow.pc_commands_for_owner(u, case["ids"]["author"])
+            if command["source_id"] == source_id
+            and command["action"] == "list"
+            and command["job_id"]
+            in {job["id"] for job in workflow.run_jobs(u, created["run"]["id"])}
+        )
+        claimed = claim_pc_command(
+            u,
+            case["ids"]["author"],
+            {"device_id": case["device"]["id"]},
+            {"command_id": command["id"]},
+            {},
+            case["runtime"],
+        )
+        submit_pc_result(
+            u,
+            case["ids"]["author"],
+            {
+                "device_id": case["device"]["id"],
+                "claim_token": claimed["claim_token"],
+                "outcome": "succeeded",
+                "files": [
+                    {
+                        "relative_locator": "ledger-2026.csv",
+                        "filename": "ledger-2026.csv",
+                        "modified_at": (u.timestamp - timedelta(minutes=1)).isoformat(),
+                    },
+                    {
+                        "relative_locator": "payroll-2026.csv",
+                        "filename": "payroll-2026.csv",
+                        "modified_at": (u.timestamp - timedelta(minutes=1)).isoformat(),
+                    },
+                    {
+                        "relative_locator": "ledger-2026.pdf",
+                        "filename": "ledger-2026.pdf",
+                        "modified_at": (u.timestamp - timedelta(minutes=1)).isoformat(),
+                    },
+                ],
+            },
+            {"command_id": command["id"]},
+            {},
+            case["runtime"],
+        )
+
+        inputs = document.inputs_for_run(u, created["run"]["id"])
+        read_commands = [
+            item
+            for item in workflow.pc_commands_for_owner(u, case["ids"]["author"])
+            if item["job_id"]
+            in {job["id"] for job in workflow.run_jobs(u, created["run"]["id"])}
+            and item["action"] == "read"
+        ]
+
+        assert [item["client_filename"] for item in inputs] == ["ledger-2026.csv"]
+        assert len(read_commands) == 1
+
+
+def test_유일한_자동수집후보만_역할에_연결한다(collection_case):
+    case = collection_case
+    source_id = case["drive_source"]["id"]
+    created = _start_mapped_collection(
+        case,
+        [
+            {
+                "role_id": "ledger",
+                "source_ids": [source_id],
+                "title_query": "ledger",
+            }
+        ],
+    )
+
+    with case["engine"].begin() as connection:
+        u = UnitOfWork(connection)
+        discovery = next(
+            job
+            for job in workflow.run_jobs(u, created["run"]["id"])
+            if job["kind"] == "collect_document" and job["input_ref"].get("discover")
+        )
+        u.change("jobs", {"id": discovery["id"]}, status="succeeded")
+        item = _add_csv_input(
+            u,
+            case,
+            created["run"]["id"],
+            "ledger-2026",
+            source_id=source_id,
+            source_kind="drive",
+        )
+        state_version = u.get("workflow_runs", created["run"]["id"])["state_version"]
+
+        assigned = assign_unique_automatic_input_roles(u, created["run"])
+
+        assert assigned == [item["id"]]
+        assert u.get("input_items", item["id"])["role_id"] == "ledger"
+        assert u.get("workflow_runs", created["run"]["id"])["state_version"] == (
+            state_version + 1
+        )
+        assert not u.rows("jobs", run_id=created["run"]["id"], kind="generate_report")
+
+
+def test_복수후보와복수역할에일치하는자료는_자동연결하지않는다(collection_case):
+    case = collection_case
+    source_id = case["drive_source"]["id"]
+    created = _start_mapped_collection(
+        case,
+        [
+            {
+                "role_id": "ledger",
+                "source_ids": [source_id],
+                "title_query": "period",
+            },
+            {
+                "role_id": "payroll",
+                "source_ids": [source_id],
+                "title_query": "period",
+            },
+        ],
+    )
+
+    with case["engine"].begin() as connection:
+        u = UnitOfWork(connection)
+        discovery = next(
+            job
+            for job in workflow.run_jobs(u, created["run"]["id"])
+            if job["kind"] == "collect_document" and job["input_ref"].get("discover")
+        )
+        u.change("jobs", {"id": discovery["id"]}, status="succeeded")
+        items = [
+            _add_csv_input(
+                u,
+                case,
+                created["run"]["id"],
+                filename,
+                source_id=source_id,
+                source_kind="drive",
+            )
+            for filename in ("period-ledger", "period-payroll")
+        ]
+
+        assigned = assign_unique_automatic_input_roles(u, created["run"])
+
+        assert assigned == []
+        assert all(
+            u.get("input_items", item["id"])["role_id"] is None for item in items
+        )
+
+
+def test_역할자동연결직전_출처권한철회를다시검사한다(collection_case):
+    case = collection_case
+    source_id = case["drive_source"]["id"]
+    created = _start_mapped_collection(
+        case,
+        [
+            {
+                "role_id": "ledger",
+                "source_ids": [source_id],
+                "title_query": "ledger",
+            }
+        ],
+    )
+
+    with case["engine"].begin() as connection:
+        u = UnitOfWork(connection)
+        discovery = next(
+            job
+            for job in workflow.run_jobs(u, created["run"]["id"])
+            if job["kind"] == "collect_document" and job["input_ref"].get("discover")
+        )
+        u.change("jobs", {"id": discovery["id"]}, status="succeeded")
+        item = _add_csv_input(
+            u,
+            case,
+            created["run"]["id"],
+            "ledger-2026",
+            source_id=source_id,
+            source_kind="drive",
+        )
+        u.change("sources", {"id": source_id}, status="disconnected")
+
+        assigned = assign_unique_automatic_input_roles(u, created["run"])
+
+        assert assigned == []
+        assert u.get("input_items", item["id"])["role_id"] is None
+
+
+def test_역할자동연결직전_현재기밀열람권한을다시검사한다(collection_case):
+    case = collection_case
+    source_id = case["drive_source"]["id"]
+    created = _start_mapped_collection(
+        case,
+        [
+            {
+                "role_id": "ledger",
+                "source_ids": [source_id],
+                "title_query": "ledger",
+            }
+        ],
+    )
+
+    with case["engine"].begin() as connection:
+        u = UnitOfWork(connection)
+        discovery = next(
+            job
+            for job in workflow.run_jobs(u, created["run"]["id"])
+            if job["kind"] == "collect_document" and job["input_ref"].get("discover")
+        )
+        u.change("jobs", {"id": discovery["id"]}, status="succeeded")
+        item = _add_csv_input(
+            u,
+            case,
+            created["run"]["id"],
+            "ledger-2026",
+            source_id=source_id,
+            source_kind="drive",
+        )
+        policy = u.one(
+            "classification_policies",
+            resource_type="document",
+            resource_id=u.get("document_versions", item["document_version_id"])[
+                "document_id"
+            ],
+        )
+        u.change(
+            "classification_policies",
+            {"id": policy["id"]},
+            classification="L3",
+            owner_only_read=True,
+            sole_viewer_user_id=case["ids"]["reviewer"],
+            policy_version=policy["policy_version"] + 1,
+        )
+
+        assigned = assign_unique_automatic_input_roles(u, created["run"])
+
+        assert assigned == []
+        assert u.get("input_items", item["id"])["role_id"] is None
 
 
 def test_하나의_출처를_서로다른_역할에_매핑할수_있다(collection_case):
