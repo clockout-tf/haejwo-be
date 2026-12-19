@@ -3,7 +3,7 @@
 from datetime import datetime, timezone
 from io import BytesIO
 
-from pypdf import PdfReader, PdfWriter
+from pypdf import PdfReader, PdfWriter, Transformation
 from reportlab.lib.colors import Color
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
@@ -30,16 +30,22 @@ def watermark_pdf_copy(
         pdfmetrics.registerFont(TTFont(font_name, font_path))
 
     for page in writer.pages:
+        page.transfer_rotation_to_content()
+        visible_box = page.cropbox
+        left, bottom = float(visible_box.left), float(visible_box.bottom)
+        width = float(visible_box.width)
+        height = float(visible_box.height)
         overlay_bytes = BytesIO()
-        width = float(page.mediabox.width)
-        height = float(page.mediabox.height)
         overlay = canvas.Canvas(overlay_bytes, pagesize=(width, height))
         overlay.setFillColor(Color(0.25, 0.25, 0.25, alpha=0.42))
         overlay.setFont(font_name, 8)
-        overlay.drawString(24, 14, watermark)
+        overlay.drawString(12, 10, watermark)
         overlay.save()
         overlay_bytes.seek(0)
-        page.merge_page(PdfReader(overlay_bytes).pages[0])
+        page.merge_transformed_page(
+            PdfReader(overlay_bytes).pages[0],
+            Transformation().translate(left, bottom),
+        )
 
     result = BytesIO()
     writer.write(result)

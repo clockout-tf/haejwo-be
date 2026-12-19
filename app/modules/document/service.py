@@ -1437,7 +1437,10 @@ def download(
 
     require(verified is not None, "RESOURCE_NOT_FOUND", 404)
     content = read_ref(u, app.storage, ref, verified=verified)
-    if ref["media_type"] == "application/pdf":
+    if (
+        ref["kind"] in {"report_pdf", "recipient_pdf"}
+        and ref["media_type"] == "application/pdf"
+    ):
         from app.modules.document.pdf_watermark import watermark_pdf_copy
 
         user = u.get("users", a)
