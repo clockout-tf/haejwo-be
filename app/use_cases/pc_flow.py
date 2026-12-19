@@ -4,16 +4,17 @@ from pathlib import PurePosixPath
 
 from app.bootstrap import Runtime
 from app.core.exceptions import AppError, require
-from app.modules.document import current, input_item_by_id, inputs_for_run
+from app.modules.document import current, input_format, input_item_by_id, inputs_for_run
 from app.modules.document import pc_result as track_pc_result
-from app.modules.settings import time_value
+from app.modules.settings import template_by_id, time_value
 from app.modules.workflow import (
     authorize_result,
+    automatic_role_mappings_for_source,
     fail_collection_command,
     finish_collection_command,
-    owned_run,
     pc_command_dto,
     queue,
+    run_access,
     safe_path,
 )
 from app.platform.database.store import UnitOfWork, utc
@@ -34,7 +35,7 @@ def read_context(
         )
         locator = doc["external_id"]
     else:
-        run = owned_run(u, j["run_id"], a)
+        run = run_access(u, j["run_id"], a, write=True)
         require(
             run["generation_input_snapshot"] is None
             and run["status"] in {"collecting", "blocked"}
@@ -118,7 +119,7 @@ def result(
     if c["action"] == "read" and j["kind"] == "track_document":
         track_pc_result(u, j, c, b, app, prepared=prepared)
         return pc_command_dto(u, c["id"])
-    r = owned_run(u, j["run_id"], a, lock=True)
+    r = run_access(u, j["run_id"], a, write=True)
     require(
         r["generation_input_snapshot"] is None
         and r["status"] in {"collecting", "blocked"}
@@ -131,15 +132,35 @@ def result(
     target = c["target"]
     code = b.get("error_code", "SOURCE_COLLECTION_FAILED")
     if outcome == "succeeded" and c["action"] == "list":
+        mappings = automatic_role_mappings_for_source(r, s["id"])
+        role_formats = _role_formats(u, r) if mappings else {}
         title_query = r["settings_snapshot"].get("title_query", "").strip().casefold()
-        matches = [
-            f
-            for f in files
-            if title_query in PurePosixPath(f["relative_locator"]).name.casefold()
-            and PurePosixPath(f["relative_locator"]).suffix.lower()
-            in {".txt", ".pdf", ".docx"}
-            and r["period_start"] <= utc(time_value(f["modified_at"])) < r["period_end"]
-        ]
+        by_locator: dict[str, dict] = {}
+        for file in files:
+            locator = file["relative_locator"]
+            filename = PurePosixPath(file.get("filename") or locator).name
+            if not (
+                r["period_start"]
+                <= utc(time_value(file["modified_at"]))
+                < r["period_end"]
+            ):
+                continue
+            if mappings:
+                matches_mapping = any(
+                    mapping["title_query"].strip().casefold() in filename.casefold()
+                    and _file_format_matches(
+                        filename, role_formats.get(mapping["role_id"], set())
+                    )
+                    for mapping in mappings
+                )
+                if not matches_mapping:
+                    continue
+            elif title_query not in filename.casefold() or PurePosixPath(
+                filename
+            ).suffix.lower() not in {".txt", ".pdf", ".docx"}:
+                continue
+            by_locator.setdefault(locator, file)
+        matches = list(by_locator.values())
         count = len(
             [i for i in inputs_for_run(u, r["id"]) if i["status"] != "excluded"]
         )
@@ -211,10 +232,37 @@ def result(
     else:
         raise AppError("INVALID_STATE", 409)
     finish_collection_command(u, c, j, b, code)
-    from app.use_cases.input_flow import finalize_collection
+    from app.use_cases.input_flow import (
+        assign_unique_automatic_input_roles,
+        finalize_collection,
+    )
 
+    assign_unique_automatic_input_roles(u, r)
     finalize_collection(u, r, app)
     return pc_command_dto(u, c["id"])
+
+
+def _role_formats(u: UnitOfWork, run: dict) -> dict[str, set[str]]:
+    if not run["template_id"]:
+        return {}
+    template = template_by_id(
+        u,
+        run["template_id"],
+        run["owner_id"],
+        company_id=run["owner_company_id"],
+    )
+    plan = template["schema"].get("calculation_plan") or {}
+    roles = plan.get("input_roles") or template["schema"].get("input_roles", [])
+    return {role["id"]: set(role.get("formats", [])) for role in roles}
+
+
+def _file_format_matches(filename: str, formats: set[str]) -> bool:
+    try:
+        return input_format(filename, "application/octet-stream") in formats
+    except AppError as error:
+        if error.status == 422:
+            return False
+        raise
 
 
 OPERATIONS = {"submitPcResult": result}

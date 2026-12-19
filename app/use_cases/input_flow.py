@@ -5,7 +5,7 @@ from pathlib import PurePath
 
 from app.bootstrap import Runtime
 from app.core.contracts import digest
-from app.core.exceptions import require
+from app.core.exceptions import AppError, require
 from app.modules import document, review, settings, transcription, workflow
 from app.modules.document import STRUCTURED_MEDIA, input_format
 from app.modules.report.calculations import PreparedInput, validate_role_dataset
@@ -522,6 +522,128 @@ def _authorize_role_input(
     fmt = input_format(ref["filename"], ref["media_type"])
     require(fmt in role.get("formats", []), "UNSUPPORTED_FORMAT", 422)
     return ref
+
+
+def assign_unique_automatic_input_roles(
+    u: UnitOfWork, run: dict, *, completing_discovery_job_id: str | None = None
+) -> list[str]:
+    """Attach a collected file only when its current role match is unambiguous."""
+    actor = run.get("assignee_user_id") or run.get("owner_id")
+    require(actor, "RESOURCE_NOT_FOUND", 404)
+    run = workflow.run_access(u, run["id"], actor, write=True)
+    mappings = run["settings_snapshot"].get("role_mappings") or []
+    if (
+        not mappings
+        or run["status"] not in {"collecting", "blocked"}
+        or run["generation_input_snapshot"] is not None
+    ):
+        return []
+
+    sources_by_id = {
+        source_id for mapping in mappings for source_id in mapping["source_ids"]
+    }
+    jobs = workflow.run_jobs(u, run["id"])
+    terminal = {"succeeded", "failed", "cancelled"}
+    discovery_jobs = [
+        job
+        for job in jobs
+        if job["kind"] == "collect_document"
+        and job["input_ref"].get("discover")
+        and job["target_id"] in sources_by_id
+    ]
+    completing_job = next(
+        (job for job in discovery_jobs if job["id"] == completing_discovery_job_id),
+        None,
+    )
+    if completing_discovery_job_id is not None and (
+        completing_job is None or completing_job["status"] != "running"
+    ):
+        return []
+    if any(
+        job["id"] != completing_discovery_job_id and job["status"] != "succeeded"
+        for job in discovery_jobs
+    ):
+        return []
+
+    run_job_ids = {job["id"] for job in jobs}
+    for source_id in sources_by_id:
+        source = settings.owned_source(u, actor, source_id)
+        if source["status"] != "active" or source["purpose"] != "input":
+            return []
+        if source["kind"] != "pc":
+            continue
+        if any(
+            command["job_id"] in run_job_ids
+            and command["source_id"] == source_id
+            and command["status"] not in terminal
+            for command in workflow.pc_commands_for_owner(u, actor)
+        ):
+            return []
+
+    plan = _plan(u, run)
+    roles = {role["id"]: role for role in plan.get("input_roles", []) if role.get("id")}
+    if not roles:
+        return []
+
+    inputs = document.inputs_for_run(u, run["id"], lock=True)
+    if any(
+        item["source_id"] in sources_by_id and item["status"] == "acquiring"
+        for item in inputs
+    ):
+        return []
+
+    used_roles = {
+        item["role_id"]
+        for item in inputs
+        if item["role_id"] and item["status"] != "excluded"
+    }
+    matches_by_role: dict[str, dict[str, dict]] = {}
+    matches_by_input: dict[str, set[str]] = {}
+    for item in inputs:
+        if (
+            item["source_id"] not in sources_by_id
+            or item["status"] != "valid"
+            or item["role_id"] is not None
+        ):
+            continue
+        filename = PurePath(item.get("client_filename") or "").name.casefold()
+        for mapping in mappings:
+            role_id = mapping["role_id"]
+            role = roles.get(role_id)
+            query = mapping["title_query"].strip().casefold()
+            if (
+                role is None
+                or item["source_id"] not in mapping["source_ids"]
+                or query not in filename
+            ):
+                continue
+            try:
+                _authorize_role_input(u, run, actor, item, role)
+            except AppError as error:
+                if error.status not in {403, 404, 422}:
+                    raise
+                continue
+            matches_by_role.setdefault(role_id, {})[item["id"]] = item
+            matches_by_input.setdefault(item["id"], set()).add(role_id)
+
+    assignments: list[tuple[str, str]] = []
+    for role_id, candidates in matches_by_role.items():
+        if role_id in used_roles or len(candidates) != 1:
+            continue
+        input_id, item = next(iter(candidates.items()))
+        if len(matches_by_input[input_id]) == 1:
+            assignments.append((input_id, role_id))
+
+    for input_id, role_id in assignments:
+        u.change("input_items", {"id": input_id}, role_id=role_id)
+    if assignments:
+        u.change(
+            "workflow_runs",
+            {"id": run["id"]},
+            state_version=run["state_version"] + 1,
+        )
+        u.bump(actor)
+    return [input_id for input_id, _ in assignments]
 
 
 def role_selection_result(u: UnitOfWork, actor: str, run_id: str, role_id: str) -> dict:
