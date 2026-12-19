@@ -180,6 +180,31 @@
     },
     "unique": [["source_id","scope_type","scope_id"]]
   },
+  "company_pc_input_source_designations": {
+    "columns": {
+      "id": {"type": "uuid", "pk": true, "unique": false, "nullable": false},
+      "company_id": {"type": "uuid", "pk": false, "unique": false, "nullable": false, "fk": ["companies", "id", "CASCADE"]},
+      "source_id": {"type": "uuid", "pk": false, "unique": false, "nullable": false, "fk": ["sources", "id", "CASCADE"]},
+      "display_alias": {"type": "text", "pk": false, "unique": false, "nullable": false},
+      "status": {"type": "text", "pk": false, "unique": false, "nullable": false},
+      "designation_version": {"type": "bigint", "pk": false, "unique": false, "nullable": false},
+      "created_at": {"type": "timestamptz", "pk": false, "unique": false, "nullable": false},
+      "updated_at": {"type": "timestamptz", "pk": false, "unique": false, "nullable": false},
+      "revoked_at": {"type": "timestamptz", "pk": false, "unique": false, "nullable": true}
+    },
+    "unique": [["company_id", "source_id"]]
+  },
+  "company_pc_input_source_defaults": {
+    "columns": {
+      "id": {"type": "uuid", "pk": true, "unique": false, "nullable": false},
+      "designation_id": {"type": "uuid", "pk": false, "unique": false, "nullable": false, "fk": ["company_pc_input_source_designations", "id", "CASCADE"]},
+      "classification_default": {"type": "text", "pk": false, "unique": false, "nullable": true},
+      "policy_version": {"type": "bigint", "pk": false, "unique": false, "nullable": false},
+      "updated_by": {"type": "uuid", "pk": false, "unique": false, "nullable": true, "fk": ["users", "id", "SET NULL"]},
+      "updated_at": {"type": "timestamptz", "pk": false, "unique": false, "nullable": false}
+    },
+    "unique": [["designation_id"]]
+  },
   "classification_requests": {
     "columns": {
       "id": {"type":"uuid","pk":true,"unique":false,"nullable":false},

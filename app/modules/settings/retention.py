@@ -8,6 +8,7 @@ RETENTION = RetentionOwner(
         {
             "absence_periods",
             "channel_destinations",
+            "company_pc_input_source_designations",
             "devices",
             "report_templates",
             "template_registration_drafts",

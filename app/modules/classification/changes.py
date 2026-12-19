@@ -463,6 +463,141 @@ def get_source_default(
     }
 
 
+def company_pc_source_default(u: UnitOfWork, designation_id: str) -> dict:
+    row = u.one("company_pc_input_source_defaults", designation_id=designation_id)
+    return {
+        "classification_default": row["classification_default"] if row else None,
+        "policy_version": row["policy_version"] if row else 1,
+    }
+
+
+def read_company_pc_source_default(
+    u: UnitOfWork, actor: str, company_id: str, designation_id: str
+) -> dict:
+    from app.modules.settings import company_pc_input_source_response
+
+    return company_pc_input_source_response(
+        u, actor, company_id, designation_id, lock=True
+    )
+
+
+def set_company_pc_source_default(
+    u: UnitOfWork,
+    actor: str,
+    company_id: str,
+    designation_id: str,
+    body: dict,
+) -> dict:
+    from app.modules.settings import (
+        company_pc_input_source_designation_context,
+        company_pc_input_source_response,
+    )
+
+    designation, source = company_pc_input_source_designation_context(
+        u,
+        actor,
+        company_id,
+        designation_id,
+        manager=True,
+        lock=True,
+    )
+    before = company_pc_source_default(u, designation_id)
+    require(
+        before["policy_version"] == body["expected_policy_version"],
+        "CLASSIFICATION_CONFLICT",
+        409,
+    )
+    if before["classification_default"] == body["classification_default"]:
+        return company_pc_input_source_response(
+            u, actor, company_id, designation_id, manager=True, lock=True
+        )
+
+    after = {
+        "classification_default": body["classification_default"],
+        "policy_version": before["policy_version"] + 1,
+    }
+    stored = u.one(
+        "company_pc_input_source_defaults",
+        designation_id=designation_id,
+        lock=True,
+    )
+    if stored:
+        u.change(
+            "company_pc_input_source_defaults",
+            {"id": stored["id"]},
+            **after,
+            updated_by=actor,
+            updated_at=u.timestamp,
+        )
+    else:
+        u.add(
+            "company_pc_input_source_defaults",
+            id=uid(),
+            designation_id=designation_id,
+            **after,
+            updated_by=actor,
+            updated_at=u.timestamp,
+        )
+    record_company_pc_source_default_event(
+        u, actor, source["id"], designation_id, before, after
+    )
+    return company_pc_input_source_response(
+        u, actor, company_id, designation_id, manager=True, lock=True
+    )
+
+
+def record_company_pc_source_default_event(
+    u: UnitOfWork,
+    actor: str,
+    source_id: str,
+    designation_id: str,
+    before: dict,
+    after: dict,
+) -> None:
+    u.add(
+        "classification_audit_events",
+        resource_type="source",
+        resource_id=source_id,
+        actor_user_id=actor,
+        request_id=None,
+        event_type="company_pc_source_default_changed",
+        policy_version=after["policy_version"],
+        before_policy={**before, "designation_id": designation_id},
+        after_policy={**after, "designation_id": designation_id},
+        reason=None,
+        expires_at=u.timestamp + timedelta(days=180),
+    )
+
+
+def record_company_pc_source_designation_event(
+    u: UnitOfWork,
+    actor: str | None,
+    source_id: str,
+    designation: dict,
+    before: dict | None,
+    event_type: str,
+) -> None:
+    after = {
+        "company_id": designation["company_id"],
+        "designation_id": designation["id"],
+        "status": designation["status"],
+        "designation_version": designation["designation_version"],
+    }
+    u.add(
+        "classification_audit_events",
+        resource_type="source",
+        resource_id=source_id,
+        actor_user_id=actor,
+        request_id=None,
+        event_type=event_type,
+        policy_version=designation["designation_version"],
+        before_policy=before,
+        after_policy=after,
+        reason=None,
+        expires_at=u.timestamp + timedelta(days=180),
+    )
+
+
 def read_source_default(
     u: UnitOfWork, actor: str, source_id: str, scope_type: str, scope_id: str
 ) -> dict:
@@ -497,7 +632,7 @@ def set_source_default(
     scope_id: str,
     body: dict,
 ) -> dict:
-    require_source_scope(u, actor, source_id, scope_type, scope_id)
+    require_source_scope(u, actor, source_id, scope_type, scope_id, write=True)
     filters = {"source_id": source_id, "scope_type": scope_type, "scope_id": scope_id}
     row = u.one("classification_source_defaults", **filters, lock=True)
     before = {

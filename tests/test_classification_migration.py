@@ -17,7 +17,13 @@ _POLICY_TABLES = {
     "classification_requests",
     "classification_audit_events",
 }
-_HEAD_REVISION = "0047_concurrent_workflows"
+_PC_SOURCE_TABLES = {
+    "company_pc_input_source_designations",
+    "company_pc_input_source_defaults",
+}
+_MIGRATED_TABLES = _POLICY_TABLES | _PC_SOURCE_TABLES
+_PREEXISTING_EXCLUDED_TABLES = _MIGRATED_TABLES | {"report_warning_acknowledgements"}
+_HEAD_REVISION = "0048_company_pc_sources"
 _MAIN_MERGE_REVISION = "0043_merge_0042_heads"
 _RESUME_MINIMUM_CHECK = import_module(
     "migrations.versions.0042_resume_minimum_check"
@@ -84,7 +90,7 @@ def test_empty_database_upgrades_to_head_without_duplicate_policy_tables(
     monkeypatch.setenv("DATABASE_URL", postgres_database_url)
     command.upgrade(AlembicConfig("alembic.ini"), "head")
     inspector = sa.inspect(engine)
-    assert _POLICY_TABLES.issubset(set(inspector.get_table_names()))
+    assert _MIGRATED_TABLES.issubset(set(inspector.get_table_names()))
     audit_checks = {
         item["name"]
         for item in inspector.get_check_constraints("classification_audit_events")
@@ -127,7 +133,7 @@ def test_0042_database_upgrades_to_classification_policy_head(
     engine = sa.create_engine(postgres_database_url)
     old_metadata = sa.MetaData()
     for table in metadata.sorted_tables:
-        if table.name not in _POLICY_TABLES | {"report_warning_acknowledgements"}:
+        if table.name not in _PREEXISTING_EXCLUDED_TABLES:
             table.to_metadata(old_metadata)
     old_metadata.create_all(engine)
     with engine.begin() as connection:
@@ -197,7 +203,7 @@ def test_main_merge_database_upgrades_without_losing_main_constraints(
     engine = sa.create_engine(postgres_database_url)
     old_metadata = sa.MetaData()
     for table in metadata.sorted_tables:
-        if table.name not in _POLICY_TABLES | {"report_warning_acknowledgements"}:
+        if table.name not in _PREEXISTING_EXCLUDED_TABLES:
             table.to_metadata(old_metadata)
     old_metadata.create_all(engine)
     with engine.begin() as connection:
@@ -266,7 +272,7 @@ def test_policy_migration_matches_metadata_constraints_and_indexes(
     engine = sa.create_engine(postgres_database_url)
     old_metadata = sa.MetaData()
     for table in metadata.sorted_tables:
-        if table.name not in _POLICY_TABLES | {"report_warning_acknowledgements"}:
+        if table.name not in _PREEXISTING_EXCLUDED_TABLES:
             table.to_metadata(old_metadata)
     old_metadata.create_all(engine)
     with engine.begin() as connection:
@@ -282,67 +288,81 @@ def test_policy_migration_matches_metadata_constraints_and_indexes(
         sa.engine.make_url(postgres_database_url).query["options"].split("=")[-1]
     )
     expected_schema = actual_schema.replace("haejwo_test_", "haejwo_expected_", 1)
-    with engine.begin() as connection:
-        connection.execute(sa.text(f'CREATE SCHEMA "{expected_schema}"'))
-        connection.execute(sa.text(f'SET LOCAL search_path TO "{expected_schema}"'))
-        metadata.create_all(connection)
-    inspector = sa.inspect(engine)
-    expected_inspector = sa.inspect(engine)
+    try:
+        with engine.begin() as connection:
+            connection.execute(sa.text(f'CREATE SCHEMA "{expected_schema}"'))
+            connection.execute(sa.text(f'SET LOCAL search_path TO "{expected_schema}"'))
+            metadata.create_all(connection)
+        inspector = sa.inspect(engine)
+        expected_inspector = sa.inspect(engine)
 
-    for name in sorted(_POLICY_TABLES):
-        actual_columns = {
-            item["name"]: item
-            for item in inspector.get_columns(name, schema=actual_schema)
-        }
-        expected_columns = {
-            item["name"]: item
-            for item in expected_inspector.get_columns(name, schema=expected_schema)
-        }
-        assert set(actual_columns) == set(expected_columns)
-        for column in actual_columns:
-            assert (
-                actual_columns[column]["nullable"]
-                == expected_columns[column]["nullable"]
-            )
-            assert actual_columns[column]["type"].compile(
-                dialect=engine.dialect
-            ) == expected_columns[column]["type"].compile(dialect=engine.dialect)
-
-        def unique_constraints(schema):
-            return {
-                tuple(item["column_names"])
-                for item in inspector.get_unique_constraints(name, schema=schema)
+        for name in sorted(_POLICY_TABLES | _PC_SOURCE_TABLES):
+            actual_columns = {
+                item["name"]: item
+                for item in inspector.get_columns(name, schema=actual_schema)
             }
-
-        assert unique_constraints(actual_schema) == unique_constraints(expected_schema)
-
-        def check_constraints(schema):
-            return {
-                (item["name"], item["sqltext"])
-                for item in inspector.get_check_constraints(name, schema=schema)
+            expected_columns = {
+                item["name"]: item
+                for item in expected_inspector.get_columns(name, schema=expected_schema)
             }
-
-        assert check_constraints(actual_schema) == check_constraints(expected_schema)
-
-        def foreign_keys(schema):
-            return {
-                (
-                    item["name"],
-                    tuple(item["constrained_columns"]),
-                    item["referred_table"],
-                    tuple(item["referred_columns"]),
-                    item.get("options", {}).get("ondelete", "NO ACTION"),
+            assert set(actual_columns) == set(expected_columns)
+            for column in actual_columns:
+                assert (
+                    actual_columns[column]["nullable"]
+                    == expected_columns[column]["nullable"]
                 )
-                for item in inspector.get_foreign_keys(name, schema=schema)
-            }
+                assert actual_columns[column]["type"].compile(
+                    dialect=engine.dialect
+                ) == expected_columns[column]["type"].compile(dialect=engine.dialect)
 
-        assert foreign_keys(actual_schema) == foreign_keys(expected_schema)
+            def unique_constraints(schema):
+                return {
+                    tuple(item["column_names"])
+                    for item in inspector.get_unique_constraints(name, schema=schema)
+                }
 
-        def indexes(schema):
-            return {
-                (item["name"], tuple(item["column_names"] or ()), item["unique"])
-                for item in inspector.get_indexes(name, schema=schema)
-            }
+            assert unique_constraints(actual_schema) == unique_constraints(
+                expected_schema
+            )
 
-        assert indexes(actual_schema) == indexes(expected_schema)
-    engine.dispose()
+            def check_constraints(schema):
+                return {
+                    (item["name"], item["sqltext"])
+                    for item in inspector.get_check_constraints(name, schema=schema)
+                }
+
+            assert check_constraints(actual_schema) == check_constraints(
+                expected_schema
+            )
+
+            def foreign_keys(schema):
+                return {
+                    (
+                        item["name"],
+                        tuple(item["constrained_columns"]),
+                        item["referred_table"],
+                        tuple(item["referred_columns"]),
+                        item.get("options", {}).get("ondelete", "NO ACTION"),
+                    )
+                    for item in inspector.get_foreign_keys(name, schema=schema)
+                }
+
+            assert foreign_keys(actual_schema) == foreign_keys(expected_schema)
+
+            def indexes(schema):
+                return {
+                    (
+                        item["name"],
+                        tuple(item["column_names"] or ()),
+                        item["unique"],
+                    )
+                    for item in inspector.get_indexes(name, schema=schema)
+                }
+
+            assert indexes(actual_schema) == indexes(expected_schema)
+    finally:
+        with engine.begin() as connection:
+            connection.execute(
+                sa.text(f'DROP SCHEMA IF EXISTS "{expected_schema}" CASCADE')
+            )
+        engine.dispose()
