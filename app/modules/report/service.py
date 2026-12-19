@@ -2540,10 +2540,14 @@ def _flow_output_snapshot(
     )
     if purpose == "review":
         suffix = "review"
-        projections.extend(
-            (audience(recipient), project(set(recipient["visible_section_ids"])))
-            for recipient in revision["delivery_config"]["recipients"]
-        )
+        allowed_groups = {
+            group["id"] for group in definition["document_spec"]["groups"]
+        }
+        for recipient in revision["delivery_config"]["recipients"]:
+            visible_groups = set(recipient["visible_section_ids"])
+            if revision["template_id"] == "D11-01":
+                visible_groups &= allowed_groups
+            projections.append((audience(recipient), project(visible_groups)))
     else:
         suffix = "personal"
     return {
