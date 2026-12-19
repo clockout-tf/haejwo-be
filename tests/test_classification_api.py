@@ -1,5 +1,6 @@
 """실제 인증·CSRF·멱등성 경계를 거치는 기밀 HTTP 계약."""
 
+from datetime import timedelta
 from uuid import uuid4
 
 import pytest
@@ -272,6 +273,25 @@ def test_회사_관리자가_독립_승인하고_하향은_결정_전까지_적�
     )
     assert request["effective_classification"] == "L3"
     client.cookies.set("haejwo_session", reviewer_token)
+    url = "/api/v1/classification-requests?status=pending"
+    restricted = client.get(url).json()["data"]["items"][0]
+    assert "resource_title" not in restricted
+    assert "request_reason" not in restricted
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        u.add(
+            "resource_grants",
+            resource_kind="document",
+            resource_id=document["id"],
+            user_id=seeded["reviewer_id"],
+            role="reader",
+            scope={},
+            valid_until=u.timestamp + timedelta(days=1),
+        )
+    item = client.get(url).json()["data"]["items"][0]
+    assert item["resource_title"] == "가상 회사 문서"
+    assert item["requester_name"]
+    assert item["request_reason"] == "가상 자료 검토"
     decision = client.post(
         f"/api/v1/classification-requests/{request['id']}/decision",
         json={
