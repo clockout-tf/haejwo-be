@@ -477,6 +477,12 @@ def list_workflows(
     work = sorted(
         u.rows("workflows", owner_company_id=company["id"]), key=lambda row: row["id"]
     )
+    if "start_at" in query or "end_at" in query:
+        require(
+            bool(query.get("start_at") and query.get("end_at")), "VALIDATION_ERROR", 422
+        )
+        start, end = _query_period(query)
+        work = [row for row in work if start <= row["created_at"] < end]
     return page(
         [
             _work_item(u, row)

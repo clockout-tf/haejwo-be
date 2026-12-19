@@ -13861,6 +13861,20 @@ paths:
           format: uuid
       - $ref: '#/components/parameters/QueryCursor'
       - $ref: '#/components/parameters/QueryLimit'
+      - name: start_at
+        in: query
+        description: 업무 생성 시각의 시작값(포함). end_at과 함께 지정합니다.
+        required: false
+        schema:
+          type: string
+          format: date-time
+      - name: end_at
+        in: query
+        description: 업무 생성 시각의 종료값(미포함). start_at과 함께 지정합니다.
+        required: false
+        schema:
+          type: string
+          format: date-time
       - name: org_id
         in: query
         required: false
