@@ -269,6 +269,7 @@ def prepare_call(
             "chunks": chunks,
             "container": r["container"],
             "codec": r["codec"],
+            "duration_ms": r["duration_ms"],
             "dictionary": dictionary,
             "terms": terms,
         }
@@ -528,6 +529,15 @@ def perform_call(
         require(on_external_request_started is not None, "INVALID_STATE")
         on_external_request_started()
         segments = app.adapters.transcribe(data, container, p["terms"])
+        from app.modules.transcription.service import validated_segments
+
+        segments = validated_segments(segments, p["duration_ms"])
+        require(
+            any(segment["raw_text"].strip() for segment in segments),
+            "EXTRACTION_FAILED",
+            422,
+            "유효한 발화가 없습니다. 다시 녹음하거나 자료를 제외하세요.",
+        )
         if on_external_result_received is not None:
             on_external_result_received()
         # Byte loss during the provider call must still block final acceptance.

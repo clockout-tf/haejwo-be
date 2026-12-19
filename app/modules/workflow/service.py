@@ -1514,8 +1514,10 @@ def end_run(u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime) -> d
         return run_by_id(u, r["id"])
     u.change("workflow_runs", {"id": r["id"]}, status="ended")
     release(u, a, r["id"])
-    for j in u.rows("jobs", run_id=r["id"]):
-        if j["status"] in {"pending", "retry_wait", "blocked", "paused"}:
+    for j in run_jobs(u, r["id"], lock=True):
+        if j["kind"] == "transcribe" and j["status"] == "running":
+            invalidate_job(u, j)
+        elif j["status"] in {"pending", "retry_wait", "blocked", "paused"}:
             u.change("jobs", {"id": j["id"]}, status="cancelled")
         for c in u.rows("pc_commands", job_id=j["id"]):
             if c["status"] in {"pending", "claimed"}:
