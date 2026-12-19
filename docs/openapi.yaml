@@ -17390,6 +17390,14 @@ components:
     SelectionClosed:
       type: object
       properties:
+        excluded_recording_input_ids:
+          description: 이번 선택에서 제외할 녹음 입력 ID 목록. 생략하면 기존 선택을 유지한다.
+          type: array
+          uniqueItems: true
+          maxItems: 20
+          items:
+            type: string
+            format: uuid
         input_modes:
           type: array
           items:
