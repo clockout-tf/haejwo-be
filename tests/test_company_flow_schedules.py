@@ -10,6 +10,7 @@ from app.core.exceptions import AppError
 from app.modules.settings import public_template_schema
 from app.modules.workflow import service as workflow_service
 from app.platform.database.store import UnitOfWork
+from tests.fixtures.template_assets import seed_template_assets
 from tests.test_company_calculation_templates import _register_template
 from tests.test_company_workflows import (
     _create,
@@ -626,18 +627,7 @@ def test_회사_DOCX_직접일정은_생성후_대기회차를_실행한다(comp
 
     with runtime.engine.begin() as connection:
         u = UnitOfWork(connection)
-        registered = _register_template(u, company["id"], "none", runtime, ids["alice"])
-        template = registered["template"]
-        u.change(
-            "report_templates",
-            {"id": template["id"]},
-            schema={
-                "title": "회사 DOCX 양식",
-                "template_key": template["template_key"],
-                "definition_format": "docx_v1",
-                "sections": ["summary"],
-            },
-        )
+        template_id = seed_template_assets(u, runtime.storage)
         due = (u.timestamp + timedelta(minutes=5)).replace(second=0, microsecond=0)
         u.timestamp = due - timedelta(minutes=1)
         schedule = workflow_service.create_schedule(
@@ -646,7 +636,7 @@ def test_회사_DOCX_직접일정은_생성후_대기회차를_실행한다(comp
             _schedule_config(
                 due,
                 {
-                    "template_id": template["id"],
+                    "template_id": template_id,
                     "recipients": [],
                     "input_modes": ["direct"],
                     "input_source_ids": [],
@@ -834,7 +824,7 @@ def test_회사_flow_예약은_계산모드가_없으면_거부한다(company_ca
             )
 
         assert error.value.status == 422
-        assert error.value.info["code"] == "INVALID_CONTENT"
+        assert error.value.info["code"] == "VALIDATION_ERROR"
         assert not u.rows("schedules", owner_company_id=company["id"])
 
 
