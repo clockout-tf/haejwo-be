@@ -5,7 +5,16 @@ from datetime import datetime
 from app.bootstrap import Runtime
 from app.core.contracts import page
 from app.core.exceptions import AppError, require
-from app.modules import delivery, document, reminder, report, review, settings, workflow
+from app.modules import (
+    auth,
+    delivery,
+    document,
+    reminder,
+    report,
+    review,
+    settings,
+    workflow,
+)
 from app.modules.document import reauthorized
 from app.modules.report.domain_calculations import validate_scope
 from app.platform.database.store import UnitOfWork
@@ -25,8 +34,33 @@ def _validate_workflow_scope(
 
 
 def end_run(u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime) -> dict:
+    auth.user_by_id(u, a, lock=True)
+    workflow.run_access(u, p["run_id"], a, True)
+    transcribing_jobs = [
+        job
+        for job in workflow.run_jobs(u, p["run_id"], lock=True)
+        if job["kind"] == "transcribe" and job["status"] == "running"
+    ]
     ended = workflow.end_run(u, a, b, p, q, app)
     run_id = p["run_id"]
+    for job in transcribing_jobs:
+        item = next(
+            (
+                item
+                for item in document.inputs_for_run(u, run_id)
+                if item["recording_id"] == job["target_id"]
+            ),
+            None,
+        )
+        if item and item["status"] == "acquiring":
+            terminal_job = workflow.job_by_id(u, job["id"])
+            document.fail_input(
+                u,
+                item["id"],
+                "RESULT_UNKNOWN"
+                if terminal_job["status"] == "unknown"
+                else "INVALID_STATE",
+            )
     for revision_id in report.run_revision_ids(u, run_id):
         for review_id in review.close_pending_reviews(
             u, status="cancelled", revision_id=revision_id
@@ -156,6 +190,27 @@ def get_job(u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime) -> d
 def retry_job(u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime) -> dict:
     job = workflow.owned_job(u, p["job_id"], a, lock=True)
     legacy_storage_preflight = _legacy_storage_preflight(u, job)
+    if job["kind"] == "transcribe":
+        from app.modules.transcription import recording_access
+
+        recording = recording_access(u, job["target_id"], a, write=True, lock=True)
+        run = workflow.run_access(u, recording["run_id"], a, write=True)
+        require(
+            recording["status"] == "ready"
+            and run["status"] in {"collecting", "blocked"}
+            and run["generation_input_snapshot"] is None,
+            "JOB_NOT_RETRYABLE",
+        )
+        require(
+            not any(
+                other["id"] != job["id"]
+                and other["status"] in {"pending", "retry_wait", "running"}
+                for other in workflow.target_jobs(
+                    u, job["target_id"], kind="transcribe"
+                )
+            ),
+            "JOB_NOT_RETRYABLE",
+        )
     recording_inputs = (
         [
             item
