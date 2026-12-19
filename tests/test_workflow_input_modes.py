@@ -420,3 +420,34 @@ def test_회사_flow_v2는_direct만_시작모드로_받는다(company_case):
     assert resumed.json()["data"]["input_modes"] == ["direct"]
 
     assert started["run"]["input_modes"] == ["direct"]
+
+
+def test_서로_다른_수동_업무는_동시에_열고_독립적으로_종료한다(input_case):
+    case = input_case
+    actor = case["ids"]["author"]
+    app = case["app"]
+    with case["engine"].begin() as connection:
+        u = UnitOfWork(connection)
+        runs = []
+        for mode in ("direct", "recording"):
+            app.command_key = str(uuid4())
+            result = start_workflow(
+                u,
+                actor,
+                {
+                    "template_id": case["ids"]["template"],
+                    "source_ids": [],
+                    "input_modes": [mode],
+                },
+                {},
+                {},
+                app,
+            )
+            runs.append(result["run"])
+        for run in runs:
+            row = workflow.workflow_by_id(u, run["workflow_id"])
+            assert workflow.workflow_dto(u, row)["active_run_id"] == run["id"]
+        workflow.end_run(u, actor, {}, {"run_id": runs[1]["id"]}, {}, app)
+        assert workflow.active_slot_for_run(u, actor, runs[0]["id"])
+        assert not workflow.active_slot_for_run(u, actor, runs[1]["id"])
+        assert workflow.active_run_for_owner(u, actor)["id"] == runs[0]["id"]

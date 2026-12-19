@@ -1997,7 +1997,7 @@ def restore(
     require(not u.one("personal_finalizations", revision_id=rep["latest_revision_id"]))
     v = revision_access(u, b["source_version_id"], a, True)
     require(v["report_id"] == rep["id"], "RESOURCE_NOT_FOUND", 404)
-    slot = active_slot_for_owner(u, a)
+    slot = active_slot_for_owner(u, a, workflow_id=rep["workflow_id"])
     run = (
         run_by_id(u, slot["run_id"]) if slot else next_report_run(u, rep, v, "restore")
     )

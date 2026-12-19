@@ -238,9 +238,12 @@ if TYPE_CHECKING:
     from app.bootstrap import Runtime
 
 
-def acquire(u: UnitOfWork, actor: str, run_id: str) -> None:
+def acquire(
+    u: UnitOfWork, actor: str, run_id: str, *, new_manual_workflow: bool = False
+) -> None:
     user_by_id(u, actor, lock=True)
-    require(not u.one("active_slots", owner_id=actor), "ACTIVE_SLOT_BUSY")
+    if not new_manual_workflow:
+        require(not u.one("active_slots", owner_id=actor), "ACTIVE_SLOT_BUSY")
     u.add("active_slots", owner_id=actor, run_id=run_id, acquired_at=u.timestamp)
 
 
@@ -330,9 +333,11 @@ def backup_restore_context(u: UnitOfWork, workflow_id: str) -> dict | None:
     return u.one("workflows", id=workflow_id, lock=True, live=False)
 
 
-def active_run_for_owner(u: UnitOfWork, actor: str) -> dict | None:
+def active_run_for_owner(
+    u: UnitOfWork, actor: str, *, workflow_id: str | None = None
+) -> dict | None:
     """사용자의 활성 슬롯과 연결된 실행을 반환한다."""
-    slot = u.one("active_slots", owner_id=actor)
+    slot = active_slot_for_owner(u, actor, workflow_id=workflow_id)
     if not slot:
         return None
     return u.get("workflow_runs", slot["run_id"])
@@ -667,9 +672,8 @@ def workflow_dto(
     u: UnitOfWork, row: dict, *, latest_report_id: str | None = None
 ) -> dict:
     actor = row.get("assignee_user_id") or row["owner_id"]
-    slot = u.one("active_slots", owner_id=actor) if actor else None
-    active = u.one("workflow_runs", id=slot["run_id"]) if slot else None
-    run_id = active["id"] if active and active["workflow_id"] == row["id"] else None
+    slot = active_slot_for_owner(u, actor, workflow_id=row["id"]) if actor else None
+    run_id = slot["run_id"] if slot else None
     return dto(
         "Workflow",
         row,
@@ -971,9 +975,27 @@ def existing_workflow(u: UnitOfWork, workflow_id: str) -> dict | None:
     return u.one("workflows", id=workflow_id, live=False)
 
 
-def active_slot_for_owner(u: UnitOfWork, owner_id: str) -> dict | None:
-    """사용자의 활성 업무 슬롯을 조회한다."""
-    return u.one("active_slots", owner_id=owner_id)
+def active_slot_for_owner(
+    u: UnitOfWork, owner_id: str, *, workflow_id: str | None = None
+) -> dict | None:
+    """단일 실행 응답은 가장 최근 슬롯을, 개별 업무는 해당 업무의 슬롯만 반환한다."""
+    import sqlalchemy as sa
+
+    slots = u.table("active_slots")
+    query = sa.select(slots).where(slots.c.owner_id == owner_id)
+    if workflow_id is not None:
+        runs = u.table("workflow_runs")
+        query = query.join(runs, runs.c.id == slots.c.run_id).where(
+            runs.c.workflow_id == workflow_id
+        )
+    row = (
+        u.connection.execute(
+            query.order_by(slots.c.acquired_at.desc(), slots.c.run_id.desc()).limit(1)
+        )
+        .mappings()
+        .first()
+    )
+    return dict(row) if row else None
 
 
 def active_slot_for_run(u: UnitOfWork, owner_id: str, run_id: str) -> dict | None:
@@ -1368,7 +1390,6 @@ def start(
         context is not None or policy is not None
     ):
         owner["owner_kind"] = "user"
-    require(not u.one("active_slots", owner_id=a), "ACTIVE_SLOT_BUSY")
     require(
         not waiting_runs(u, a)
         and not eligible_queued_occurrences(
@@ -1489,7 +1510,7 @@ def start(
         deadline_at=time_value(b["deadline_at"]) if b.get("deadline_at") else None,
         state_version=1,
     )
-    acquire(u, a, r["id"])
+    acquire(u, a, r["id"], new_manual_workflow=True)
     if "automatic" in b["input_modes"]:
         from app.modules.workflow.pc import begin_collection
 
@@ -1501,6 +1522,18 @@ def end_run(u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime) -> d
     user_by_id(u, a, lock=True)
     r = run_access(u, p["run_id"], a, True)
     require(r["status"] not in {"approved", "ended", "finalized"})
+    jobs = run_jobs(u, r["id"], lock=True)
+    require(
+        r["status"] not in {"generating", "checking"}
+        and not any(
+            job["kind"] in {"transcribe", "generate_report", "check_report"}
+            and job["status"] in {"pending", "running"}
+            for job in jobs
+        ),
+        "INVALID_STATE",
+        409,
+        "전사 또는 보고서 처리가 끝난 후 업무를 종료하세요.",
+    )
     if r["owner_company_id"]:
         u.change(
             "workflow_runs",
@@ -1510,16 +1543,14 @@ def end_run(u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime) -> d
             assignment_epoch=r["assignment_epoch"] + 1,
         )
         release(u, a, r["id"])
-        for job in run_jobs(u, r["id"], lock=True):
+        for job in jobs:
             invalidate_job(u, job)
         release_related_reservations(u, "run_id", r["id"])
         return run_by_id(u, r["id"])
     u.change("workflow_runs", {"id": r["id"]}, status="ended")
     release(u, a, r["id"])
-    for j in run_jobs(u, r["id"], lock=True):
-        if j["kind"] == "transcribe" and j["status"] == "running":
-            invalidate_job(u, j)
-        elif j["status"] in {"pending", "retry_wait", "blocked", "paused"}:
+    for j in jobs:
+        if j["status"] in {"pending", "retry_wait", "blocked", "paused"}:
             u.change("jobs", {"id": j["id"]}, status="cancelled")
         for c in u.rows("pc_commands", job_id=j["id"]):
             if c["status"] in {"pending", "claimed"}:
