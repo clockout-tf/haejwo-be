@@ -1672,3 +1672,43 @@ def test_회사PC의_중복후보는_역할연결과_생성을_보류한다(comp
         assert {item["status"] for item in inputs} == {"valid"}
         assert {item["role_id"] for item in inputs} == {None}
         assert u.one("jobs", run_id=case["run"]["id"], kind="generate_report") is None
+
+
+def test_revoked_company_pc_designation_blocks_scheduled_collection(company_case):
+    from app.core.exceptions import AppError
+    from app.modules.workflow.service import _validate_company_schedule
+
+    case = _start_company_pc_run(company_case)
+    request = case["request"]
+    company_id = case["company"]["id"]
+    response = request(
+        "alice",
+        "POST",
+        f"/companies/{company_id}/pc-input-sources/{case['designation_id']}/revoke",
+        json={"expected_designation_version": 1},
+    )
+    assert response.status_code == 200, response.json()
+    with case["runtime"].engine.begin() as connection:
+        u = UnitOfWork(connection)
+        run = u.get("workflow_runs", case["run"]["id"])
+        defaults = {
+            "template_id": run["template_id"],
+            "input_modes": ["automatic"],
+            "input_source_ids": [case["source_id"]],
+            "role_mappings": [
+                {
+                    "role_id": "tasks",
+                    "source_ids": [case["source_id"]],
+                    "title_query": "tasks",
+                }
+            ],
+            "work_context": {
+                "kind": "company",
+                "company_id": company_id,
+                "org_id": None,
+            },
+            "completion_policy": "independent_review",
+        }
+        with pytest.raises(AppError) as error:
+            _validate_company_schedule(u, case["actor_id"], defaults, case["runtime"])
+        assert error.value.status == 404
