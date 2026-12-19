@@ -1022,7 +1022,12 @@ def confirm(
     rec = u.one("receipts", recipient_id=p["recipient_id"], lock=True)
     first = rec["confirmed_at"] is None
     if first:
-        u.change("receipts", {"id": rec["id"]}, confirmed_at=u.timestamp)
+        u.change(
+            "receipts",
+            {"id": rec["id"]},
+            viewed_at=rec["viewed_at"] or u.timestamp,
+            confirmed_at=u.timestamp,
+        )
     _, _, ap, _ = received_access(u, a, p["recipient_id"])
     return dto("Receipt", u.get("receipts", rec["id"])), ap["id"], first
 

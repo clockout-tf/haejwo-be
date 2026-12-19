@@ -271,7 +271,9 @@ def test_파일_삭제가_일부_실패하면_재시작_후_남은_파일만_삭
         restarted_engine.dispose()
 
 
+@pytest.mark.parametrize("view_first", [False, True])
 def test_첨부_만료후_수신자는_보고서만_조회하고_대기중_발송은_차단된다(
+    view_first,
     retention_runtime,
 ):
     runtime = retention_runtime
@@ -487,20 +489,22 @@ def test_첨부_만료후_수신자는_보고서만_조회하고_대기중_발�
         "X-CSRF-Token": csrf(runtime.config.session_secret, token),
         "Idempotency-Key": str(uuid4()),
     }
-    view = client.post(
-        f"/api/v1/received-reports/{recipient['id']}/view", json={}, headers=headers
-    )
-    receipt = assert_success("/received-reports/{recipient_id}/view", "post", view)
-    assert receipt["viewed_at"] is not None
-    assert receipt["confirmed_at"] is None
-    view_conflict = client.post(
-        f"/api/v1/received-reports/{recipient['id']}/view",
-        params={"conflict_probe": "different-request"},
-        json={},
-        headers=headers,
-    )
-    assert_error(view_conflict, 409, "IDEMPOTENCY_CONFLICT")
-    headers["Idempotency-Key"] = str(uuid4())
+    if view_first:
+        view = client.post(
+            f"/api/v1/received-reports/{recipient['id']}/view", json={}, headers=headers
+        )
+        receipt = assert_success("/received-reports/{recipient_id}/view", "post", view)
+        assert receipt["viewed_at"] is not None
+        assert receipt["confirmed_at"] is None
+        view_conflict = client.post(
+            f"/api/v1/received-reports/{recipient['id']}/view",
+            params={"conflict_probe": "different-request"},
+            json={},
+            headers=headers,
+        )
+        assert_error(view_conflict, 409, "IDEMPOTENCY_CONFLICT")
+        headers["Idempotency-Key"] = str(uuid4())
+        original_view = receipt["viewed_at"]
     confirmation = client.post(
         f"/api/v1/received-reports/{recipient['id']}/confirm", json={}, headers=headers
     )
@@ -515,6 +519,17 @@ def test_첨부_만료후_수신자는_보고서만_조회하고_대기중_발�
     )
     assert_error(confirm_conflict, 409, "IDEMPOTENCY_CONFLICT")
     assert receipt["confirmed_at"] is not None
+    assert receipt["viewed_at"] == (
+        original_view if view_first else receipt["confirmed_at"]
+    )
+    headers["Idempotency-Key"] = str(uuid4())
+    repeated = client.post(
+        f"/api/v1/received-reports/{recipient['id']}/confirm", json={}, headers=headers
+    )
+    assert (
+        assert_success("/received-reports/{recipient_id}/confirm", "post", repeated)
+        == receipt
+    )
     before_download = client.get(f"/api/v1/files/{attachment['id']}")
     assert before_download.status_code == 200
     assert before_download.content == attachment_bytes
