@@ -198,7 +198,7 @@ def test_회사flow_예약회차의_미지정_scope는_생성을_막는다(compa
         assert not u.one("workflows", occurrence_id=occurrence["id"])
 
 
-def test_회사flow_none_예약은_계산계획_생략과_빈_scope를_허용한다(company_case):
+def test_회사flow_예약은_계산계획_누락을_거부한다(company_case):
     request, ids, runtime = company_case
     company = _create(request, ids["alice"], f"계획 생략 예약 {uuid4()}")
 
@@ -215,26 +215,11 @@ def test_회사flow_none_예약은_계산계획_생략과_빈_scope를_허용한
         defaults = _defaults(company["id"], template)
         defaults["scope_values"] = {}
         u.timestamp = due - timedelta(minutes=1)
-        schedule = workflow_service.create_schedule(
-            u, ids["alice"], _schedule_config(due, defaults), {}, {}, runtime
-        )
-        u.timestamp = due + timedelta(minutes=1)
-        workflow_service.register_occurrences(
-            u, owner_id=ids["alice"], schedule_id=schedule["id"]
-        )
-        [occurrence] = u.rows(
-            "schedule_occurrences", schedule_id=schedule["id"], live=False
-        )
+        with pytest.raises(AppError) as error:
+            workflow_service.create_schedule(
+                u, ids["alice"], _schedule_config(due, defaults), {}, {}, runtime
+            )
 
-        workflow_service.activate_occurrences(
-            u, runtime, lambda *_: False, lambda *_: None, lambda *_: None
-        )
-
-        assert u.get("schedule_occurrences", occurrence["id"])["status"] == "started"
-        workflow = u.one("workflows", occurrence_id=occurrence["id"])
-        assert workflow
-        run = u.one("workflow_runs", workflow_id=workflow["id"])
-        assert run
-        assert run["scope_values"] == {}
-        assert run["period_start"] == occurrence["period_start"]
-        assert run["period_end"] == occurrence["period_end"]
+        assert error.value.status == 422
+        assert error.value.info["code"] == "VALIDATION_ERROR"
+        assert not u.rows("schedules", owner_company_id=company["id"])
