@@ -14,6 +14,22 @@ from app.modules.report.numeric_display import format_numeric_value
 
 from .fact_helpers import pct, table
 
+D11_01_DISCLOSURE_GROUPS = {
+    "overall_cost_summary": frozenset({"overview", "months"}),
+    "project_costs": frozenset({"projects"}),
+    "service_costs": frozenset({"services", "display-evidence"}),
+    "other_details": frozenset({"teams", "environments", "skus", "tags"}),
+}
+
+
+def d11_01_visible_section_ids(disclosure_group_ids: set[str]) -> set[str]:
+    """Map recipient disclosure groups to the unchanged D11-01 output sections."""
+    return {
+        section_id
+        for group_id in disclosure_group_ids
+        for section_id in D11_01_DISCLOSURE_GROUPS.get(group_id, ())
+    }
+
 
 def key(page, line):
     return f"p{page:02}_line{line:03}"

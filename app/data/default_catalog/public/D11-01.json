@@ -5845,18 +5845,26 @@
     },
     "groups": [
       {
-        "id": "month_summary",
-        "title": "비용 개요 보고서"
+        "id": "overall_cost_summary",
+        "title": "비용 요약"
       },
       {
-        "id": "details",
-        "title": "비용 순위, 비교 및 배분 품질"
+        "id": "project_costs",
+        "title": "프로젝트 비용"
+      },
+      {
+        "id": "service_costs",
+        "title": "서비스 구성·순위·비교"
+      },
+      {
+        "id": "other_details",
+        "title": "기타 비용 상세"
       }
     ],
     "blocks": [
       {
         "id": "report_title",
-        "visibility_group": "month_summary",
+        "visibility_group": "overall_cost_summary",
         "required_display": true,
         "style": {
           "font_size_pt": 23.0,
@@ -5880,7 +5888,7 @@
       },
       {
         "id": "report_period",
-        "visibility_group": "month_summary",
+        "visibility_group": "overall_cost_summary",
         "required_display": true,
         "style": {},
         "source_anchor": {
@@ -5901,7 +5909,7 @@
       },
       {
         "id": "header_report_month",
-        "visibility_group": "month_summary",
+        "visibility_group": "overall_cost_summary",
         "required_display": true,
         "style": {},
         "source_anchor": {
@@ -5918,7 +5926,7 @@
       {
         "id": "source_p01_t0002",
         "kind": "fixed",
-        "visibility_group": "month_summary",
+        "visibility_group": "overall_cost_summary",
         "required_display": true,
         "text": "월간 총비용",
         "level": "caption",
@@ -5932,7 +5940,7 @@
       },
       {
         "id": "total",
-        "visibility_group": "month_summary",
+        "visibility_group": "overall_cost_summary",
         "required_display": true,
         "style": {},
         "source_anchor": {
@@ -5953,7 +5961,7 @@
       },
       {
         "id": "month_change_caption",
-        "visibility_group": "month_summary",
+        "visibility_group": "overall_cost_summary",
         "required_display": true,
         "style": {},
         "source_anchor": {
@@ -5973,7 +5981,7 @@
       {
         "id": "source_p01_t0003",
         "kind": "fixed",
-        "visibility_group": "month_summary",
+        "visibility_group": "overall_cost_summary",
         "required_display": true,
         "text": "일평균 비용",
         "level": "caption",
@@ -5987,7 +5995,7 @@
       },
       {
         "id": "daily_average",
-        "visibility_group": "month_summary",
+        "visibility_group": "overall_cost_summary",
         "required_display": true,
         "style": {},
         "source_anchor": {
@@ -6008,7 +6016,7 @@
       },
       {
         "id": "calendar_basis_caption",
-        "visibility_group": "month_summary",
+        "visibility_group": "overall_cost_summary",
         "required_display": true,
         "style": {},
         "source_anchor": {
@@ -6028,7 +6036,7 @@
       {
         "id": "source_p01_t0004",
         "kind": "fixed",
-        "visibility_group": "month_summary",
+        "visibility_group": "overall_cost_summary",
         "required_display": true,
         "text": "팀·환경 태그 완전성",
         "level": "caption",
@@ -6042,7 +6050,7 @@
       },
       {
         "id": "tag_completeness",
-        "visibility_group": "month_summary",
+        "visibility_group": "overall_cost_summary",
         "required_display": true,
         "style": {},
         "source_anchor": {
@@ -6062,7 +6070,7 @@
       },
       {
         "id": "tag_incomplete_cost",
-        "visibility_group": "month_summary",
+        "visibility_group": "overall_cost_summary",
         "required_display": true,
         "style": {},
         "source_anchor": {
@@ -6084,7 +6092,7 @@
       },
       {
         "id": "daily_cost",
-        "visibility_group": "month_summary",
+        "visibility_group": "overall_cost_summary",
         "required_display": true,
         "style": {},
         "source_anchor": {
@@ -6121,7 +6129,7 @@
       },
       {
         "id": "monthly_totals",
-        "visibility_group": "month_summary",
+        "visibility_group": "overall_cost_summary",
         "required_display": true,
         "style": {},
         "source_anchor": {
@@ -6155,7 +6163,7 @@
       },
       {
         "id": "monthly_means",
-        "visibility_group": "month_summary",
+        "visibility_group": "overall_cost_summary",
         "required_display": true,
         "style": {},
         "source_anchor": {
@@ -6189,7 +6197,7 @@
       },
       {
         "id": "service_composition",
-        "visibility_group": "month_summary",
+        "visibility_group": "service_costs",
         "required_display": true,
         "style": {},
         "source_anchor": {
@@ -6229,7 +6237,7 @@
       {
         "id": "source_p01_t0017",
         "kind": "fixed",
-        "visibility_group": "month_summary",
+        "visibility_group": "overall_cost_summary",
         "required_display": true,
         "text": "결산 판단",
         "level": "heading",
@@ -6243,7 +6251,7 @@
       },
       {
         "id": "close_rule",
-        "visibility_group": "month_summary",
+        "visibility_group": "overall_cost_summary",
         "required_display": true,
         "style": {},
         "source_anchor": {
@@ -6263,7 +6271,7 @@
       },
       {
         "id": "report_title_detail",
-        "visibility_group": "details",
+        "visibility_group": "other_details",
         "required_display": true,
         "style": {
           "font_size_pt": 23.0,
@@ -6287,7 +6295,7 @@
       },
       {
         "id": "detail_period",
-        "visibility_group": "details",
+        "visibility_group": "other_details",
         "required_display": true,
         "style": {},
         "source_anchor": {
@@ -6307,7 +6315,7 @@
       {
         "id": "teams_heading",
         "kind": "fixed",
-        "visibility_group": "details",
+        "visibility_group": "other_details",
         "required_display": true,
         "text": "05  팀별 비용 순위",
         "level": "heading",
@@ -6322,7 +6330,7 @@
       {
         "id": "source_p02_t0003",
         "kind": "fixed",
-        "visibility_group": "details",
+        "visibility_group": "other_details",
         "required_display": true,
         "text": "원본 태그 기준 · 전체 비용 중 비중",
         "level": "caption",
@@ -6337,7 +6345,7 @@
       {
         "id": "environments_heading",
         "kind": "fixed",
-        "visibility_group": "details",
+        "visibility_group": "other_details",
         "required_display": true,
         "text": "06  환경별 비용",
         "level": "heading",
@@ -6352,7 +6360,7 @@
       {
         "id": "source_p02_t0005",
         "kind": "fixed",
-        "visibility_group": "details",
+        "visibility_group": "other_details",
         "required_display": true,
         "text": "운영·비운영·미분류 비교",
         "level": "caption",
@@ -6366,7 +6374,7 @@
       },
       {
         "id": "teams",
-        "visibility_group": "details",
+        "visibility_group": "other_details",
         "required_display": true,
         "style": {},
         "source_anchor": {
@@ -6415,7 +6423,7 @@
       },
       {
         "id": "environments",
-        "visibility_group": "details",
+        "visibility_group": "other_details",
         "required_display": true,
         "style": {},
         "source_anchor": {
@@ -6454,7 +6462,7 @@
       },
       {
         "id": "service_comparison_caption",
-        "visibility_group": "details",
+        "visibility_group": "service_costs",
         "required_display": true,
         "style": {},
         "source_anchor": {
@@ -6473,7 +6481,7 @@
       },
       {
         "id": "service_comparison",
-        "visibility_group": "details",
+        "visibility_group": "service_costs",
         "required_display": true,
         "style": {},
         "source_anchor": {
@@ -6511,7 +6519,7 @@
       {
         "id": "skus_heading",
         "kind": "fixed",
-        "visibility_group": "details",
+        "visibility_group": "other_details",
         "required_display": true,
         "text": "07  상위 5개 SKU",
         "level": "heading",
@@ -6526,7 +6534,7 @@
       {
         "id": "source_p02_t0008",
         "kind": "fixed",
-        "visibility_group": "details",
+        "visibility_group": "other_details",
         "required_display": true,
         "text": "서비스 내 SKU별 청구 비용",
         "level": "caption",
@@ -6541,7 +6549,7 @@
       {
         "id": "projects_heading",
         "kind": "fixed",
-        "visibility_group": "details",
+        "visibility_group": "project_costs",
         "required_display": true,
         "text": "08  상위 5개 프로젝트",
         "level": "heading",
@@ -6556,7 +6564,7 @@
       {
         "id": "source_p02_t0010",
         "kind": "fixed",
-        "visibility_group": "details",
+        "visibility_group": "project_costs",
         "required_display": true,
         "text": "프로젝트별 청구 비용",
         "level": "caption",
@@ -6570,7 +6578,7 @@
       },
       {
         "id": "skus",
-        "visibility_group": "details",
+        "visibility_group": "other_details",
         "required_display": true,
         "style": {},
         "source_anchor": {
@@ -6611,7 +6619,7 @@
       },
       {
         "id": "projects",
-        "visibility_group": "details",
+        "visibility_group": "project_costs",
         "required_display": true,
         "style": {},
         "source_anchor": {
@@ -6653,7 +6661,7 @@
       {
         "id": "tag_quality_heading",
         "kind": "fixed",
-        "visibility_group": "details",
+        "visibility_group": "other_details",
         "required_display": true,
         "text": "09  비용 배분 품질",
         "level": "heading",
@@ -6668,7 +6676,7 @@
       {
         "id": "source_p02_t0012",
         "kind": "fixed",
-        "visibility_group": "details",
+        "visibility_group": "other_details",
         "required_display": true,
         "text": "팀·환경 태그의 상호 배타적 분류 (중복 합산 없음)",
         "level": "caption",
@@ -6682,7 +6690,7 @@
       },
       {
         "id": "tag_cost_composition",
-        "visibility_group": "details",
+        "visibility_group": "other_details",
         "required_display": true,
         "style": {},
         "source_anchor": {
@@ -6722,7 +6730,7 @@
       {
         "id": "source_p02_t0017",
         "kind": "fixed",
-        "visibility_group": "details",
+        "visibility_group": "other_details",
         "required_display": true,
         "text": "다음 결산 검토",
         "level": "caption",
@@ -6736,7 +6744,7 @@
       },
       {
         "id": "next_close",
-        "visibility_group": "details",
+        "visibility_group": "other_details",
         "required_display": true,
         "style": {},
         "source_anchor": {
@@ -6756,7 +6764,7 @@
       },
       {
         "id": "reconciliation",
-        "visibility_group": "details",
+        "visibility_group": "other_details",
         "required_display": true,
         "style": {},
         "source_anchor": {
@@ -6775,7 +6783,7 @@
       },
       {
         "id": "reconciliation_limits",
-        "visibility_group": "details",
+        "visibility_group": "other_details",
         "required_display": true,
         "style": {},
         "source_anchor": {
@@ -6794,7 +6802,7 @@
       },
       {
         "id": "source_overview",
-        "visibility_group": "month_summary",
+        "visibility_group": "overall_cost_summary",
         "required_display": true,
         "style": {},
         "source_anchor": {
@@ -6814,7 +6822,7 @@
       {
         "id": "footer_source_prefix",
         "kind": "fixed",
-        "visibility_group": "month_summary",
+        "visibility_group": "overall_cost_summary",
         "required_display": true,
         "text": "출처: ",
         "level": "caption",
@@ -6829,7 +6837,7 @@
       {
         "id": "footer_source_unit_note",
         "kind": "fixed",
-        "visibility_group": "month_summary",
+        "visibility_group": "overall_cost_summary",
         "required_display": true,
         "text": " | 원본 cost 단위 (통화 미상)",
         "level": "caption",
