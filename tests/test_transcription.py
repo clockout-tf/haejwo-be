@@ -74,19 +74,23 @@ def entry(term: str, standard_form: str) -> dict:
     }
 
 
-def make_wav(duration_seconds: int = 10) -> bytes:
+def make_wav(duration_seconds: int = 10, *, silent: bool = False) -> bytes:
     sample_rate = 16_000
     output = BytesIO()
     with wave.open(output, "wb") as audio:
         audio.setnchannels(1)
         audio.setsampwidth(2)
         audio.setframerate(sample_rate)
-        samples = b"".join(
-            struct.pack(
-                "<h",
-                int(12_000 * math.sin(2 * math.pi * 440 * index / sample_rate)),
+        samples = (
+            bytes(sample_rate * duration_seconds * 2)
+            if silent
+            else b"".join(
+                struct.pack(
+                    "<h",
+                    int(12_000 * math.sin(2 * math.pi * 440 * index / sample_rate)),
+                )
+                for index in range(sample_rate * duration_seconds)
             )
-            for index in range(sample_rate * duration_seconds)
         )
         audio.writeframes(samples)
     return output.getvalue()
@@ -170,6 +174,47 @@ def test_전사_종료_시각_100밀리초_초과분은_저장하지_않는다()
     assert error.value.info["code"] == "INVALID_CONTENT"
 
 
+def test_무음으로_판정된_전사_문장은_유효_발화로_저장하지_않는다():
+    from app.modules.transcription.service import validated_segments
+
+    with pytest.raises(AppError) as error:
+        validated_segments(
+            [
+                {
+                    "start_ms": 100,
+                    "end_ms": 2_000,
+                    "raw_text": "무음에서 만들어진 가상 문장",
+                    "corrected_text": "무음에서 만들어진 가상 문장",
+                    "no_speech_prob": 0.9,
+                }
+            ],
+            10_000,
+        )
+
+    assert error.value.info["code"] == "EXTRACTION_FAILED"
+    assert "다시 녹음" in error.value.info["message"]
+
+
+def test_유효한_발화만_전사_구간에_저장하고_모델_진단값은_제외한다():
+    from app.modules.transcription.service import validated_segments
+
+    segments = validated_segments(
+        [
+            {
+                "start_ms": 100,
+                "end_ms": 2_000,
+                "raw_text": "가상 정상 발화",
+                "corrected_text": "가상 정상 발화",
+                "no_speech_prob": 0.1,
+            }
+        ],
+        10_000,
+    )
+
+    assert segments[0]["raw_text"] == "가상 정상 발화"
+    assert "no_speech_prob" not in segments[0]
+
+
 def test_녹음_범위_밖에서_시작한_전사_구간은_제외하고_무음은_재녹음을_안내한다():
     from app.modules.transcription.service import transcript_catalog
 
@@ -205,10 +250,11 @@ def upload_recording(
     device_id: str,
     *,
     duration_ms: int = 10_000,
+    silent: bool = False,
 ) -> str:
     from app.platform.database.store import UnitOfWork
 
-    wav = make_wav(math.ceil(duration_ms / 1000))
+    wav = make_wav(math.ceil(duration_ms / 1000), silent=silent)
     pcm = wav[44 : 44 + duration_ms * 32]
     chunks = []
     chunk_durations = []
@@ -835,6 +881,7 @@ def test_제외한_녹음의_실패한_전사_job은_재시도하지_않는다(
         ("ended", "INVALID_STATE"),
         ("duplicate", "JOB_NOT_RETRYABLE"),
         ("unknown_started", "JOB_NOT_RETRYABLE"),
+        ("unknown_duplicate_jobs", "JOB_NOT_RETRYABLE"),
     ],
 )
 def test_실패_녹음_재확보는_현재_권한과_실행_상태를_검사한다(
@@ -936,6 +983,47 @@ def test_실패_녹음_재확보는_현재_권한과_실행_상태를_검사한�
                     error_code="RESULT_UNKNOWN",
                     error_info=unknown_error,
                 )
+            elif case == "unknown_duplicate_jobs":
+                from app.modules.workflow.service import register_job
+
+                unknown_error = AppError(
+                    "RESULT_UNKNOWN", 409, external_result="unknown"
+                ).info
+                u.change(
+                    "jobs",
+                    {"id": job_id},
+                    status="unknown",
+                    error_code="RESULT_UNKNOWN",
+                    error_info=unknown_error,
+                )
+                attempt = u.one(
+                    "job_attempts", job_id=job_id, lease_epoch=job["lease_epoch"]
+                )
+                u.change(
+                    "job_attempts",
+                    {"id": attempt["id"]},
+                    outcome="unknown",
+                    effect_started_at=u.timestamp,
+                    error_code="RESULT_UNKNOWN",
+                    error_info=unknown_error,
+                )
+                duplicate = register_job(
+                    u,
+                    "transcribe",
+                    job["target_id"],
+                    author["id"],
+                    workflow_id=run["workflow_id"],
+                    run_id=run["id"],
+                    input_ref={},
+                    effect_key="duplicate-transcription:" + job["id"],
+                )
+                u.change(
+                    "jobs",
+                    {"id": duplicate["id"]},
+                    status="unknown",
+                    error_code="RESULT_UNKNOWN",
+                    error_info=unknown_error,
+                )
             elif case == "revoked":
                 u.change("users", {"id": author["id"]}, status="disabled")
             actor = other["id"] if case == "revoked" else author["id"]
@@ -949,6 +1037,14 @@ def test_실패_녹음_재확보는_현재_권한과_실행_상태를_검사한�
                     runtime,
                 )
             assert error.value.info["code"] == expected_code
+            if case == "unknown_duplicate_jobs":
+                transcription_jobs = u.rows(
+                    "jobs", target_id=job["target_id"], kind="transcribe"
+                )
+                assert len(transcription_jobs) == 2
+                assert all(
+                    candidate["status"] == "unknown" for candidate in transcription_jobs
+                )
     finally:
         runtime.telemetry.shutdown()
         runtime.engine.dispose()
@@ -965,6 +1061,7 @@ def test_실패_녹음_재확보는_전사_job_하나를_등록하고_입력을_
     from app.main import create_app
     from app.modules.auth.service import csrf, issue_session
     from app.modules.transcription import audio
+    from app.modules.workflow.service import job_dto
 
     regular, bold = pdf_font_paths()
     runtime = Runtime(
@@ -1035,6 +1132,16 @@ def test_실패_녹음_재확보는_전사_job_하나를_등록하고_입력을_
                     error_code="RESULT_UNKNOWN",
                     error_info=unknown_error,
                 )
+                attempt_error_info = (
+                    {
+                        **unknown_error,
+                        "cause_code": "INVALID_STATE",
+                        "failure_stage": "transcription_persistence",
+                        "cause_retryable": False,
+                    }
+                    if recovery_state == "unknown_with_transcript"
+                    else unknown_error
+                )
                 u.change(
                     "job_attempts",
                     {"id": attempt["id"]},
@@ -1045,7 +1152,7 @@ def test_실패_녹음_재확보는_전사_job_하나를_등록하고_입력을_
                         else None
                     ),
                     error_code="RESULT_UNKNOWN",
-                    error_info=unknown_error,
+                    error_info=attempt_error_info,
                     finished_at=u.timestamp,
                 )
                 if recovery_state == "unknown_with_transcript":
@@ -1078,6 +1185,7 @@ def test_실패_녹음_재확보는_전사_job_하나를_등록하고_입력을_
             },
         )
         assert response.status_code == 200, response.text
+        assert "cause_code" not in response.text
         expected_input_status = (
             "valid" if recovery_state == "unknown_with_transcript" else "acquiring"
         )
@@ -1108,6 +1216,7 @@ def test_실패_녹음_재확보는_전사_job_하나를_등록하고_입력을_
                     "end_ms": 5_000,
                     "raw_text": "가상 재확보 전사",
                     "corrected_text": "가상 재확보 전사",
+                    "no_speech_prob": 0.1,
                 }
             ]
             assert execute(runtime, job_id) is True
@@ -1118,9 +1227,178 @@ def test_실패_녹음_재확보는_전사_job_하나를_등록하고_입력을_
             assert job["status"] == "succeeded"
             assert item["status"] == "valid"
             assert u.one("transcripts", recording_id=job["target_id"]) is not None
+            attempt = u.one("job_attempts", job_id=job_id)
+            if recovery_state == "unknown_with_transcript":
+                assert attempt["error_info"]["cause_code"] == "INVALID_STATE"
+                assert (
+                    attempt["error_info"]["recovery_outcome"]
+                    == "existing_transcript_reconciled"
+                )
+                assert "cause_code" not in repr(job_dto(job).get("error"))
             assert (
                 len(u.rows("jobs", target_id=job["target_id"], kind="transcribe")) == 1
             )
+    finally:
+        runtime.telemetry.shutdown()
+        runtime.engine.dispose()
+
+
+def test_정상_발화는_전사와_보고서_생성까지_완료된다(
+    database, postgres_database_url, tmp_path, monkeypatch
+):
+    from app.modules.transcription import audio
+    from app.modules.workflow.service import close_input_selection
+    from app.use_cases.default_catalog import ensure_default_catalog
+
+    regular, bold = pdf_font_paths()
+    runtime = Runtime(
+        Config(
+            _env_file=None,
+            app_env="test",
+            use_test_adapters=True,
+            cookie_secure=False,
+            database_url=postgres_database_url,
+            document_index_backend="memory",
+            storage_dir=tmp_path / "storage",
+            session_secret="test-session-secret",
+            stt_model="test-adapter",
+            pdf_font_regular=regular,
+            pdf_font_bold=bold,
+        )
+    )
+    try:
+        metadata.create_all(runtime.engine)
+        runtime.config = runtime.config.model_copy(
+            update={"install_default_catalog_in_test": True}
+        )
+        ensure_default_catalog(runtime)
+        with runtime.engine.begin() as connection:
+            u = UnitOfWork(connection)
+            org = u.add("organizations", name="정상 전사 보고서 생성")
+            author = add_user(u, org["id"], is_admin=True)
+            template = u.one(
+                "report_templates", template_key="weekly_report", version=3
+            )
+            run = add_run(u, author["id"], template["id"])
+            device = u.add("devices", user_id=author["id"], last_seen_at=u.timestamp)
+        job_id = upload_recording(runtime, author["id"], run["id"], device["id"])
+        with runtime.engine.begin() as connection:
+            u = UnitOfWork(connection)
+            close_input_selection(
+                u,
+                u.get("workflow_runs", run["id"]),
+                ["recording"],
+                pending=False,
+            )
+        monkeypatch.setattr(
+            audio,
+            "prepare_audio",
+            lambda data, codec, container: (data, container, None, {}),
+        )
+        runtime.adapters.transcribe = lambda *args: [
+            {
+                "start_ms": 0,
+                "end_ms": 5_000,
+                "raw_text": "가상 정상 발화",
+                "corrected_text": "가상 정상 발화",
+                "no_speech_prob": 0.1,
+            }
+        ]
+
+        assert execute(runtime, job_id) is True
+        with runtime.engine.begin() as connection:
+            u = UnitOfWork(connection)
+            transcribe_job = u.get("jobs", job_id)
+            item = u.one("input_items", recording_id=transcribe_job["target_id"])
+            transcript = u.one("transcripts", recording_id=transcribe_job["target_id"])
+            generation = u.one("jobs", run_id=run["id"], kind="generate_report")
+            assert transcribe_job["status"] == "succeeded"
+            assert item["status"] == "valid"
+            assert transcript["status"] == "ready"
+            assert transcript["corrected_text"] == "가상 정상 발화"
+            assert generation is not None
+        generation_succeeded = execute(runtime, generation["id"])
+        if not generation_succeeded:
+            with runtime.engine.begin() as connection:
+                failure_info = UnitOfWork(connection).get("jobs", generation["id"])[
+                    "error_info"
+                ]
+        else:
+            failure_info = None
+        assert generation_succeeded, failure_info
+        with runtime.engine.begin() as connection:
+            u = UnitOfWork(connection)
+            assert u.one("report_revisions", run_id=run["id"]) is not None
+    finally:
+        runtime.telemetry.shutdown()
+        runtime.engine.dispose()
+
+
+def test_무음_녹음의_가상_문장은_전사_요청과_저장에서_차단된다(
+    database, postgres_database_url, tmp_path
+):
+    regular, bold = pdf_font_paths()
+    runtime = Runtime(
+        Config(
+            _env_file=None,
+            app_env="test",
+            use_test_adapters=True,
+            cookie_secure=False,
+            database_url=postgres_database_url,
+            document_index_backend="memory",
+            storage_dir=tmp_path / "storage",
+            session_secret="test-session-secret",
+            stt_model="test-adapter",
+            pdf_font_regular=regular,
+            pdf_font_bold=bold,
+        )
+    )
+    provider_calls = []
+    try:
+        metadata.create_all(runtime.engine)
+        with runtime.engine.begin() as connection:
+            u = UnitOfWork(connection)
+            org = u.add("organizations", name="무음 전사 차단")
+            author = add_user(u, org["id"], is_admin=True)
+            template = u.add(
+                "report_templates",
+                template_key="test-weekly",
+                version=1,
+                schema={"title": "테스트"},
+                enabled=True,
+            )
+            run = add_run(u, author["id"], template["id"])
+            device = u.add("devices", user_id=author["id"], last_seen_at=u.timestamp)
+        job_id = upload_recording(
+            runtime, author["id"], run["id"], device["id"], silent=True
+        )
+
+        def invent_speech(*args):
+            provider_calls.append(True)
+            return [
+                {
+                    "start_ms": 100,
+                    "end_ms": 2_000,
+                    "raw_text": "무음에서 만들어진 가상 문장",
+                    "corrected_text": "무음에서 만들어진 가상 문장",
+                    "no_speech_prob": 0.1,
+                }
+            ]
+
+        runtime.adapters.transcribe = invent_speech
+        assert execute(runtime, job_id) is False
+        assert provider_calls == []
+        with runtime.engine.begin() as connection:
+            u = UnitOfWork(connection)
+            job = u.get("jobs", job_id)
+            item = u.one("input_items", recording_id=job["target_id"])
+            attempt = u.one("job_attempts", job_id=job_id)
+            assert job["status"] == "failed"
+            assert job["error_code"] == "EXTRACTION_FAILED"
+            assert item["status"] == "failed"
+            assert attempt["effect_started_at"] is None
+            assert u.one("transcripts", recording_id=job["target_id"]) is None
+            assert not u.rows("jobs", run_id=run["id"], kind="generate_report")
     finally:
         runtime.telemetry.shutdown()
         runtime.engine.dispose()

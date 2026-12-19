@@ -576,9 +576,9 @@ def resolve_input(
             existing = target_jobs(
                 u, recording["id"], kind="transcribe", live=False, lock=True
             )
-            unknown_job = next(
-                (job for job in existing if job["status"] == "unknown"), None
-            )
+            unknown_jobs = [job for job in existing if job["status"] == "unknown"]
+            require(len(unknown_jobs) <= 1, "JOB_NOT_RETRYABLE")
+            unknown_job = unknown_jobs[0] if unknown_jobs else None
             if unknown_job:
                 transcript = u.one(
                     "transcripts",
@@ -622,15 +622,19 @@ def resolve_input(
                         lock=True,
                     )
                     if unknown_attempt:
+                        attempt_error_info = unknown_attempt["error_info"] or {}
                         u.change(
                             "job_attempts",
                             {"id": unknown_attempt["id"]},
                             outcome="succeeded",
                             finished_at=unknown_attempt["finished_at"] or u.timestamp,
-                            error_code=None,
-                            error_info=None,
+                            error_info={
+                                **attempt_error_info,
+                                "recovery_outcome": "existing_transcript_reconciled",
+                            },
                         )
                     reopen_collection(u, run["id"])
+                    finalize_collection(u, current_run, app)
                     return input_dto(u, u.get("input_items", item["id"])), current_run[
                         "id"
                     ]

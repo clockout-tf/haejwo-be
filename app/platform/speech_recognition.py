@@ -121,6 +121,7 @@ class FasterWhisperAdapter:
             audio,
             language="ko",
             initial_prompt=", ".join(terms),
+            no_speech_threshold=0.6,
         )
 
         return [
@@ -129,6 +130,7 @@ class FasterWhisperAdapter:
                 "end_ms": round(segment.end * 1000),
                 "raw_text": segment.text,
                 "corrected_text": segment.text,
+                "no_speech_prob": float(segment.no_speech_prob),
             }
             for segment in segments
         ]

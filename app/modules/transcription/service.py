@@ -30,6 +30,8 @@ from app.platform.storage.files import (
     sha,
 )
 
+MAX_NO_SPEECH_PROBABILITY = 0.6
+
 if TYPE_CHECKING:
     from app.bootstrap import Runtime
     from app.platform.database.store import UnitOfWork
@@ -576,11 +578,25 @@ def validated_segments(segments: list[dict], duration_ms: int) -> list[dict]:
         start, end = segment["start_ms"], segment["end_ms"]
         require(type(start) is int and type(end) is int, "INVALID_CONTENT", 422)
         require(isinstance(segment.get("raw_text"), str), "INVALID_CONTENT", 422)
+        no_speech_probability = segment.get("no_speech_prob")
+        if no_speech_probability is not None:
+            require(
+                type(no_speech_probability) in {int, float}
+                and 0 <= no_speech_probability <= 1,
+                "INVALID_CONTENT",
+                422,
+            )
+            if no_speech_probability >= MAX_NO_SPEECH_PROBABILITY:
+                continue
         if start < 0 or start >= duration_ms or end <= start:
             continue
         if end > duration_ms:
             require(end - duration_ms <= 100, "INVALID_CONTENT", 422)
             segment = {**segment, "end_ms": duration_ms}
+        if no_speech_probability is not None:
+            segment = {
+                key: value for key, value in segment.items() if key != "no_speech_prob"
+            }
         valid.append(segment)
     require(
         bool(valid),

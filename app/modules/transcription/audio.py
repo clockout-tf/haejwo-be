@@ -25,6 +25,12 @@ def prepare_audio(
         require(
             width == 2 and channels in (1, 2) and bool(samples), "INVALID_CONTENT", 422
         )
+        require(
+            any(samples),
+            "EXTRACTION_FAILED",
+            422,
+            "유효한 발화가 없습니다. 다시 녹음하거나 자료를 제외하세요.",
+        )
         import av  # installed by the selected faster-whisper model extra
         import numpy as np
 

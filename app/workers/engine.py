@@ -577,6 +577,7 @@ def _execute_claimed(runtime, j, before_claim):
                 if j["kind"] in EXTERNAL and j["kind"] not in {
                     "generate_report",
                     "check_report",
+                    "transcribe",
                 }:
                     record_external_effect_start(u, j["attempt_id"])
             started = j["kind"] in EXTERNAL and j["kind"] not in {
