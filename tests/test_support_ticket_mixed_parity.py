@@ -106,7 +106,7 @@ def test_한_제약만_남은_DB에서_기존_OID와_문의자료를_보존한�
                 connection.execute(
                     sa.text("SELECT version_num FROM alembic_version")
                 ).scalar_one()
-                == "0047_concurrent_workflows"
+                == "0048_company_pc_sources"
             )
     finally:
         engine.dispose()

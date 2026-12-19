@@ -32,7 +32,7 @@ def test_이관은_기존_슬롯을_보존하고_중복_소유자_롤백을_차�
                 )
             )
         command.stamp(config, "0046_warning_ack")
-        command.upgrade(config, "head")
+        command.upgrade(config, "0047_concurrent_workflows")
         with engine.begin() as conn:
             assert sa.inspect(conn).get_pk_constraint("active_slots")[
                 "constrained_columns"
