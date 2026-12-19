@@ -1374,7 +1374,11 @@ def start(
                 and policy in {"private_finalize", "independent_review"}
             )
     elif company_id:
-        require(b["input_modes"] == ["direct"] and not b["source_ids"])
+        require(
+            b["input_modes"] == ["direct"] and not b["source_ids"],
+            "INVALID_CONTENT",
+            422,
+        )
     for sid in b["source_ids"]:
         source = owned_source(u, a, sid)
         require(
