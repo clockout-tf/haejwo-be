@@ -351,6 +351,14 @@ def test_회사PC출처_본인만지정하고_응답에서_원본식별정보를
     assert device_id not in designated.text
     assert "private-path" not in designated.text
 
+    own_path = f"{path}?owner_only=true"
+    assert request("alice", "GET", own_path).json()["data"]["items"] == []
+    assert request("bob", "GET", own_path).json()["data"]["items"] == [data]
+    assert request("alice", "GET", f"{path}?owner_only=false").json()["data"][
+        "items"
+    ] == [data]
+    assert request("alice", "GET", f"{path}?owner_only=bad").status_code == 422
+
     listed = request("alice", "GET", path)
     assert listed.status_code == 200, listed.json()
     assert listed.json()["data"]["items"] == [data]

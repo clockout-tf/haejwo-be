@@ -15182,6 +15182,12 @@ paths:
         schema:
           type: string
           format: uuid
+      - name: owner_only
+        in: query
+        description: 'true이면 관리자와 공유 권한 보유자도 본인이 지정한 출처만 조회한다. 생략하거나 false이면 기존 조회 범위를 유지한다.'
+        schema:
+          type: string
+          enum: ['true', 'false']
       - $ref: '#/components/parameters/QueryCursor'
       - $ref: '#/components/parameters/QueryLimit'
       responses:
