@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import sys
 from dataclasses import dataclass
+from typing import Literal
 
 from sqlalchemy.engine import Engine
 
@@ -12,6 +13,8 @@ from app.core.config import Config
 from app.modules.document.search import projection
 from app.platform.database.store import UnitOfWork, create_engine
 from app.platform.document_index import DocumentIndex
+
+MAX_RECONCILIATION_ATTEMPTS = 3
 
 
 @dataclass
@@ -29,6 +32,42 @@ def _current_projection(engine: Engine, version_id: str) -> dict[str, object] | 
         u = UnitOfWork(connection)
         version = u.one("document_versions", id=version_id)
         return projection(u, version) if version else None
+
+
+def _reconcile_version(
+    engine: Engine,
+    search: DocumentIndex,
+    version_id: str,
+    *,
+    indexed: bool,
+    dry_run: bool,
+) -> Literal["indexed", "removed", "unchanged", "failed"]:
+    if dry_run:
+        current = _current_projection(engine, version_id)
+        if current is not None:
+            return "indexed"
+        return "removed" if indexed else "unchanged"
+
+    was_indexed = indexed
+    for _ in range(MAX_RECONCILIATION_ATTEMPTS):
+        current = _current_projection(engine, version_id)
+        if current is None:
+            search.remove(version_id)
+            if _current_projection(engine, version_id) is None:
+                return "removed" if was_indexed else "unchanged"
+            continue
+
+        # Same-ID indexing is an upsert, so retries converge with index_document jobs.
+        search.put(version_id, current)
+        was_indexed = True
+        if _current_projection(engine, version_id) == current:
+            return "indexed"
+
+    if _current_projection(engine, version_id) is None:
+        search.remove(version_id)
+        if _current_projection(engine, version_id) is None:
+            return "removed" if was_indexed else "unchanged"
+    return "failed"
 
 
 def rebuild(
@@ -54,35 +93,28 @@ def rebuild(
     except Exception:
         summary.failed += 1
         return summary
-    for version_id in version_ids:
+    for version_id in set(version_ids) | indexed_ids:
         try:
-            current = _current_projection(engine, version_id)
-            if current is None:
-                continue
+            outcome = _reconcile_version(
+                engine,
+                search,
+                version_id,
+                indexed=version_id in indexed_ids,
+                dry_run=dry_run,
+            )
+        except Exception:
+            outcome = "failed"
+        if outcome == "indexed":
             if dry_run:
                 summary.would_index += 1
-                continue
-            search.put(version_id, current)
-            summary.indexed += 1
-        except Exception:
-            summary.failed += 1
-
-    for version_id in indexed_ids:
-        if dry_run:
-            try:
-                stale = _current_projection(engine, version_id) is None
-            except Exception:
-                summary.failed += 1
-                continue
-            if stale:
+            else:
+                summary.indexed += 1
+        elif outcome == "removed":
+            if dry_run:
                 summary.would_remove += 1
-            continue
-        try:
-            if _current_projection(engine, version_id) is not None:
-                continue
-            search.remove(version_id)
-            summary.removed += 1
-        except Exception:
+            else:
+                summary.removed += 1
+        elif outcome == "failed":
             summary.failed += 1
 
     return summary

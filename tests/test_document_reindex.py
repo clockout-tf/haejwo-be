@@ -44,9 +44,10 @@ class _UnitOfWork:
 
 
 class _SearchIndex:
-    def __init__(self, docs=None, *, failing_ids=()):
+    def __init__(self, docs=None, *, failing_ids=(), on_put=None):
         self.docs = dict(docs or {})
         self.failing_ids = set(failing_ids)
+        self.on_put = on_put
         self.ensure_calls = 0
         self.put_calls = 0
         self.remove_calls = 0
@@ -61,6 +62,8 @@ class _SearchIndex:
         self.put_calls += 1
         if version_id in self.failing_ids:
             raise RuntimeError("index unavailable")
+        if self.on_put:
+            self.on_put(version_id, document)
         self.docs[version_id] = document
 
     def remove(self, version_id):
@@ -193,6 +196,89 @@ def test_색인실패는실패건수에포함된다(monkeypatch):
 
     assert summary.indexed == 0
     assert summary.failed == 1
+
+
+@pytest.mark.parametrize("change", ["revoke", "delete"])
+def test_색인중권한회수또는삭제되면새색인을제거한다(monkeypatch, change):
+    version = _version("raced")
+    database = _Database([version], {"raced": _projection("raced")})
+    monkeypatch.setattr(
+        reindex_documents, "projection", lambda _u, v: database.projections[v["id"]]
+    )
+
+    def invalidate(_version_id, _document):
+        if change == "revoke":
+            database.projections["raced"] = None
+        else:
+            database.versions.clear()
+
+    index = _SearchIndex(on_put=invalidate)
+
+    summary = reindex_documents.rebuild(database, index)
+
+    assert summary.indexed == 0
+    assert summary.removed == 1
+    assert summary.failed == 0
+    assert "raced" not in index.docs
+
+
+def test_색인중유효한투영이바뀌면최신값으로수렴하고일반잡과중복되지않는다(
+    monkeypatch,
+):
+    version = _version("changed")
+    old_projection = _projection("changed", "이전 제목")
+    new_projection = _projection("changed", "최신 제목")
+    database = _Database([version], {"changed": old_projection})
+    monkeypatch.setattr(
+        reindex_documents, "projection", lambda _u, v: database.projections[v["id"]]
+    )
+    normal_job_writes = 0
+
+    def normal_index_job(version_id, _document):
+        nonlocal normal_job_writes
+        if normal_job_writes:
+            return
+        normal_job_writes += 1
+        database.projections[version_id] = new_projection
+        index.docs[version_id] = new_projection
+
+    index = _SearchIndex(on_put=normal_index_job)
+
+    summary = reindex_documents.rebuild(database, index)
+
+    assert normal_job_writes == 1
+    assert summary.indexed == 1
+    assert summary.failed == 0
+    assert index.docs["changed"] == new_projection
+    assert len(index.docs) == 1
+
+
+def test_재시도한계에도권한회수가확인되면기존투영을삭제한다(monkeypatch):
+    version = _version("revoked-late")
+    database = _Database([version], {"revoked-late": _projection("revoked-late")})
+    monkeypatch.setattr(
+        reindex_documents, "projection", lambda _u, v: database.projections[v["id"]]
+    )
+    write_count = 0
+
+    def revoke_on_last_write(version_id, _document):
+        nonlocal write_count
+        write_count += 1
+        if write_count == reindex_documents.MAX_RECONCILIATION_ATTEMPTS:
+            database.projections[version_id] = None
+        else:
+            database.projections[version_id] = _projection(
+                version_id, f"변경 {write_count}"
+            )
+
+    index = _SearchIndex(on_put=revoke_on_last_write)
+
+    summary = reindex_documents.rebuild(database, index)
+
+    assert write_count == reindex_documents.MAX_RECONCILIATION_ATTEMPTS
+    assert summary.removed == 1
+    assert summary.failed == 0
+    assert "revoked-late" not in index.docs
 
 
 def test_같은버전ID의동시성색인은중복없이멱등하다():
