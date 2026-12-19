@@ -267,7 +267,7 @@
       "title": "비용 개요 보고서",
       "catalog_visibility": "official",
       "definition_file": "D11-01.json",
-      "definition_sha256": "01786953454c3557abde4ca8eadb2a5b355bfb14eab205e70ee26751dfa975e0",
+      "definition_sha256": "81ac5e8f6f15b692c004e6646212d2ee9895724ed96477006e02002810b5628e",
       "source_file": "D11-01.pdf",
       "source_sha256": "a424760ac4253678a4243c3a697964b406b4917d3ef9c8a81d627e5f0c4787dc"
     },

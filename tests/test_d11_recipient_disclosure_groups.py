@@ -67,7 +67,8 @@ def test_d11_01_definition_has_four_independent_groups_and_keeps_service_content
     }
     assert blocks["service_composition"]["visibility_group"] == "service_costs"
     assert blocks["service_comparison"]["visibility_group"] == "service_costs"
-    assert blocks["teams"]["visibility_group"] == "service_costs"
+    assert blocks["teams_heading"]["visibility_group"] == "other_details"
+    assert blocks["teams"]["visibility_group"] == "other_details"
     assert blocks["projects"]["visibility_group"] == "project_costs"
 
 
@@ -109,6 +110,8 @@ def test_d11_01_service_group_keeps_composition_rank_and_comparison_together(
     )["projections"]
 
     visible_block_ids = {block["id"] for block in recipient["blocks"]}
-    assert {"service_composition", "teams", "service_comparison"} <= visible_block_ids
+    assert {"service_composition", "service_comparison"} <= visible_block_ids
+    assert "teams" not in visible_block_ids
+    assert "teams_heading" not in visible_block_ids
     assert "projects" not in visible_block_ids
     assert "environments" not in visible_block_ids

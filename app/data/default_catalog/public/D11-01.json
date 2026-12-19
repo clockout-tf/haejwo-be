@@ -6315,7 +6315,7 @@
       {
         "id": "teams_heading",
         "kind": "fixed",
-        "visibility_group": "service_costs",
+        "visibility_group": "other_details",
         "required_display": true,
         "text": "05  팀별 비용 순위",
         "level": "heading",
@@ -6330,7 +6330,7 @@
       {
         "id": "source_p02_t0003",
         "kind": "fixed",
-        "visibility_group": "service_costs",
+        "visibility_group": "other_details",
         "required_display": true,
         "text": "원본 태그 기준 · 전체 비용 중 비중",
         "level": "caption",
@@ -6374,7 +6374,7 @@
       },
       {
         "id": "teams",
-        "visibility_group": "service_costs",
+        "visibility_group": "other_details",
         "required_display": true,
         "style": {},
         "source_anchor": {
