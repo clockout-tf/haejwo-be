@@ -1,7 +1,8 @@
 from __future__ import annotations
 
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from difflib import SequenceMatcher
+from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Literal
 
 from fastapi.responses import Response
@@ -474,7 +475,8 @@ def collection_pending(u: UnitOfWork, run: dict, ignore_job: str | None = None) 
         item["id"]
         for item in u.rows("input_items", run_id=run["id"], status="excluded")
     }
-    for command in pc_commands_for_owner(u, run["owner_id"]):
+    actor = run.get("assignee_user_id") or run["owner_id"]
+    for command in pc_commands_for_owner(u, actor):
         if command["job_id"] not in job_ids:
             continue
         if (
@@ -529,8 +531,50 @@ def close_selection(
     return r["id"]
 
 
+def _retry_recording(u: UnitOfWork, actor: str, item: dict, run: dict) -> dict:
+    from app.modules.transcription import recording_access, recording_by_id
+
+    recording = recording_by_id(u, item["recording_id"], lock=True)
+    require(recording is not None, "RESOURCE_NOT_FOUND", 404)
+    recording_access(u, recording["id"], actor, write=True, lock=True)
+    require(
+        recording["run_id"] == run["id"]
+        and recording["status"] == "ready"
+        and run["status"] in {"collecting", "blocked"}
+        and run["generation_input_snapshot"] is None,
+        "JOB_NOT_RETRYABLE",
+    )
+    return recording
+
+
+def recording_retry_snapshot(
+    u: UnitOfWork, actor: str, input_id: str
+) -> list[dict] | None:
+    from app.modules.transcription import audio_snapshot
+
+    item, run = input_access(u, input_id, actor)
+    if not item["recording_id"]:
+        return None
+    require(item["status"] == "failed")
+    recording = _retry_recording(u, actor, item, run)
+    jobs = target_jobs(u, recording["id"], kind="transcribe", live=False)
+    if any(job["status"] == "unknown" for job in jobs) and u.one(
+        "transcripts", recording_id=recording["id"], status="ready"
+    ):
+        # 저장된 결과만 복구하는 경로에는 원본 바이트가 필요하지 않다.
+        return None
+    return audio_snapshot(u, recording)
+
+
 def resolve_input(
-    u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime
+    u: UnitOfWork,
+    a: str,
+    b: dict,
+    p: dict,
+    q: dict,
+    app: Runtime,
+    *,
+    verified_chunks: list[dict] | None = None,
 ) -> tuple[dict, str | None]:
     item, run = input_access(u, p["input_id"], a)
     ready_run = None
@@ -546,6 +590,136 @@ def resolve_input(
             ready_run = run["id"]
     else:
         require(item["status"] == "failed")
+        if item["recording_id"]:
+            from app.modules.transcription import audio_snapshot
+            from app.modules.transcription.service import dictionary_for_run
+            from app.modules.workflow import requeue_job
+
+            recording = _retry_recording(u, a, item, run)
+            require(
+                not any(
+                    job["status"] in {"pending", "retry_wait", "running"}
+                    for job in target_jobs(
+                        u, recording["id"], kind="transcribe", live=False
+                    )
+                ),
+                "JOB_NOT_RETRYABLE",
+            )
+            existing = target_jobs(
+                u, recording["id"], kind="transcribe", live=False, lock=True
+            )
+            unknown_jobs = [job for job in existing if job["status"] == "unknown"]
+            require(len(unknown_jobs) <= 1, "JOB_NOT_RETRYABLE")
+            unknown_job = unknown_jobs[0] if unknown_jobs else None
+            if unknown_job:
+                transcript = u.one(
+                    "transcripts",
+                    recording_id=recording["id"],
+                    live=False,
+                    lock=True,
+                )
+                if transcript:
+                    require(
+                        transcript["recording_id"] == recording["id"]
+                        and transcript["status"] == "ready"
+                        and recording["run_id"] == run["id"],
+                        "JOB_NOT_RETRYABLE",
+                    )
+                    u.change(
+                        "input_items",
+                        {"id": item["id"]},
+                        status="valid",
+                        transcript_id=transcript["id"],
+                        error_code=None,
+                        error_info=None,
+                    )
+                    u.change(
+                        "jobs",
+                        {"id": unknown_job["id"]},
+                        status="succeeded",
+                        result_ref=transcript["id"],
+                        error_code=None,
+                        error_info=None,
+                        next_reconcile_at=None,
+                        next_dispatch_at=None,
+                        next_attempt_at=None,
+                        lease_owner=None,
+                        lease_until=None,
+                    )
+                    unknown_attempt = u.one(
+                        "job_attempts",
+                        job_id=unknown_job["id"],
+                        lease_epoch=unknown_job["lease_epoch"],
+                        live=False,
+                        lock=True,
+                    )
+                    if unknown_attempt:
+                        attempt_error_info = unknown_attempt["error_info"] or {}
+                        u.change(
+                            "job_attempts",
+                            {"id": unknown_attempt["id"]},
+                            outcome="succeeded",
+                            finished_at=unknown_attempt["finished_at"] or u.timestamp,
+                            error_info={
+                                **attempt_error_info,
+                                "recovery_outcome": "existing_transcript_reconciled",
+                            },
+                        )
+                    reopen_collection(u, run["id"])
+                    finalize_collection(u, run, app)
+                    return input_dto(u, u.get("input_items", item["id"])), run["id"]
+
+                attempts = u.rows(
+                    "job_attempts", job_id=unknown_job["id"], live=False, lock=True
+                )
+                safely_not_started = bool(attempts) and all(
+                    attempt["effect_started_at"] is None
+                    and not attempt["provider_result_ref"]
+                    for attempt in attempts
+                )
+                require(
+                    safely_not_started
+                    and unknown_job["error_code"] == "RESULT_UNKNOWN",
+                    "JOB_NOT_RETRYABLE",
+                )
+            require(
+                verified_chunks is not None
+                and audio_snapshot(u, recording) == verified_chunks,
+                "JOB_NOT_RETRYABLE",
+            )
+            u.change(
+                "input_items",
+                {"id": item["id"]},
+                status="acquiring",
+                error_code=None,
+                error_info=None,
+            )
+            failed_job = next(
+                (job for job in existing if job["status"] == "failed"), None
+            )
+            if unknown_job:
+                requeue_job(u, unknown_job)
+            elif failed_job:
+                require(failed_job["error_info"].get("retryable"), "JOB_NOT_RETRYABLE")
+                requeue_job(u, failed_job)
+            elif not existing:
+                register_job(
+                    u,
+                    "transcribe",
+                    recording["id"],
+                    a,
+                    workflow_id=run["workflow_id"],
+                    run_id=run["id"],
+                    input_ref={
+                        "dictionary_version_id": dictionary_for_run(u, run),
+                        "model_id": app.config.stt_model,
+                        "model_revision": app.config.stt_model_revision,
+                    },
+                )
+            else:
+                require(False, "JOB_NOT_RETRYABLE")
+            reopen_collection(u, run["id"])
+            return input_dto(u, u.get("input_items", item["id"])), ready_run
         u.change(
             "input_items",
             {"id": item["id"]},
@@ -636,18 +810,38 @@ def persist_document(
     company_id = run.get("owner_company_id")
     ownership = {"owner_id": owner}
     if company_id:
+        actor = run.get("assignee_user_id")
         require(
-            item["source_kind"] == "direct"
-            and upload is not None
-            and upload["owner_company_id"] == item["ownership_company_id"] == company_id
-            and upload["actor_user_id"] == run["assignee_user_id"],
+            item["ownership_kind"] == "company"
+            and item["ownership_company_id"] == company_id
+            and item["ownership_user_id"] is None
+            and item["source_kind"] in {"direct", "drive"}
+            and actor,
             "RESOURCE_NOT_FOUND",
             404,
         )
+        if item["source_kind"] == "direct":
+            require(
+                upload is not None
+                and upload["owner_company_id"] == company_id
+                and upload["actor_user_id"] == actor,
+                "RESOURCE_NOT_FOUND",
+                404,
+            )
+        elif item["source_kind"] == "drive":
+            source = owned_source(u, actor, item.get("source_id"))
+            require(
+                source["kind"] == "drive"
+                and source["status"] == "active"
+                and source["purpose"] == "input"
+                and item.get("external_id"),
+                "RESOURCE_NOT_FOUND",
+                404,
+            )
         ownership = {
             "owner_kind": "company",
             "owner_company_id": company_id,
-            "created_by": run["assignee_user_id"],
+            "created_by": actor,
             "expires_at": run["expires_at"],
         }
     doc = None
@@ -1414,8 +1608,22 @@ def download(
     from urllib.parse import quote
 
     require(verified is not None, "RESOURCE_NOT_FOUND", 404)
+    content = read_ref(u, app.storage, ref, verified=verified)
+    if (
+        ref["kind"] in {"report_pdf", "recipient_pdf"}
+        and ref["media_type"] == "application/pdf"
+    ):
+        from app.modules.document.pdf_watermark import watermark_pdf_copy
+
+        user = u.get("users", a)
+        content = watermark_pdf_copy(
+            content,
+            user["display_name"],
+            datetime.now(timezone.utc),
+            font_path=app.config.pdf_font_regular,
+        )
     return Response(
-        read_ref(u, app.storage, ref, verified=verified),
+        content,
         media_type="application/octet-stream",
         headers={
             "Content-Disposition": (
@@ -1450,18 +1658,37 @@ def record_input_failure(u: UnitOfWork, input_id: str, info: dict) -> None:
 
 
 def register_discovered_inputs(
-    u: UnitOfWork, run: dict, source_id: str, files: list[dict]
+    u: UnitOfWork,
+    run: dict,
+    source_id: str,
+    files: list[dict],
+    *,
+    title_query: str = "",
 ) -> None:
     """Register new Drive inputs and their acquisition jobs in the same transaction."""
+    actor = run.get("assignee_user_id") or run["owner_id"]
+    require(actor, "RESOURCE_NOT_FOUND", 404)
+    run_access(u, run["id"], actor, write=True)
     existing = u.rows("input_items", run_id=run["id"])
-    new = [
-        file
-        for file in files
-        if not any(
-            item["source_id"] == source_id and item["external_id"] == file["id"]
-            for item in existing
-        )
-    ]
+    query = title_query.strip().casefold()
+    known_ids = {
+        item["external_id"]
+        for item in existing
+        if item["source_id"] == source_id and item["external_id"]
+    }
+    new_by_id: dict[str, dict] = {}
+    for file in files:
+        file_id = file.get("id")
+        filename = file.get("name")
+        if (
+            not isinstance(file_id, str)
+            or not isinstance(filename, str)
+            or query not in PurePosixPath(filename).name.casefold()
+            or file_id in known_ids
+        ):
+            continue
+        new_by_id.setdefault(file_id, file)
+    new = list(new_by_id.values())
     require(
         len([item for item in existing if item["status"] != "excluded"]) + len(new)
         <= 20,
@@ -1469,6 +1696,14 @@ def register_discovered_inputs(
         413,
     )
     for file in new:
+        ownership = (
+            {
+                "ownership_kind": "company",
+                "ownership_company_id": run["owner_company_id"],
+            }
+            if run.get("owner_company_id")
+            else {}
+        )
         item = u.add(
             "input_items",
             run_id=run["id"],
@@ -1478,14 +1713,16 @@ def register_discovered_inputs(
             external_id=file["id"],
             client_filename=file["name"],
             status="acquiring",
+            **ownership,
         )
         register_job(
             u,
             "collect_document",
             item["id"],
-            run["owner_id"],
+            actor,
             workflow_id=run["workflow_id"],
             run_id=run["id"],
+            input_ref={"automatic_input_collection": True},
         )
 
 

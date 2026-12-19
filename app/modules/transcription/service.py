@@ -30,6 +30,8 @@ from app.platform.storage.files import (
     sha,
 )
 
+MAX_NO_SPEECH_PROBABILITY = 0.6
+
 if TYPE_CHECKING:
     from app.bootstrap import Runtime
     from app.platform.database.store import UnitOfWork
@@ -140,13 +142,18 @@ def start(u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime) -> dic
     r = run_access(u, p["run_id"], a, True)
     company_id = r["owner_company_id"]
     if company_id:
-        require(
-            app.config.use_test_adapters
-            and "recording" in r["settings_snapshot"]["input_modes"]
-        )
+        require("recording" in r["settings_snapshot"]["input_modes"])
     require(r["status"] == "collecting" and r["generation_input_snapshot"] is None)
     require(
         device_for_user(u, a, b["device_id"]) is not None, "RESOURCE_NOT_FOUND", 404
+    )
+    require(
+        not u.one(
+            "recordings", run_id=r["id"], device_id=b["device_id"], status="recording"
+        ),
+        "INVALID_STATE",
+        409,
+        "이미 이 기기에서 녹음 중입니다.",
     )
     require(len(inputs_for_run(u, r["id"])) < 20, "FILE_COUNT_LIMIT", 413)
     initial_classification = b["initial_classification"]
@@ -563,23 +570,64 @@ def interrupt(u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime) ->
     return get_recording(u, a, b, p, q, app)
 
 
+def validated_segments(segments: list[dict], duration_ms: int) -> list[dict]:
+    require(isinstance(segments, list), "INVALID_CONTENT", 422)
+    valid = []
+    for segment in segments:
+        require(isinstance(segment, dict), "INVALID_CONTENT", 422)
+        require(
+            "start_ms" in segment and "end_ms" in segment,
+            "INVALID_CONTENT",
+            422,
+        )
+        start, end = segment["start_ms"], segment["end_ms"]
+        require(type(start) is int and type(end) is int, "INVALID_CONTENT", 422)
+        require(isinstance(segment.get("raw_text"), str), "INVALID_CONTENT", 422)
+        no_speech_probability = segment.get("no_speech_prob")
+        if no_speech_probability is not None:
+            require(
+                type(no_speech_probability) in {int, float}
+                and 0 <= no_speech_probability <= 1,
+                "INVALID_CONTENT",
+                422,
+            )
+            if no_speech_probability >= MAX_NO_SPEECH_PROBABILITY:
+                continue
+        if start < 0 or start >= duration_ms or end <= start:
+            continue
+        if end > duration_ms:
+            require(end - duration_ms <= 100, "INVALID_CONTENT", 422)
+            segment = {**segment, "end_ms": duration_ms}
+        if no_speech_probability is not None:
+            segment = {
+                key: value for key, value in segment.items() if key != "no_speech_prob"
+            }
+        valid.append(segment)
+    require(
+        bool(valid),
+        "EXTRACTION_FAILED",
+        422,
+        "유효한 발화 구간이 없습니다. 다시 녹음하거나 자료를 제외하세요.",
+    )
+    return valid
+
+
 def transcript_catalog(segments: list[dict], duration_ms: int) -> list[dict[str, str]]:
     result = []
     seen = set()
-    for segment in segments:
+    for segment in validated_segments(segments, duration_ms):
         start, end = segment["start_ms"], segment["end_ms"]
-        require(
-            type(start) is int and type(end) is int and 0 <= start < end <= duration_ms,
-            "INVALID_CONTENT",
-            422,
-            "전사 시간 범위가 실제 녹음과 일치하지 않습니다.",
-        )
         locator = f"ms:{start}-{end}"
         require(locator not in seen, "INVALID_CONTENT", 422)
         seen.add(locator)
         if segment["corrected_text"].strip():
             result.append({"locator": locator, "text": segment["corrected_text"]})
-    require(bool(result), "EXTRACTION_FAILED", 422)
+    require(
+        bool(result),
+        "EXTRACTION_FAILED",
+        422,
+        "유효한 발화 구간이 없습니다. 다시 녹음하거나 자료를 제외하세요.",
+    )
     return result
 
 
@@ -603,6 +651,7 @@ def transcribe_job(
     )
     entries = recording_dictionary(u, rec, actor, dictionary_id)
     seg = correct_segments(segments, entries)
+    seg = validated_segments(seg, rec["duration_ms"])
     require(seg and any(s["raw_text"].strip() for s in seg), "EXTRACTION_FAILED", 422)
     transcript_catalog(seg, rec["duration_ms"])
     if compressed is not None:

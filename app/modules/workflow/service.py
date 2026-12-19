@@ -75,31 +75,52 @@ def _usage_amounts(totals: AiUsageTotals) -> dict[str, int]:
 
 
 def _role_mappings_for_run(template: dict, body: dict) -> list[dict]:
-    mappings = body.get("role_mappings") or []
+    mappings = body.get("role_mappings", [])
+    require(isinstance(mappings, list) and len(mappings) <= 16, "INVALID_CONTENT", 422)
     if not mappings:
         return []
-    require("automatic" in body["input_modes"], "INVALID_CONTENT", 422)
+    input_modes = body.get("input_modes")
+    require(
+        isinstance(input_modes, list) and "automatic" in input_modes,
+        "INVALID_CONTENT",
+        422,
+    )
     schema = template["schema"]
     plan = schema.get("calculation_plan") or {}
     roles = plan.get("input_roles") or schema.get("input_roles", [])
     valid_role_ids = {role["id"] for role in roles}
-    source_ids = set(body["source_ids"])
+    requested_source_ids = body.get("source_ids")
+    require(
+        isinstance(requested_source_ids, list)
+        and all(isinstance(source_id, str) for source_id in requested_source_ids)
+        and len(requested_source_ids) == len(set(requested_source_ids)),
+        "INVALID_CONTENT",
+        422,
+    )
+    source_ids = set(requested_source_ids)
     seen_role_ids: set[str] = set()
     for mapping in mappings:
-        role_id = mapping["role_id"]
-        mapped_sources = mapping["source_ids"]
-        require(role_id in valid_role_ids, "INVALID_CONTENT", 422)
+        require(isinstance(mapping, dict), "INVALID_CONTENT", 422)
+        role_id = mapping.get("role_id")
+        mapped_sources = mapping.get("source_ids")
+        require(
+            isinstance(role_id, str) and role_id in valid_role_ids,
+            "INVALID_CONTENT",
+            422,
+        )
         require(role_id not in seen_role_ids, "INVALID_CONTENT", 422)
         require(
-            mapped_sources
+            isinstance(mapped_sources, list)
+            and 1 <= len(mapped_sources) <= 20
+            and all(isinstance(source_id, str) for source_id in mapped_sources)
             and len(mapped_sources) == len(set(mapped_sources))
             and set(mapped_sources) <= source_ids,
             "INVALID_CONTENT",
             422,
         )
+        title_query = mapping.get("title_query")
         require(
-            isinstance(mapping["title_query"], str)
-            and len(mapping["title_query"]) <= 200,
+            isinstance(title_query, str) and len(title_query) <= 200,
             "INVALID_CONTENT",
             422,
         )
@@ -138,10 +159,31 @@ def _company_schedule_input_is_valid(
     u: UnitOfWork, actor: str, defaults: dict, template: dict
 ) -> bool:
     modes = defaults.get("input_modes")
-    source_ids = defaults.get("input_source_ids") or []
-    mappings = defaults.get("role_mappings") or []
+    source_ids = defaults.get("input_source_ids", [])
+    mappings = defaults.get("role_mappings", [])
+    schema = template["schema"]
+    if (
+        not isinstance(source_ids, list)
+        or any(not isinstance(source_id, str) for source_id in source_ids)
+        or len(source_ids) != len(set(source_ids))
+        or not isinstance(mappings, list)
+    ):
+        return False
+    if schema.get("definition_format") != "flow_v2":
+        return (
+            modes == ["direct"]
+            and not source_ids
+            and not mappings
+            and not defaults.get("scope_values")
+        )
+    plan = schema.get("calculation_plan")
     if modes == ["direct"]:
-        return not source_ids and not mappings
+        return (
+            isinstance(plan, dict)
+            and plan.get("mode") in {"none", "declarative"}
+            and not source_ids
+            and not mappings
+        )
     if (
         modes != ["automatic"]
         or not source_ids
@@ -149,9 +191,8 @@ def _company_schedule_input_is_valid(
         or not mappings
     ):
         return False
-    plan = template["schema"].get("calculation_plan") or {"mode": "none"}
     if (
-        template["schema"].get("definition_format") != "flow_v2"
+        not isinstance(plan, dict)
         or plan.get("mode") != "declarative"
         or not _schedule_sources_are_available(u, actor, source_ids)
     ):
@@ -197,9 +238,12 @@ if TYPE_CHECKING:
     from app.bootstrap import Runtime
 
 
-def acquire(u: UnitOfWork, actor: str, run_id: str) -> None:
+def acquire(
+    u: UnitOfWork, actor: str, run_id: str, *, new_manual_workflow: bool = False
+) -> None:
     user_by_id(u, actor, lock=True)
-    require(not u.one("active_slots", owner_id=actor), "ACTIVE_SLOT_BUSY")
+    if not new_manual_workflow:
+        require(not u.one("active_slots", owner_id=actor), "ACTIVE_SLOT_BUSY")
     u.add("active_slots", owner_id=actor, run_id=run_id, acquired_at=u.timestamp)
 
 
@@ -289,9 +333,11 @@ def backup_restore_context(u: UnitOfWork, workflow_id: str) -> dict | None:
     return u.one("workflows", id=workflow_id, lock=True, live=False)
 
 
-def active_run_for_owner(u: UnitOfWork, actor: str) -> dict | None:
+def active_run_for_owner(
+    u: UnitOfWork, actor: str, *, workflow_id: str | None = None
+) -> dict | None:
     """사용자의 활성 슬롯과 연결된 실행을 반환한다."""
-    slot = u.one("active_slots", owner_id=actor)
+    slot = active_slot_for_owner(u, actor, workflow_id=workflow_id)
     if not slot:
         return None
     return u.get("workflow_runs", slot["run_id"])
@@ -626,9 +672,8 @@ def workflow_dto(
     u: UnitOfWork, row: dict, *, latest_report_id: str | None = None
 ) -> dict:
     actor = row.get("assignee_user_id") or row["owner_id"]
-    slot = u.one("active_slots", owner_id=actor) if actor else None
-    active = u.one("workflow_runs", id=slot["run_id"]) if slot else None
-    run_id = active["id"] if active and active["workflow_id"] == row["id"] else None
+    slot = active_slot_for_owner(u, actor, workflow_id=row["id"]) if actor else None
+    run_id = slot["run_id"] if slot else None
     return dto(
         "Workflow",
         row,
@@ -668,8 +713,14 @@ def register_job(
     elif run and run["owner_company_id"]:
         company_id = run["owner_company_id"]
         company_backup = kind == "prepare_backup"
+        company_input_collection = (
+            kind in {"collect_document", "pc_command"}
+            and bool((input_ref or {}).get("automatic_input_collection"))
+            and run["assignee_user_id"] == actor
+        )
         require(
             company_backup
+            or company_input_collection
             or (
                 kind
                 in {
@@ -924,9 +975,27 @@ def existing_workflow(u: UnitOfWork, workflow_id: str) -> dict | None:
     return u.one("workflows", id=workflow_id, live=False)
 
 
-def active_slot_for_owner(u: UnitOfWork, owner_id: str) -> dict | None:
-    """사용자의 활성 업무 슬롯을 조회한다."""
-    return u.one("active_slots", owner_id=owner_id)
+def active_slot_for_owner(
+    u: UnitOfWork, owner_id: str, *, workflow_id: str | None = None
+) -> dict | None:
+    """단일 실행 응답은 가장 최근 슬롯을, 개별 업무는 해당 업무의 슬롯만 반환한다."""
+    import sqlalchemy as sa
+
+    slots = u.table("active_slots")
+    query = sa.select(slots).where(slots.c.owner_id == owner_id)
+    if workflow_id is not None:
+        runs = u.table("workflow_runs")
+        query = query.join(runs, runs.c.id == slots.c.run_id).where(
+            runs.c.workflow_id == workflow_id
+        )
+    row = (
+        u.connection.execute(
+            query.order_by(slots.c.acquired_at.desc(), slots.c.run_id.desc()).limit(1)
+        )
+        .mappings()
+        .first()
+    )
+    return dict(row) if row else None
 
 
 def active_slot_for_run(u: UnitOfWork, owner_id: str, run_id: str) -> dict | None:
@@ -1296,11 +1365,6 @@ def start(
             company_id = team["company_id"]
             authorize_company(u, company_id, a, write=True)
             require_team_member(u, context["org_id"], a, company_id=company_id)
-            require(
-                b["input_modes"] == ["direct"] and not b["source_ids"],
-                "INVALID_CONTENT",
-                422,
-            )
             owner = {
                 "owner_id": None,
                 "owner_kind": "company",
@@ -1314,11 +1378,6 @@ def start(
         company_id = context["company_id"]
         authorize_company(u, company_id, a, write=True)
         require(policy != "private_finalize")
-        require(
-            b["input_modes"] == ["direct"] and not b["source_ids"],
-            "INVALID_CONTENT",
-            422,
-        )
         if org_id := context["org_id"]:
             require_team_member(u, org_id, a, company_id=company_id)
         owner = {
@@ -1331,7 +1390,6 @@ def start(
         context is not None or policy is not None
     ):
         owner["owner_kind"] = "user"
-    require(not u.one("active_slots", owner_id=a), "ACTIVE_SLOT_BUSY")
     require(
         not waiting_runs(u, a)
         and not eligible_queued_occurrences(
@@ -1356,21 +1414,40 @@ def start(
         require(template["owner_id"] is None, "RESOURCE_NOT_FOUND", 404)
     is_flow = template["schema"].get("definition_format") == "flow_v2"
     if is_flow:
-        require(b["input_modes"] == ["direct"] and not b["source_ids"])
         if company_id:
-            calculation_mode = (
-                template["schema"].get("calculation_plan") or {"mode": "none"}
-            ).get("mode")
+            calculation_plan = template["schema"].get("calculation_plan")
+            require(
+                isinstance(calculation_plan, dict)
+                and calculation_plan.get("mode") in {"none", "declarative", "domain"},
+                "INVALID_CONTENT",
+                422,
+            )
+            require(
+                set(b["input_modes"]) <= {"automatic", "direct", "recording"}
+                and (("automatic" in b["input_modes"]) == bool(b["source_ids"])),
+                "INVALID_CONTENT",
+                422,
+            )
+            calculation_mode = calculation_plan["mode"]
             require(
                 template["owner_company_id"] in {None, company_id}
                 and calculation_mode in {"none", "declarative", "domain"}
                 and policy in {None, "independent_review"}
             )
         else:
+            require(b["input_modes"] == ["direct"] and not b["source_ids"])
             require(
                 context in (None, {"kind": "personal"})
                 and policy in {"private_finalize", "independent_review"}
             )
+    elif company_id:
+        require(
+            bool(b["input_modes"])
+            and set(b["input_modes"]) <= {"direct", "recording"}
+            and not b["source_ids"],
+            "INVALID_CONTENT",
+            422,
+        )
     for sid in b["source_ids"]:
         source = owned_source(u, a, sid)
         require(
@@ -1433,7 +1510,7 @@ def start(
         deadline_at=time_value(b["deadline_at"]) if b.get("deadline_at") else None,
         state_version=1,
     )
-    acquire(u, a, r["id"])
+    acquire(u, a, r["id"], new_manual_workflow=True)
     if "automatic" in b["input_modes"]:
         from app.modules.workflow.pc import begin_collection
 
@@ -1445,6 +1522,18 @@ def end_run(u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime) -> d
     user_by_id(u, a, lock=True)
     r = run_access(u, p["run_id"], a, True)
     require(r["status"] not in {"approved", "ended", "finalized"})
+    jobs = run_jobs(u, r["id"], lock=True)
+    require(
+        r["status"] not in {"generating", "checking"}
+        and not any(
+            job["kind"] in {"transcribe", "generate_report", "check_report"}
+            and job["status"] in {"pending", "running"}
+            for job in jobs
+        ),
+        "INVALID_STATE",
+        409,
+        "전사 또는 보고서 처리가 끝난 후 업무를 종료하세요.",
+    )
     if r["owner_company_id"]:
         u.change(
             "workflow_runs",
@@ -1454,13 +1543,13 @@ def end_run(u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime) -> d
             assignment_epoch=r["assignment_epoch"] + 1,
         )
         release(u, a, r["id"])
-        for job in run_jobs(u, r["id"], lock=True):
+        for job in jobs:
             invalidate_job(u, job)
         release_related_reservations(u, "run_id", r["id"])
         return run_by_id(u, r["id"])
     u.change("workflow_runs", {"id": r["id"]}, status="ended")
     release(u, a, r["id"])
-    for j in u.rows("jobs", run_id=r["id"]):
+    for j in jobs:
         if j["status"] in {"pending", "retry_wait", "blocked", "paused"}:
             u.change("jobs", {"id": j["id"]}, status="cancelled")
         for c in u.rows("pc_commands", job_id=j["id"]):
@@ -1806,26 +1895,40 @@ def _validate_company_schedule(
     )
     is_flow = template["schema"].get("definition_format") == "flow_v2"
     require(is_flow or not defaults.get("scope_values"))
-    if is_flow:
-        from app.modules.report.domain_calculations import validate_scope
-
-        plan = template["schema"].get("calculation_plan") or {"mode": "none"}
-        require(plan.get("mode") in {"none", "declarative"})
-        require(_company_schedule_input_is_valid(u, actor, defaults, template))
-        if defaults.get("input_modes") == ["direct"]:
-            require(plan.get("mode") in {"none", "declarative"})
-    else:
+    if not is_flow:
         require(
             defaults.get("input_modes") == ["direct"]
             and not defaults.get("input_source_ids")
             and not defaults.get("role_mappings")
         )
-        validate_scope(
-            template["schema"],
-            defaults.get("scope_values") or {},
-            u.timestamp - timedelta(days=7),
-            u.timestamp,
-        )
+        return
+
+    plan = template["schema"].get("calculation_plan")
+    require(isinstance(plan, dict), "VALIDATION_ERROR", 422)
+    require(plan.get("mode") in {"none", "declarative"}, "VALIDATION_ERROR", 422)
+    require(_company_schedule_input_is_valid(u, actor, defaults, template))
+    _validate_flow_schedule_scope(
+        template,
+        defaults.get("scope_values") or {},
+        u.timestamp - timedelta(days=7),
+        u.timestamp,
+    )
+
+
+def _validate_flow_schedule_scope(
+    template: dict, scope_values: dict, period_start: datetime, period_end: datetime
+) -> None:
+    from app.modules.report.domain_calculations import validate_scope
+
+    definition = template["schema"]
+    plan = definition.get("calculation_plan")
+    require(
+        isinstance(plan, dict)
+        and plan.get("mode") in {"none", "declarative", "domain"},
+        "INVALID_CONTENT",
+        422,
+    )
+    validate_scope(definition, scope_values, period_start, period_end)
 
 
 def schedule_access(
@@ -2313,11 +2416,9 @@ def activate_occurrences(
                 "work_context": defaults["work_context"],
             }
         if is_flow:
-            from app.modules.report.domain_calculations import validate_scope
-
             try:
-                validate_scope(
-                    template["schema"],
+                _validate_flow_schedule_scope(
+                    template,
                     defaults.get("scope_values") or {},
                     o["period_start"],
                     o["period_end"],

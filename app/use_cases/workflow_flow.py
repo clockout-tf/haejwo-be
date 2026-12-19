@@ -5,7 +5,15 @@ from datetime import datetime
 from app.bootstrap import Runtime
 from app.core.contracts import page
 from app.core.exceptions import AppError, require
-from app.modules import delivery, document, reminder, report, review, settings, workflow
+from app.modules import (
+    delivery,
+    document,
+    reminder,
+    report,
+    review,
+    settings,
+    workflow,
+)
 from app.modules.document import reauthorized
 from app.modules.report.domain_calculations import validate_scope
 from app.platform.database.store import UnitOfWork
@@ -156,6 +164,29 @@ def get_job(u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime) -> d
 def retry_job(u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime) -> dict:
     job = workflow.owned_job(u, p["job_id"], a, lock=True)
     legacy_storage_preflight = _legacy_storage_preflight(u, job)
+    if job["kind"] == "transcribe":
+        from app.modules.transcription import recording_access, recording_by_id
+
+        recording = recording_by_id(u, job["target_id"], lock=True)
+        require(recording is not None, "JOB_NOT_RETRYABLE")
+        recording = recording_access(u, job["target_id"], a, write=True, lock=True)
+        run = workflow.run_access(u, recording["run_id"], a, write=True)
+        require(
+            recording["status"] == "ready"
+            and run["status"] in {"collecting", "blocked"}
+            and run["generation_input_snapshot"] is None,
+            "JOB_NOT_RETRYABLE",
+        )
+        require(
+            not any(
+                other["id"] != job["id"]
+                and other["status"] in {"pending", "retry_wait", "running"}
+                for other in workflow.target_jobs(
+                    u, job["target_id"], kind="transcribe"
+                )
+            ),
+            "JOB_NOT_RETRYABLE",
+        )
     recording_inputs = (
         [
             item

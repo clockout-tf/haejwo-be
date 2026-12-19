@@ -21,6 +21,7 @@ from app.modules.report.calculations import (
 from app.modules.settings import template_asset_snapshot
 from app.modules.transcription import (
     audio_snapshot,
+    recording_access,
     recording_by_id,
     recording_dictionary,
     transcribe_job,
@@ -38,7 +39,11 @@ from app.platform.storage.files import (
     upload_reservation,
 )
 from app.use_cases.classification_flow import authorize_ai_job
-from app.use_cases.input_flow import finalize_collection, try_generation
+from app.use_cases.input_flow import (
+    assign_unique_automatic_input_roles,
+    finalize_collection,
+    try_generation,
+)
 
 
 def _pin_transcription_revision(u: UnitOfWork, job: dict, app: Runtime) -> dict:
@@ -56,6 +61,30 @@ def _pin_transcription_revision(u: UnitOfWork, job: dict, app: Runtime) -> dict:
         "INVALID_STATE",
     )
     return input_ref
+
+
+def _transcription_recording(
+    u: UnitOfWork, job: dict, run: dict, *, lock: bool
+) -> dict:
+    company_id = job["owner_company_id"]
+    if company_id:
+        require(
+            job["actor_user_id"] and run["owner_company_id"] == company_id,
+            "RESOURCE_NOT_FOUND",
+            404,
+        )
+        recording = recording_access(
+            u, job["target_id"], job["actor_user_id"], write=True, lock=True
+        )
+    else:
+        recording = recording_by_id(u, job["target_id"], lock=lock)
+    require(
+        recording["status"] == "ready"
+        and recording["run_id"] == run["id"]
+        and recording["owner_id"] == job["owner_id"]
+        and recording["owner_company_id"] == company_id
+    )
+    return recording
 
 
 def prepare_call(
@@ -236,19 +265,7 @@ def prepare_call(
             ),
         }
     if kind == "transcribe":
-        r = recording_by_id(u, j["target_id"])
-        require(
-            r["status"] == "ready"
-            and r["run_id"] == run["id"]
-            and r["owner_id"] == j["owner_id"]
-            and r["owner_company_id"] == j["owner_company_id"]
-        )
-        if r["owner_company_id"]:
-            require(
-                app.config.use_test_adapters,
-                "AI_PROVIDER_CONFIG_UNAVAILABLE",
-                503,
-            )
+        r = _transcription_recording(u, j, run, lock=False)
         chunks = audio_snapshot(u, r)
         fixed = _pin_transcription_revision(u, j, app)
         require(
@@ -265,22 +282,38 @@ def prepare_call(
             "chunks": chunks,
             "container": r["container"],
             "codec": r["codec"],
+            "duration_ms": r["duration_ms"],
             "dictionary": dictionary,
             "terms": terms,
         }
     if j["input_ref"].get("discover"):
         from app.modules.auth import integration
 
-        source = settings.owned_source(u, run["owner_id"], j["target_id"])
+        actor = run.get("assignee_user_id") or run["owner_id"]
+        require(actor, "RESOURCE_NOT_FOUND", 404)
+        run = workflow.run_access(u, run["id"], actor, write=True)
+        source = settings.owned_source(u, actor, j["target_id"])
         require(source["status"] == "active" and source["purpose"] == "input")
-        integ = integration(u, run["owner_id"], "drive_read")
+        mappings = workflow.automatic_role_mappings_for_source(run, source["id"])
+        role_id = j["input_ref"].get("role_id")
+        if mappings:
+            mapping = next(
+                (item for item in mappings if item["role_id"] == role_id), None
+            )
+            require(mapping is not None, "INVALID_STATE")
+            title_query = mapping["title_query"]
+        else:
+            require(role_id is None, "INVALID_STATE")
+            title_query = run["settings_snapshot"].get("title_query", "")
+        integ = integration(u, actor, "drive_read")
         require(integ["id"] == source["integration_id"], "OAUTH_SCOPE_REQUIRED", 403)
         return {
             "source": source,
             "integration": integ,
             "start": run["period_start"],
             "end": run["period_end"],
-            "title_query": run["settings_snapshot"].get("title_query", ""),
+            "role_id": role_id,
+            "title_query": title_query,
         }
     item = document.input_item_by_id(u, j["target_id"])
     require(item["status"] == "acquiring" and run["generation_input_snapshot"] is None)
@@ -311,11 +344,14 @@ def prepare_call(
             if plan["mode"] == "domain":
                 prepared["domain_role"] = role
         return prepared
-    source = settings.owned_source(u, run["owner_id"], item["source_id"])
+    actor = run.get("assignee_user_id") or run["owner_id"]
+    require(actor, "RESOURCE_NOT_FOUND", 404)
+    run = workflow.run_access(u, run["id"], actor, write=True)
+    source = settings.owned_source(u, actor, item["source_id"])
     require(source["status"] == "active" and source["purpose"] == "input")
     from app.modules.auth import integration
 
-    integ = integration(u, run["owner_id"], "drive_read")
+    integ = integration(u, actor, "drive_read")
     require(integ["id"] == source["integration_id"], "OAUTH_SCOPE_REQUIRED", 403)
     return {"source": source, "integration": integ, "external_id": item["external_id"]}
 
@@ -506,6 +542,15 @@ def perform_call(
         require(on_external_request_started is not None, "INVALID_STATE")
         on_external_request_started()
         segments = app.adapters.transcribe(data, container, p["terms"])
+        from app.modules.transcription.service import validated_segments
+
+        segments = validated_segments(segments, p["duration_ms"])
+        require(
+            any(segment["raw_text"].strip() for segment in segments),
+            "EXTRACTION_FAILED",
+            422,
+            "유효한 발화가 없습니다. 다시 녹음하거나 자료를 제외하세요.",
+        )
         if on_external_result_received is not None:
             on_external_result_received()
         # Byte loss during the provider call must still block final acceptance.
@@ -583,7 +628,7 @@ def finish_call(
         )
         return report.check_job(u, j, app, result, safety_findings=findings)
     if kind == "transcribe":
-        recording = recording_by_id(u, j["target_id"], lock=True)
+        recording = _transcription_recording(u, j, run, lock=True)
         require(
             recording["status"] == "ready"
             and recording["container"] == prepared["container"]
@@ -615,12 +660,21 @@ def finish_call(
         fresh = prepare_call(u, j, app)
         require(
             fresh["source"]["id"] == prepared["source"]["id"]
-            and fresh["source"]["locator"] == prepared["source"]["locator"],
+            and fresh["source"]["locator"] == prepared["source"]["locator"]
+            and fresh["role_id"] == prepared["role_id"]
+            and fresh["title_query"] == prepared["title_query"],
             "SOURCE_ACCESS_FAILED",
             422,
         )
         require(run["generation_input_snapshot"] is None)
-        register_discovered_inputs(u, run, fresh["source"]["id"], result)
+        register_discovered_inputs(
+            u,
+            run,
+            fresh["source"]["id"],
+            result,
+            title_query=fresh["title_query"],
+        )
+        assign_unique_automatic_input_roles(u, run, completing_discovery_job_id=j["id"])
         finalize_collection(u, run, app, ignore_job=j["id"])
         return None
     item = document.input_item_by_id(u, j["target_id"], lock=True)
@@ -661,5 +715,6 @@ def finish_call(
     from app.modules.document import complete_document_input
 
     complete_document_input(u, item["id"], v["id"])
+    assign_unique_automatic_input_roles(u, run)
     try_generation(u, run["id"], app)
     return v["id"]

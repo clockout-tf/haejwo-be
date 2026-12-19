@@ -53,6 +53,7 @@ from app.modules.workflow import (
     renewal,
     reserve_dispatch_jobs,
     run_access,
+    run_by_id,
     success,
 )
 from app.platform.database.store import UnitOfWork, run_uow_transaction
@@ -174,8 +175,15 @@ def update_failure_target(
     elif status not in {"pending", "retry_wait"}:
         if job["input_ref"].get("discover"):
             block_job_run(u, job["run_id"], "input_collection")
+            from app.use_cases.input_flow import assign_unique_automatic_input_roles
+
+            assign_unique_automatic_input_roles(u, run_by_id(u, job["run_id"]))
         elif kind in {"extract_document", "collect_document"}:
             record_input_failure(u, job["target_id"], info)
+            if kind == "collect_document":
+                from app.use_cases.input_flow import assign_unique_automatic_input_roles
+
+                assign_unique_automatic_input_roles(u, run_by_id(u, job["run_id"]))
         elif kind == "transcribe":
             input_item = next(
                 (
@@ -211,11 +219,33 @@ def update_failure_target(
     u.bump(job.get("actor_user_id") or job["owner_id"])
 
 
-def fail(runtime: Runtime, j: dict[str, Any], error: AppError) -> None:
+def fail(
+    runtime: Runtime,
+    j: dict[str, Any],
+    error: AppError,
+    *,
+    internal_cause_code: str | None = None,
+    internal_cause_stage: str | None = None,
+    internal_cause_retryable: bool | None = None,
+) -> None:
     def commit_failure(u: UnitOfWork):
         failure = fail_job(u, j, error)
         if failure:
             update_failure_target(u, *failure)
+            if internal_cause_code:
+                attempt = u.one("job_attempts", id=j["attempt_id"], lock=True)
+                if attempt and attempt["error_info"]:
+                    error_info = {
+                        **attempt["error_info"],
+                        "cause_code": internal_cause_code,
+                        "failure_stage": internal_cause_stage,
+                        "cause_retryable": internal_cause_retryable,
+                    }
+                    u.change(
+                        "job_attempts",
+                        {"id": attempt["id"]},
+                        error_info=error_info,
+                    )
 
     return run_uow_transaction(runtime.engine, commit_failure)
 
@@ -283,19 +313,17 @@ def _execute_claimed(runtime, j, before_claim):
 
     def on_transcription_request_started() -> None:
         nonlocal started
-        if not runtime.config.use_test_adapters:
-            prepare_transcription = getattr(
-                runtime.adapters, "prepare_transcription", None
-            )
-            if not callable(prepare_transcription):
-                raise AppError(
-                    "INTEGRATION_UNAVAILABLE",
-                    503,
-                    "음성 인식 런타임 준비 기능이 없습니다.",
-                    external_result="not_started",
-                    auto_retry=False,
-                )
+        prepare_transcription = getattr(runtime.adapters, "prepare_transcription", None)
+        if callable(prepare_transcription):
             prepare_transcription()
+        elif not runtime.config.use_test_adapters:
+            raise AppError(
+                "INTEGRATION_UNAVAILABLE",
+                503,
+                "음성 인식 런타임 준비 기능이 없습니다.",
+                external_result="not_started",
+                retryable=True,
+            )
         with runtime.engine.begin() as conn:
             u = UnitOfWork(conn)
             live_job(u, j)
@@ -549,6 +577,7 @@ def _execute_claimed(runtime, j, before_claim):
                 if j["kind"] in EXTERNAL and j["kind"] not in {
                     "generate_report",
                     "check_report",
+                    "transcribe",
                 }:
                     record_external_effect_start(u, j["attempt_id"])
             started = j["kind"] in EXTERNAL and j["kind"] not in {
@@ -666,18 +695,54 @@ def _execute_claimed(runtime, j, before_claim):
         return True
     except AppError as error:
         failure = error
-        if provider_accepted or transcription_result_received:
+        if transcription_result_received:
+            import logging
+
+            logging.getLogger("haejwo").error(
+                "transcription result persistence failed job_id=%s request_id=%s cause_code=%s failure_stage=%s cause_retryable=%s",
+                j["id"],
+                j.get("request_id"),
+                error.info["code"],
+                "transcription_persistence",
+                error.info["retryable"],
+            )
             failure = AppError(
                 "RESULT_UNKNOWN",
                 409,
                 external_result="unknown",
                 owner="backend",
             )
-        fail(runtime, j, failure)
+        elif provider_accepted:
+            failure = AppError(
+                "RESULT_UNKNOWN",
+                409,
+                external_result="unknown",
+                owner="backend",
+            )
+        fail(
+            runtime,
+            j,
+            failure,
+            internal_cause_code=(
+                error.info["code"] if transcription_result_received else None
+            ),
+            internal_cause_stage=(
+                "transcription_persistence" if transcription_result_received else None
+            ),
+            internal_cause_retryable=(
+                error.info["retryable"] if transcription_result_received else None
+            ),
+        )
         return False
     except Exception as exc:
         import logging
 
+        if transcription_result_received:
+            logging.getLogger("haejwo").error(
+                "transcription result persistence failed job_id=%s request_id=%s cause_code=INTERNAL_ERROR failure_stage=transcription_persistence cause_retryable=false",
+                j["id"],
+                j.get("request_id"),
+            )
         logging.getLogger("haejwo").error(
             "job failure kind=%s exception=%s", j["kind"], type(exc).__name__
         )
@@ -690,6 +755,13 @@ def _execute_claimed(runtime, j, before_claim):
                 external_result="unknown" if started else "not_started",
                 owner="backend",
             ),
+            internal_cause_code=(
+                "INTERNAL_ERROR" if transcription_result_received else None
+            ),
+            internal_cause_stage=(
+                "transcription_persistence" if transcription_result_received else None
+            ),
+            internal_cause_retryable=(False if transcription_result_received else None),
         )
         return False
     finally:

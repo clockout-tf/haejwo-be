@@ -25,6 +25,12 @@ def prepare_audio(
         require(
             width == 2 and channels in (1, 2) and bool(samples), "INVALID_CONTENT", 422
         )
+        require(
+            any(samples),
+            "EXTRACTION_FAILED",
+            422,
+            "유효한 발화가 없습니다. 다시 녹음하거나 자료를 제외하세요.",
+        )
         import av  # installed by the selected faster-whisper model extra
         import numpy as np
 
@@ -84,6 +90,7 @@ def prepare_audio(
             503,
             "선정 음성 처리 의존성을 설치하세요.",
             external_result="not_started",
+            retryable=True,
         ) from exc
     except Exception as exc:
         raise AppError("INVALID_CONTENT", 422, "PCM 압축/복원 검증 실패") from exc

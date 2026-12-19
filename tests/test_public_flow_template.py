@@ -212,7 +212,7 @@ def test_검증된_공용_투자_양식을_CLI로_등록하고_Worker가_원자�
         original_report, original_run, original_revision = _generate_report(
             request, runtime, template_id, records
         )
-        original_pdf, _ = _export(
+        original_pdf = _export(
             request, runtime, original_report, original_run, original_revision["id"]
         )
         assert (
@@ -230,7 +230,7 @@ def test_검증된_공용_투자_양식을_CLI로_등록하고_Worker가_원자�
             request, "GET", f"/report-revisions/{prior_revision['id']}/outputs", 200
         )["items"][0]["file"]
         assert ref["sha256"] == prior_hash
-        assert request("alice", "GET", f"/files/{ref['id']}").content == prior_pdf
+        assert _verified_pdf_source(request, runtime, "alice", ref) == prior_pdf
         with runtime.engine.begin() as connection:
             frozen = UnitOfWork(connection).one(
                 "approval_files", approval_id=approval_id, role="pdf"
@@ -248,7 +248,7 @@ def test_검증된_공용_투자_양식을_CLI로_등록하고_Worker가_원자�
     edited = _edit_summary(request, report_id, revision, long=with_layout)
     assert edited["body"]["data"]["facts"] == facts
     assert edited["body"]["data"]["provenance"] == body["data"]["provenance"]
-    pdf, expected_sha = _export(request, runtime, report_id, run_id, edited["id"])
+    pdf = _export(request, runtime, report_id, run_id, edited["id"])
     text = _pdf_text(pdf)
     assert "작성자가 수정한 실제 주간 요약" in text
     assert "다음 회의에서 원문의 해석을 확인합니다." in text
@@ -269,7 +269,6 @@ def test_검증된_공용_투자_양식을_CLI로_등록하고_Worker가_원자�
     else:
         # The fixture's unprofiled version keeps the existing generic renderer.
         assert all(identity in text for identity in expected_ids)
-    assert hashlib.sha256(pdf).hexdigest() == expected_sha
     if with_layout:
         _assert_original_layout(original_pdf)
         assert text.count("연속 검토 000") == 1
@@ -578,9 +577,29 @@ def _approve_prior_version(request, runtime, report_id, revision_id, reviewer_id
         },
     )
     assert reviewed.status_code == 201, reviewed.text
-    response = request("bob", "GET", f"/files/{output['file']['id']}")
+    source = _verified_pdf_source(request, runtime, "bob", output["file"])
+    return source, output["file"]["sha256"], reviewed.json()["data"]["id"]
+
+
+def _verified_pdf_source(request, runtime, actor: str, ref: dict) -> bytes:
+    response = request(actor, "GET", f"/files/{ref['id']}")
     assert response.status_code == 200, response.text
-    return response.content, output["file"]["sha256"], reviewed.json()["data"]["id"]
+    with runtime.engine.begin() as connection:
+        store = UnitOfWork(connection)
+        stored_ref = store.get("file_refs", ref["id"])
+        blob = store.get("file_blobs", stored_ref["blob_id"])
+    source = runtime.storage.read(blob["object_key"])
+    assert hashlib.sha256(source).hexdigest() == ref["sha256"]
+    original_pages = PdfReader(BytesIO(source)).pages
+    downloaded_pages = PdfReader(BytesIO(response.content)).pages
+    assert len(downloaded_pages) == len(original_pages) > 0
+    for original, downloaded in zip(original_pages, downloaded_pages, strict=True):
+        text = downloaded.extract_text()
+        assert f"{actor} · " in text
+        original_text = original.extract_text()
+        assert f"{actor} · " not in original_text
+        assert original_text.strip() in text
+    return source
 
 
 def _agenda_projection(runtime, revision_id):
@@ -672,9 +691,7 @@ def _export(request, runtime, report_id, run_id, revision_id):
     )
     assert execute(runtime, job["job_id"])
     ref = _call(request, "GET", path, 200)["items"][0]["file"]
-    result = request("alice", "GET", f"/files/{ref['id']}")
-    assert result.status_code == 200
-    return result.content, ref["sha256"]
+    return _verified_pdf_source(request, runtime, "alice", ref)
 
 
 def _d11_repeat_case():

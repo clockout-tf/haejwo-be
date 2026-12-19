@@ -1,4 +1,4 @@
-"""회사 입력 모드가 MVP 결정에서 정한 direct 경계를 지킨다."""
+"""회사와 개인 업무의 입력 모드별 시작 조건을 검증한다."""
 
 from uuid import uuid4
 
@@ -22,7 +22,7 @@ from tests.test_company_workflows import (
 pytest_plugins = ["tests.test_company_workflows", "tests.test_input_readiness"]
 
 
-def test_회사_업무는_direct_입력만_허용한다(company_case):
+def test_회사_업무는_출처_없는_자동수집을_거부하고_직접_입력을_허용한다(company_case):
     request, ids, runtime = company_case
     company = _create(request, ids["alice"], f"회사 입력 모드 {uuid4()}")
     _set_company_member(request, runtime, company["id"], ids["bob"], True)
@@ -60,7 +60,7 @@ def test_회사_업무는_direct_입력만_허용한다(company_case):
     assert private_finalize.status_code == 409
 
     unsupported = request(
-        "bob", "POST", "/workflows", json={**body, "input_modes": ["recording"]}
+        "bob", "POST", "/workflows", json={**body, "input_modes": ["automatic"]}
     )
     assert unsupported.status_code == 422
 
@@ -420,3 +420,34 @@ def test_회사_flow_v2는_direct만_시작모드로_받는다(company_case):
     assert resumed.json()["data"]["input_modes"] == ["direct"]
 
     assert started["run"]["input_modes"] == ["direct"]
+
+
+def test_서로_다른_수동_업무는_동시에_열고_독립적으로_종료한다(input_case):
+    case = input_case
+    actor = case["ids"]["author"]
+    app = case["app"]
+    with case["engine"].begin() as connection:
+        u = UnitOfWork(connection)
+        runs = []
+        for mode in ("direct", "recording"):
+            app.command_key = str(uuid4())
+            result = start_workflow(
+                u,
+                actor,
+                {
+                    "template_id": case["ids"]["template"],
+                    "source_ids": [],
+                    "input_modes": [mode],
+                },
+                {},
+                {},
+                app,
+            )
+            runs.append(result["run"])
+        for run in runs:
+            row = workflow.workflow_by_id(u, run["workflow_id"])
+            assert workflow.workflow_dto(u, row)["active_run_id"] == run["id"]
+        workflow.end_run(u, actor, {}, {"run_id": runs[1]["id"]}, {}, app)
+        assert workflow.active_slot_for_run(u, actor, runs[0]["id"])
+        assert not workflow.active_slot_for_run(u, actor, runs[1]["id"])
+        assert workflow.active_run_for_owner(u, actor)["id"] == runs[0]["id"]

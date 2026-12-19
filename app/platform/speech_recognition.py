@@ -27,6 +27,7 @@ def _decode_pcm(data: bytes) -> ndarray:
             503,
             "선정 음성 처리 의존성을 설치하세요.",
             external_result="not_started",
+            retryable=True,
         ) from exc
 
     pcm = bytearray()
@@ -94,7 +95,7 @@ class FasterWhisperAdapter:
                 503,
                 "선정 음성 처리 의존성을 설치하세요.",
                 external_result="not_started",
-                auto_retry=False,
+                retryable=True,
             ) from exc
         except Exception:
             # 로컬 모델 캐시·네트워크·네이티브 런타임 오류를 외부 결과로
@@ -104,7 +105,7 @@ class FasterWhisperAdapter:
                 503,
                 "음성 인식 모델을 준비할 수 없습니다.",
                 external_result="not_started",
-                auto_retry=False,
+                retryable=True,
             ) from None
 
     def transcribe(
@@ -120,6 +121,7 @@ class FasterWhisperAdapter:
             audio,
             language="ko",
             initial_prompt=", ".join(terms),
+            no_speech_threshold=0.6,
         )
 
         return [
@@ -128,6 +130,7 @@ class FasterWhisperAdapter:
                 "end_ms": round(segment.end * 1000),
                 "raw_text": segment.text,
                 "corrected_text": segment.text,
+                "no_speech_prob": float(segment.no_speech_prob),
             }
             for segment in segments
         ]

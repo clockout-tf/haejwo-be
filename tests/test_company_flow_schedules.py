@@ -10,6 +10,7 @@ from app.core.exceptions import AppError
 from app.modules.settings import public_template_schema
 from app.modules.workflow import service as workflow_service
 from app.platform.database.store import UnitOfWork
+from tests.fixtures.template_assets import seed_template_assets
 from tests.test_company_calculation_templates import _register_template
 from tests.test_company_workflows import (
     _create,
@@ -21,7 +22,9 @@ pytest_plugins = ["tests.test_company_workflows"]
 
 
 @pytest.mark.parametrize("company_owned", [False, True])
-@pytest.mark.parametrize("snapshot_state", ["valid", "digest_mismatch", "missing"])
+@pytest.mark.parametrize(
+    "snapshot_state", ["valid", "digest_mismatch", "version_mismatch", "missing"]
+)
 def test_회사_flow_v2_일정은_범위와_양식스냅샷을_확인한다(
     company_case, snapshot_state, company_owned
 ):
@@ -86,6 +89,15 @@ def test_회사_flow_v2_일정은_범위와_양식스냅샷을_확인한다(
                 settings_snapshot={
                     **occurrence["settings_snapshot"],
                     "template_digest": "0" * 64,
+                },
+            )
+        elif snapshot_state == "version_mismatch":
+            u.change(
+                "schedule_occurrences",
+                {"id": occurrence["id"]},
+                settings_snapshot={
+                    **occurrence["settings_snapshot"],
+                    "template_version": registered["template"]["version"] + 1,
                 },
             )
         elif snapshot_state == "missing":
@@ -244,7 +256,8 @@ def test_회사_일정은_domain_flow를_지원하지_않는다(company_case):
         with pytest.raises(AppError) as error:
             workflow_service.create_schedule(u, ids["alice"], config, {}, {}, runtime)
 
-        assert error.value.status == 409
+        assert error.value.status == 422
+        assert error.value.info["code"] == "VALIDATION_ERROR"
         assert not u.rows("schedules", owner_company_id=company["id"])
 
 
@@ -608,6 +621,70 @@ def test_회사_자동일정은_출처회수후_회차를_시작하지_않는다
         assert not recovery_requests
 
 
+def test_회사_DOCX_직접일정은_생성후_대기회차를_실행한다(company_case):
+    request, ids, runtime = company_case
+    company = _create(request, ids["alice"], f"회사 DOCX 일정 {uuid4()}")
+
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        template_id = seed_template_assets(u, runtime.storage)
+        due = (u.timestamp + timedelta(minutes=5)).replace(second=0, microsecond=0)
+        u.timestamp = due - timedelta(minutes=1)
+        schedule = workflow_service.create_schedule(
+            u,
+            ids["alice"],
+            _schedule_config(
+                due,
+                {
+                    "template_id": template_id,
+                    "recipients": [],
+                    "input_modes": ["direct"],
+                    "input_source_ids": [],
+                    "role_mappings": [],
+                    "output_source_ids": [],
+                    "work_context": {
+                        "kind": "company",
+                        "company_id": company["id"],
+                        "org_id": None,
+                    },
+                    "completion_policy": "independent_review",
+                },
+            ),
+            {},
+            {},
+            runtime,
+        )
+        u.timestamp = due + timedelta(minutes=1)
+        workflow_service.register_occurrences(
+            u, owner_id=ids["alice"], schedule_id=schedule["id"]
+        )
+        [occurrence] = u.rows(
+            "schedule_occurrences", schedule_id=schedule["id"], live=False
+        )
+        assert occurrence["status"] == "queued"
+
+        generated = []
+        recoveries = []
+        workflow_service.activate_occurrences(
+            u,
+            runtime,
+            lambda *_: False,
+            lambda _work, run_id, _runtime: generated.append(run_id),
+            lambda _u, owner_id, workflow_id, run_id: recoveries.append(
+                (owner_id, workflow_id, run_id)
+            ),
+        )
+
+        started = u.get("schedule_occurrences", occurrence["id"])
+        workflow = u.one("workflows", occurrence_id=occurrence["id"])
+        run = u.one("workflow_runs", workflow_id=workflow["id"])
+        assert started["status"] == "started"
+        assert run["owner_company_id"] == company["id"]
+        assert run["status"] == "blocked"
+        assert recoveries == [(ids["alice"], workflow["id"], run["id"])]
+        assert generated == []
+
+
 def test_회사_자동일정은_역할스냅샷이_변조되면_회차를_시작하지_않는다(company_case):
     request, ids, runtime = company_case
     company = _create(request, ids["alice"], f"역할 스냅샷 변조 {uuid4()}")
@@ -698,5 +775,156 @@ def test_회사_domain_자동일정은_공식계약이_정해지기전까지_거
                 {},
                 runtime,
             )
-        assert error.value.status == 409
+        assert error.value.status == 422
+        assert error.value.info["code"] == "VALIDATION_ERROR"
         assert not u.rows("schedules", owner_company_id=company["id"])
+
+
+@pytest.mark.parametrize("plan_state", ["missing", "empty"])
+def test_회사_flow_예약은_계산모드가_없으면_거부한다(company_case, plan_state):
+    request, ids, runtime = company_case
+    company = _create(request, ids["alice"], f"모드 미확정 예약 {uuid4()}")
+
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        template = _register_template(u, company["id"], "none", runtime, ids["alice"])[
+            "template"
+        ]
+        schema = dict(template["schema"])
+        if plan_state == "missing":
+            schema.pop("calculation_plan")
+        else:
+            schema["calculation_plan"] = {}
+        u.change("report_templates", {"id": template["id"]}, schema=schema)
+        due = (u.timestamp + timedelta(minutes=5)).replace(second=0, microsecond=0)
+        defaults = {
+            "template_id": template["id"],
+            "recipients": [],
+            "input_modes": ["direct"],
+            "input_source_ids": [],
+            "role_mappings": [],
+            "output_source_ids": [],
+            "work_context": {
+                "kind": "company",
+                "company_id": company["id"],
+                "org_id": None,
+            },
+            "completion_policy": "independent_review",
+            "scope_values": {},
+        }
+
+        with pytest.raises(AppError) as error:
+            workflow_service.create_schedule(
+                u,
+                ids["alice"],
+                _schedule_config(due, defaults),
+                {},
+                {},
+                runtime,
+            )
+
+        assert error.value.status == 422
+        assert error.value.info["code"] == "VALIDATION_ERROR"
+        assert not u.rows("schedules", owner_company_id=company["id"])
+
+
+def test_명시적_none_계산모드_회사flow_예약은_계속_허용한다(company_case):
+    request, ids, runtime = company_case
+    company = _create(request, ids["alice"], f"명시 none 예약 {uuid4()}")
+
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        template = _register_template(u, company["id"], "none", runtime, ids["alice"])[
+            "template"
+        ]
+        due = (u.timestamp + timedelta(minutes=5)).replace(second=0, microsecond=0)
+        defaults = {
+            "template_id": template["id"],
+            "recipients": [],
+            "input_modes": ["direct"],
+            "input_source_ids": [],
+            "role_mappings": [],
+            "output_source_ids": [],
+            "work_context": {
+                "kind": "company",
+                "company_id": company["id"],
+                "org_id": None,
+            },
+            "completion_policy": "independent_review",
+            "scope_values": {},
+        }
+
+        schedule = workflow_service.create_schedule(
+            u,
+            ids["alice"],
+            _schedule_config(due, defaults),
+            {},
+            {},
+            runtime,
+        )
+
+        assert schedule["config"]["defaults"]["template_id"] == template["id"]
+
+
+def test_계산모드가_사라진_기존_예약회차는_실행되지_않는다(company_case):
+    request, ids, runtime = company_case
+    company = _create(request, ids["alice"], f"미확정 모드 회차 {uuid4()}")
+
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        registered = _register_template(u, company["id"], "none", runtime, ids["alice"])
+        template = registered["template"]
+        due = (u.timestamp + timedelta(minutes=5)).replace(second=0, microsecond=0)
+        defaults = {
+            "template_id": template["id"],
+            "recipients": [],
+            "input_modes": ["direct"],
+            "input_source_ids": [],
+            "role_mappings": [],
+            "output_source_ids": [],
+            "work_context": {
+                "kind": "company",
+                "company_id": company["id"],
+                "org_id": None,
+            },
+            "completion_policy": "independent_review",
+            "scope_values": {},
+        }
+        u.timestamp = due - timedelta(minutes=1)
+        schedule = workflow_service.create_schedule(
+            u, ids["alice"], _schedule_config(due, defaults), {}, {}, runtime
+        )
+        u.timestamp = due + timedelta(minutes=1)
+        workflow_service.register_occurrences(
+            u, owner_id=ids["alice"], schedule_id=schedule["id"]
+        )
+        [occurrence] = u.rows(
+            "schedule_occurrences", schedule_id=schedule["id"], live=False
+        )
+
+        schema = dict(template["schema"])
+        schema.pop("calculation_plan")
+        u.change("report_templates", {"id": template["id"]}, schema=schema)
+        u.change(
+            "schedule_occurrences",
+            {"id": occurrence["id"]},
+            settings_snapshot={
+                **occurrence["settings_snapshot"],
+                "template_digest": digest(public_template_schema(schema)),
+            },
+        )
+
+        generation_calls = []
+        recovery_requests = []
+        workflow_service.activate_occurrences(
+            u,
+            runtime,
+            lambda *_: False,
+            lambda work, run_id, _: generation_calls.append(run_id),
+            lambda unit, owner, workflow_id, run_id: recovery_requests.append(run_id),
+        )
+
+        assert u.get("schedule_occurrences", occurrence["id"])["status"] == "queued"
+        assert not u.one("workflows", occurrence_id=occurrence["id"])
+        assert not generation_calls
+        assert not recovery_requests

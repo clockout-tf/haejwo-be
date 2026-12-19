@@ -68,6 +68,7 @@ def input_case(postgres_database_url, tmp_path):
 class CollectionAdapter:
     def __init__(self) -> None:
         self.files: list[JsonObject] = []
+        self.discover_queries: list[str] = []
         self.collection_error: AppError | None = None
         self.extraction_error: AppError | None = None
 
@@ -79,6 +80,7 @@ class CollectionAdapter:
         end: datetime,
         title_query: str = "",
     ) -> list[JsonObject]:
+        self.discover_queries.append(title_query)
         return self.files
 
     def collect(
@@ -164,6 +166,7 @@ def collection_case(postgres_database_url, tmp_path):
             "engine": engine,
             "ids": ids,
             "runtime": runtime,
+            "storage": storage,
             "integration": integration,
             "device": device,
             "drive_source": drive_source,
