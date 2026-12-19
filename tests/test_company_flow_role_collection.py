@@ -117,7 +117,8 @@ def test_회사_flow_v2_선언형_역할을_자동수집하고_유일자료에_�
     runtime = case["runtime"]
     queries = _configure_file_adapters(runtime)
 
-    run = case["run"]
+    with runtime.engine.begin() as connection:
+        run = UnitOfWork(connection).get("workflow_runs", case["run"]["id"])
     assert run["owner_company_id"] == case["company"]["id"]
     assert run["owner_id"] is None
     assert run["assignee_user_id"] == case["ids"]["bob"]

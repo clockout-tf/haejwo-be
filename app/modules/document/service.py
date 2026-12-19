@@ -638,18 +638,38 @@ def persist_document(
     company_id = run.get("owner_company_id")
     ownership = {"owner_id": owner}
     if company_id:
+        actor = run.get("assignee_user_id")
         require(
-            item["source_kind"] == "direct"
-            and upload is not None
-            and upload["owner_company_id"] == item["ownership_company_id"] == company_id
-            and upload["actor_user_id"] == run["assignee_user_id"],
+            item["ownership_kind"] == "company"
+            and item["ownership_company_id"] == company_id
+            and item["ownership_user_id"] is None
+            and item["source_kind"] in {"direct", "drive"}
+            and actor,
             "RESOURCE_NOT_FOUND",
             404,
         )
+        if item["source_kind"] == "direct":
+            require(
+                upload is not None
+                and upload["owner_company_id"] == company_id
+                and upload["actor_user_id"] == actor,
+                "RESOURCE_NOT_FOUND",
+                404,
+            )
+        elif item["source_kind"] == "drive":
+            source = owned_source(u, actor, item.get("source_id"))
+            require(
+                source["kind"] == "drive"
+                and source["status"] == "active"
+                and source["purpose"] == "input"
+                and item.get("external_id"),
+                "RESOURCE_NOT_FOUND",
+                404,
+            )
         ownership = {
             "owner_kind": "company",
             "owner_company_id": company_id,
-            "created_by": run["assignee_user_id"],
+            "created_by": actor,
             "expires_at": run["expires_at"],
         }
     doc = None
@@ -1490,6 +1510,14 @@ def register_discovered_inputs(
         413,
     )
     for file in new:
+        ownership = (
+            {
+                "ownership_kind": "company",
+                "ownership_company_id": run["owner_company_id"],
+            }
+            if run.get("owner_company_id")
+            else {}
+        )
         item = u.add(
             "input_items",
             run_id=run["id"],
@@ -1499,6 +1527,7 @@ def register_discovered_inputs(
             external_id=file["id"],
             client_filename=file["name"],
             status="acquiring",
+            **ownership,
         )
         register_job(
             u,

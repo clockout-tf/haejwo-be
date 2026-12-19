@@ -958,9 +958,9 @@ def _company_direct_source_access(
             "input_items",
             document_version_id=version_id,
             ownership_company_id=company_id,
-            source_kind="direct",
             status="valid",
         )
+        if item["source_kind"] in {"direct", "drive"}
     )
 
 
