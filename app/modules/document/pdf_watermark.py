@@ -5,7 +5,6 @@ from io import BytesIO
 
 from pypdf import PdfReader, PdfWriter, Transformation
 from reportlab.lib.colors import Color
-from reportlab.lib.utils import simpleSplit
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.pdfgen import canvas
@@ -47,7 +46,21 @@ def watermark_pdf_copy(
             and font_size > 6
         ):
             font_size -= 0.5
-        lines = simpleSplit(watermark, font_name, font_size, available_width)
+        lines = []
+        line = ""
+        for character in watermark:
+            candidate = line + character
+            if (
+                line
+                and pdfmetrics.stringWidth(candidate, font_name, font_size)
+                > available_width
+            ):
+                lines.append(line)
+                line = character
+            else:
+                line = candidate
+        if line:
+            lines.append(line)
         leading = max(8, font_size * 1.25)
         if len(lines) * leading + 2 * margin > height:
             raise ValueError("PDF 표시 영역이 워터마크를 담기에 너무 낮습니다.")
