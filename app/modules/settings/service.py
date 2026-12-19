@@ -260,6 +260,13 @@ def _template_response(row: dict) -> dict:
         from app.core.contracts import digest
 
         calculation_plan = public_schema.get("calculation_plan")
+        input_roles = (
+            calculation_plan.get("input_roles")
+            if isinstance(calculation_plan, dict)
+            else None
+        ) or public_schema.get("input_roles", [])
+        if not isinstance(input_roles, list):
+            input_roles = []
         calculation_mode = (
             calculation_plan.get("mode") if isinstance(calculation_plan, dict) else None
         )
@@ -283,6 +290,7 @@ def _template_response(row: dict) -> dict:
             owner=public_schema["owner"],
             title=public_schema["title"],
             schema={},
+            input_roles=input_roles,
             definition_digest=definition_digest,
             editor_definition={
                 **editor_definition,
@@ -294,6 +302,7 @@ def _template_response(row: dict) -> dict:
         {key: row[key] for key in ("id", "template_key", "version")},
         schema=public_schema,
         title=public_schema.get("title", row["template_key"]),
+        input_roles=public_schema.get("input_roles", []),
     )
 
 

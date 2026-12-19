@@ -1,5 +1,8 @@
 """회사 공용 문서 계산 입력의 HTTP 권한·역할 경계를 확인한다."""
 
+import json
+from pathlib import Path
+
 from app.modules.settings.service import initialize
 from app.platform.database.store import UnitOfWork
 from tests.test_company_calculation_templates import _register_template
@@ -195,3 +198,50 @@ def test_선택뒤_회사_파일권한이_회수되면_선택종료를_거부한
 
     assert completed.status_code == 404, completed.text
     assert completed.json()["error"]["code"] == "RESOURCE_NOT_FOUND"
+
+
+def test_flow_v2_양식_API는_입력역할을_별도_필드로_반환한다(company_case):
+    request, ids, runtime = company_case
+    company = _create(request, ids["alice"], "계산 양식 API")
+    _set_company_member(request, runtime, company["id"], ids["bob"], True)
+
+    role = {
+        "id": "ledger",
+        "display_name": "원장",
+        "guidance": "원장 자료를 선택하세요.",
+        "formats": ["csv"],
+        "columns": [],
+        "key_columns": [],
+        "time_column": None,
+        "timezone": "UTC",
+        "duplicate_policy": "reject",
+        "required": True,
+    }
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        initialize(u, ids["bob"])
+        registered = _register_template(
+            u, company["id"], "declarative", runtime, ids["bob"]
+        )
+        template = registered["template"]
+        schema = json.loads(
+            (
+                Path(__file__).parent / "fixtures/reports/personal_fixture.json"
+            ).read_text()
+        )
+        schema.update(
+            template_key="company-declarative-api",
+            title="계산 양식 API",
+            catalog_visibility="official",
+            owner={"kind": "company", "company_id": company["id"]},
+            calculation_plan={"mode": "declarative", "input_roles": [role]},
+        )
+        u.change("report_templates", {"id": template["id"]}, schema=schema)
+
+    response = request("bob", "GET", f"/templates/{template['id']}")
+
+    assert response.status_code == 200, response.text
+    data = response.json()["data"]
+    assert data["input_roles"] == [role]
+    assert data["calculation_mode"] == "declarative"
+    assert data["schema"] == {}
