@@ -84,6 +84,7 @@ def prepare_audio(
             503,
             "선정 음성 처리 의존성을 설치하세요.",
             external_result="not_started",
+            retryable=True,
         ) from exc
     except Exception as exc:
         raise AppError("INVALID_CONTENT", 422, "PCM 압축/복원 검증 실패") from exc

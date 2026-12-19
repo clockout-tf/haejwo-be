@@ -74,9 +74,8 @@ def entry(term: str, standard_form: str) -> dict:
     }
 
 
-def make_wav() -> bytes:
+def make_wav(duration_seconds: int = 10) -> bytes:
     sample_rate = 16_000
-    duration_seconds = 10
     output = BytesIO()
     with wave.open(output, "wb") as audio:
         audio.setnchannels(1)
@@ -93,12 +92,135 @@ def make_wav() -> bytes:
     return output.getvalue()
 
 
-def upload_recording(runtime, author_id: str, run_id: str, device_id: str) -> str:
+def test_stt_모델_준비_실패는_외부효과_없이_재시도할수있다(monkeypatch):
+    from app.platform.speech_recognition import FasterWhisperAdapter
+
+    original_import = builtins.__import__
+
+    def import_without_models(name, *args, **kwargs):
+        if name == "faster_whisper":
+            raise ModuleNotFoundError("model package unavailable")
+        return original_import(name, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "__import__", import_without_models)
+    adapter = FasterWhisperAdapter("large-v3-turbo")
+
+    with pytest.raises(AppError) as error:
+        adapter.preload()
+
+    assert error.value.info["code"] == "INTEGRATION_UNAVAILABLE"
+    assert error.value.info["external_result"] == "not_started"
+    assert error.value.info["retryable"] is True
+
+
+def test_wav_인코딩_의존성_누락은_외부효과_없이_재시도할수있다(monkeypatch):
+    from app.modules.transcription.audio import prepare_audio
+
+    original_import = builtins.__import__
+
+    def import_without_av(name, *args, **kwargs):
+        if name == "av":
+            raise ModuleNotFoundError("audio codec package unavailable")
+        return original_import(name, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "__import__", import_without_av)
+
+    with pytest.raises(AppError) as error:
+        prepare_audio(make_wav(), "pcm_s16le", "wav")
+
+    assert error.value.info["code"] == "INTEGRATION_UNAVAILABLE"
+    assert error.value.info["external_result"] == "not_started"
+    assert error.value.info["retryable"] is True
+
+
+def test_전사_종료_시각_100밀리초_초과는_녹음_끝으로_보정한다():
+    from app.modules.transcription.service import validated_segments
+
+    segments = validated_segments(
+        [
+            {
+                "start_ms": 47_000,
+                "end_ms": 48_100,
+                "raw_text": "가상 발화",
+                "corrected_text": "가상 발화",
+            }
+        ],
+        48_000,
+    )
+
+    assert segments[0]["end_ms"] == 48_000
+
+
+def test_전사_종료_시각_100밀리초_초과분은_저장하지_않는다():
+    from app.modules.transcription.service import validated_segments
+
+    with pytest.raises(AppError) as error:
+        validated_segments(
+            [
+                {
+                    "start_ms": 47_000,
+                    "end_ms": 48_101,
+                    "raw_text": "가상 발화",
+                    "corrected_text": "가상 발화",
+                }
+            ],
+            48_000,
+        )
+
+    assert error.value.info["code"] == "INVALID_CONTENT"
+
+
+def test_녹음_범위_밖에서_시작한_전사_구간은_제외하고_무음은_재녹음을_안내한다():
+    from app.modules.transcription.service import transcript_catalog
+
+    catalog = transcript_catalog(
+        [
+            {
+                "start_ms": 1_000,
+                "end_ms": 2_000,
+                "raw_text": "가상 발화",
+                "corrected_text": "가상 발화",
+            },
+            {
+                "start_ms": 48_000,
+                "end_ms": 49_000,
+                "raw_text": "범위 밖 발화",
+                "corrected_text": "범위 밖 발화",
+            },
+        ],
+        48_000,
+    )
+    assert [segment["locator"] for segment in catalog] == ["ms:1000-2000"]
+
+    with pytest.raises(AppError) as error:
+        transcript_catalog([], 48_000)
+    assert error.value.info["code"] == "EXTRACTION_FAILED"
+    assert "다시 녹음" in error.value.info["message"]
+
+
+def upload_recording(
+    runtime,
+    author_id: str,
+    run_id: str,
+    device_id: str,
+    *,
+    duration_ms: int = 10_000,
+) -> str:
     from app.platform.database.store import UnitOfWork
 
-    wav = make_wav()
-    split_at = 44 + 5 * 16_000 * 2
-    chunks = (wav[:split_at], wav[split_at:])
+    wav = make_wav(math.ceil(duration_ms / 1000))
+    pcm = wav[44 : 44 + duration_ms * 32]
+    chunks = []
+    chunk_durations = []
+    for offset_ms in range(0, duration_ms, 5000):
+        chunk_duration = min(5000, duration_ms - offset_ms)
+        start = offset_ms * 32
+        end = start + chunk_duration * 32
+        payload = pcm[start:end]
+        if not chunks:
+            payload = wav[:44] + payload
+        chunks.append(payload)
+        chunk_durations.append(chunk_duration)
     with runtime.engine.begin() as conn:
         u = UnitOfWork(conn)
         recording = transcription.start(
@@ -115,12 +237,13 @@ def upload_recording(runtime, author_id: str, run_id: str, device_id: str) -> st
             {},
             runtime,
         )
-        for seq, audio in enumerate(chunks):
+        offset_ms = 0
+        for seq, (audio, chunk_duration) in enumerate(zip(chunks, chunk_durations)):
             body = {
                 "chunk_key": f"wav-chunk-{seq}",
                 "seq": seq,
-                "offset_ms": seq * 5000,
-                "duration_ms": 5000,
+                "offset_ms": offset_ms,
+                "duration_ms": chunk_duration,
                 "sha256": sha(audio),
                 "file": audio,
             }
@@ -133,10 +256,11 @@ def upload_recording(runtime, author_id: str, run_id: str, device_id: str) -> st
                 runtime,
                 prepared=prepare_object(runtime.storage, audio),
             )
+            offset_ms += chunk_duration
         finished = transcription.finish(
             u,
             author_id,
-            {"expected_chunk_count": 2, "duration_ms": 10_000},
+            {"expected_chunk_count": len(chunks), "duration_ms": duration_ms},
             {"recording_id": recording["id"]},
             {},
             runtime,
@@ -145,7 +269,259 @@ def upload_recording(runtime, author_id: str, run_id: str, device_id: str) -> st
         return u.one("jobs", target_id=recording["id"], kind="transcribe")["id"]
 
 
-def test_stt_models_extra가_없으면_worker가_재시도없이_실패를_노출한다(
+def test_STT_저장_실패는_원인코드를_내부_시도기록에만_남긴다(
+    postgres_database_url, tmp_path, monkeypatch, caplog
+):
+    from app.modules.transcription import audio
+    from app.modules.workflow.service import job_dto
+    from app.workers import processing
+
+    regular, bold = pdf_font_paths()
+    runtime = Runtime(
+        Config(
+            _env_file=None,
+            app_env="test",
+            use_test_adapters=True,
+            cookie_secure=False,
+            database_url=postgres_database_url,
+            document_index_backend="memory",
+            storage_dir=tmp_path / "storage",
+            session_secret="test-session-secret",
+            stt_model="test-adapter",
+            pdf_font_regular=regular,
+            pdf_font_bold=bold,
+        )
+    )
+    try:
+        metadata.create_all(runtime.engine)
+        with runtime.engine.begin() as connection:
+            u = UnitOfWork(connection)
+            org = u.add("organizations", name="STT 저장 실패 검증")
+            author = add_user(u, org["id"], is_admin=True)
+            template = u.add(
+                "report_templates",
+                template_key="test-weekly",
+                version=1,
+                schema={"title": "테스트"},
+                enabled=True,
+            )
+            run = add_run(u, author["id"], template["id"])
+            device = u.add("devices", user_id=author["id"], last_seen_at=u.timestamp)
+
+        job_id = upload_recording(runtime, author["id"], run["id"], device["id"])
+        monkeypatch.setattr(
+            audio,
+            "prepare_audio",
+            lambda data, codec, container: (data, container, None, {}),
+        )
+        runtime.adapters.transcribe = lambda *args: [
+            {
+                "start_ms": 0,
+                "end_ms": 10_000,
+                "raw_text": "가상 전사 내용",
+                "corrected_text": "가상 전사 내용",
+            }
+        ]
+
+        def fail_save(*args, **kwargs):
+            raise AppError("INVALID_STATE", 409, "원문이 포함된 오류 메시지")
+
+        monkeypatch.setattr(processing, "finish_call", fail_save)
+        assert execute(runtime, job_id) is False
+
+        with runtime.engine.begin() as connection:
+            u = UnitOfWork(connection)
+            job = u.get("jobs", job_id)
+            attempt = u.one(
+                "job_attempts", job_id=job_id, lease_epoch=job["lease_epoch"]
+            )
+            item = u.one("input_items", recording_id=job["target_id"])
+            public_error = job_dto(job)["error"]
+            assert job["status"] == "unknown"
+            assert job["error_code"] == "RESULT_UNKNOWN"
+            assert "cause_code" not in job["error_info"]
+            assert "cause_code" not in public_error
+            assert attempt["error_info"]["cause_code"] == "INVALID_STATE"
+            assert attempt["error_info"]["failure_stage"] == "transcription_persistence"
+            assert attempt["error_info"]["cause_retryable"] is False
+            assert item["status"] == "failed"
+            assert u.one("transcripts", recording_id=job["target_id"]) is None
+
+        assert "cause_code=INVALID_STATE" in caplog.text
+        assert "가상 전사 내용" not in caplog.text
+        assert "원문이 포함된 오류 메시지" not in caplog.text
+    finally:
+        runtime.telemetry.shutdown()
+        runtime.engine.dispose()
+
+
+@pytest.mark.parametrize(
+    ("duration_ms", "end_ms", "expected_success"),
+    [(10_000, 10_100, True), (10_000, 10_101, False), (48_720, 59_000, False)],
+)
+def test_STT_종료_초과_경계와_48초_녹음의_59초_구간을_검증한다(
+    database,
+    postgres_database_url,
+    tmp_path,
+    monkeypatch,
+    duration_ms,
+    end_ms,
+    expected_success,
+):
+    from app.modules.transcription import audio
+
+    regular, bold = pdf_font_paths()
+    runtime = Runtime(
+        Config(
+            _env_file=None,
+            app_env="test",
+            use_test_adapters=True,
+            cookie_secure=False,
+            database_url=postgres_database_url,
+            document_index_backend="memory",
+            storage_dir=tmp_path / "storage",
+            session_secret="test-session-secret",
+            stt_model="test-adapter",
+            pdf_font_regular=regular,
+            pdf_font_bold=bold,
+        )
+    )
+    try:
+        metadata.create_all(runtime.engine)
+        with runtime.engine.begin() as connection:
+            u = UnitOfWork(connection)
+            org = u.add("organizations", name="STT 경계 보정 검증")
+            author = add_user(u, org["id"], is_admin=True)
+            template = u.add(
+                "report_templates",
+                template_key="test-weekly",
+                version=1,
+                schema={"title": "테스트"},
+                enabled=True,
+            )
+            run = add_run(u, author["id"], template["id"])
+            device = u.add("devices", user_id=author["id"], last_seen_at=u.timestamp)
+
+        job_id = upload_recording(
+            runtime,
+            author["id"],
+            run["id"],
+            device["id"],
+            duration_ms=duration_ms,
+        )
+        monkeypatch.setattr(
+            audio,
+            "prepare_audio",
+            lambda data, codec, container: (data, container, None, {}),
+        )
+        runtime.adapters.transcribe = lambda *args: [
+            {
+                "start_ms": 9_000,
+                "end_ms": end_ms,
+                "raw_text": "가상 전사 내용",
+                "corrected_text": "가상 전사 내용",
+            }
+        ]
+
+        assert execute(runtime, job_id) is expected_success
+
+        with runtime.engine.begin() as connection:
+            u = UnitOfWork(connection)
+            job = u.get("jobs", job_id)
+            recording = u.get("recordings", job["target_id"])
+            item = u.one("input_items", recording_id=recording["id"])
+            transcript = u.one("transcripts", recording_id=recording["id"])
+            if expected_success:
+                assert job["status"] == "succeeded"
+                assert item["status"] == "valid"
+                assert transcript["segments"][0]["end_ms"] == 10_000
+            else:
+                assert job["status"] == "failed"
+                assert job["error_code"] == "INVALID_CONTENT"
+                assert item["status"] == "failed"
+                assert transcript is None
+    finally:
+        runtime.telemetry.shutdown()
+        runtime.engine.dispose()
+
+
+@pytest.mark.parametrize(
+    ("external_started", "expected_job_status"),
+    [(True, "unknown"), (False, "cancelled")],
+)
+def test_전사중_endRun은_외부_결과를_저장하지_않고_명시적_상태로_종료한다(
+    database, postgres_database_url, tmp_path, external_started, expected_job_status
+):
+    from app.modules.workflow.jobs import claim_job
+    from app.modules.workflow.service import record_external_effect_start
+    from app.use_cases import workflow_flow
+
+    regular, bold = pdf_font_paths()
+    runtime = Runtime(
+        Config(
+            _env_file=None,
+            app_env="test",
+            use_test_adapters=True,
+            cookie_secure=False,
+            database_url=postgres_database_url,
+            document_index_backend="memory",
+            storage_dir=tmp_path / "storage",
+            session_secret="test-session-secret",
+            stt_model="test-adapter",
+            pdf_font_regular=regular,
+            pdf_font_bold=bold,
+        )
+    )
+    try:
+        metadata.create_all(runtime.engine)
+        with runtime.engine.begin() as connection:
+            u = UnitOfWork(connection)
+            org = u.add("organizations", name="전사 중 업무 종료 경합")
+            author = add_user(u, org["id"], is_admin=True)
+            template = u.add(
+                "report_templates",
+                template_key="test-weekly",
+                version=1,
+                schema={"title": "테스트"},
+                enabled=True,
+            )
+            run = add_run(u, author["id"], template["id"])
+            device = u.add("devices", user_id=author["id"], last_seen_at=u.timestamp)
+
+        job_id = upload_recording(runtime, author["id"], run["id"], device["id"])
+        with runtime.engine.begin() as connection:
+            u = UnitOfWork(connection)
+            running_job = claim_job(u, job_id, "stt-test-worker")
+            assert running_job["status"] == "running"
+            if external_started:
+                record_external_effect_start(u, running_job["attempt_id"])
+
+        with runtime.engine.begin() as connection:
+            u = UnitOfWork(connection)
+            workflow_flow.end_run(
+                u,
+                author["id"],
+                {},
+                {"run_id": run["id"]},
+                {},
+                runtime,
+            )
+
+        with runtime.engine.begin() as connection:
+            u = UnitOfWork(connection)
+            assert u.get("workflow_runs", run["id"])["status"] == "ended"
+            ended_job = u.get("jobs", job_id)
+            assert ended_job["status"] == expected_job_status
+            if external_started:
+                assert ended_job["error_code"] == "RESULT_UNKNOWN"
+            item = u.one("input_items", recording_id=ended_job["target_id"])
+            assert item["status"] == "failed"
+    finally:
+        runtime.telemetry.shutdown()
+        runtime.engine.dispose()
+
+
+def test_stt_models_extra가_없으면_외부효과_전에_재시도_대기한다(
     database, postgres_database_url, tmp_path, monkeypatch
 ):
     from app.modules.workflow.service import job_dto
@@ -174,9 +550,9 @@ def test_stt_models_extra가_없으면_worker가_재시도없이_실패를_노�
         return original_import(name, *args, **kwargs)
 
     monkeypatch.setattr(builtins, "__import__", import_without_models)
-    runtime.adapters.transcribe = FasterWhisperAdapter(
-        runtime.config.stt_model
-    ).transcribe
+    adapter = FasterWhisperAdapter(runtime.config.stt_model)
+    runtime.adapters.prepare_transcription = adapter.preload
+    runtime.adapters.transcribe = adapter.transcribe
 
     try:
         metadata.create_all(runtime.engine)
@@ -254,17 +630,17 @@ def test_stt_models_extra가_없으면_worker가_재시도없이_실패를_노�
             assert failed_job["input_ref"]["model_revision"] == (
                 runtime.config.stt_model_revision
             )
-            assert failed_job["status"] == "failed"
+            assert failed_job["status"] == "retry_wait"
             assert failed_job["error_code"] == "INTEGRATION_UNAVAILABLE"
-            assert failed_job["error_info"]["retryable"] is False
+            assert failed_job["error_info"]["retryable"] is True
             assert failed_job["error_info"]["external_result"] == "not_started"
             assert failed_job["attempt_count"] == 1
             input_item = u.one("input_items", recording_id=failed_job["target_id"])
-            assert input_item["status"] == "failed"
-            assert input_item["error_code"] == "INTEGRATION_UNAVAILABLE"
-            assert visible_job["status"] == "failed"
+            assert input_item["status"] == "acquiring"
+            assert input_item["error_code"] is None
+            assert visible_job["status"] == "retry_wait"
             assert visible_job["error_code"] == "INTEGRATION_UNAVAILABLE"
-            assert visible_job["error"]["retryable"] is False
+            assert visible_job["error"]["retryable"] is True
             assert visible_job["error"]["external_result"] == "not_started"
     finally:
         runtime.telemetry.shutdown()
@@ -324,10 +700,10 @@ def test_기존_long_전사_job은_모델없는_worker에서_외부효과_시작
             u = UnitOfWork(connection)
             failed_job = u.get("jobs", job_id)
             attempt = u.one("job_attempts", job_id=job_id)
-            assert failed_job["status"] == "failed"
+            assert failed_job["status"] == "retry_wait"
             assert failed_job["error_code"] == "INTEGRATION_UNAVAILABLE"
             assert failed_job["error_info"]["external_result"] == "not_started"
-            assert failed_job["error_info"]["retryable"] is False
+            assert failed_job["error_info"]["retryable"] is True
             assert failed_job["attempt_count"] == 1
             assert attempt["effect_started_at"] is None
     finally:
@@ -336,8 +712,10 @@ def test_기존_long_전사_job은_모델없는_worker에서_외부효과_시작
 
 
 def test_제외한_녹음의_실패한_전사_job은_재시도하지_않는다(
-    database, postgres_database_url, tmp_path
+    database, postgres_database_url, tmp_path, monkeypatch
 ):
+    from app.modules.transcription import audio
+
     regular, bold = pdf_font_paths()
     runtime = Runtime(
         Config(
@@ -371,6 +749,11 @@ def test_제외한_녹음의_실패한_전사_job은_재시도하지_않는다(
             device = u.add("devices", user_id=author["id"], last_seen_at=u.timestamp)
 
         job_id = upload_recording(runtime, author["id"], run["id"], device["id"])
+        monkeypatch.setattr(
+            audio,
+            "prepare_audio",
+            lambda data, codec, container: (data, container, None, {}),
+        )
 
         def fail_transcription(data, container, terms):
             raise AppError(
@@ -391,9 +774,33 @@ def test_제외한_녹음의_실패한_전사_job은_재시도하지_않는다(
             input_item = u.one("input_items", recording_id=recording["id"])
             assert job["status"] == "failed"
             assert input_item["status"] == "failed"
+            from app.use_cases.workflow_flow import retry_job
+
+            retry_job(u, author["id"], {}, {"job_id": job_id}, {}, runtime)
+            retried_job = u.get("jobs", job_id)
+            retried_input = u.get("input_items", input_item["id"])
+            assert retried_job["status"] == "pending"
+            assert retried_input["status"] == "acquiring"
+            active_transcriptions = [
+                candidate
+                for candidate in u.rows(
+                    "jobs", target_id=recording["id"], kind="transcribe"
+                )
+                if candidate["status"] in {"pending", "retry_wait", "running"}
+            ]
+            assert [candidate["id"] for candidate in active_transcriptions] == [job_id]
+
+        assert execute(runtime, job_id) is False
+
+        with runtime.engine.begin() as connection:
+            u = UnitOfWork(connection)
+            job = u.get("jobs", job_id)
+            recording = u.get("recordings", job["target_id"])
+            input_item = u.one("input_items", recording_id=recording["id"])
+            assert job["status"] == "failed"
+            assert input_item["status"] == "failed"
 
             from app.use_cases.input_flow import resolve_input
-            from app.use_cases.workflow_flow import retry_job
 
             resolve_input(
                 u,
