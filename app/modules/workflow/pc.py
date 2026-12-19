@@ -36,18 +36,32 @@ def queue(
 ) -> dict:
     actor = run.get("assignee_user_id") or run["owner_id"]
     require(actor, "RESOURCE_NOT_FOUND", 404)
+    company_pc_policy_snapshot = None
     if run.get("owner_company_id") and action in {"list", "read"}:
+        from app.modules.classification import company_pc_source_default
         from app.modules.settings import require_active_company_pc_input_designation
 
-        require_active_company_pc_input_designation(
+        designation = require_active_company_pc_input_designation(
             u, actor, run["owner_company_id"], source["id"], lock=True
         )
+        default = company_pc_source_default(u, designation["id"])
+        company_pc_policy_snapshot = {
+            "designation_version": designation["designation_version"],
+            "classification_policy_version": default["policy_version"],
+        }
     key = f"pc:{run['id']}:{source['id']}:{action}:{target.get('relative_locator', '')}"
     if recovery_key is not None:
         key += f":retry:{recovery_key}"
     old = u.one("pc_commands", command_key=key)
     if old:
         return old
+    input_ref = None
+    if action in {"list", "read"} and "automatic" in run["settings_snapshot"].get(
+        "input_modes", []
+    ):
+        input_ref = {"automatic_input_collection": True}
+        if company_pc_policy_snapshot is not None:
+            input_ref["company_pc_policy_snapshot"] = company_pc_policy_snapshot
     job = register_job(
         u,
         "pc_command",
@@ -55,12 +69,7 @@ def queue(
         actor,
         workflow_id=run["workflow_id"],
         run_id=run["id"],
-        input_ref=(
-            {"automatic_input_collection": True}
-            if action in {"list", "read"}
-            and "automatic" in run["settings_snapshot"].get("input_modes", [])
-            else None
-        ),
+        input_ref=input_ref,
         effect_key=key,
     )
     u.change("jobs", {"id": job["id"]}, status="blocked")
@@ -310,13 +319,26 @@ def _command_job(
             source = owned_source(u, command["owner_id"], command["source_id"])
             from app.modules.settings import require_active_company_pc_input_designation
 
-            require_active_company_pc_input_designation(
+            designation = require_active_company_pc_input_designation(
                 u,
                 command["owner_id"],
                 job["owner_company_id"],
                 command["source_id"],
                 lock=lock,
             )
+            from app.modules.classification import company_pc_source_default
+
+            default = company_pc_source_default(u, designation["id"])
+            snapshot = job["input_ref"].get("company_pc_policy_snapshot")
+            if (
+                not isinstance(snapshot, dict)
+                or type(snapshot.get("designation_version")) is not int
+                or type(snapshot.get("classification_policy_version")) is not int
+                or snapshot["designation_version"] != designation["designation_version"]
+                or snapshot["classification_policy_version"]
+                != default["policy_version"]
+            ):
+                return None
         except AppError:
             return None
         if (

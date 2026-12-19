@@ -633,8 +633,8 @@ def test_회사멤버십철회가_PC지정을철회하고_이미발급한명령�
     assert redesignated.json()["data"]["designation_version"] == 3
 
 
-def test_철회된회사PC지정은_대기명령의_신규claim을_막는다(company_case):
-    case = _start_company_pc_run(company_case)
+def test_철회후재지정되어도_기존회사PC명령의claim을_막는다(company_case):
+    case = _start_company_pc_run(company_case, actor_key="alice")
     runtime, actor = case["runtime"], case["actor_id"]
     token = _session(runtime, actor)
     client_context, config = _pc_client(case)
@@ -661,6 +661,18 @@ def test_철회된회사PC지정은_대기명령의_신규claim을_막는다(com
         )
         assert revoked.status_code == 200, revoked.json()
 
+        redesignated = case["request"](
+            "alice",
+            "POST",
+            f"/companies/{case['company']['id']}/pc-input-sources",
+            json={
+                "source_id": case["source_id"],
+                "display_alias": "재지정된 PC",
+            },
+        )
+        assert redesignated.status_code == 201, redesignated.json()
+        assert redesignated.json()["data"]["designation_version"] == 3
+
         claim = _request(
             client,
             config,
@@ -675,6 +687,229 @@ def test_철회된회사PC지정은_대기명령의_신규claim을_막는다(com
     with runtime.engine.begin() as connection:
         command_row = UnitOfWork(connection).get("pc_commands", command["id"])
         assert command_row["status"] == "pending"
+
+
+def test_회사PC명령생성후_기밀기본값이변경되면claim을_막는다(company_case):
+    case = _start_company_pc_run(
+        company_case, actor_key="alice", classification_default="L1"
+    )
+    runtime, actor = case["runtime"], case["actor_id"]
+    token = _session(runtime, actor)
+    client_context, config = _pc_client(case)
+
+    with client_context as client:
+        client.app.state.runtime.config.app_env = "production"
+        listed = _request(
+            client,
+            config,
+            token,
+            actor,
+            "GET",
+            f"/devices/{case['device_id']}/commands",
+        )
+        assert listed.status_code == 200, listed.json()
+        [command] = listed.json()["data"]["items"]
+
+        default_path = (
+            f"/companies/{case['company']['id']}/pc-input-sources/"
+            f"{case['designation_id']}/classification-default"
+        )
+        changed = case["request"](
+            "alice",
+            "PUT",
+            default_path,
+            json={"expected_policy_version": 2, "classification_default": "L2"},
+        )
+        assert changed.status_code == 200, changed.json()
+        assert changed.json()["data"]["classification_policy_version"] == 3
+
+        claim = _request(
+            client,
+            config,
+            token,
+            actor,
+            "POST",
+            f"/pc-commands/{command['id']}/claim",
+            json={"device_id": case["device_id"]},
+        )
+        assert claim.status_code == 404, claim.json()
+
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        assert u.rows("input_items", run_id=case["run"]["id"]) == []
+        assert u.rows("documents", source_id=case["source_id"]) == []
+        assert (
+            u.rows(
+                "file_refs",
+                owner_company_id=case["company"]["id"],
+                kind="source",
+            )
+            == []
+        )
+
+
+def test_회사PC명령claim후_기밀기본값이변경되면결과저장을_막는다(company_case):
+    case = _start_company_pc_run(
+        company_case, actor_key="alice", classification_default="L1"
+    )
+    runtime, actor = case["runtime"], case["actor_id"]
+    token = _session(runtime, actor)
+    client_context, config = _pc_client(case)
+
+    with client_context as client:
+        client.app.state.runtime.config.app_env = "production"
+        from app.modules.document.extraction import txt_extract
+
+        client.app.state.runtime.adapters.extract = lambda data, name, media: (
+            txt_extract(data)
+        )
+        listed = _request(
+            client,
+            config,
+            token,
+            actor,
+            "GET",
+            f"/devices/{case['device_id']}/commands",
+        )
+        assert listed.status_code == 200, listed.json()
+        [list_command] = listed.json()["data"]["items"]
+        claimed_list = _request(
+            client,
+            config,
+            token,
+            actor,
+            "POST",
+            f"/pc-commands/{list_command['id']}/claim",
+            json={"device_id": case["device_id"]},
+        )
+        assert claimed_list.status_code == 200, claimed_list.json()
+        modified_at = (datetime.now(timezone.utc) - timedelta(minutes=1)).isoformat()
+        listed_result = _request(
+            client,
+            config,
+            token,
+            actor,
+            "POST",
+            f"/pc-commands/{list_command['id']}/result",
+            json={
+                "device_id": case["device_id"],
+                "claim_token": claimed_list.json()["data"]["claim_token"],
+                "outcome": "succeeded",
+                "files": [
+                    {
+                        "relative_locator": "tasks.csv",
+                        "filename": "tasks.csv",
+                        "size_bytes": 20,
+                        "modified_at": modified_at,
+                    }
+                ],
+            },
+        )
+        assert listed_result.status_code == 200, listed_result.json()
+
+        read_listing = _request(
+            client,
+            config,
+            token,
+            actor,
+            "GET",
+            f"/devices/{case['device_id']}/commands",
+        )
+        assert read_listing.status_code == 200, read_listing.json()
+        [read_command] = read_listing.json()["data"]["items"]
+        assert read_command["action"] == "read"
+        claimed_read = _request(
+            client,
+            config,
+            token,
+            actor,
+            "POST",
+            f"/pc-commands/{read_command['id']}/claim",
+            json={"device_id": case["device_id"]},
+        )
+        assert claimed_read.status_code == 200, claimed_read.json()
+        content = b"task_id,state\nt1,completed\n"
+        upload = _request(
+            client,
+            config,
+            token,
+            actor,
+            "POST",
+            "/uploads",
+            json={
+                "purpose": "pc_result",
+                "target_id": read_command["id"],
+                "filename": "tasks.csv",
+                "media_type": "text/csv",
+                "size_bytes": len(content),
+            },
+        )
+        assert upload.status_code == 201, upload.json()
+        upload_id = upload.json()["data"]["id"]
+        staged = _request(
+            client,
+            config,
+            token,
+            actor,
+            "PUT",
+            f"/uploads/{upload_id}/content",
+            content=content,
+            headers={"Content-Type": "application/octet-stream"},
+        )
+        assert staged.status_code == 200, staged.json()
+
+        default_path = (
+            f"/companies/{case['company']['id']}/pc-input-sources/"
+            f"{case['designation_id']}/classification-default"
+        )
+        changed = case["request"](
+            "alice",
+            "PUT",
+            default_path,
+            json={"expected_policy_version": 2, "classification_default": "L2"},
+        )
+        assert changed.status_code == 200, changed.json()
+
+        stale_result = _request(
+            client,
+            config,
+            token,
+            actor,
+            "POST",
+            f"/pc-commands/{read_command['id']}/result",
+            json={
+                "device_id": case["device_id"],
+                "claim_token": claimed_read.json()["data"]["claim_token"],
+                "outcome": "succeeded",
+                "upload_ids": [upload_id],
+                "files": [
+                    {
+                        "relative_locator": "tasks.csv",
+                        "filename": "tasks.csv",
+                        "size_bytes": len(content),
+                        "modified_at": modified_at,
+                        "sha256": sha256(content).hexdigest(),
+                    }
+                ],
+            },
+        )
+        assert stale_result.status_code == 404, stale_result.json()
+
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        [item] = u.rows("input_items", run_id=case["run"]["id"])
+        assert item["status"] == "acquiring"
+        assert item["document_version_id"] is None
+        assert u.rows("documents", source_id=case["source_id"]) == []
+        assert u.rows("document_versions", owner_company_id=case["company"]["id"]) == []
+        assert (
+            u.rows(
+                "file_refs",
+                owner_company_id=case["company"]["id"],
+                kind="source",
+            )
+            == []
+        )
 
 
 def test_계정탈퇴확정은_PC출처지정을_같은트랜잭션에서_철회한다(company_case):

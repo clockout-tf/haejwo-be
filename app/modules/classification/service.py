@@ -628,6 +628,8 @@ def create_from_source(
     updated_by: str | None,
     *,
     initial_classification: str | None = None,
+    expected_designation_version: int | None = None,
+    expected_policy_version: int | None = None,
 ) -> PolicySnapshot:
     if source_id and scope_type == "company":
         source = u.get("sources", source_id)
@@ -640,6 +642,14 @@ def create_from_source(
             from app.modules.classification import company_pc_source_default
 
             default = company_pc_source_default(u, designation["id"])
+            require(
+                type(expected_designation_version) is int
+                and type(expected_policy_version) is int
+                and designation["designation_version"] == expected_designation_version
+                and default["policy_version"] == expected_policy_version,
+                "RESOURCE_NOT_FOUND",
+                404,
+            )
             return initialize_policy(
                 u,
                 resource_type,
