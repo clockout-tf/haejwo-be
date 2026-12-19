@@ -464,7 +464,13 @@ def list_inputs(
     return page([input_dto(u, item) for item in items], q)
 
 
-def collection_pending(u: UnitOfWork, run: dict, ignore_job: str | None = None) -> bool:
+def collection_pending(
+    u: UnitOfWork,
+    run: dict,
+    ignore_job: str | None = None,
+    *,
+    excluding: set[str] | None = None,
+) -> bool:
     """실제 탐색과 PC 읽기 완료 판정. 명시 제외된 입력은 대기하지 않는다."""
     jobs = run_jobs(u, run["id"])
     if any(
@@ -480,6 +486,8 @@ def collection_pending(u: UnitOfWork, run: dict, ignore_job: str | None = None) 
         item["id"]
         for item in u.rows("input_items", run_id=run["id"], status="excluded")
     }
+    if excluding:
+        excluded.update(excluding)
     actor = run.get("assignee_user_id") or run["owner_id"]
     for command in pc_commands_for_owner(u, actor):
         if command["job_id"] not in job_ids:
@@ -535,20 +543,22 @@ def close_selection(
     inputs = [
         i for i in u.rows("input_items", run_id=r["id"]) if i["status"] != "excluded"
     ]
-    excluded_ids = set(b.get("excluded_recording_input_ids", []))
+    recording_ids = set(b.get("excluded_recording_input_ids", []))
+    excluded_ids = recording_ids | set(b.get("excluded_input_ids", []))
     eligible = {
-        item["id"]
+        item["id"]: item["source_kind"]
         for item in inputs
-        if item["source_kind"] == "recording" and item["status"] in {"valid", "failed"}
+        if item["status"] in {"valid", "failed"}
     }
     require(
-        excluded_ids <= eligible,
+        excluded_ids <= eligible.keys()
+        and all(eligible[key] == "recording" for key in recording_ids),
         "INVALID_STATE",
         409,
-        "녹음 목록을 다시 확인해 주세요.",
+        "자료 목록을 다시 확인해 주세요.",
     )
     inputs = [item for item in inputs if item["id"] not in excluded_ids]
-    pending = collection_pending(u, r)
+    pending = collection_pending(u, r, excluding=excluded_ids)
     require(inputs or pending, "ALL_INPUTS_INVALID", 422)
     require(
         set(b["input_modes"]) <= set(r["settings_snapshot"]["input_modes"]),

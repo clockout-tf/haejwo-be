@@ -527,3 +527,66 @@ def test_recording_selection_is_atomic(input_case):
         ]
         assert u.get("input_items", ids[0])["excluded_by"] == actor
         assert u.get("workflow_runs", run_id)["input_selection_closed_at"]
+
+
+def test_batch_exclusions_apply_only_to_current_selectable_inputs(input_case):
+    case = input_case
+    run_id = case["run"]["id"]
+
+    def close(u, ids, field="excluded_input_ids"):
+        document.close_selection(
+            u,
+            case["ids"]["author"],
+            {"input_modes": ["direct", "automatic"], field: ids},
+            {"run_id": run_id},
+            {},
+            case["app"],
+        )
+
+    with case["engine"].begin() as conn:
+        u = UnitOfWork(conn)
+        run = u.get("workflow_runs", run_id)
+        u.change(
+            "workflow_runs",
+            {"id": run_id},
+            settings_snapshot={
+                **run["settings_snapshot"],
+                "input_modes": ["direct", "automatic"],
+            },
+        )
+        ids = [
+            u.add(
+                "input_items",
+                run_id=run_id,
+                input_key=kind,
+                source_kind=kind,
+                external_id=None if kind == "direct" else f"{kind}-ref",
+                status="failed",
+                client_filename=kind + ".txt",
+            )["id"]
+            for kind in ("direct", "drive", "pc")
+        ]
+        pending = u.add(
+            "input_items",
+            run_id=run_id,
+            input_key="busy",
+            source_kind="direct",
+            status="acquiring",
+            client_filename="busy.pdf",
+        )
+        for blocked in (pending["id"], str(uuid4())):
+            with pytest.raises(AppError):
+                close(u, [ids[0], blocked])
+        with pytest.raises(AppError):
+            close(u, ids[:1], "excluded_recording_input_ids")
+        assert u.get("input_items", ids[0])["status"] == "failed"
+    with pytest.raises(RuntimeError, match="rollback"), case["engine"].begin() as conn:
+        close(UnitOfWork(conn), ids)
+        raise RuntimeError("rollback")
+    with case["engine"].begin() as conn:
+        u = UnitOfWork(conn)
+        assert u.get("workflow_runs", run_id)["input_selection_closed_at"] is None
+        assert all(u.get("input_items", key)["status"] == "failed" for key in ids)
+        close(u, ids)
+        assert all(u.get("input_items", key)["status"] == "excluded" for key in ids)
+        assert u.get("input_items", pending["id"])["status"] == "acquiring"
