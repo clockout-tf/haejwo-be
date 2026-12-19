@@ -167,7 +167,7 @@ class LocalStorage:
 
     def read_if_exists(self, key: str) -> bytes | None:
         path = self._path(key)
-        return path.read_bytes() if path.is_file() else None
+        return self.read(key) if path.is_file() else None
 
     def delete(self, key: str) -> None:
         self._path(key).unlink(missing_ok=True)
@@ -1103,6 +1103,21 @@ def ref_snapshot(u: UnitOfWork, ref: dict) -> tuple[str, str, str, str, str, int
         blob["sha256"],
         blob["size_bytes"],
     )
+
+
+def verify_snapshot(
+    storage: ObjectStorage, snapshot: tuple[str, str, str, str, str, int]
+) -> None:
+    """작업 재등록 전에 원본을 읽고 무결성을 확인한다."""
+    _, _, _, key, digest, size = snapshot
+    try:
+        data = storage.read_if_exists(key)
+    except PermissionError, FileNotFoundError:
+        raise AppError("RESOURCE_NOT_FOUND", 404) from None
+    except OSError:
+        raise _storage_read_error(retryable=True) from None
+    require(data is not None, "RESOURCE_NOT_FOUND", 404)
+    require(sha(data) == digest and len(data) == size, "INVALID_CONTENT", 422)
 
 
 def read_snapshot(

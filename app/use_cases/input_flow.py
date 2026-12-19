@@ -263,9 +263,18 @@ def close_selection(
 
 
 def resolve_input(
-    u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime
+    u: UnitOfWork,
+    a: str,
+    b: dict,
+    p: dict,
+    q: dict,
+    app: Runtime,
+    *,
+    verified_chunks: list[dict] | None = None,
 ) -> dict:
-    result, run_id = document.resolve_input(u, a, b, p, q, app)
+    result, run_id = document.resolve_input(
+        u, a, b, p, q, app, verified_chunks=verified_chunks
+    )
     if run_id:
         try_generation(u, run_id, app)
     return result

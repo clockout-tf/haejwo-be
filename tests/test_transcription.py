@@ -1051,10 +1051,26 @@ def test_실패_녹음_재확보는_현재_권한과_실행_상태를_검사한�
 
 
 @pytest.mark.parametrize(
-    "recovery_state", ["failed", "unknown_safe", "unknown_with_transcript"]
+    ("recovery_state", "damage"),
+    [
+        ("failed", None),
+        ("unknown_safe", None),
+        ("unknown_with_transcript", "missing_chunk"),
+        *(
+            (state, damage)
+            for state in ("failed", "unknown_safe", "no_job")
+            for damage in (
+                "missing_chunk",
+                "expired_ref",
+                "missing_object",
+                "unreadable_object",
+                "corrupt_object",
+            )
+        ),
+    ],
 )
-def test_실패_녹음_재확보는_전사_job_하나를_등록하고_입력을_완료한다(
-    database, postgres_database_url, tmp_path, monkeypatch, recovery_state
+def test_녹음_재확보는_재전사할_원본이_유효할_때만_작업을_접수한다(
+    database, postgres_database_url, tmp_path, monkeypatch, recovery_state, damage
 ):
     from fastapi.testclient import TestClient
 
@@ -1118,7 +1134,7 @@ def test_실패_녹음_재확보는_전사_job_하나를_등록하고_입력을_
             item = u.one("input_items", recording_id=failed["target_id"])
             assert failed["status"] == "failed"
             assert item["status"] == "failed"
-            if recovery_state != "failed":
+            if recovery_state in {"unknown_safe", "unknown_with_transcript"}:
                 attempt = u.one(
                     "job_attempts", job_id=job_id, lease_epoch=failed["lease_epoch"]
                 )
@@ -1169,6 +1185,13 @@ def test_실패_녹음_재확보는_전사_job_하나를_등록하고_입력을_
                         ownership_user_id=author["id"],
                         ownership_company_id=None,
                     )
+            recording_id = failed["target_id"]
+            if recovery_state == "no_job":
+                u.remove("job_attempts", job_id=job_id)
+                u.remove("jobs", id=job_id)
+            if damage:
+                _damage_recording(u, runtime.storage, recording_id, damage, monkeypatch)
+            previous = _retry_state(u, item["id"], recording_id, job_id)
             session = issue_session(u, author["id"])
         app = create_app(runtime.config)
         app.state.runtime = runtime
@@ -1184,6 +1207,16 @@ def test_실패_녹음_재확보는_전사_job_하나를_등록하고_입력을_
                 "X-Haejwo-User": author["id"],
             },
         )
+        if damage and recovery_state != "unknown_with_transcript":
+            assert response.status_code in {403, 404, 409, 422, 503}
+            with runtime.engine.begin() as connection:
+                assert (
+                    _retry_state(
+                        UnitOfWork(connection), item["id"], recording_id, job_id
+                    )
+                    == previous
+                )
+            return
         assert response.status_code == 200, response.text
         assert "cause_code" not in response.text
         expected_input_status = (
@@ -1402,3 +1435,42 @@ def test_무음_녹음의_가상_문장은_전사_요청과_저장에서_차단�
     finally:
         runtime.telemetry.shutdown()
         runtime.engine.dispose()
+
+
+def _retry_state(u, input_id, recording_id, job_id):
+    return (
+        u.get("input_items", input_id),
+        u.rows("jobs", target_id=recording_id, kind="transcribe", live=False),
+        u.rows("job_attempts", job_id=job_id, live=False),
+    )
+
+
+def _damage_recording(u, storage, recording_id, damage, monkeypatch):
+    from datetime import timedelta
+
+    chunk = u.one("audio_chunks", recording_id=recording_id, seq=1)
+    ref = u.get("file_refs", chunk["file_ref_id"])
+    key = u.get("file_blobs", ref["blob_id"])["object_key"]
+    if damage == "missing_chunk":
+        u.remove("audio_chunks", recording_id=recording_id, seq=1)
+    elif damage == "expired_ref":
+        u.change(
+            "file_refs",
+            {"id": ref["id"]},
+            expires_at=u.timestamp - timedelta(seconds=1),
+        )
+    elif damage == "missing_object":
+        storage.delete(key)
+    elif damage == "unreadable_object":
+        read = storage.read
+
+        def deny(target):
+            if target == key:
+                raise PermissionError
+            return read(target)
+
+        monkeypatch.setattr(storage, "read", deny)
+    elif damage == "corrupt_object":
+        storage._path(key).write_bytes(b"corrupt")
+    else:
+        raise AssertionError(damage)

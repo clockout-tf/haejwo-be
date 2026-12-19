@@ -16,6 +16,7 @@ from app.platform.storage.files import (
     prepare_object,
     read_snapshot,
     validate_stage,
+    verify_snapshot,
 )
 from app.use_cases import (
     input_flow,
@@ -38,6 +39,7 @@ VERIFICATION_OPERATIONS = {
     "createMyTemplateVersion",
     "createTemplateRegistration",
     "replaceInputRoleSelection",
+    "resolveInput",
 } | company_documents.COMMANDS
 
 
@@ -57,6 +59,7 @@ class RequestPreparation:
     personal_template: personal_templates.VerifiedPersonalTemplate | None = None
     template_source: template_registrations.SourceUpload | None = None
     company_document: company_documents.VerifiedDocument | None = None
+    recording_chunks: list[dict] | None = None
     role_selection: input_flow.VerifiedRoleSelection | None = None
 
 
@@ -83,6 +86,12 @@ def verification_context(
     if op == "uploadContent":
         validate_stage(u, actor, path["upload_id"], body)
         return None
+    if op == "resolveInput":
+        return (
+            None
+            if body["action"] == "exclude"
+            else document.recording_retry_snapshot(u, actor, path["input_id"])
+        )
     if op == "replaceInputRoleSelection":
         return input_flow.role_selection_verification_context(u, actor, body, path)
     if op == "putAudioChunk":
@@ -132,6 +141,10 @@ def verify_request(
         )
     if op == "uploadContent":
         return RequestPreparation(upload=prepare_object(app.storage, body))
+    if op == "resolveInput":
+        for chunk in context or ():
+            verify_snapshot(app.storage, chunk["file_snapshot"])
+        return RequestPreparation(recording_chunks=context)
     if op == "replaceInputRoleSelection":
         return RequestPreparation(
             role_selection=input_flow.verify_role_selection(app.storage, context)
@@ -205,6 +218,10 @@ def execute_prepared(
         require(prepared.upload is not None)
         return True, document.upload_content(
             u, actor, body, path, query, app, prepared=prepared.upload
+        )
+    if op == "resolveInput":
+        return True, operation(
+            u, actor, body, path, query, app, verified_chunks=prepared.recording_chunks
         )
     if op == "replaceInputRoleSelection":
         require(prepared.role_selection is not None)
