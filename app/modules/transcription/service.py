@@ -142,10 +142,7 @@ def start(u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime) -> dic
     r = run_access(u, p["run_id"], a, True)
     company_id = r["owner_company_id"]
     if company_id:
-        require(
-            app.config.use_test_adapters
-            and "recording" in r["settings_snapshot"]["input_modes"]
-        )
+        require("recording" in r["settings_snapshot"]["input_modes"])
     require(r["status"] == "collecting" and r["generation_input_snapshot"] is None)
     require(
         device_for_user(u, a, b["device_id"]) is not None, "RESOURCE_NOT_FOUND", 404

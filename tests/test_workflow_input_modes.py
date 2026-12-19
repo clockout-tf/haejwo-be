@@ -1,4 +1,4 @@
-"""회사 입력 모드가 MVP 결정에서 정한 direct 경계를 지킨다."""
+"""회사와 개인 업무의 입력 모드별 시작 조건을 검증한다."""
 
 from uuid import uuid4
 
@@ -22,7 +22,7 @@ from tests.test_company_workflows import (
 pytest_plugins = ["tests.test_company_workflows", "tests.test_input_readiness"]
 
 
-def test_회사_업무는_direct_입력만_허용한다(company_case):
+def test_회사_업무는_출처_없는_자동수집을_거부하고_직접_입력을_허용한다(company_case):
     request, ids, runtime = company_case
     company = _create(request, ids["alice"], f"회사 입력 모드 {uuid4()}")
     _set_company_member(request, runtime, company["id"], ids["bob"], True)
@@ -60,7 +60,7 @@ def test_회사_업무는_direct_입력만_허용한다(company_case):
     assert private_finalize.status_code == 409
 
     unsupported = request(
-        "bob", "POST", "/workflows", json={**body, "input_modes": ["recording"]}
+        "bob", "POST", "/workflows", json={**body, "input_modes": ["automatic"]}
     )
     assert unsupported.status_code == 422
 
