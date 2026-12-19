@@ -1125,3 +1125,29 @@ def test_검토요청_취소시_기존_revision으로_복구해_재요청_후_�
         )
         assert u.one("approvals", review_request_id=replacement_review["id"])
         assert not u.one("active_slots", owner_id=ids["charlie"])
+
+
+def test_보고서_수신자_닉네임은_회사_활성_멤버로_제한한다(company_case):
+    from app.modules.auth import recipient_nicknames
+
+    request, ids, runtime = company_case
+    company = _create(request, ids["alice"], f"수신 회사 {uuid4()}")
+    _set_company_member(request, runtime, company["id"], ids["bob"], True)
+    with runtime.engine.begin() as connection:
+        store = UnitOfWork(connection)
+        for actor in ("bob", "charlie"):
+            store.change(
+                "users", {"id": ids[actor]}, nickname=actor, nickname_key=actor
+            )
+        assert recipient_nicknames(
+            store,
+            {"bob@example.test", "charlie@example.test"},
+            company_id=company["id"],
+            participant_ids=set(),
+        ) == [{"email": "bob@example.test", "nickname": "bob"}]
+        assert not recipient_nicknames(
+            store,
+            {"charlie@example.test"},
+            company_id=None,
+            participant_ids={ids["alice"]},
+        )

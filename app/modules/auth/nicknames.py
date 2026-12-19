@@ -4,6 +4,8 @@ import re
 import unicodedata
 from typing import TYPE_CHECKING, Any
 
+import sqlalchemy as sa
+
 from app.core.exceptions import require
 from app.platform.database.store import UnitOfWork
 
@@ -95,3 +97,38 @@ OPERATIONS = {
     "updateMyNickname": update_my_nickname,
     "lookupReviewer": lookup_reviewer,
 }
+
+
+def recipient_nicknames(
+    u: UnitOfWork,
+    emails: set[str],
+    *,
+    company_id: str | None,
+    participant_ids: set[str],
+) -> list[dict[str, str]]:
+    """허용된 참여자와 실제 전달 주소의 교집합만 한 번에 조회한다."""
+    if not emails:
+        return []
+    users = u.table("users").c
+    if company_id:
+        members = u.table("company_memberships").c
+        eligible = sa.select(members.user_id).where(
+            members.company_id == company_id, members.active.is_(True)
+        )
+        scope = users.id.in_(eligible)
+    else:
+        scope = users.id.in_(participant_ids)
+    query = (
+        sa.select(users.email, users.nickname)
+        .where(
+            scope,
+            users.status == "active",
+            users.email.in_(emails),
+            users.nickname.is_not(None),
+        )
+        .order_by(users.email)
+    )
+    return [
+        {"email": email, "nickname": nickname}
+        for email, nickname in u.connection.execute(query)
+    ]

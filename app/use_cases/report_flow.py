@@ -1,7 +1,7 @@
 """Report reads that combine report ownership with review assignment access."""
 
 from app.bootstrap import Runtime
-from app.modules import report, review
+from app.modules import auth, report, review, workflow
 from app.platform.database.store import UnitOfWork
 from app.use_cases import personal_completion
 
@@ -33,7 +33,7 @@ def get_report(u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime) -
     assignment = review.workflow_assignment(
         u, row["workflow_id"], row["id"], row["latest_revision_id"]
     )
-    return report.get_report(
+    result = report.get_report(
         u,
         a,
         b,
@@ -42,6 +42,33 @@ def get_report(u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime) -
         app,
         reviewer_assigned=reviewer_assigned,
         reviewer_assignment=assignment,
+    )
+    if q.get("audience") == "nicknames":
+        result["recipient_nicknames"] = _audience_names(u, a, row, result)
+    return result
+
+
+def _audience_names(
+    u: UnitOfWork, actor: str, row: dict, result: dict
+) -> list[dict[str, str]]:
+    revision = result["current_revision"]
+    if not revision or revision.get("access_mode") == "projected":
+        return []
+    company_id = row["owner_company_id"]
+    if company_id:
+        work = workflow.workflow_by_id(u, row["workflow_id"])
+        if work["assignee_user_id"] != actor:
+            return []
+    elif row["owner_id"] != actor:
+        return []
+    participants = {actor}
+    if assignment := result["reviewer_assignment"]:
+        participants.add(assignment["reviewer_id"])
+    emails = {
+        person["email"].lower() for person in revision["delivery_config"]["recipients"]
+    }
+    return auth.recipient_nicknames(
+        u, emails, company_id=company_id, participant_ids=participants
     )
 
 
