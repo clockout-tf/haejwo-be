@@ -101,6 +101,34 @@ def test_크롭박스와_회전이달라도_보이는영역에_워터마크를�
         )
 
 
+def test_좁은크롭박스와_긴이름에서도_전체워터마크를표시한다(
+    validate_pdf_test_fonts,
+):
+    regular_font, _ = validate_pdf_test_fonts
+    reader = PdfReader(BytesIO(_pdf()))
+    writer = PdfWriter(clone_from=reader)
+    for page in writer.pages:
+        page.cropbox.lower_left = (40, 40)
+        page.cropbox.upper_right = (170, 180)
+    source_stream = BytesIO()
+    writer.write(source_stream)
+    long_name = "다운로드 사용자 이름이 매우 긴 경우에도 전체 내용을 표시합니다"
+
+    watermarked = watermark_pdf_copy(
+        source_stream.getvalue(),
+        long_name,
+        datetime(2026, 12, 19, 3, 5, tzinfo=timezone.utc),
+        font_path=regular_font,
+    )
+
+    pages = PdfReader(BytesIO(watermarked)).pages
+    assert len(pages) == 2
+    for page in pages:
+        text = page.extract_text()
+        assert long_name in text.replace("\n", " ")
+        assert "2026-12-19 03:05 UTC" in text
+
+
 def test_시간대없는_다운로드시각은_거부한다(validate_pdf_test_fonts):
     regular_font, _ = validate_pdf_test_fonts
     with pytest.raises(ValueError, match="시간대"):
