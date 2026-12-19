@@ -9,6 +9,7 @@ from app.modules.auth import (
     authorize_company,
     company_authorization_revision,
     company_workflow_scopes,
+    require_reviewer,
     require_team_member,
     service_team,
     user_by_id,
@@ -1772,6 +1773,9 @@ def schedule_values(
     enforce_catalog: bool = True,
 ) -> dict:
     tz(b["timezone"])
+    if reviewer := b["defaults"].get("reviewer_id"):
+        context = b["defaults"].get("work_context") or {}
+        require_reviewer(u, owner_id, reviewer, context.get("company_id"))
     from datetime import time
 
     require(b["frequency"] != "weekly" or "weekday" in b, "VALIDATION_ERROR", 422)

@@ -127,7 +127,7 @@ paths:
     get:
       operationId: lookupReviewer
       summary: lookupReviewer
-      description: 정확한 닉네임으로 활성 검토자를 찾는다. 두 가입자 조회 API는 인증 계정 UUID를 기준으로 합산해 최근 60초
+      description: 소속자는 같은 회사에서만, 미소속자는 전체에서 정확한 닉네임으로 활성 검토자를 찾는다. 가입자 조회 API는 인증 계정 UUID를 기준으로 합산해 최근 60초
         10회, 최근 24시간 100회까지 허용한다. 초과 시 DB 조회 없이 429 REQUEST_RATE_LIMIT과 Retry-After를
         반환하며, Redis 제한 저장소 장애 시 503 LOOKUP_ADMISSION_UNAVAILABLE을 반환한다.
       x-error-codes:
@@ -186,6 +186,90 @@ paths:
           type: string
           minLength: 2
           maxLength: 30
+      x-ui-error-action: 429는 Retry-After 이후 다시 시도하고, 503은 제한 저장소의 일시 장애로 구분해 안내한다.
+  /reviewers/search:
+    get:
+      operationId: searchReviewers
+      summary: searchReviewers
+      description: 후속 업무 담당자 검색은 보고서 ID가 필수이며 본인과 작성 참여자를 포함한다. 소속 회사 내 닉네임 부분 일치, 해당 팀 우선 최대 10명. 미소속은 전체 일치만 허용한다. 보고서가 있으면 해당 업무의 소속을 우선한다. 가입자 조회 API는 인증 계정 UUID를 기준으로 합산해 최근 60초
+        10회, 최근 24시간 100회까지 허용한다. 초과 시 DB 조회 없이 429 REQUEST_RATE_LIMIT과 Retry-After를
+        반환하며, Redis 제한 저장소 장애 시 503 LOOKUP_ADMISSION_UNAVAILABLE을 반환한다.
+      x-error-codes:
+        '401':
+        - AUTH_REQUIRED
+        - SESSION_EXPIRED
+        '404':
+        - RESOURCE_NOT_FOUND
+        '409':
+        - INVALID_STATE
+        '422':
+        - VALIDATION_ERROR
+        '429':
+        - REQUEST_RATE_LIMIT
+        '503':
+        - LOOKUP_ADMISSION_UNAVAILABLE
+      responses:
+        '200':
+          description: 성공
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    required: [items]
+                    additionalProperties: false
+                    properties:
+                      items:
+                        type: array
+                        maxItems: 10
+                        items:
+                          $ref: '#/components/schemas/ReviewerLookup'
+                  request_id:
+                    type: string
+                    format: uuid
+                  server_time:
+                    type: string
+                    format: date-time
+                required:
+                - data
+                - request_id
+                - server_time
+                additionalProperties: false
+        '401':
+          $ref: '#/components/responses/Error401'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429RetryAfter'
+        '503':
+          $ref: '#/components/responses/Error503'
+      parameters:
+      - $ref: '#/components/parameters/HeaderExpectedUser'
+      - name: nickname
+        in: query
+        required: true
+        schema:
+          type: string
+          minLength: 2
+          maxLength: 30
+      - name: role
+        in: query
+        schema: {type: string, enum: [reviewer, followup_assignee], default: reviewer}
+      - name: report_id
+        in: query
+        schema: {type: string, format: uuid}
+      - name: company_id
+        in: query
+        schema: {type: string, format: uuid}
+      - name: org_id
+        in: query
+        schema: {type: string, format: uuid}
       x-ui-error-action: 429는 Retry-After 이후 다시 시도하고, 503은 제한 저장소의 일시 장애로 구분해 안내한다.
   /templates/mine:
     get:

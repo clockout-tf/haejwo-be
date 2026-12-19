@@ -15,6 +15,7 @@ from app.modules.auth import (
     company_workflow_scopes,
     integration,
     owned_integration,
+    require_reviewer,
 )
 from app.modules.settings.template_assets import (
     has_personal_template_originals,
@@ -362,6 +363,10 @@ def update_settings(
     if "timezone" in values:
         tz(values["timezone"])
     if defaults := values.get("defaults"):
+        if reviewer := defaults.get("reviewer_id"):
+            require_reviewer(
+                u, a, reviewer, (defaults.get("work_context") or {}).get("company_id")
+            )
         validate_recipients(
             defaults.get("recipients", []), app.config.max_report_recipients
         )

@@ -43,6 +43,11 @@ from app.modules.auth.oauth import (
     start as start_oauth_login,
 )
 from app.modules.auth.retention import RETENTION
+from app.modules.auth.reviewer_scope import (
+    find_reviewers,
+    require_followup_assignees,
+    require_reviewer,
+)
 from app.modules.auth.revocation import process_due, status_for
 from app.modules.auth.service import (
     OPERATIONS,
@@ -143,6 +148,9 @@ __all__ = [
     "admin",
     "authorize_admin_member_lookup",
     "authorize_reviewer_lookup",
+    "find_reviewers",
+    "require_followup_assignees",
+    "require_reviewer",
     "active_google_integration",
     "active_integration_for_user",
     "active_user_by_email",

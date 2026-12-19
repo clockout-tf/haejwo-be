@@ -120,6 +120,25 @@ def test_닉네임검색결과로_독립검토자를_지정하고_검토를_완�
         assert lookup.status_code == 200, lookup.json()
         reviewer_id = lookup.json()["data"]["user_id"]
         assert reviewer_id == seeded["reviewer_id"]
+        candidates = client.get(
+            "/api/v1/reviewers/search",
+            params={"nickname": "독립검토자", "report_id": seeded["report_id"]},
+        )
+        assert candidates.status_code == 200, candidates.text
+        assert candidates.json()["data"]["items"] == [lookup.json()["data"]]
+        params = {"nickname": "보고서작성자", "report_id": seeded["report_id"]}
+        url = "/api/v1/reviewers/search"
+        assert client.get(url, params=params).json()["data"]["items"] == []
+        own = client.get(url, params={**params, "role": "followup_assignee"})
+        assert own.json()["data"]["items"] == [
+            {"nickname": "보고서작성자", "user_id": seeded["owner_id"]}
+        ]
+        assert (
+            client.get(
+                url, params={"nickname": "보고서작성자", "role": "followup_assignee"}
+            ).status_code
+            == 422
+        )
 
         reviewer = sessions["reviewer"]
         client.cookies.set("haejwo_session", reviewer)
