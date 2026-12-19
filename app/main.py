@@ -149,7 +149,12 @@ NO_KEY = PUBLIC | {
     "lookupOpsUser",
     "adminLookupMember",
 }
-LOOKUP_OPERATIONS = {"adminLookupMember", "lookupReviewer", "lookupCompanyMember"}
+LOOKUP_OPERATIONS = {
+    "adminLookupMember",
+    "lookupReviewer",
+    "searchReviewers",
+    "lookupCompanyMember",
+}
 
 
 def command_digest(body: Any, path: dict[str, Any], query: dict[str, Any]) -> str:
