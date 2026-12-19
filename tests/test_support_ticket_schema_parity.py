@@ -217,7 +217,7 @@ def test_신규_DB를_head까지_이행하고_동일한_기존_제약은_재생�
                 connection.execute(
                     sa.text("SELECT version_num FROM alembic_version")
                 ).scalar_one()
-                == "0047_concurrent_workflows"
+                == "0048_company_pc_sources"
             )
         command.upgrade(config, "head")
         with engine.begin() as connection:

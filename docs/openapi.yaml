@@ -30229,6 +30229,7 @@ x-error-catalog:
     action: 최신 설정과 변경 내용을 비교한다.
   SOURCE_ACCESS_FAILED:
     http_statuses:
+    - 403
     - 422
   SOURCE_COLLECTION_FAILED:
     http_statuses:
