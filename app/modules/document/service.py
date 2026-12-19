@@ -104,6 +104,8 @@ def add_pc_input(
     key = f"{source_id}:{locator}"
     if u.one("input_items", run_id=run_id, input_key=key):
         return None
+    run = u.get("workflow_runs", run_id)
+    company_id = run.get("owner_company_id")
     return u.add(
         "input_items",
         run_id=run_id,
@@ -113,6 +115,9 @@ def add_pc_input(
         external_id=locator,
         client_filename=filename,
         status="acquiring",
+        ownership_kind="company" if company_id else None,
+        ownership_company_id=company_id,
+        ownership_user_id=None,
     )
 
 
@@ -815,7 +820,7 @@ def persist_document(
             item["ownership_kind"] == "company"
             and item["ownership_company_id"] == company_id
             and item["ownership_user_id"] is None
-            and item["source_kind"] in {"direct", "drive"}
+            and item["source_kind"] in {"direct", "drive", "pc"}
             and actor,
             "RESOURCE_NOT_FOUND",
             404,
@@ -828,12 +833,13 @@ def persist_document(
                 "RESOURCE_NOT_FOUND",
                 404,
             )
-        elif item["source_kind"] == "drive":
+        elif item["source_kind"] in {"drive", "pc"}:
             source = owned_source(u, actor, item.get("source_id"))
             require(
-                source["kind"] == "drive"
+                source["kind"] == item["source_kind"]
                 and source["status"] == "active"
                 and source["purpose"] == "input"
+                and (item["source_kind"] != "pc" or source.get("device_id") is not None)
                 and item.get("external_id"),
                 "RESOURCE_NOT_FOUND",
                 404,
