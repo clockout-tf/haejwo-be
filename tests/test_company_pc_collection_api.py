@@ -509,6 +509,24 @@ def test_회사_PC기밀기본값은_관리자만_변경하고_버전과_기존A
         assert not u.rows("classification_source_defaults", source_id=case["source_id"])
 
 
+def test_회사PC출처_소유자가_회사관리자를_겸하면_기본등급을_변경한다(company_case):
+    case = _start_company_pc_run(company_case, classification_default=None)
+    request = case["request"]
+    path = (
+        f"/companies/{case['company']['id']}/pc-input-sources/"
+        f"{case['designation_id']}/classification-default"
+    )
+    response = request(
+        "alice",
+        "PUT",
+        path,
+        json={"expected_policy_version": 1, "classification_default": "L2"},
+    )
+    assert response.status_code == 200, response.json()
+    assert response.json()["data"]["classification_default"] == "L2"
+    assert response.json()["data"]["classification_policy_version"] == 2
+
+
 def test_회사PC지정은_버전으로_철회하고_재지정시_명시적으로_복구한다(company_case):
     case = _start_company_pc_run(
         company_case, actor_key="bob", classification_default=None
