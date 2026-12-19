@@ -129,6 +129,17 @@ GitHub Actions의 수동 실행, `main` 대상 PR 및 `main` push는 전체 회�
 python3 scripts/run_isolated_tests.py --search-only
 ```
 
+## 문서 색인 재구성
+
+Elasticsearch 색인이 유실되었거나 볼륨을 교체한 뒤 PostgreSQL의 현재 권한·보존 정책을 기준으로 색인을 다시 만들 때 사용합니다. 먼저 API Pod에서 변경 없는 미리보기를 실행하고, 확인한 뒤 실제 재구성을 실행합니다.
+
+```sh
+kubectl exec -n <namespace> deploy/<api-deployment> -- python scripts/reindex_documents.py --dry-run
+kubectl exec -n <namespace> deploy/<api-deployment> -- python scripts/reindex_documents.py
+```
+
+명령은 `document_versions`를 기준으로 권한 검사를 통과한 메타데이터만 안정적인 버전 ID로 색인하고, PostgreSQL의 현재 정책상 색인할 수 없는 기존 ID는 제거합니다. 색인 Job을 생성하거나 수정하지 않습니다. `--dry-run`은 Elasticsearch 매핑과 문서를 변경하지 않으며, 예상 색인·삭제 수를 출력합니다. 실행 결과에는 대상 버전, 색인, 제거, 실패 건수가 표시됩니다. 문서 제목이나 본문은 출력하지 않습니다. 실패 건수가 0이 아닌 경우 명령은 실패 코드로 종료합니다.
+
 PostgreSQL만 필요한 테스트는 다음과 같이 전용 DB를 준비하고, 실행할 파일을 지정할 수 있습니다.
 
 ```sh
