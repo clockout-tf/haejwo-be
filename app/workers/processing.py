@@ -21,6 +21,7 @@ from app.modules.report.calculations import (
 from app.modules.settings import template_asset_snapshot
 from app.modules.transcription import (
     audio_snapshot,
+    recording_access,
     recording_by_id,
     recording_dictionary,
     transcribe_job,
@@ -60,6 +61,30 @@ def _pin_transcription_revision(u: UnitOfWork, job: dict, app: Runtime) -> dict:
         "INVALID_STATE",
     )
     return input_ref
+
+
+def _transcription_recording(
+    u: UnitOfWork, job: dict, run: dict, *, lock: bool
+) -> dict:
+    company_id = job["owner_company_id"]
+    if company_id:
+        require(
+            job["actor_user_id"] and run["owner_company_id"] == company_id,
+            "RESOURCE_NOT_FOUND",
+            404,
+        )
+        recording = recording_access(
+            u, job["target_id"], job["actor_user_id"], write=True, lock=True
+        )
+    else:
+        recording = recording_by_id(u, job["target_id"], lock=lock)
+    require(
+        recording["status"] == "ready"
+        and recording["run_id"] == run["id"]
+        and recording["owner_id"] == job["owner_id"]
+        and recording["owner_company_id"] == company_id
+    )
+    return recording
 
 
 def prepare_call(
@@ -240,19 +265,7 @@ def prepare_call(
             ),
         }
     if kind == "transcribe":
-        r = recording_by_id(u, j["target_id"])
-        require(
-            r["status"] == "ready"
-            and r["run_id"] == run["id"]
-            and r["owner_id"] == j["owner_id"]
-            and r["owner_company_id"] == j["owner_company_id"]
-        )
-        if r["owner_company_id"]:
-            require(
-                app.config.use_test_adapters,
-                "AI_PROVIDER_CONFIG_UNAVAILABLE",
-                503,
-            )
+        r = _transcription_recording(u, j, run, lock=False)
         chunks = audio_snapshot(u, r)
         fixed = _pin_transcription_revision(u, j, app)
         require(
@@ -615,7 +628,7 @@ def finish_call(
         )
         return report.check_job(u, j, app, result, safety_findings=findings)
     if kind == "transcribe":
-        recording = recording_by_id(u, j["target_id"], lock=True)
+        recording = _transcription_recording(u, j, run, lock=True)
         require(
             recording["status"] == "ready"
             and recording["container"] == prepared["container"]

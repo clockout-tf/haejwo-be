@@ -1402,7 +1402,7 @@ def start(
                 422,
             )
             require(
-                set(b["input_modes"]) <= {"automatic", "direct"}
+                set(b["input_modes"]) <= {"automatic", "direct", "recording"}
                 and (("automatic" in b["input_modes"]) == bool(b["source_ids"])),
                 "INVALID_CONTENT",
                 422,
@@ -1421,7 +1421,9 @@ def start(
             )
     elif company_id:
         require(
-            b["input_modes"] == ["direct"] and not b["source_ids"],
+            bool(b["input_modes"])
+            and set(b["input_modes"]) <= {"direct", "recording"}
+            and not b["source_ids"],
             "INVALID_CONTENT",
             422,
         )
