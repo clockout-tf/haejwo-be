@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Any
 import sqlalchemy as sa
 
 from app.core.exceptions import require
+from app.modules.auth.reviewer_scope import find_reviewers
 from app.platform.database.store import UnitOfWork
 
 if TYPE_CHECKING:
@@ -76,9 +77,9 @@ def lookup_reviewer(
     app: "Runtime",
 ) -> dict[str, str]:
     key = authorize_reviewer_lookup(u, actor, query["nickname"])
-    user = u.one("users", nickname_key=key, status="active")
-    require(user is not None and user["id"] != actor, "RESOURCE_NOT_FOUND", 404)
-    return {"user_id": user["id"], "nickname": user["nickname"]}
+    matches = find_reviewers(u, actor, key, exact=True)
+    require(bool(matches), "RESOURCE_NOT_FOUND", 404)
+    return matches[0]
 
 
 def authorize_reviewer_lookup(u: UnitOfWork, actor: str, nickname: str) -> str:

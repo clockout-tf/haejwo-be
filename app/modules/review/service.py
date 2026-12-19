@@ -9,6 +9,8 @@ from app.modules.auth import (
     active_user_by_id,
     authorize_company,
     integration,
+    require_followup_assignees,
+    require_reviewer,
     user_by_email,
     user_by_id,
     users_by_ids,
@@ -220,7 +222,7 @@ def set_reviewer(
     require_independent_review(u, revision)
     reviewer = b["reviewer_id"]
     require(a != reviewer, "SELF_APPROVAL", 403)
-    require(user_by_id(u, reviewer)["status"] == "active")
+    require_reviewer(u, a, reviewer, rep["owner_company_id"])
     if rep["owner_company_id"]:
         authorize_company(u, rep["owner_company_id"], reviewer)
         require(reviewer not in revision["contributor_ids"], "SELF_APPROVAL", 403)
@@ -672,9 +674,20 @@ def request_context(
     require(not dirty(u, rep), "UNCOMMITTED_CHANGES")
     v = revision_by_id(u, rep["latest_revision_id"])
     require_independent_review(u, v)
+    require_followup_assignees(
+        u,
+        a,
+        v["owner_company_id"],
+        {
+            item["assignee_id"]
+            for item in v["body"]["followups"]
+            if item.get("assignee_id")
+        },
+    )
     check_config(u, v, app, verified=verified, metadata_only=metadata_only)
     ass = u.one("review_assignments", workflow_id=v["workflow_id"])
     require(ass is not None and ass["reviewer_id"] != a, "SELF_APPROVAL", 403)
+    require_reviewer(u, a, ass["reviewer_id"], v["owner_company_id"])
     if v["owner_company_id"]:
         authorize_company(u, v["owner_company_id"], ass["reviewer_id"])
         require(ass["reviewer_id"] not in v["contributor_ids"], "SELF_APPROVAL", 403)

@@ -4,7 +4,12 @@ from app.bootstrap import Runtime
 from app.core.contracts import page
 from app.core.exceptions import AppError, require
 from app.modules import delivery, reminder, report, review, workflow
-from app.modules.auth import integration
+from app.modules.auth import (
+    authorize_reviewer_lookup,
+    find_reviewers,
+    integration,
+    require_team_member,
+)
 from app.platform.database.store import UnitOfWork
 from app.platform.storage.files import owned_file_ref, ref_snapshot, sha
 
@@ -59,6 +64,38 @@ def mutation_users(
 def close_reviews(u: UnitOfWork, **scope: str) -> None:
     for review_id in review.close_pending_reviews(u, **scope):
         reminder.close_request(u, "review", review_id)
+
+
+def search_reviewers(
+    u: UnitOfWork, actor: str, body: dict, path: dict, query: dict, app: Runtime
+) -> dict:
+    key = authorize_reviewer_lookup(u, actor, query["nickname"])
+    company = query.get("company_id")
+    team = query.get("org_id")
+    followup = query.get("role") == "followup_assignee"
+    require(not followup or bool(query.get("report_id")), "VALIDATION_ERROR", 422)
+    excluded = ()
+    if report_id := query.get("report_id"):
+        parent = report.review_report_access(u, report_id, actor, lock=False)
+        company = parent["owner_company_id"]
+        work = workflow.workflow_by_id(u, parent["workflow_id"])
+        team = (work["work_context"] or {}).get("org_id") if company else None
+        if not followup and company and parent["latest_revision_id"]:
+            revision = report.revision_by_id(u, parent["latest_revision_id"])
+            excluded = tuple(revision["contributor_ids"] or [])
+    elif team:
+        require_team_member(u, team, actor, company_id=company)
+    return {
+        "items": find_reviewers(
+            u,
+            actor,
+            key,
+            company_id=company,
+            team_id=team,
+            excluded=excluded,
+            include_self=followup,
+        )
+    }
 
 
 def set_reviewer(
@@ -243,6 +280,7 @@ def finish_outputs(
 
 
 OPERATIONS = {
+    "searchReviewers": search_reviewers,
     "setReviewer": set_reviewer,
     "requestReview": request_review,
     "approveReport": approve,

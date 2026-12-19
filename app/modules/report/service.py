@@ -17,6 +17,7 @@ from app.modules.auth import (
     active_user_by_id,
     authorize_company,
     company_authorization_revision,
+    require_followup_assignees,
     user_by_id,
 )
 from app.modules.document import input_item_by_id, version_by_id, version_if_exists
@@ -1867,6 +1868,16 @@ def save_draft(u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime) -
     else:
         validate_body(b["draft"]["body"], v["source_refs"])
         merged = b["draft"]["body"]
+    require_followup_assignees(
+        u,
+        a,
+        v["owner_company_id"],
+        {
+            item["assignee_id"]
+            for item in merged["followups"]
+            if item.get("assignee_id")
+        },
+    )
     if revision_completion_policy(u, v) == "private_finalize":
         config = b["draft"]["delivery_config"]
         require(
@@ -1923,6 +1934,12 @@ def commit_edit(
         flow_body.merge_edit(v["body"], draft["body"], flow_definition(u, v))
         if flow_body.is_flow(v["body"])
         else draft["body"]
+    )
+    require_followup_assignees(
+        u,
+        a,
+        v["owner_company_id"],
+        {item["assignee_id"] for item in body["followups"] if item.get("assignee_id")},
     )
     body, title = sensitive_guard.guard_body(body, draft["title"], point="edit")
     new = new_revision(
