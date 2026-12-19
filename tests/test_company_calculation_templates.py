@@ -513,3 +513,44 @@ def test_회사_공용문서입력은_계산역할에_연결된다(company_case)
             runtime,
         )
         assert selection["role_id"] == "ledger"
+
+
+def test_flow_v2_양식응답은_입력역할을_공개_필드로_반환한다():
+    from app.modules.settings.service import _template_response
+
+    role = {
+        "id": "ledger",
+        "display_name": "원장",
+        "guidance": "원장 자료를 선택하세요.",
+        "formats": ["csv"],
+        "columns": [],
+        "key_columns": [],
+        "time_column": None,
+        "timezone": "UTC",
+        "duplicate_policy": "reject",
+        "required": True,
+    }
+    schema = {
+        "title": "계산 양식",
+        "definition_format": "flow_v2",
+        "calculation_plan": {"mode": "declarative", "input_roles": [role]},
+        "catalog_visibility": "official",
+        "owner": {"kind": "public"},
+        "authored_schema": {},
+        "fields": [],
+        "document_spec": {},
+        "scope_schema": {},
+    }
+
+    response = _template_response(
+        {
+            "id": "template-id",
+            "template_key": "declarative-template",
+            "version": 1,
+            "schema": schema,
+        }
+    )
+
+    assert response["input_roles"] == [role]
+    assert response["calculation_mode"] == "declarative"
+    assert response["schema"] == {}

@@ -75,31 +75,52 @@ def _usage_amounts(totals: AiUsageTotals) -> dict[str, int]:
 
 
 def _role_mappings_for_run(template: dict, body: dict) -> list[dict]:
-    mappings = body.get("role_mappings") or []
+    mappings = body.get("role_mappings", [])
+    require(isinstance(mappings, list) and len(mappings) <= 16, "INVALID_CONTENT", 422)
     if not mappings:
         return []
-    require("automatic" in body["input_modes"], "INVALID_CONTENT", 422)
+    input_modes = body.get("input_modes")
+    require(
+        isinstance(input_modes, list) and "automatic" in input_modes,
+        "INVALID_CONTENT",
+        422,
+    )
     schema = template["schema"]
     plan = schema.get("calculation_plan") or {}
     roles = plan.get("input_roles") or schema.get("input_roles", [])
     valid_role_ids = {role["id"] for role in roles}
-    source_ids = set(body["source_ids"])
+    requested_source_ids = body.get("source_ids")
+    require(
+        isinstance(requested_source_ids, list)
+        and all(isinstance(source_id, str) for source_id in requested_source_ids)
+        and len(requested_source_ids) == len(set(requested_source_ids)),
+        "INVALID_CONTENT",
+        422,
+    )
+    source_ids = set(requested_source_ids)
     seen_role_ids: set[str] = set()
     for mapping in mappings:
-        role_id = mapping["role_id"]
-        mapped_sources = mapping["source_ids"]
-        require(role_id in valid_role_ids, "INVALID_CONTENT", 422)
+        require(isinstance(mapping, dict), "INVALID_CONTENT", 422)
+        role_id = mapping.get("role_id")
+        mapped_sources = mapping.get("source_ids")
+        require(
+            isinstance(role_id, str) and role_id in valid_role_ids,
+            "INVALID_CONTENT",
+            422,
+        )
         require(role_id not in seen_role_ids, "INVALID_CONTENT", 422)
         require(
-            mapped_sources
+            isinstance(mapped_sources, list)
+            and 1 <= len(mapped_sources) <= 20
+            and all(isinstance(source_id, str) for source_id in mapped_sources)
             and len(mapped_sources) == len(set(mapped_sources))
             and set(mapped_sources) <= source_ids,
             "INVALID_CONTENT",
             422,
         )
+        title_query = mapping.get("title_query")
         require(
-            isinstance(mapping["title_query"], str)
-            and len(mapping["title_query"]) <= 200,
+            isinstance(title_query, str) and len(title_query) <= 200,
             "INVALID_CONTENT",
             422,
         )
@@ -138,10 +159,31 @@ def _company_schedule_input_is_valid(
     u: UnitOfWork, actor: str, defaults: dict, template: dict
 ) -> bool:
     modes = defaults.get("input_modes")
-    source_ids = defaults.get("input_source_ids") or []
-    mappings = defaults.get("role_mappings") or []
+    source_ids = defaults.get("input_source_ids", [])
+    mappings = defaults.get("role_mappings", [])
+    schema = template["schema"]
+    if (
+        not isinstance(source_ids, list)
+        or any(not isinstance(source_id, str) for source_id in source_ids)
+        or len(source_ids) != len(set(source_ids))
+        or not isinstance(mappings, list)
+    ):
+        return False
+    if schema.get("definition_format") != "flow_v2":
+        return (
+            modes == ["direct"]
+            and not source_ids
+            and not mappings
+            and not defaults.get("scope_values")
+        )
+    plan = schema.get("calculation_plan")
     if modes == ["direct"]:
-        return not source_ids and not mappings
+        return (
+            isinstance(plan, dict)
+            and plan.get("mode") in {"none", "declarative"}
+            and not source_ids
+            and not mappings
+        )
     if (
         modes != ["automatic"]
         or not source_ids
@@ -149,9 +191,8 @@ def _company_schedule_input_is_valid(
         or not mappings
     ):
         return False
-    plan = template["schema"].get("calculation_plan") or {"mode": "none"}
     if (
-        template["schema"].get("definition_format") != "flow_v2"
+        not isinstance(plan, dict)
         or plan.get("mode") != "declarative"
         or not _schedule_sources_are_available(u, actor, source_ids)
     ):
@@ -1353,15 +1394,20 @@ def start(
     is_flow = template["schema"].get("definition_format") == "flow_v2"
     if is_flow:
         if company_id:
+            calculation_plan = template["schema"].get("calculation_plan")
+            require(
+                isinstance(calculation_plan, dict)
+                and calculation_plan.get("mode") in {"none", "declarative", "domain"},
+                "INVALID_CONTENT",
+                422,
+            )
             require(
                 set(b["input_modes"]) <= {"automatic", "direct"}
                 and (("automatic" in b["input_modes"]) == bool(b["source_ids"])),
                 "INVALID_CONTENT",
                 422,
             )
-            calculation_mode = (
-                template["schema"].get("calculation_plan") or {"mode": "none"}
-            ).get("mode")
+            calculation_mode = calculation_plan["mode"]
             require(
                 template["owner_company_id"] in {None, company_id}
                 and calculation_mode in {"none", "declarative", "domain"}
@@ -1822,8 +1868,9 @@ def _validate_company_schedule(
         )
         return
 
-    plan = template["schema"].get("calculation_plan") or {"mode": "none"}
-    require(plan.get("mode") in {"none", "declarative"})
+    plan = template["schema"].get("calculation_plan")
+    require(isinstance(plan, dict), "VALIDATION_ERROR", 422)
+    require(plan.get("mode") in {"none", "declarative"}, "VALIDATION_ERROR", 422)
     require(_company_schedule_input_is_valid(u, actor, defaults, template))
     _validate_flow_schedule_scope(
         template,
@@ -1839,8 +1886,13 @@ def _validate_flow_schedule_scope(
     from app.modules.report.domain_calculations import validate_scope
 
     definition = template["schema"]
-    if not definition.get("calculation_plan"):
-        definition = {**definition, "calculation_plan": {"mode": "none"}}
+    plan = definition.get("calculation_plan")
+    require(
+        isinstance(plan, dict)
+        and plan.get("mode") in {"none", "declarative", "domain"},
+        "INVALID_CONTENT",
+        422,
+    )
     validate_scope(definition, scope_values, period_start, period_end)
 
 

@@ -3,6 +3,7 @@
 from datetime import timedelta
 from uuid import uuid4
 
+import pytest
 from fastapi.testclient import TestClient
 
 from app.main import create_app
@@ -529,3 +530,93 @@ def test_원문일부가_만료된_승인보고서도_검토상세를_조회한�
         )
     assert check is not None
     assert len(check["findings"][0]["source_refs"]) == 3
+
+
+@pytest.mark.parametrize("reassign", [False, True], ids=["권한회수", "검토자재배정"])
+def test_승인후_검토자권한변경은_실제보고서와_검토조회에_반영된다(
+    review_http_case, isolated_redis_url, reassign
+):
+    runtime, seeded, outputs, _, post = review_http_case
+    runtime.config.redis_url = isolated_redis_url
+
+    created = post(
+        "owner",
+        f"/api/v1/reports/{seeded['report_id']}/review-requests",
+        {
+            "expected_revision_id": seeded["revision_id"],
+            "output_ids": [output["id"] for output in outputs],
+        },
+        f"post-decision-access-{uuid4()}",
+    )
+    review_request = assert_success(
+        "/reports/{report_id}/review-requests", "post", created, 201
+    )
+    review_id = review_request["id"]
+    approved = post(
+        "reviewer",
+        f"/api/v1/review-requests/{review_id}/approve",
+        {
+            "expected_revision_id": seeded["revision_id"],
+            "expected_config_digest": review_request["config_digest"],
+        },
+        f"post-decision-approve-{uuid4()}",
+    )
+    assert_success("/review-requests/{review_id}/approve", "post", approved, 201)
+
+    report_path = f"/api/v1/reports/{seeded['report_id']}"
+    review_path = f"/api/v1/review-requests/{review_id}"
+    assert_success(
+        "/reports/{report_id}",
+        "get",
+        post(
+            "reviewer", report_path, {}, f"report-before-change-{uuid4()}", method="GET"
+        ),
+    )
+    assert_success(
+        "/review-requests/{review_id}",
+        "get",
+        post(
+            "reviewer", review_path, {}, f"review-before-change-{uuid4()}", method="GET"
+        ),
+    )
+
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        u.remove(
+            "review_assignments",
+            workflow_id=seeded["workflow_id"],
+            reviewer_id=seeded["reviewer_id"],
+        )
+        if reassign:
+            replacement_id = str(uuid4())
+            u.add(
+                "users",
+                id=replacement_id,
+                google_sub=f"post-decision-reviewer-{replacement_id}",
+                email=f"{replacement_id}@example.test",
+                display_name="새 검토자",
+                status="active",
+                state_version=1,
+            )
+            u.add(
+                "review_assignments",
+                workflow_id=seeded["workflow_id"],
+                reviewer_id=replacement_id,
+                assigned_by=seeded["owner_id"],
+                assigned_at=u.timestamp,
+            )
+
+    assert_error(
+        post(
+            "reviewer", report_path, {}, f"report-after-change-{uuid4()}", method="GET"
+        ),
+        404,
+        "RESOURCE_NOT_FOUND",
+    )
+    assert_error(
+        post(
+            "reviewer", review_path, {}, f"review-after-change-{uuid4()}", method="GET"
+        ),
+        404,
+        "RESOURCE_NOT_FOUND",
+    )

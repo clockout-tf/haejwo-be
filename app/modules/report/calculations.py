@@ -201,77 +201,30 @@ def _load(
 
 
 def _role_dataset(
-    plan: dict,
     role: dict,
     sources: list[PreparedInput],
 ) -> tuple[PreparedInput, tuple[Row, ...]]:
     require(sources, "INVALID_CONTENT", 422)
-    if len(sources) > 1:
-        require(
-            plan["mode"] == "declarative" and role["columns"],
-            "INVALID_CONTENT",
-            422,
-        )
-
+    require(len(sources) == 1, "INVALID_CONTENT", 422)
     timezone = ZoneInfo(role["timezone"])
-    rows: list[Row] = []
-    rows_by_key: dict[tuple, Row] = {}
-    content_by_digest: dict[str, bytes] = {}
-    provenance: set[tuple[str, str]] = set()
-    unique_sources = 0
-    for source in sources:
-        source_digest = hashlib.sha256(source.content).hexdigest()
-        source_refs = source.provenance or ((source.version_id, source_digest),)
-        require(
-            all(ref_digest == source_digest for _, ref_digest in source_refs),
-            "INVALID_CONTENT",
-            422,
-        )
-        provenance.update(source_refs)
-        previous_content = content_by_digest.get(source_digest)
-        if previous_content is not None:
-            require(previous_content == source.content, "INVALID_CONTENT", 422)
-            continue
-
-        require(
-            not unique_sources or role["key_columns"],
-            "INVALID_CONTENT",
-            422,
-        )
-        content_by_digest[source_digest] = source.content
-        unique_sources += 1
-        source_rows = _load(source, role, timezone)
-        if not role["key_columns"]:
-            rows.extend(source_rows)
-            require(len(rows) <= MAX_ROWS, "FILE_COUNT_LIMIT", 413)
-            continue
-
-        for row in source_rows:
-            key = tuple(row[name] for name in role["key_columns"])
-            previous_row = rows_by_key.get(key)
-            if previous_row is not None:
-                require(
-                    role["duplicate_policy"] == "dedupe_identical"
-                    and previous_row == row,
-                    "INVALID_CONTENT",
-                    422,
-                )
-                continue
-            rows_by_key[key] = row
-            rows.append(row)
-
-    if unique_sources > 1:
-        require(role["key_columns"], "INVALID_CONTENT", 422)
-    first = sources[0]
+    source = sources[0]
+    source_digest = hashlib.sha256(source.content).hexdigest()
+    provenance = source.provenance or ((source.version_id, source_digest),)
+    require(
+        all(ref_digest == source_digest for _, ref_digest in provenance),
+        "INVALID_CONTENT",
+        422,
+    )
+    rows = _load(source, role, timezone)
     combined = PreparedInput(
-        role_id=first.role_id,
-        version_id=first.version_id,
-        format=first.format,
-        content=first.content,
-        filename=first.filename,
+        role_id=source.role_id,
+        version_id=source.version_id,
+        format=source.format,
+        content=source.content,
+        filename=source.filename,
         provenance=tuple(sorted(provenance)),
     )
-    return combined, tuple(rows)
+    return combined, rows
 
 
 def validate_role_dataset(
@@ -279,7 +232,7 @@ def validate_role_dataset(
 ) -> None:
     """Validate files as one role dataset without publishing calculated facts."""
     try:
-        _role_dataset({"mode": plan_mode}, role, sources)
+        _role_dataset(role, sources)
     except (
         KeyError,
         TypeError,
@@ -592,7 +545,7 @@ def calculate(
         records: dict[str, tuple[Row, ...]] = {}
         for role_id, role_sources in source_groups.items():
             role = roles[role_id]
-            sources[role_id], records[role_id] = _role_dataset(plan, role, role_sources)
+            sources[role_id], records[role_id] = _role_dataset(role, role_sources)
         with localcontext() as context:
             context.prec = 96
             return _calculate(plan, sources, roles, records, start, end)

@@ -4,7 +4,7 @@ from dataclasses import replace
 from typing import TYPE_CHECKING
 
 from app.core.exceptions import require
-from app.modules.classification.resources import require_manager, resource_row
+from app.modules.classification.resources import resource_row
 from app.modules.classification.service import (
     audit_policy,
     effective_policy,
@@ -65,8 +65,9 @@ def execute_reassessment(runtime: "Runtime", job: dict) -> None:
     def finish(u: UnitOfWork) -> None:
         live_job(u, job)
         source = job["input_ref"]
-        row = resource_row(u, source["resource_type"], source["resource_id"], lock=True)
-        require_manager(u, job.get("actor_user_id") or job["owner_id"], row)
+        resource_row(u, source["resource_type"], source["resource_id"], lock=True)
+        # 요청 또는 독립 승인 단계에서 이미 권한을 확인했다. 워커는 승인자를
+        # 자원 소유자로 재검사하지 않고, 현재 정책 버전과 파생 관계를 다시 평가한다.
         current = effective_policy(u, source["resource_type"], source["resource_id"])
         if current.policy_version != source["policy_version"]:
             # 최신 정책의 Job이 완료될 때까지 보류를 해제하지 않는다.
