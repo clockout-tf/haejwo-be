@@ -222,6 +222,9 @@ def result(
                     files[0].get("modified_at")
                 ),
             )
+            from app.modules.classification import authorize_resource_access
+
+            authorize_resource_access(u, a, "document", v["document_id"], "read")
             complete_document_input(u, i["id"], v["id"])
         else:
             from app.modules.document import fail_input

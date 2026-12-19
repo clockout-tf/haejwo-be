@@ -355,6 +355,42 @@ def _quota_scope(u: UnitOfWork, actor: str | None, company_id: str | None) -> tu
     )
 
 
+def _pc_result_company_scope(u: UnitOfWork, actor: str, command_id: str) -> str | None:
+    command = u.owner("pc_commands", command_id, actor)
+    require(
+        command["status"] == "claimed" and command["action"] == "read", "INVALID_STATE"
+    )
+    job = u.get("jobs", command["job_id"])
+    company_id = job.get("owner_company_id")
+    if company_id is None:
+        return None
+    require(
+        job["kind"] == "pc_command"
+        and job["input_ref"].get("automatic_input_collection"),
+        "RESOURCE_NOT_FOUND",
+        404,
+    )
+    from app.modules.workflow import run_access
+
+    run = run_access(u, job["run_id"], actor, True)
+    require(
+        run["owner_company_id"] == company_id
+        and run["generation_input_snapshot"] is None
+        and run["status"] in {"collecting", "blocked"},
+        "RESOURCE_NOT_FOUND",
+        404,
+    )
+    source = u.owner("sources", command["source_id"], actor, "user_id")
+    require(
+        source["kind"] == "pc"
+        and source["purpose"] == "input"
+        and source["status"] == "active"
+        and source["device_id"] == command["device_id"],
+        "PC_PERMISSION_REVOKED",
+    )
+    return company_id
+
+
 def reserve(
     u: UnitOfWork,
     actor: str,
@@ -398,9 +434,11 @@ def reserve(
             "RESOURCE_NOT_FOUND",
             404,
         )
+    elif purpose == "pc_result":
+        company_id = _pc_result_company_scope(u, actor, body.get("target_id"))
     elif purpose != "input":
         require(
-            owner is None and purpose in {"backup", "pc_result"},
+            owner is None and purpose == "backup",
             "INVALID_STATE",
         )
     size = body["size_bytes"]
@@ -1018,6 +1056,12 @@ def upload_reservation(
 
             run = run_access(u, row["run_id"], owner_id, True)
             require(run["owner_company_id"] == company_id, "RESOURCE_NOT_FOUND", 404)
+        elif row["purpose"] == "pc_result":
+            require(
+                _pc_result_company_scope(u, owner_id, row["target_id"]) == company_id,
+                "RESOURCE_NOT_FOUND",
+                404,
+            )
         else:
             companies.authorize(u, company_id, owner_id, admin=True, write=lock)
     else:
