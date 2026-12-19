@@ -155,6 +155,37 @@ def test_facts_의_그_외_등급은_마스킹하고_근거_해시와_id_를_다
     assert data["authored_evidence"] == {"summary": [new_id]}
 
 
+def test_row_ids_in_order_are_preserved_while_cell_text_is_masked() -> None:
+    row_id = "r_ab01012345678c" + "a" * 18
+    assert sensitive_guard.mask_text(row_id) != row_id
+    cell = {
+        "value": f"담당 {PHONE}",
+        "unit": "none",
+        "status": "available",
+        "verification": "system_verified",
+        "evidence_ids": [],
+    }
+    facts = {"teams_points": {"order": [row_id], "rows": {row_id: {"name": cell}}}}
+    authored = {
+        "notes": {
+            "order": [row_id],
+            "rows": {row_id: {"text": PHONE, "user_id": PHONE}},
+        },
+        "other": {"order": [PHONE], "rows": {PHONE: {"text": PHONE}}},
+    }
+
+    masked = sensitive_guard.mask_body(flow(authored, facts))
+
+    fact_rows = masked["data"]["facts"]["teams_points"]
+    authored_rows = masked["data"]["authored"]["notes"]
+    assert fact_rows["order"] == [row_id]
+    assert fact_rows["rows"][row_id]["name"]["value"] == "담당 [전화번호]"
+    assert authored_rows["order"] == [row_id]
+    assert authored_rows["rows"][row_id]["text"] == "[전화번호]"
+    assert authored_rows["rows"][row_id]["user_id"] == "[전화번호]"
+    assert masked["data"]["authored"]["other"]["order"] == ["[전화번호]"]
+
+
 def test_근거_기록_안의_글자도_마스킹하고_근거_id_를_다시_만든다():
     proof = {
         "kind": "calculation",
