@@ -274,13 +274,25 @@ def require_source_scope(
     u: UnitOfWork, actor: str, source_id: str, scope_type: str, scope_id: str
 ) -> None:
     source = u.get("sources", source_id, lock=True)
-    require(source["user_id"] == actor, "RESOURCE_NOT_FOUND", 404)
     require(active_user_by_id(u, actor) is not None, "ACCESS_DENIED", 403)
     if scope_type == "personal":
-        require(scope_id == actor, "RESOURCE_NOT_FOUND", 404)
+        require(
+            source["user_id"] == actor and scope_id == actor,
+            "RESOURCE_NOT_FOUND",
+            404,
+        )
     elif scope_type == "company":
         companies.authorize(u, scope_id, actor, admin=True)
+        source_owner = companies.membership(u, scope_id, source["user_id"])
+        require(
+            source_owner is not None
+            and source_owner["active"]
+            and active_user_by_id(u, source["user_id"]) is not None,
+            "RESOURCE_NOT_FOUND",
+            404,
+        )
     elif scope_type == "organization":
+        require(source["user_id"] == actor, "RESOURCE_NOT_FOUND", 404)
         organization = u.get("organizations", scope_id, lock=True)
         require(
             organization.get("company_id") is None

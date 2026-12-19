@@ -288,25 +288,42 @@ def _command_job(
         and command["action"] in {"list", "read"}
     )
     if job["owner_company_id"] and not (
-        allow_company
-        and (
-            (
-                job["kind"] == "store_backup"
-                and job["input_ref"].get("test_pc_delivery_only")
-            )
-            or company_input_collection
+        company_input_collection
+        or (
+            allow_company
+            and job["kind"] == "store_backup"
+            and job["input_ref"].get("test_pc_delivery_only")
         )
-        and _valid_company_assignment(u, job, lock=lock)
     ):
         return None
+    if job["owner_company_id"] and not _valid_company_assignment(u, job, lock=lock):
+        return None
     if company_input_collection:
-        run = u.one("workflow_runs", id=job["run_id"])
+        try:
+            run = run_access(u, job["run_id"], command["owner_id"], write=True)
+            source = owned_source(u, command["owner_id"], command["source_id"])
+        except AppError:
+            return None
         if (
             not run
+            or run["owner_company_id"] != job["owner_company_id"]
             or run["generation_input_snapshot"] is not None
             or run["status"] not in {"collecting", "blocked"}
+            or source["status"] != "active"
+            or source["kind"] != "pc"
+            or source["purpose"] != "input"
+            or source["device_id"] != command["device_id"]
         ):
             return None
+        if command["action"] == "read":
+            target = command["target"]
+            item = u.one("input_items", id=target.get("input_id"), run_id=run["id"])
+            if (
+                not item
+                or item["status"] != "acquiring"
+                or item["source_id"] != source["id"]
+            ):
+                return None
     return job
 
 

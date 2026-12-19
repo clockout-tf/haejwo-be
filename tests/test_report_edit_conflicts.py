@@ -663,3 +663,43 @@ def test_postgresql_편집과_승인_경합은_이전_검토결과를_적용하�
     assert latest == new_revision_id
     assert old_reviews[0]["status"] == "superseded"
     assert new_reviews == []
+
+
+def test_전달대상_닉네임은_명시적으로_요청한_작성자에게만_제공한다(review_http_case):
+    runtime, seeded, _, _, request = review_http_case
+    path = f"/api/v1/reports/{seeded['report_id']}"
+    with runtime.engine.begin() as connection:
+        store = UnitOfWork(connection)
+        reviewer = store.get("users", seeded["reviewer_id"])
+        store.change(
+            "users", {"id": reviewer["id"]}, nickname="김과장", nickname_key="김과장"
+        )
+        revision = store.get("report_revisions", seeded["revision_id"])
+        config = revision["delivery_config"]
+        config["recipients"].append(
+            {
+                **config["recipients"][0],
+                "email": reviewer["email"],
+                "address_kind": "cc",
+                "recipient_role": "reference",
+                "required_recipient": False,
+            }
+        )
+        store.change(
+            "report_revisions", {"id": seeded["revision_id"]}, delivery_config=config
+        )
+
+    def read(role, suffix=""):
+        response = request(role, path + suffix, None, str(uuid4()), method="GET")
+        assert response.status_code == 200, response.text
+        return response.json()["data"]
+
+    assert "recipient_nicknames" not in read("owner")
+    assert read("owner", "?audience=nicknames")["recipient_nicknames"] == [
+        {"email": reviewer["email"], "nickname": "김과장"}
+    ]
+    with runtime.engine.begin() as connection:
+        UnitOfWork(connection).change(
+            "users", {"id": reviewer["id"]}, nickname=None, nickname_key=None
+        )
+    assert read("owner", "?audience=nicknames")["recipient_nicknames"] == []
