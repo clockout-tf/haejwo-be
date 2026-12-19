@@ -525,7 +525,7 @@ def _authorize_role_input(
 
 
 def assign_unique_automatic_input_roles(
-    u: UnitOfWork, run: dict, *, ignore_job_id: str | None = None
+    u: UnitOfWork, run: dict, *, completing_discovery_job_id: str | None = None
 ) -> list[str]:
     """Attach a collected file only when its current role match is unambiguous."""
     actor = run.get("assignee_user_id") or run.get("owner_id")
@@ -544,13 +544,24 @@ def assign_unique_automatic_input_roles(
     }
     jobs = workflow.run_jobs(u, run["id"])
     terminal = {"succeeded", "failed", "cancelled"}
-    if any(
-        job["id"] != ignore_job_id
-        and job["kind"] == "collect_document"
+    discovery_jobs = [
+        job
+        for job in jobs
+        if job["kind"] == "collect_document"
         and job["input_ref"].get("discover")
         and job["target_id"] in sources_by_id
-        and job["status"] not in terminal
-        for job in jobs
+    ]
+    completing_job = next(
+        (job for job in discovery_jobs if job["id"] == completing_discovery_job_id),
+        None,
+    )
+    if completing_discovery_job_id is not None and (
+        completing_job is None or completing_job["status"] != "running"
+    ):
+        return []
+    if any(
+        job["id"] != completing_discovery_job_id and job["status"] != "succeeded"
+        for job in discovery_jobs
     ):
         return []
 

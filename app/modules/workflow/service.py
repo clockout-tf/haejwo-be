@@ -1302,11 +1302,6 @@ def start(
             company_id = team["company_id"]
             authorize_company(u, company_id, a, write=True)
             require_team_member(u, context["org_id"], a, company_id=company_id)
-            require(
-                b["input_modes"] == ["direct"] and not b["source_ids"],
-                "INVALID_CONTENT",
-                422,
-            )
             owner = {
                 "owner_id": None,
                 "owner_kind": "company",
@@ -1320,11 +1315,6 @@ def start(
         company_id = context["company_id"]
         authorize_company(u, company_id, a, write=True)
         require(policy != "private_finalize")
-        require(
-            b["input_modes"] == ["direct"] and not b["source_ids"],
-            "INVALID_CONTENT",
-            422,
-        )
         if org_id := context["org_id"]:
             require_team_member(u, org_id, a, company_id=company_id)
         owner = {
@@ -1362,8 +1352,13 @@ def start(
         require(template["owner_id"] is None, "RESOURCE_NOT_FOUND", 404)
     is_flow = template["schema"].get("definition_format") == "flow_v2"
     if is_flow:
-        require(b["input_modes"] == ["direct"] and not b["source_ids"])
         if company_id:
+            require(
+                set(b["input_modes"]) <= {"automatic", "direct"}
+                and (("automatic" in b["input_modes"]) == bool(b["source_ids"])),
+                "INVALID_CONTENT",
+                422,
+            )
             calculation_mode = (
                 template["schema"].get("calculation_plan") or {"mode": "none"}
             ).get("mode")
@@ -1373,10 +1368,13 @@ def start(
                 and policy in {None, "independent_review"}
             )
         else:
+            require(b["input_modes"] == ["direct"] and not b["source_ids"])
             require(
                 context in (None, {"kind": "personal"})
                 and policy in {"private_finalize", "independent_review"}
             )
+    elif company_id:
+        require(b["input_modes"] == ["direct"] and not b["source_ids"])
     for sid in b["source_ids"]:
         source = owned_source(u, a, sid)
         require(

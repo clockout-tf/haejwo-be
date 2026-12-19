@@ -651,7 +651,7 @@ def finish_call(
             result,
             title_query=fresh["title_query"],
         )
-        assign_unique_automatic_input_roles(u, run, ignore_job_id=j["id"])
+        assign_unique_automatic_input_roles(u, run, completing_discovery_job_id=j["id"])
         finalize_collection(u, run, app, ignore_job=j["id"])
         return None
     item = document.input_item_by_id(u, j["target_id"], lock=True)
