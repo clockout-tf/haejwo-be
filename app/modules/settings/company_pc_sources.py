@@ -207,6 +207,8 @@ def list_company_pc_input_sources(
     )
     for designation in designations:
         source = u.get("sources", designation["source_id"])
+        if query.get("owner_only") == "true" and source["user_id"] != actor:
+            continue
         owner_membership = companies.membership(
             u, path["company_id"], source["user_id"]
         )
