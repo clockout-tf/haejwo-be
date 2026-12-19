@@ -130,10 +130,10 @@ def test_회사_flow_v2_선언형_역할을_자동수집하고_유일자료에_�
     assert case["sources"][0]["user_id"] == case["ids"]["bob"]
     assert case["sources"][0]["purpose"] == "input"
     assert (
-        run["calculation_input_roles"]
+        case["run"]["calculation_input_roles"]
         == case["template"]["schema"]["calculation_plan"]["input_roles"]
     )
-    assert run["role_mappings"] == case["mappings"]
+    assert case["run"]["role_mappings"] == case["mappings"]
     assert case["template"]["schema"]["calculation_plan"]["mode"] == "declarative"
 
     with runtime.engine.begin() as connection:
