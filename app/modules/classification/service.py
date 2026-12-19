@@ -629,6 +629,24 @@ def create_from_source(
     *,
     initial_classification: str | None = None,
 ) -> PolicySnapshot:
+    if source_id and scope_type == "company":
+        source = u.get("sources", source_id)
+        if source["kind"] == "pc" and source["purpose"] == "input":
+            from app.modules.settings import require_active_company_pc_input_designation
+
+            designation = require_active_company_pc_input_designation(
+                u, updated_by, scope_id, source_id, lock=True
+            )
+            from app.modules.classification import company_pc_source_default
+
+            default = company_pc_source_default(u, designation["id"])
+            return initialize_policy(
+                u,
+                resource_type,
+                resource_id,
+                default["classification_default"],
+                updated_by,
+            )
     row = (
         u.one(
             "classification_source_defaults",

@@ -1,8 +1,21 @@
 """설정 모듈의 모듈 간 공개 기능."""
 
+from app.modules.settings.company_pc_sources import (
+    OPERATIONS as COMPANY_PC_OPERATIONS,
+)
+from app.modules.settings.company_pc_sources import (
+    company_pc_input_source_designation,
+    company_pc_input_source_designation_context,
+    company_pc_input_source_response,
+    replay_company_pc_input_source,
+    require_active_company_pc_input_designation,
+    revoke_company_pc_input_source_designations_for_member,
+)
 from app.modules.settings.retention import RETENTION
 from app.modules.settings.service import (
-    OPERATIONS,
+    OPERATIONS as SERVICE_OPERATIONS,
+)
+from app.modules.settings.service import (
     absences_for_user,
     admin_exclude,
     channel_integration,
@@ -53,6 +66,8 @@ from app.modules.settings.template_definition import (
 )
 from app.modules.settings.templates import read_template_asset
 
+OPERATIONS = {**SERVICE_OPERATIONS, **COMPANY_PC_OPERATIONS}
+
 __all__ = [
     "new_template_allowed",
     "RETENTION",
@@ -60,6 +75,12 @@ __all__ = [
     "REPORT_BODY_SCHEMA",
     "USER_AUTHORED_SECTIONS",
     "OPERATIONS",
+    "company_pc_input_source_designation",
+    "company_pc_input_source_designation_context",
+    "company_pc_input_source_response",
+    "require_active_company_pc_input_designation",
+    "replay_company_pc_input_source",
+    "revoke_company_pc_input_source_designations_for_member",
     "admin_exclude",
     "absences_for_user",
     "channel_integration",
