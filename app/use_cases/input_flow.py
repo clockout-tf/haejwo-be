@@ -460,6 +460,7 @@ def role_selection_replay(u: UnitOfWork, actor: str, run_id: str, role_id: str) 
 def _authorize_role_input(
     u: UnitOfWork, run: dict, actor: str, item: dict, role: dict
 ) -> dict:
+    require(item["run_id"] == run["id"], "RESOURCE_NOT_FOUND", 404)
     require(item["status"] == "valid", "INVALID_CONTENT", 422)
     require(item["document_version_id"], "INVALID_CONTENT", 422)
     version = document.version_by_id(u, item["document_version_id"])

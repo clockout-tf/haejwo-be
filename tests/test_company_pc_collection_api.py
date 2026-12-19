@@ -22,15 +22,21 @@ from app.workers.engine import execute
 from tests.test_company_calculation_templates import _register_template
 from tests.test_company_workflows import (
     _create,
+    _set_company_member,
     _set_company_team_member,
 )
 
 pytest_plugins = ["tests.test_company_workflows"]
 
 
-def _start_company_pc_run(company_case, *, classification_default="L1"):
+def _start_company_pc_run(
+    company_case, *, classification_default="L1", actor_key="alice"
+):
     request, ids, runtime = company_case
     company = _create(request, ids["alice"], f"회사 PC 수집 {uuid4()}")
+    actor = ids[actor_key]
+    if actor_key != "alice":
+        _set_company_member(request, runtime, company["id"], actor, True)
     with runtime.engine.begin() as connection:
         company_revision = UnitOfWork(connection).get("companies", company["id"])[
             "revision"
@@ -47,17 +53,15 @@ def _start_company_pc_run(company_case, *, classification_default="L1"):
     )
     assert team_response.status_code == 201, team_response.json()
     team_id = team_response.json()["data"]["id"]
-    _set_company_team_member(
-        request, runtime, company["id"], team_id, ids["alice"], True
-    )
+    _set_company_team_member(request, runtime, company["id"], team_id, actor, True)
 
     device_id = str(uuid4())
     heartbeat = request(
-        "alice", "POST", "/devices/heartbeat", json={"device_id": device_id}
+        actor_key, "POST", "/devices/heartbeat", json={"device_id": device_id}
     )
     assert heartbeat.status_code == 200, heartbeat.json()
     source_response = request(
-        "alice",
+        actor_key,
         "POST",
         "/sources",
         json={
@@ -72,21 +76,32 @@ def _start_company_pc_run(company_case, *, classification_default="L1"):
 
     with runtime.engine.begin() as connection:
         u = UnitOfWork(connection)
-        set_source_default(
-            u,
-            ids["alice"],
-            source_id,
-            "company",
-            company["id"],
-            {
-                "expected_policy_version": 1,
-                "classification_default": classification_default,
-            },
-        )
-        initialize(u, ids["alice"])
-        registered = _register_template(
-            u, company["id"], "declarative", runtime, ids["alice"]
-        )
+        if actor_key == "alice":
+            set_source_default(
+                u,
+                actor,
+                source_id,
+                "company",
+                company["id"],
+                {
+                    "expected_policy_version": 1,
+                    "classification_default": classification_default,
+                },
+            )
+        else:
+            # Seed the preconfigured company default; the collection actor is not an admin.
+            u.add(
+                "classification_source_defaults",
+                source_id=source_id,
+                scope_type="company",
+                scope_id=company["id"],
+                classification_default=classification_default,
+                policy_version=1,
+                updated_by=ids["alice"],
+                updated_at=u.timestamp,
+            )
+        initialize(u, actor)
+        registered = _register_template(u, company["id"], "declarative", runtime, actor)
         template = registered["template"]
         schema = json.loads(
             (
@@ -103,7 +118,7 @@ def _start_company_pc_run(company_case, *, classification_default="L1"):
         now = u.timestamp
         created = start_workflow(
             u,
-            ids["alice"],
+            actor,
             {
                 "work_context": {"kind": "team", "org_id": team_id},
                 "template_id": template["id"],
@@ -137,6 +152,7 @@ def _start_company_pc_run(company_case, *, classification_default="L1"):
     return {
         "request": request,
         "ids": ids,
+        "actor_id": actor,
         "runtime": runtime,
         "company": company,
         "team_id": team_id,
@@ -170,15 +186,76 @@ def _request(client, config, token, actor, method, path, **kwargs):
     return client.request(method, "/api/v1" + path, headers=headers, **kwargs)
 
 
+def _assert_company_input_file_access_boundaries(case, client, config, file_ref_id):
+    request, runtime = case["request"], case["runtime"]
+    ids = case["ids"]
+    _set_company_member(request, runtime, case["company"]["id"], ids["charlie"], True)
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        company = u.get("companies", case["company"]["id"])
+    other_team = request(
+        "alice",
+        "POST",
+        f"/admin/companies/{case['company']['id']}/teams",
+        json={
+            "expected_company_revision": company["revision"],
+            "initial_admin_id": ids["alice"],
+            "name": "다른 PC 입력 팀",
+        },
+    )
+    assert other_team.status_code == 201, other_team.json()
+    _set_company_team_member(
+        request,
+        runtime,
+        case["company"]["id"],
+        other_team.json()["data"]["id"],
+        ids["charlie"],
+        True,
+    )
+    _create(request, ids["operator"], f"별도 회사 {uuid4()}")
+
+    for outsider_key in ("charlie", "operator"):
+        outsider = ids[outsider_key]
+        response = _request(
+            client,
+            config,
+            _session(runtime, outsider),
+            outsider,
+            "GET",
+            f"/files/{file_ref_id}",
+        )
+        assert response.status_code == 404, response.json()
+
+    actor = case["actor_id"]
+    _set_company_team_member(
+        request,
+        runtime,
+        case["company"]["id"],
+        case["team_id"],
+        actor,
+        False,
+    )
+    revoked = _request(
+        client,
+        config,
+        _session(runtime, actor),
+        actor,
+        "GET",
+        f"/files/{file_ref_id}",
+    )
+    assert revoked.status_code == 404, revoked.json()
+
+
 @pytest.mark.parametrize(
     ("actual_filename", "expected_role"),
     [("tasks.csv", "tasks"), ("tasks-final.csv", "tasks"), ("unrelated.csv", None)],
 )
+@pytest.mark.parametrize("actor_key", ["alice", "bob"], ids=["관리자", "일반팀원"])
 def test_운영설정에서도_회사PC_목록읽기와_보고서생성까지_실행한다(
-    company_case, actual_filename, expected_role
+    company_case, actual_filename, expected_role, actor_key
 ):
-    case = _start_company_pc_run(company_case)
-    runtime, actor = case["runtime"], case["ids"]["alice"]
+    case = _start_company_pc_run(company_case, actor_key=actor_key)
+    runtime, actor = case["runtime"], case["actor_id"]
     token = _session(runtime, actor)
     client_context, config = _pc_client(case)
 
@@ -359,6 +436,13 @@ def test_운영설정에서도_회사PC_목록읽기와_보고서생성까지_�
         with runtime.engine.begin() as connection:
             u = UnitOfWork(connection)
             assert u.one("reports", workflow_id=case["workflow"]["id"])
+            [item] = u.rows("input_items", run_id=case["run"]["id"])
+            version = u.get("document_versions", item["document_version_id"])
+            file_ref_id = version["file_ref_id"]
+        if actor_key == "bob":
+            _assert_company_input_file_access_boundaries(
+                case, client, config, file_ref_id
+            )
 
 
 def test_팀_권한회수후_이미발급된_PC결과를_저장하지않는다(company_case):

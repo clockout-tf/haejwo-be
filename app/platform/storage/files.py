@@ -985,21 +985,25 @@ def _company_audio_access(u: UnitOfWork, ref: dict, actor: str) -> bool:
 def _company_direct_source_access(
     u: UnitOfWork, company_id: str, version_id: str, actor: str
 ) -> bool:
-    return any(
-        u.one(
-            "workflow_runs",
-            id=item["run_id"],
-            owner_company_id=company_id,
-            assignee_user_id=actor,
-        )
-        for item in u.rows(
-            "input_items",
-            document_version_id=version_id,
-            ownership_company_id=company_id,
-            status="valid",
-        )
-        if item["source_kind"] in {"direct", "drive"}
-    )
+    from app.modules.workflow import run_access
+
+    for item in u.rows(
+        "input_items",
+        document_version_id=version_id,
+        ownership_company_id=company_id,
+        status="valid",
+    ):
+        if item["source_kind"] not in {"direct", "drive", "pc"}:
+            continue
+        try:
+            run = run_access(u, item["run_id"], actor, write=True)
+        except AppError as error:
+            if error.status in {403, 404}:
+                continue
+            raise
+        if run["owner_company_id"] == company_id:
+            return True
+    return False
 
 
 def _company_report_pdf_access(u: UnitOfWork, ref: dict, actor: str) -> bool:
