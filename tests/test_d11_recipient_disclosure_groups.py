@@ -1,7 +1,12 @@
 import json
+from io import BytesIO
 from pathlib import Path
 
+from pypdf import PdfReader
+
 from app.modules.report import bound_document
+from app.modules.report.flow_pdf import render
+from app.modules.report.renderer import PdfRenderer
 from app.modules.report.service import _flow_output_snapshot
 
 
@@ -54,7 +59,7 @@ def _snapshot(monkeypatch, definition, groups):
     )
 
 
-def test_d11_01_definition_has_four_independent_groups_and_keeps_service_content_together():
+def test_d11_01_정의는_네_그룹을_분리하고_서비스_구성을_함께_둔다():
     definition = _d11_01_definition()
     groups = {group["id"] for group in definition["document_spec"]["groups"]}
     blocks = {block["id"]: block for block in definition["document_spec"]["blocks"]}
@@ -72,7 +77,7 @@ def test_d11_01_definition_has_four_independent_groups_and_keeps_service_content
     assert blocks["projects"]["visibility_group"] == "project_costs"
 
 
-def test_d11_01_flow_pdf_projects_summary_and_projects_without_other_groups(
+def test_d11_01_요약과_프로젝트만_선택한_pdf에서_다른_그룹을_숨긴다(
     monkeypatch,
 ):
     definition = _d11_01_definition()
@@ -101,11 +106,11 @@ def test_d11_01_flow_pdf_projects_summary_and_projects_without_other_groups(
     assert "teams" not in {block["id"] for block in recipient["blocks"]}
 
 
-def test_d11_01_service_group_keeps_composition_rank_and_comparison_together(
+def test_d11_01_서비스_pdf는_팀_비용을_숨기고_승인_pdf는_전체를_유지한다(
     monkeypatch,
 ):
     definition = _d11_01_definition()
-    [_, _approval], [_, recipient] = _snapshot(
+    [_, approval], [_, recipient] = _snapshot(
         monkeypatch, definition, ["service_costs"]
     )["projections"]
 
@@ -115,3 +120,32 @@ def test_d11_01_service_group_keeps_composition_rank_and_comparison_together(
     assert "teams_heading" not in visible_block_ids
     assert "projects" not in visible_block_ids
     assert "environments" not in visible_block_ids
+
+    renderer = PdfRenderer(
+        "app/fonts/NotoSansKR-Regular.ttf", "app/fonts/NotoSansKR-Bold.ttf"
+    )
+    recipient_pdf = render(
+        renderer,
+        "가상 비용 개요",
+        recipient,
+        print_profile=None,
+    )
+    approval_pdf = render(
+        renderer,
+        "가상 비용 개요",
+        approval,
+        print_profile=None,
+    )
+    recipient_text = "\n".join(
+        page.extract_text() or "" for page in PdfReader(BytesIO(recipient_pdf)).pages
+    )
+    approval_text = "\n".join(
+        page.extract_text() or "" for page in PdfReader(BytesIO(approval_pdf)).pages
+    )
+
+    assert "서비스별 비용 구성" in recipient_text
+    assert "서비스별 직전 달력월 증감" in recipient_text
+    assert "팀별 비용 순위" not in recipient_text
+    assert "환경별 비용" not in recipient_text
+    assert "팀별 비용 순위" in approval_text
+    assert "환경별 비용" in approval_text
