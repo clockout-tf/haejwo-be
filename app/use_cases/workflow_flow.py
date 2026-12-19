@@ -191,8 +191,10 @@ def retry_job(u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime) ->
     job = workflow.owned_job(u, p["job_id"], a, lock=True)
     legacy_storage_preflight = _legacy_storage_preflight(u, job)
     if job["kind"] == "transcribe":
-        from app.modules.transcription import recording_access
+        from app.modules.transcription import recording_access, recording_by_id
 
+        recording = recording_by_id(u, job["target_id"], lock=True)
+        require(recording is not None, "JOB_NOT_RETRYABLE")
         recording = recording_access(u, job["target_id"], a, write=True, lock=True)
         run = workflow.run_access(u, recording["run_id"], a, write=True)
         require(

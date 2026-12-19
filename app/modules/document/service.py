@@ -548,6 +548,63 @@ def resolve_input(
             ready_run = run["id"]
     else:
         require(item["status"] == "failed")
+        if item["recording_id"]:
+            from app.modules.transcription import recording_access, recording_by_id
+            from app.modules.transcription.service import dictionary_for_run
+            from app.modules.workflow import requeue_job
+
+            recording = recording_by_id(u, item["recording_id"], lock=True)
+            require(recording is not None, "RESOURCE_NOT_FOUND", 404)
+            recording_access(u, recording["id"], a, write=True, lock=True)
+            current_run = run_access(u, run["id"], a, True)
+            require(
+                recording["run_id"] == run["id"]
+                and recording["status"] == "ready"
+                and current_run["status"] in {"collecting", "blocked"}
+                and current_run["generation_input_snapshot"] is None,
+                "JOB_NOT_RETRYABLE",
+            )
+            require(
+                not any(
+                    job["status"] in {"pending", "retry_wait", "running"}
+                    for job in target_jobs(
+                        u, recording["id"], kind="transcribe", live=False
+                    )
+                ),
+                "JOB_NOT_RETRYABLE",
+            )
+            u.change(
+                "input_items",
+                {"id": item["id"]},
+                status="acquiring",
+                error_code=None,
+                error_info=None,
+            )
+            existing = target_jobs(u, recording["id"], kind="transcribe", live=False)
+            failed_job = next(
+                (job for job in existing if job["status"] == "failed"), None
+            )
+            if failed_job:
+                require(failed_job["error_info"].get("retryable"), "JOB_NOT_RETRYABLE")
+                requeue_job(u, failed_job)
+            elif not existing:
+                register_job(
+                    u,
+                    "transcribe",
+                    recording["id"],
+                    a,
+                    workflow_id=run["workflow_id"],
+                    run_id=run["id"],
+                    input_ref={
+                        "dictionary_version_id": dictionary_for_run(u, run),
+                        "model_id": app.config.stt_model,
+                        "model_revision": app.config.stt_model_revision,
+                    },
+                )
+            else:
+                require(False, "JOB_NOT_RETRYABLE")
+            reopen_collection(u, run["id"])
+            return input_dto(u, u.get("input_items", item["id"])), ready_run
         u.change(
             "input_items",
             {"id": item["id"]},

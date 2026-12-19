@@ -825,3 +825,107 @@ def test_제외한_녹음의_실패한_전사_job은_재시도하지_않는다(
     finally:
         runtime.telemetry.shutdown()
         runtime.engine.dispose()
+
+
+@pytest.mark.parametrize(
+    ("case", "expected_code"),
+    [
+        ("missing", "RESOURCE_NOT_FOUND"),
+        ("revoked", "RESOURCE_NOT_FOUND"),
+        ("ended", "INVALID_STATE"),
+        ("duplicate", "JOB_NOT_RETRYABLE"),
+    ],
+)
+def test_실패_녹음_재확보는_현재_권한과_실행_상태를_검사한다(
+    database, postgres_database_url, tmp_path, monkeypatch, case, expected_code
+):
+    from app.modules.transcription import audio
+    from app.use_cases.input_flow import resolve_input
+
+    regular, bold = pdf_font_paths()
+    runtime = Runtime(
+        Config(
+            _env_file=None,
+            app_env="test",
+            use_test_adapters=True,
+            cookie_secure=False,
+            database_url=postgres_database_url,
+            document_index_backend="memory",
+            storage_dir=tmp_path / "storage",
+            session_secret="test-session-secret",
+            stt_model="test-adapter",
+            pdf_font_regular=regular,
+            pdf_font_bold=bold,
+        )
+    )
+    try:
+        metadata.create_all(runtime.engine)
+        with runtime.engine.begin() as connection:
+            u = UnitOfWork(connection)
+            org = u.add("organizations", name=f"녹음 재확보 {case}")
+            author = add_user(u, org["id"], is_admin=True)
+            other = add_user(u, org["id"], is_admin=False)
+            template = u.add(
+                "report_templates",
+                template_key="test-weekly",
+                version=1,
+                schema={"title": "테스트"},
+                enabled=True,
+            )
+            run = add_run(u, author["id"], template["id"])
+            device = u.add("devices", user_id=author["id"], last_seen_at=u.timestamp)
+        job_id = upload_recording(runtime, author["id"], run["id"], device["id"])
+        monkeypatch.setattr(
+            audio,
+            "prepare_audio",
+            lambda data, codec, container: (data, container, None, {}),
+        )
+        runtime.adapters.transcribe = lambda *args: (_ for _ in ()).throw(
+            AppError(
+                "INTEGRATION_UNAVAILABLE",
+                503,
+                retryable=True,
+                auto_retry=False,
+                external_result="not_started",
+            )
+        )
+        assert execute(runtime, job_id) is False
+        with runtime.engine.begin() as connection:
+            u = UnitOfWork(connection)
+            job = u.get("jobs", job_id)
+            item = u.one("input_items", recording_id=job["target_id"])
+            if case == "missing":
+                from app.modules.transcription import service
+
+                monkeypatch.setattr(
+                    service,
+                    "recording_by_id",
+                    lambda *args, **kwargs: None,
+                )
+                monkeypatch.setattr(
+                    service,
+                    "recording_access",
+                    lambda *args, **kwargs: (_ for _ in ()).throw(
+                        AppError("RESOURCE_NOT_FOUND", 404)
+                    ),
+                )
+            elif case == "ended":
+                u.change("workflow_runs", {"id": run["id"]}, status="ended")
+            elif case == "duplicate":
+                u.change("jobs", {"id": job_id}, status="pending")
+            elif case == "revoked":
+                u.change("users", {"id": author["id"]}, status="disabled")
+            actor = other["id"] if case == "revoked" else author["id"]
+            with pytest.raises(AppError) as error:
+                resolve_input(
+                    u,
+                    actor,
+                    {"action": "reacquire"},
+                    {"input_id": item["id"]},
+                    {},
+                    runtime,
+                )
+            assert error.value.info["code"] == expected_code
+    finally:
+        runtime.telemetry.shutdown()
+        runtime.engine.dispose()
