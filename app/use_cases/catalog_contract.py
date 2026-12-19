@@ -1,10 +1,11 @@
 """Release identifiers for immutable public template catalog versions."""
 
-CURRENT_PUBLIC_CATALOG_VERSION = 3
+CURRENT_PUBLIC_CATALOG_VERSION = 4
 PUBLIC_CATALOG_MANIFEST_SHA256_BY_VERSION = {
     1: "b02cdb515af2d5884bf4e285b83c63ecfdcb88915453987c8dd85fa79c60ea31",
     2: "ac22418247fc5b2e90f6e082ab2690ab67aeae47d01aaf2859414cc3c9a88710",
     3: "ac5e988ebc015d2e10566448c12b11d5b7e2e50f64d52492128317cc039842bb",
+    4: "354f7680ef22d55ac7b74985fda499294fef0ab337fc4543ed074d35f8c9a757",
 }
 PUBLIC_CATALOG_TEMPLATE_KEYS = frozenset(
     {
@@ -53,11 +54,20 @@ PUBLIC_CATALOG_V3_TEMPLATE_KEYS = frozenset(
         "D11-01",
     }
 )
+PUBLIC_CATALOG_V4_TEMPLATE_KEYS = frozenset({"D11-01"})
 PUBLIC_CATALOG_TEMPLATE_VERSIONS_BY_RELEASE = {
     1: dict.fromkeys(PUBLIC_CATALOG_TEMPLATE_KEYS, 1),
     2: dict.fromkeys(PUBLIC_CATALOG_TEMPLATE_KEYS, 2),
     3: {
         key: 3 if key in PUBLIC_CATALOG_V3_TEMPLATE_KEYS else 2
+        for key in PUBLIC_CATALOG_TEMPLATE_KEYS
+    },
+    4: {
+        key: 4
+        if key in PUBLIC_CATALOG_V4_TEMPLATE_KEYS
+        else 3
+        if key in PUBLIC_CATALOG_V3_TEMPLATE_KEYS
+        else 2
         for key in PUBLIC_CATALOG_TEMPLATE_KEYS
     },
 }

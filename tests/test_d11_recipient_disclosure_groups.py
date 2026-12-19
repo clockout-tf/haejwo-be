@@ -1,4 +1,5 @@
 import json
+from copy import deepcopy
 from io import BytesIO
 from pathlib import Path
 
@@ -18,7 +19,7 @@ def _d11_01_definition():
     return json.loads(path.read_text())
 
 
-def _revision(definition, visible_groups):
+def _revision(definition, visible_groups, *, facts=None):
     return {
         "id": "revision-1",
         "version_no": 1,
@@ -30,7 +31,11 @@ def _revision(definition, visible_groups):
         "expires_at": None,
         "body": {
             "body_format": "template_data_v2",
-            "data": {"facts": {}, "authored": {}, "authored_evidence": {}},
+            "data": {
+                "facts": facts if facts is not None else {},
+                "authored": {},
+                "authored_evidence": {},
+            },
             "layout_patch": {
                 "block_order": [],
                 "hidden_block_ids": [],
@@ -50,13 +55,12 @@ def _revision(definition, visible_groups):
     }
 
 
-def _snapshot(monkeypatch, definition, groups):
-    # The fixture has empty facts; exercise real block projection without
-    # weakening the production BoundDocument contract.
+def _snapshot(monkeypatch, definition, groups, *, facts=None):
+    # Exercise real projection with virtual catalog facts without weakening
+    # the production BoundDocument contract.
     monkeypatch.setattr(bound_document, "validate", lambda schema, value: None)
-    return _flow_output_snapshot(
-        _revision(definition, groups), "가상 작성자", definition, "review"
-    )
+    revision = _revision(definition, groups, facts=facts)
+    return _flow_output_snapshot(revision, "가상 작성자", definition, "review")
 
 
 def test_d11_01_정의는_네_그룹을_분리하고_서비스_구성을_함께_둔다():
@@ -110,8 +114,16 @@ def test_d11_01_서비스_pdf는_팀_비용을_숨기고_승인_pdf는_전체를
     monkeypatch,
 ):
     definition = _d11_01_definition()
+    facts = deepcopy(definition["sample_data"]["facts"])
+    facts["teams_points"]["rows"]["synthetic"]["label"]["value"] = (
+        "수신자 비공개 팀 비용"
+    )
+    facts["teams_points"]["rows"]["synthetic"]["display_label"]["value"] = (
+        "수신자 비공개 팀 비용 (100.0%)"
+    )
+    facts["teams_points"]["rows"]["synthetic"]["cost"]["value"] = "987654321"
     [_, approval], [_, recipient] = _snapshot(
-        monkeypatch, definition, ["service_costs"]
+        monkeypatch, definition, ["service_costs"], facts=facts
     )["projections"]
 
     visible_block_ids = {block["id"] for block in recipient["blocks"]}
@@ -146,6 +158,10 @@ def test_d11_01_서비스_pdf는_팀_비용을_숨기고_승인_pdf는_전체를
     assert "서비스별 비용 구성" in recipient_text
     assert "서비스별 직전 달력월 증감" in recipient_text
     assert "팀별 비용 순위" not in recipient_text
+    assert "수신자 비공개 팀 비용" not in recipient_text
+    assert "987654321" not in recipient_text
     assert "환경별 비용" not in recipient_text
     assert "팀별 비용 순위" in approval_text
+    assert "수신자 비공개 팀 비용" in approval_text
+    assert "987654321" in approval_text
     assert "환경별 비용" in approval_text

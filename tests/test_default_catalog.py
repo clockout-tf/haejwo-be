@@ -23,7 +23,11 @@ from app.platform.database.schema import metadata
 from app.platform.database.store import UnitOfWork, create_engine
 from app.platform.storage.files import LocalStorage
 from app.use_cases import default_catalog, public_flow_templates
-from app.use_cases.catalog_contract import PUBLIC_CATALOG_MANIFEST_SHA256_BY_VERSION
+from app.use_cases.catalog_contract import (
+    CURRENT_PUBLIC_CATALOG_VERSION,
+    PUBLIC_CATALOG_MANIFEST_SHA256_BY_VERSION,
+    catalog_manifest_supports_template,
+)
 from app.use_cases.default_catalog import _read_public_catalog, ensure_default_catalog
 
 
@@ -38,16 +42,25 @@ def test_default_public_catalog_contains_only_the_30_approved_forms():
         "D04-05",
         "D06-01",
         "D08-03",
-        "D11-01",
     }
+    version_4_keys = {"D11-01"}
 
     assert len(manifest_sha256) == 64
     assert len(templates) == 30
+    assert CURRENT_PUBLIC_CATALOG_VERSION == 4
+    assert catalog_manifest_supports_template(
+        PUBLIC_CATALOG_MANIFEST_SHA256_BY_VERSION[3], "D11-01", 3
+    )
+    assert not catalog_manifest_supports_template(
+        PUBLIC_CATALOG_MANIFEST_SHA256_BY_VERSION[3], "D11-01", 4
+    )
     assert {
         definition["template_key"]: version
         for definition, _, version, _, _ in templates
     } == {
-        definition["template_key"]: 3
+        definition["template_key"]: 4
+        if definition["template_key"] in version_4_keys
+        else 3
         if definition["template_key"] in version_3_keys
         else 2
         for definition, *_ in templates
@@ -103,6 +116,18 @@ def _read_legacy_v2_catalog() -> tuple[str, list[tuple[dict, Path, int, str, str
         definition_path = default_catalog._PUBLIC_DIRECTORY / row["definition_file"]
         source_path = default_catalog._PUBLIC_DIRECTORY / row["source_file"]
         definition = json.loads(definition_path.read_text(encoding="utf-8"))
+        if key == "D11-01":
+            definition["document_spec"]["groups"] = [
+                {"id": "month_summary", "title": "비용 개요 보고서"},
+                {"id": "details", "title": "비용 순위, 비교 및 배분 품질"},
+            ]
+            for block in definition["document_spec"]["blocks"]:
+                block["visibility_group"] = (
+                    "month_summary"
+                    if block["visibility_group"] == "overall_cost_summary"
+                    or block["id"] == "service_composition"
+                    else "details"
+                )
         legacy_count_block = {
             "D04-01": "document_count",
             "D04-02": "b_document_count",
@@ -163,6 +188,8 @@ def test_default_catalog_installs_34_templates_idempotently_and_preserves_disabl
                 "template_only": 1,
             }
             assert all(row["enabled"] for row in rows)
+            assert u.one("report_templates", template_key="D11-01", version=4)
+            assert u.one("report_templates", template_key="D11-01", version=3) is None
             assert len(u.rows("report_template_assets")) == 38
             original_versions = {
                 (row["template_key"], row["version"]): row["id"] for row in rows
@@ -192,7 +219,7 @@ def test_default_catalog_installs_34_templates_idempotently_and_preserves_disabl
         engine.dispose()
 
 
-def test_v2_카탈로그_업그레이드는_템플릿과_승인본을_보존하고_v3를_선택한다(
+def test_v2_카탈로그_업그레이드는_템플릿과_승인본을_보존하고_최신양식을_선택한다(
     postgres_database_url, tmp_path, monkeypatch
 ):
     engine = create_engine(postgres_database_url)
@@ -336,6 +363,13 @@ def test_v2_카탈로그_업그레이드는_템플릿과_승인본을_보존하�
                 )["version"]
                 == 3
             )
+            assert (
+                next(item for item in options if item["template_key"] == "D11-01")[
+                    "version"
+                ]
+                == 4
+            )
+            assert u.one("report_templates", template_key="D11-01", version=4)
             assert (
                 u.one("report_templates", template_key="D04-04", version=3) is not None
             )
