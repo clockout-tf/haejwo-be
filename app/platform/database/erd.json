@@ -1099,7 +1099,7 @@
       },
       "run_id": {
         "type": "uuid",
-        "pk": false,
+        "pk": true,
         "unique": false,
         "nullable": false,
         "fk": [

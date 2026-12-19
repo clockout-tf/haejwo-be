@@ -491,12 +491,9 @@ def test_STT_종료_초과_경계와_48초_녹음의_59초_구간을_검증한�
         runtime.engine.dispose()
 
 
-@pytest.mark.parametrize(
-    ("external_started", "expected_job_status"),
-    [(True, "unknown"), (False, "cancelled")],
-)
-def test_전사중_endRun은_외부_결과를_저장하지_않고_명시적_상태로_종료한다(
-    database, postgres_database_url, tmp_path, external_started, expected_job_status
+@pytest.mark.parametrize("external_started", [True, False])
+def test_전사중_endRun은_업무와_전사_상태를_유지한다(
+    database, postgres_database_url, tmp_path, external_started
 ):
     from app.modules.workflow.jobs import claim_job
     from app.modules.workflow.service import record_external_effect_start
@@ -544,24 +541,20 @@ def test_전사중_endRun은_외부_결과를_저장하지_않고_명시적_상�
 
         with runtime.engine.begin() as connection:
             u = UnitOfWork(connection)
-            workflow_flow.end_run(
-                u,
-                author["id"],
-                {},
-                {"run_id": run["id"]},
-                {},
-                runtime,
-            )
-
+            with pytest.raises(AppError) as error:
+                workflow_flow.end_run(
+                    u, author["id"], {}, {"run_id": run["id"]}, {}, runtime
+                )
+            assert error.value.info["code"] == "INVALID_STATE"
         with runtime.engine.begin() as connection:
             u = UnitOfWork(connection)
-            assert u.get("workflow_runs", run["id"])["status"] == "ended"
-            ended_job = u.get("jobs", job_id)
-            assert ended_job["status"] == expected_job_status
-            if external_started:
-                assert ended_job["error_code"] == "RESULT_UNKNOWN"
-            item = u.one("input_items", recording_id=ended_job["target_id"])
-            assert item["status"] == "failed"
+            assert u.get("workflow_runs", run["id"])["status"] == "collecting"
+            job = u.get("jobs", job_id)
+            assert job["status"] == "running"
+            assert (
+                u.one("input_items", recording_id=job["target_id"])["status"]
+                == "acquiring"
+            )
     finally:
         runtime.telemetry.shutdown()
         runtime.engine.dispose()

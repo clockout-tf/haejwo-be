@@ -874,7 +874,7 @@ def import_backup(
             )
         from app.modules.workflow import active_run_for_owner
 
-        run = active_run_for_owner(u, a)
+        run = active_run_for_owner(u, a, workflow_id=workflow_id)
         if run:
             require(
                 run["workflow_id"] == workflow_id

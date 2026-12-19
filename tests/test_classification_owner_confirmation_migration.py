@@ -115,5 +115,5 @@ def test_0043_database_preserves_requests_and_allows_owner_confirmation(
     assert saved["status"] == "pending"
     assert saved["decided_by"] is None
     assert result == ("owner_confirmed", None)
-    assert version == "0046_warning_ack"
+    assert version == "0047_concurrent_workflows"
     engine.dispose()

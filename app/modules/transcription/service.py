@@ -147,6 +147,14 @@ def start(u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime) -> dic
     require(
         device_for_user(u, a, b["device_id"]) is not None, "RESOURCE_NOT_FOUND", 404
     )
+    require(
+        not u.one(
+            "recordings", run_id=r["id"], device_id=b["device_id"], status="recording"
+        ),
+        "INVALID_STATE",
+        409,
+        "이미 이 기기에서 녹음 중입니다.",
+    )
     require(len(inputs_for_run(u, r["id"])) < 20, "FILE_COUNT_LIMIT", 413)
     initial_classification = b["initial_classification"]
     recording_fields = {

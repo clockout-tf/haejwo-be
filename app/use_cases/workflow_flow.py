@@ -6,7 +6,6 @@ from app.bootstrap import Runtime
 from app.core.contracts import page
 from app.core.exceptions import AppError, require
 from app.modules import (
-    auth,
     delivery,
     document,
     reminder,
@@ -34,33 +33,8 @@ def _validate_workflow_scope(
 
 
 def end_run(u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime) -> dict:
-    auth.user_by_id(u, a, lock=True)
-    workflow.run_access(u, p["run_id"], a, True)
-    transcribing_jobs = [
-        job
-        for job in workflow.run_jobs(u, p["run_id"], lock=True)
-        if job["kind"] == "transcribe" and job["status"] == "running"
-    ]
     ended = workflow.end_run(u, a, b, p, q, app)
     run_id = p["run_id"]
-    for job in transcribing_jobs:
-        item = next(
-            (
-                item
-                for item in document.inputs_for_run(u, run_id)
-                if item["recording_id"] == job["target_id"]
-            ),
-            None,
-        )
-        if item and item["status"] == "acquiring":
-            terminal_job = workflow.job_by_id(u, job["id"])
-            document.fail_input(
-                u,
-                item["id"],
-                "RESULT_UNKNOWN"
-                if terminal_job["status"] == "unknown"
-                else "INVALID_STATE",
-            )
     for revision_id in report.run_revision_ids(u, run_id):
         for review_id in review.close_pending_reviews(
             u, status="cancelled", revision_id=revision_id

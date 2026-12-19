@@ -600,7 +600,7 @@ def test_0045_기존_데이터를_유지하며_확인_테이블을_추가한다(
                 connection.execute(
                     sa.text("SELECT version_num FROM alembic_version")
                 ).scalar_one()
-                == "0046_warning_ack"
+                == "0047_concurrent_workflows"
             )
             assert sa.inspect(connection).has_table("report_warning_acknowledgements")
             columns = {
