@@ -784,11 +784,9 @@ def test_회사PC명령claim후_기밀기본값이변경되면결과저장을_�
 
     with client_context as client:
         client.app.state.runtime.config.app_env = "production"
-        from app.modules.document.extraction import txt_extract
+        from app.platform.document_extraction import PdfPlumberAdapter
 
-        client.app.state.runtime.adapters.extract = lambda data, name, media: (
-            txt_extract(data)
-        )
+        client.app.state.runtime.adapters.extract = PdfPlumberAdapter().extract
         listed = _request(
             client,
             config,
@@ -1051,11 +1049,9 @@ def test_운영설정에서도_회사PC_목록읽기와_보고서생성까지_�
 
         # TestAdapters는 유지하되 운영 환경 설정으로 좁은 회사 입력 예외를 검증한다.
         client.app.state.runtime.config.app_env = "production"
-        from app.modules.document.extraction import txt_extract
+        from app.platform.document_extraction import PdfPlumberAdapter
 
-        client.app.state.runtime.adapters.extract = lambda data, name, media: (
-            txt_extract(data)
-        )
+        client.app.state.runtime.adapters.extract = PdfPlumberAdapter().extract
         listed = _request(
             client,
             config,

@@ -17,6 +17,43 @@ from app.platform.document_extraction import PdfPlumberAdapter
 from tests.fixtures.pdf_fonts import pdf_font_paths
 
 
+@pytest.mark.parametrize(
+    ("name", "media", "data"),
+    [
+        ("billing.csv", "text/csv; charset=utf-8", b"service,cost\ncompute,12\n"),
+        (
+            "billing.CSV",
+            "application/octet-stream",
+            b"\xef\xbb\xbfservice,cost\ncompute,12\n",
+        ),
+        ("data.json", "application/json", b'{"cost":12}'),
+        ("data.jsonl", "application/x-ndjson", b'{"cost":12}\n'),
+    ],
+)
+def test_structured_input_is_extracted_as_one_block(
+    name: str, media: str, data: bytes
+) -> None:
+    result = PdfPlumberAdapter().extract(data, name, media)
+    assert result.text == data.decode("utf-8-sig")
+    assert len(result.blocks) == 1
+    assert result.blocks[0]["text"] == result.text
+
+
+@pytest.mark.parametrize("data", [b"", b" \n", b"a\x00b", b"\xff"])
+def test_structured_input_rejects_invalid_text(data: bytes) -> None:
+    with pytest.raises(AppError) as error:
+        PdfPlumberAdapter().extract(data, "billing.csv", "text/csv")
+    assert error.value.info["code"] == "EXTRACTION_FAILED"
+
+
+def test_structured_input_rejects_mismatched_media() -> None:
+    with pytest.raises(AppError) as error:
+        PdfPlumberAdapter().extract(
+            b"service,cost\ncompute,12", "billing.csv", "application/pdf"
+        )
+    assert error.value.info["code"] == "UNSUPPORTED_FORMAT"
+
+
 def _docx_bytes() -> bytes:
     document = Document()
     document.add_paragraph("첫 문단: 보고서 2026년 11월!")
