@@ -895,15 +895,15 @@ def test_실패_녹음_재확보는_현재_권한과_실행_상태를_검사한�
             job = u.get("jobs", job_id)
             item = u.one("input_items", recording_id=job["target_id"])
             if case == "missing":
-                from app.modules.transcription import service
+                import app.modules.transcription as transcription_module
 
                 monkeypatch.setattr(
-                    service,
+                    transcription_module,
                     "recording_by_id",
                     lambda *args, **kwargs: None,
                 )
                 monkeypatch.setattr(
-                    service,
+                    transcription_module,
                     "recording_access",
                     lambda *args, **kwargs: (_ for _ in ()).throw(
                         AppError("RESOURCE_NOT_FOUND", 404)
