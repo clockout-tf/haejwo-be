@@ -1,4 +1,4 @@
-"""같은 구조화 역할의 다중 파일을 안전하게 합산한다."""
+"""계산 역할의 파일 수 제한과 입력 증거·권한 검증을 확인한다."""
 
 import hashlib
 import json
@@ -55,54 +55,76 @@ def _completion_rate(plan: dict, inputs: list[PreparedInput]) -> tuple[str, dict
     return fact["value"], evidence
 
 
-def test_같은_키_역할의_서로다른_파일을_하나의_데이터셋으로_계산한다():
-    first = b"task_id,date,state\nt1,2025-02-03T09:00:00+09:00,planned\n"
-    second = b"task_id,date,state\nt2,2025-02-04T09:00:00+09:00,completed\n"
-
-    rate, evidence = _completion_rate(
-        _plan("reject"), [_input("version-1", first), _input("version-2", second)]
-    )
-
-    assert rate == "50"
-    assert evidence["input_version_ids"] == ["version-1", "version-2"]
-    expected_hashes = sorted(
-        {hashlib.sha256(first).hexdigest(), hashlib.sha256(second).hexdigest()}
-    )
-    assert evidence["input_digest"] == digest(expected_hashes)
-
-
-def test_같은_SHA의_다른_참조는_데이터를_한번만_계산하고_근거는_보존한다():
+def test_역할당_단일파일은_계산하고_SHA근거를_보존한다():
     content = (
         b"task_id,date,state\n"
         b"t1,2025-02-03T09:00:00+09:00,planned\n"
         b"t2,2025-02-04T09:00:00+09:00,completed\n"
     )
 
-    rate, evidence = _completion_rate(
-        _plan("reject"), [_input("version-a", content), _input("version-b", content)]
-    )
+    rate, evidence = _completion_rate(_plan("reject"), [_input("version-1", content)])
 
     assert rate == "50"
-    assert evidence["input_version_ids"] == ["version-a", "version-b"]
-    assert evidence["input_digest"] == digest([hashlib.sha256(content).hexdigest()])
-
-
-def test_중복_사업키는_정책에따라_동일행만_제거한다():
-    first = b"task_id,date,state\nt1,2025-02-03T09:00:00+09:00,planned\n"
-    identical = first + b"\n"
-    conflicting = b"task_id,date,state\nt1,2025-02-03T09:00:00+09:00,completed\n"
-
-    rate, evidence = _completion_rate(
-        _plan("dedupe_identical"),
-        [_input("version-a", first), _input("version-b", identical)],
+    assert evidence["input_version_ids"] == ["version-1"]
+    assert evidence["input_digest"] == digest(
+        [("version-1", hashlib.sha256(content).hexdigest())]
     )
-    assert rate == "0"
-    assert evidence["input_version_ids"] == ["version-a", "version-b"]
+
+
+def test_같은_역할의_서로다른_파일은_계산을_거부한다():
+    first = b"task_id,date,state\nt1,2025-02-03T09:00:00+09:00,planned\n"
+    second = b"task_id,date,state\nt2,2025-02-04T09:00:00+09:00,completed\n"
 
     with pytest.raises(AppError) as error:
         _completion_rate(
-            _plan("dedupe_identical"),
-            [_input("version-a", first), _input("version-c", conflicting)],
+            _plan("reject"), [_input("version-1", first), _input("version-2", second)]
+        )
+
+    assert error.value.status == 422
+    assert error.value.info["code"] == "INVALID_CONTENT"
+
+
+def test_같은_SHA의_다른_참조도_같은_역할이면_거부한다():
+    content = (
+        b"task_id,date,state\n"
+        b"t1,2025-02-03T09:00:00+09:00,planned\n"
+        b"t2,2025-02-04T09:00:00+09:00,completed\n"
+    )
+
+    with pytest.raises(AppError) as error:
+        _completion_rate(
+            _plan("reject"),
+            [_input("version-a", content), _input("version-b", content)],
+        )
+
+    assert error.value.status == 422
+    assert error.value.info["code"] == "INVALID_CONTENT"
+
+
+def test_중복_사업키는_정책에따라_동일행만_제거한다():
+    identical_rows = (
+        b"task_id,date,state\n"
+        b"t1,2025-02-03T09:00:00+09:00,planned\n"
+        b"t1,2025-02-03T09:00:00+09:00,planned\n"
+    )
+    conflicting_rows = (
+        b"task_id,date,state\n"
+        b"t1,2025-02-03T09:00:00+09:00,planned\n"
+        b"t1,2025-02-03T09:00:00+09:00,completed\n"
+    )
+
+    rate, evidence = _completion_rate(
+        _plan("dedupe_identical"), [_input("version-a", identical_rows)]
+    )
+    assert rate == "0"
+    assert evidence["input_version_ids"] == ["version-a"]
+    assert evidence["input_digest"] == digest(
+        [("version-a", hashlib.sha256(identical_rows).hexdigest())]
+    )
+
+    with pytest.raises(AppError) as error:
+        _completion_rate(
+            _plan("dedupe_identical"), [_input("version-a", conflicting_rows)]
         )
     assert error.value.status == 422
 
@@ -409,6 +431,69 @@ def test_동일한_SHA라도_각_입력참조의_권한을_별도로_확인한�
     assert error.value.status == 404
 
 
+def test_검증후_권한이_회수되면_역할선택을_저장하지_않는다(input_case):
+    case = input_case
+    run = _start_role_run(case, {**PLAN["input_roles"][0], "required": True})
+    with case["engine"].begin() as connection:
+        u = UnitOfWork(connection)
+        item = _role_file(
+            u,
+            case,
+            run["id"],
+            "revoked-during-verification",
+            b"task_id,date,state\nt1,2025-02-03T09:00:00+09:00,planned\n",
+        )
+        version = document.version_by_id(u, item["document_version_id"])
+        ref_id = version["file_ref_id"]
+
+    actor = case["ids"]["author"]
+    body = {
+        "role_id": "tasks",
+        "input_ids": [item["id"]],
+        "expected_state_version": run["state_version"],
+    }
+    path = {"run_id": run["id"]}
+    query = {}
+    with case["engine"].begin() as connection:
+        context = request_flow.verification_context(
+            UnitOfWork(connection),
+            "replaceInputRoleSelection",
+            actor,
+            body,
+            path,
+            query,
+            case["app"],
+        )
+    prepared = request_flow.verify_request(
+        case["app"], "replaceInputRoleSelection", actor, body, context
+    )
+
+    # 요청 검증과 저장 사이에 자료 접근 권한이 회수된 상황을 재현한다.
+    with case["engine"].begin() as connection:
+        UnitOfWork(connection).change(
+            "file_refs", {"id": ref_id}, owner_id=case["ids"]["reviewer"]
+        )
+    with case["engine"].begin() as connection, pytest.raises(AppError) as error:
+        request_flow.execute_prepared(
+            UnitOfWork(connection),
+            case["app"],
+            "replaceInputRoleSelection",
+            actor,
+            body,
+            path,
+            query,
+            input_flow.replace_input_role_selection,
+            prepared,
+        )
+
+    assert error.value.status == 404
+    with case["engine"].begin() as connection:
+        u = UnitOfWork(connection)
+        assert document.input_item_by_id(u, item["id"])["role_id"] is None
+        stored_run = workflow.run_by_id(u, run["id"])
+        assert stored_run["settings_snapshot"].get("_verified_role_inputs") is None
+
+
 def _role_file(
     u: UnitOfWork, case: dict, run_id: str, key: str, content: bytes
 ) -> dict:
@@ -521,35 +606,27 @@ def _assign_role_inputs(
     return result
 
 
-def test_역할선택_Patch는_고정키로_검증된_복수파일을_한번에_연결한다(input_case):
+def test_역할선택_Patch는_고정키로_검증된_단일파일을_연결한다(input_case):
     case = input_case
     role = {**PLAN["input_roles"][0], "required": True}
     run = _start_role_run(case, role)
     with case["engine"].begin() as connection:
         u = UnitOfWork(connection)
-        inputs = [
-            _role_file(
-                u,
-                case,
-                run["id"],
-                "first-file",
-                b"task_id,date,state\nt1,2025-02-03T09:00:00+09:00,planned\n",
-            ),
-            _role_file(
-                u,
-                case,
-                run["id"],
-                "second-file",
-                b"task_id,date,state\nt2,2025-02-04T09:00:00+09:00,completed\n",
-            ),
-        ]
-    result = _assign_role_inputs(case, run, "tasks", [item["id"] for item in inputs])
+        item = _role_file(
+            u,
+            case,
+            run["id"],
+            "single-file",
+            b"task_id,date,state\nt1,2025-02-03T09:00:00+09:00,planned\n",
+        )
+    result = _assign_role_inputs(case, run, "tasks", [item["id"]])
 
-    assert set(result["selected_input_ids"]) == {item["id"] for item in inputs}
+    assert result["selected_input_ids"] == [item["id"]]
     with case["engine"].begin() as connection:
         u = UnitOfWork(connection)
         selected = document.inputs_for_run(u, run["id"])
-        assert {item["role_id"] for item in selected} == {"tasks"}
+        assert len(selected) == 1
+        assert selected[0]["role_id"] == "tasks"
         current = workflow.run_by_id(u, run["id"])
         readiness_run = {
             **current,
@@ -611,7 +688,7 @@ def test_역할선택_Patch는_고정키로_검증된_복수파일을_한번에_
         assert len(u.rows("jobs", run_id=run["id"], kind="generate_report")) == 1
 
 
-def test_역할선택_Patch는_서로다른_파일의_중복키충돌을_거부한다(input_case):
+def test_역할선택_Patch는_역할당_두파일을_거부한다(input_case):
     case = input_case
     role = {**PLAN["input_roles"][0], "required": True}
     run = _start_role_run(case, role)
@@ -630,13 +707,14 @@ def test_역할선택_Patch는_서로다른_파일의_중복키충돌을_거부�
                 case,
                 run["id"],
                 "second-conflict",
-                b"task_id,date,state\nt1,2025-02-03T09:00:00+09:00,completed\n",
+                b"task_id,date,state\nt2,2025-02-04T09:00:00+09:00,completed\n",
             ),
         ]
     with pytest.raises(AppError) as error:
         _assign_role_inputs(case, run, "tasks", [item["id"] for item in inputs])
 
     assert error.value.status == 422
+    assert error.value.info["code"] == "INVALID_CONTENT"
     with case["engine"].begin() as connection:
         u = UnitOfWork(connection)
         assert workflow.run_by_id(u, run["id"])["state_version"] == run["state_version"]
