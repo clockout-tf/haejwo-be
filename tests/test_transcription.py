@@ -834,6 +834,7 @@ def test_제외한_녹음의_실패한_전사_job은_재시도하지_않는다(
         ("revoked", "RESOURCE_NOT_FOUND"),
         ("ended", "INVALID_STATE"),
         ("duplicate", "JOB_NOT_RETRYABLE"),
+        ("unknown_started", "JOB_NOT_RETRYABLE"),
     ],
 )
 def test_실패_녹음_재확보는_현재_권한과_실행_상태를_검사한다(
@@ -913,6 +914,28 @@ def test_실패_녹음_재확보는_현재_권한과_실행_상태를_검사한�
                 u.change("workflow_runs", {"id": run["id"]}, status="ended")
             elif case == "duplicate":
                 u.change("jobs", {"id": job_id}, status="pending")
+            elif case == "unknown_started":
+                unknown_error = AppError(
+                    "RESULT_UNKNOWN", 409, external_result="unknown"
+                ).info
+                u.change(
+                    "jobs",
+                    {"id": job_id},
+                    status="unknown",
+                    error_code="RESULT_UNKNOWN",
+                    error_info=unknown_error,
+                )
+                attempt = u.one(
+                    "job_attempts", job_id=job_id, lease_epoch=job["lease_epoch"]
+                )
+                u.change(
+                    "job_attempts",
+                    {"id": attempt["id"]},
+                    outcome="unknown",
+                    effect_started_at=u.timestamp,
+                    error_code="RESULT_UNKNOWN",
+                    error_info=unknown_error,
+                )
             elif case == "revoked":
                 u.change("users", {"id": author["id"]}, status="disabled")
             actor = other["id"] if case == "revoked" else author["id"]
@@ -926,6 +949,178 @@ def test_실패_녹음_재확보는_현재_권한과_실행_상태를_검사한�
                     runtime,
                 )
             assert error.value.info["code"] == expected_code
+    finally:
+        runtime.telemetry.shutdown()
+        runtime.engine.dispose()
+
+
+@pytest.mark.parametrize(
+    "recovery_state", ["failed", "unknown_safe", "unknown_with_transcript"]
+)
+def test_실패_녹음_재확보는_전사_job_하나를_등록하고_입력을_완료한다(
+    database, postgres_database_url, tmp_path, monkeypatch, recovery_state
+):
+    from fastapi.testclient import TestClient
+
+    from app.main import create_app
+    from app.modules.auth.service import csrf, issue_session
+    from app.modules.transcription import audio
+
+    regular, bold = pdf_font_paths()
+    runtime = Runtime(
+        Config(
+            _env_file=None,
+            app_env="test",
+            use_test_adapters=True,
+            cookie_secure=False,
+            database_url=postgres_database_url,
+            document_index_backend="memory",
+            storage_dir=tmp_path / "storage",
+            session_secret="test-session-secret",
+            stt_model="test-adapter",
+            pdf_font_regular=regular,
+            pdf_font_bold=bold,
+        )
+    )
+    try:
+        metadata.create_all(runtime.engine)
+        with runtime.engine.begin() as connection:
+            u = UnitOfWork(connection)
+            org = u.add("organizations", name="녹음 재확보 성공 경로")
+            author = add_user(u, org["id"], is_admin=True)
+            template = u.add(
+                "report_templates",
+                template_key="test-weekly",
+                version=1,
+                schema={"title": "테스트"},
+                enabled=True,
+            )
+            run = add_run(u, author["id"], template["id"])
+            device = u.add("devices", user_id=author["id"], last_seen_at=u.timestamp)
+        job_id = upload_recording(runtime, author["id"], run["id"], device["id"])
+        monkeypatch.setattr(
+            audio,
+            "prepare_audio",
+            lambda data, codec, container: (data, container, None, {}),
+        )
+
+        def fail_before_provider(*args):
+            raise AppError(
+                "INTEGRATION_UNAVAILABLE",
+                503,
+                retryable=True,
+                auto_retry=False,
+                external_result="not_started",
+            )
+
+        runtime.adapters.transcribe = fail_before_provider
+        assert execute(runtime, job_id) is False
+        with runtime.engine.begin() as connection:
+            u = UnitOfWork(connection)
+            failed = u.get("jobs", job_id)
+            item = u.one("input_items", recording_id=failed["target_id"])
+            assert failed["status"] == "failed"
+            assert item["status"] == "failed"
+            if recovery_state != "failed":
+                attempt = u.one(
+                    "job_attempts", job_id=job_id, lease_epoch=failed["lease_epoch"]
+                )
+                unknown_error = AppError(
+                    "RESULT_UNKNOWN", 409, external_result="unknown"
+                ).info
+                u.change(
+                    "jobs",
+                    {"id": job_id},
+                    status="unknown",
+                    error_code="RESULT_UNKNOWN",
+                    error_info=unknown_error,
+                )
+                u.change(
+                    "job_attempts",
+                    {"id": attempt["id"]},
+                    outcome="unknown",
+                    effect_started_at=(
+                        u.timestamp
+                        if recovery_state == "unknown_with_transcript"
+                        else None
+                    ),
+                    error_code="RESULT_UNKNOWN",
+                    error_info=unknown_error,
+                    finished_at=u.timestamp,
+                )
+                if recovery_state == "unknown_with_transcript":
+                    u.add(
+                        "transcripts",
+                        recording_id=failed["target_id"],
+                        status="ready",
+                        model_id="test-adapter",
+                        raw_text="가상 저장 전사",
+                        corrected_text="가상 저장 전사",
+                        segments=[],
+                        codec_info={},
+                        ownership_kind="user",
+                        ownership_user_id=author["id"],
+                        ownership_company_id=None,
+                    )
+            session = issue_session(u, author["id"])
+        app = create_app(runtime.config)
+        app.state.runtime = runtime
+        client = TestClient(app)
+        client.cookies.set("haejwo_session", session)
+        response = client.post(
+            f"/api/v1/inputs/{item['id']}/actions",
+            json={"action": "retry"},
+            headers={
+                "Origin": runtime.config.origin,
+                "X-CSRF-Token": csrf(runtime.config.session_secret, session),
+                "Idempotency-Key": str(uuid4()),
+                "X-Haejwo-User": author["id"],
+            },
+        )
+        assert response.status_code == 200, response.text
+        expected_input_status = (
+            "valid" if recovery_state == "unknown_with_transcript" else "acquiring"
+        )
+        assert response.json()["data"]["status"] == expected_input_status
+        with runtime.engine.begin() as connection:
+            u = UnitOfWork(connection)
+            retried = u.get("jobs", job_id)
+            expected_job_status = (
+                "succeeded"
+                if recovery_state == "unknown_with_transcript"
+                else "pending"
+            )
+            assert retried["status"] == expected_job_status
+            assert u.get("input_items", item["id"])["status"] == expected_input_status
+            assert len(
+                u.rows(
+                    "jobs",
+                    target_id=failed["target_id"],
+                    kind="transcribe",
+                    status="pending",
+                )
+            ) == (0 if recovery_state == "unknown_with_transcript" else 1)
+
+        if recovery_state != "unknown_with_transcript":
+            runtime.adapters.transcribe = lambda *args: [
+                {
+                    "start_ms": 0,
+                    "end_ms": 5_000,
+                    "raw_text": "가상 재확보 전사",
+                    "corrected_text": "가상 재확보 전사",
+                }
+            ]
+            assert execute(runtime, job_id) is True
+        with runtime.engine.begin() as connection:
+            u = UnitOfWork(connection)
+            job = u.get("jobs", job_id)
+            item = u.one("input_items", recording_id=job["target_id"])
+            assert job["status"] == "succeeded"
+            assert item["status"] == "valid"
+            assert u.one("transcripts", recording_id=job["target_id"]) is not None
+            assert (
+                len(u.rows("jobs", target_id=job["target_id"], kind="transcribe")) == 1
+            )
     finally:
         runtime.telemetry.shutdown()
         runtime.engine.dispose()
