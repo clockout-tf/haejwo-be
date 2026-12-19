@@ -14,7 +14,6 @@ from app.core.config import CompanyAIBudget
 from app.core.surface import ApiSurface
 from app.main import create_app
 from app.modules.auth.service import csrf, issue_session
-from app.modules.classification import set_source_default
 from app.modules.settings.service import initialize
 from app.platform.database.store import UnitOfWork
 from app.use_cases.workflow_flow import start_workflow
@@ -74,32 +73,20 @@ def _start_company_pc_run(
     assert source_response.status_code == 201, source_response.json()
     source_id = source_response.json()["data"]["id"]
 
+    if classification_default is not None:
+        configured = request(
+            "alice",
+            "PUT",
+            f"/sources/{source_id}/classification-defaults/company/{company['id']}",
+            json={
+                "expected_policy_version": 1,
+                "classification_default": classification_default,
+            },
+        )
+        assert configured.status_code == 200, configured.json()
+
     with runtime.engine.begin() as connection:
         u = UnitOfWork(connection)
-        if actor_key == "alice":
-            set_source_default(
-                u,
-                actor,
-                source_id,
-                "company",
-                company["id"],
-                {
-                    "expected_policy_version": 1,
-                    "classification_default": classification_default,
-                },
-            )
-        else:
-            # Seed the preconfigured company default; the collection actor is not an admin.
-            u.add(
-                "classification_source_defaults",
-                source_id=source_id,
-                scope_type="company",
-                scope_id=company["id"],
-                classification_default=classification_default,
-                policy_version=1,
-                updated_by=ids["alice"],
-                updated_at=u.timestamp,
-            )
         initialize(u, actor)
         registered = _register_template(u, company["id"], "declarative", runtime, actor)
         template = registered["template"]
@@ -246,20 +233,91 @@ def _assert_company_input_file_access_boundaries(case, client, config, file_ref_
     assert revoked.status_code == 404, revoked.json()
 
 
-@pytest.mark.parametrize(
-    ("actual_filename", "expected_role"),
-    [("tasks.csv", "tasks"), ("tasks-final.csv", "tasks"), ("unrelated.csv", None)],
-)
-@pytest.mark.parametrize("actor_key", ["alice", "bob"], ids=["관리자", "일반팀원"])
-def test_운영설정에서도_회사PC_목록읽기와_보고서생성까지_실행한다(
-    company_case, actual_filename, expected_role, actor_key
+def test_회사관리자는_회사에_속하지않은사용자의_PC출처_기본등급을_설정하지못한다(
+    company_case,
 ):
-    case = _start_company_pc_run(company_case, actor_key=actor_key)
+    request, ids, runtime = company_case
+    company = _create(request, ids["alice"], f"PC 출처 경계 {uuid4()}")
+    device_id = str(uuid4())
+    heartbeat = request(
+        "charlie", "POST", "/devices/heartbeat", json={"device_id": device_id}
+    )
+    assert heartbeat.status_code == 200, heartbeat.json()
+    source = request(
+        "charlie",
+        "POST",
+        "/sources",
+        json={
+            "kind": "pc",
+            "purpose": "input",
+            "device_id": device_id,
+            "locator": f"unaffiliated-source-{uuid4()}",
+        },
+    )
+    assert source.status_code == 201, source.json()
+    source_id = source.json()["data"]["id"]
+
+    denied = request(
+        "alice",
+        "PUT",
+        f"/sources/{source_id}/classification-defaults/company/{company['id']}",
+        json={"expected_policy_version": 1, "classification_default": "L1"},
+    )
+    assert denied.status_code == 404
+    assert denied.json()["error"]["code"] == "RESOURCE_NOT_FOUND"
+    with runtime.engine.begin() as connection:
+        assert not UnitOfWork(connection).rows(
+            "classification_source_defaults", source_id=source_id
+        )
+
+
+@pytest.mark.parametrize(
+    ("actual_filename", "expected_role", "actor_key", "classification_default"),
+    [
+        ("tasks.csv", "tasks", "alice", "L1"),
+        ("tasks-final.csv", "tasks", "alice", "L1"),
+        ("unrelated.csv", None, "alice", "L1"),
+        ("tasks.csv", "tasks", "bob", "L1"),
+        ("tasks-final.csv", "tasks", "bob", "L1"),
+        ("unrelated.csv", None, "bob", "L1"),
+        ("tasks.csv", "tasks", "bob", None),
+    ],
+    ids=[
+        "관리자-일치",
+        "관리자-변경후일치",
+        "관리자-변경후불일치",
+        "일반팀원-일치",
+        "일반팀원-변경후일치",
+        "일반팀원-변경후불일치",
+        "일반팀원-미확정자료",
+    ],
+)
+def test_운영설정에서도_회사PC_목록읽기와_보고서생성까지_실행한다(
+    company_case, actual_filename, expected_role, actor_key, classification_default
+):
+    case = _start_company_pc_run(
+        company_case,
+        actor_key=actor_key,
+        classification_default=classification_default,
+    )
     runtime, actor = case["runtime"], case["actor_id"]
     token = _session(runtime, actor)
     client_context, config = _pc_client(case)
 
     with client_context as client:
+        if actor_key == "bob":
+            denied_default_change = company_case[0](
+                "bob",
+                "PUT",
+                f"/sources/{case['source_id']}/classification-defaults/company/{case['company']['id']}",
+                json={
+                    "expected_policy_version": 2 if classification_default else 1,
+                    "classification_default": "L3",
+                },
+            )
+            assert denied_default_change.status_code == 403
+            assert denied_default_change.json()["error"]["code"] == "ACCESS_DENIED"
+
         # TestAdapters는 유지하되 운영 환경 설정으로 좁은 회사 입력 예외를 검증한다.
         client.app.state.runtime.config.app_env = "production"
         from app.modules.document.extraction import txt_extract
@@ -393,6 +451,66 @@ def test_운영설정에서도_회사PC_목록읽기와_보고서생성까지_�
             },
         )
         assert read_result.status_code == 200, read_result.json()
+
+        input_listing = _request(
+            client,
+            config,
+            token,
+            actor,
+            "GET",
+            f"/runs/{case['run']['id']}/inputs",
+        )
+        assert input_listing.status_code == 200, input_listing.json()
+        [visible_input] = input_listing.json()["data"]["items"]
+        assert visible_input["classification"]["current_classification"] == (
+            classification_default or "L2"
+        )
+        assert visible_input["classification"]["confirmation_state"] == (
+            "confirmed" if classification_default else "unconfirmed"
+        )
+
+        if classification_default is None:
+            with runtime.engine.begin() as connection:
+                u = UnitOfWork(connection)
+                version = u.get(
+                    "document_versions", visible_input["document_version_id"]
+                )
+                document_id = version["document_id"]
+            denied_document_change = _request(
+                client,
+                config,
+                token,
+                actor,
+                "POST",
+                f"/documents/{document_id}/classification/requests",
+                json={
+                    "target_classification": "L1",
+                    "expected_policy_version": 1,
+                    "reason": "일반 팀원의 권한 없는 등급 변경 시험",
+                },
+            )
+            assert denied_document_change.status_code == 403
+            assert denied_document_change.json()["error"]["code"] == "ACCESS_DENIED"
+
+            blocked_generation = _request(
+                client,
+                config,
+                token,
+                actor,
+                "POST",
+                f"/runs/{case['run']['id']}/input-selection/complete",
+                json={"input_modes": ["automatic"]},
+            )
+            assert blocked_generation.status_code == 403, blocked_generation.json()
+            assert blocked_generation.json()["error"]["code"] == "AI_POLICY_BLOCKED"
+            with runtime.engine.begin() as connection:
+                u = UnitOfWork(connection)
+                assert (
+                    u.one("jobs", run_id=case["run"]["id"], kind="generate_report")
+                    is None
+                )
+                assert u.one("reports", workflow_id=case["workflow"]["id"]) is None
+            return
 
         completed = _request(
             client,
