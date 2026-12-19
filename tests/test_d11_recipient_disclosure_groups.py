@@ -89,9 +89,7 @@ def test_d11_01_recipient_pdf_projects_selected_group_and_keeps_full_output():
         "display-evidence",
     ]
     assert projected["sections"][0]["tables"] == [{"id": "table-services"}]
-    assert projected["sections"][1]["tables"] == [
-        {"id": "table-display-evidence"}
-    ]
+    assert projected["sections"][1]["tables"] == [{"id": "table-display-evidence"}]
     assert [section["id"] for section in approval["sections"]] == [
         "overview",
         "months",
