@@ -429,11 +429,55 @@ def list_requests(
 ) -> dict:
     from app.modules.classification import list_policy_requests
 
-    return list_policy_requests(
+    result = list_policy_requests(
         u,
         actor,
         query,
         can_decide_request=lambda request: _can_decide_request(u, actor, request),
+    )
+    for item in result["items"]:
+        _add_request_context(u, actor, item)
+    return result
+
+
+def _add_request_context(u: UnitOfWork, actor: str, item: dict) -> None:
+    """목록 인가를 통과한 항목 중 현재 열람할 수 있는 대상만 상세 정보를 제공한다."""
+    from app.modules.auth import active_user_by_id
+    from app.modules.classification import effective_policy
+    from app.modules.classification.resources import resource_row
+
+    kind, identity = item["resource_type"], item["resource_id"]
+    policy = effective_policy(u, kind, identity)
+    if kind == "document":
+        # 문서 자체의 열람 권한을 검사한다. 첨부 파일이 없는 문서도 있다.
+        from app.modules.classification import authorize_policy_access
+
+        try:
+            authorize_policy_access(u, actor, policy, "read")
+        except AppError as error:
+            if error.status not in {403, 404}:
+                raise
+            return
+    elif not can_read_classification_resource(u, actor, policy):
+        return
+    resource = resource_row(u, kind, identity)
+    if kind == "report":
+        resource = (
+            u.one(
+                "report_revisions",
+                id=resource.get("latest_revision_id"),
+                report_id=identity,
+            )
+            or {}
+        )
+    request = u.get("classification_requests", item["id"])
+    requester = active_user_by_id(u, request["requested_by"]) or {}
+    item.update(
+        resource_title=resource.get("title") or None,
+        requester_name=requester.get("nickname")
+        or requester.get("display_name")
+        or None,
+        request_reason=request["reason"],
     )
 
 

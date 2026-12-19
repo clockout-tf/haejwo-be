@@ -510,6 +510,9 @@ def test_공유개인보고서_현재고정검토자가_독립승인하고_기�
         if item["id"] == request["id"]
     )
     assert visible_before_revoke["can_decide"] is True
+    assert visible_before_revoke["request_reason"] == "가상 공유 보고서 보호"
+    assert visible_before_revoke["requester_name"]
+    assert visible_before_revoke["resource_title"]
     self_decision = client.post(
         decision_url, json=decision_body, headers=as_user(seeded["owner_id"])
     )
