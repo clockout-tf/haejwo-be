@@ -424,6 +424,26 @@ def update_source_default(
     )
 
 
+def get_company_pc_source_default(
+    u: UnitOfWork, actor: str, body: dict, path: dict, query: dict, app: Runtime
+) -> dict:
+    from app.modules.classification import read_company_pc_source_default
+
+    return read_company_pc_source_default(
+        u, actor, path["company_id"], path["designation_id"]
+    )
+
+
+def update_company_pc_source_default(
+    u: UnitOfWork, actor: str, body: dict, path: dict, query: dict, app: Runtime
+) -> dict:
+    from app.modules.classification import set_company_pc_source_default
+
+    return set_company_pc_source_default(
+        u, actor, path["company_id"], path["designation_id"], body
+    )
+
+
 def list_requests(
     u: UnitOfWork, actor: str, body: dict, path: dict, query: dict, app: Runtime
 ) -> dict:
@@ -507,6 +527,12 @@ def replay(
         return read_source_default(
             u, actor, path["source_id"], path["scope_type"], path["scope_id"]
         )
+    if operation == "updateCompanyPcInputSourceClassificationDefault":
+        from app.modules.classification import read_company_pc_source_default
+
+        return read_company_pc_source_default(
+            u, actor, path["company_id"], path["designation_id"]
+        )
     from app.modules.classification import replay_request
 
     return replay_request(
@@ -523,6 +549,8 @@ def replay(
 
 OPERATIONS = {
     "updateSourceClassificationDefault": update_source_default,
+    "getCompanyPcInputSourceClassificationDefault": get_company_pc_source_default,
+    "updateCompanyPcInputSourceClassificationDefault": update_company_pc_source_default,
     "previewDocumentClassification": preview_document,
     "requestDocumentClassification": request_document,
     "previewReportClassification": preview_report,

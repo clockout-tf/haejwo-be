@@ -36,12 +36,32 @@ def queue(
 ) -> dict:
     actor = run.get("assignee_user_id") or run["owner_id"]
     require(actor, "RESOURCE_NOT_FOUND", 404)
+    company_pc_policy_snapshot = None
+    if run.get("owner_company_id") and action in {"list", "read"}:
+        from app.modules.classification import company_pc_source_default
+        from app.modules.settings import require_active_company_pc_input_designation
+
+        designation = require_active_company_pc_input_designation(
+            u, actor, run["owner_company_id"], source["id"], lock=True
+        )
+        default = company_pc_source_default(u, designation["id"])
+        company_pc_policy_snapshot = {
+            "designation_version": designation["designation_version"],
+            "classification_policy_version": default["policy_version"],
+        }
     key = f"pc:{run['id']}:{source['id']}:{action}:{target.get('relative_locator', '')}"
     if recovery_key is not None:
         key += f":retry:{recovery_key}"
     old = u.one("pc_commands", command_key=key)
     if old:
         return old
+    input_ref = None
+    if action in {"list", "read"} and "automatic" in run["settings_snapshot"].get(
+        "input_modes", []
+    ):
+        input_ref = {"automatic_input_collection": True}
+        if company_pc_policy_snapshot is not None:
+            input_ref["company_pc_policy_snapshot"] = company_pc_policy_snapshot
     job = register_job(
         u,
         "pc_command",
@@ -49,12 +69,7 @@ def queue(
         actor,
         workflow_id=run["workflow_id"],
         run_id=run["id"],
-        input_ref=(
-            {"automatic_input_collection": True}
-            if action in {"list", "read"}
-            and "automatic" in run["settings_snapshot"].get("input_modes", [])
-            else None
-        ),
+        input_ref=input_ref,
         effect_key=key,
     )
     u.change("jobs", {"id": job["id"]}, status="blocked")
@@ -302,6 +317,28 @@ def _command_job(
         try:
             run = run_access(u, job["run_id"], command["owner_id"], write=True)
             source = owned_source(u, command["owner_id"], command["source_id"])
+            from app.modules.settings import require_active_company_pc_input_designation
+
+            designation = require_active_company_pc_input_designation(
+                u,
+                command["owner_id"],
+                job["owner_company_id"],
+                command["source_id"],
+                lock=lock,
+            )
+            from app.modules.classification import company_pc_source_default
+
+            default = company_pc_source_default(u, designation["id"])
+            snapshot = job["input_ref"].get("company_pc_policy_snapshot")
+            if (
+                not isinstance(snapshot, dict)
+                or type(snapshot.get("designation_version")) is not int
+                or type(snapshot.get("classification_policy_version")) is not int
+                or snapshot["designation_version"] != designation["designation_version"]
+                or snapshot["classification_policy_version"]
+                != default["policy_version"]
+            ):
+                return None
         except AppError:
             return None
         if (
@@ -468,6 +505,55 @@ def claimed_company_storage_file(u: UnitOfWork, actor: str, ref: dict) -> bool:
         device = device_for_user(u, actor, command["device_id"])
         if source["status"] == "active" and device and device["revoked_at"] is None:
             return True
+    return False
+
+
+def company_pc_source_access(
+    u: UnitOfWork, actor: str, company_id: str, source_id: str
+) -> bool:
+    """Authorize company PC designation metadata, never PC command execution."""
+    from app.modules.auth import active_user_by_id, companies
+    from app.platform.storage.company_grants import readable
+
+    try:
+        companies.authorize(u, company_id, actor)
+    except AppError:
+        return False
+
+    source = u.one("sources", id=source_id)
+    if (
+        not source
+        or source["status"] != "active"
+        or source["kind"] != "pc"
+        or source["purpose"] != "input"
+    ):
+        return False
+    owner_membership = companies.membership(u, company_id, source["user_id"])
+    device = device_for_user(u, source["user_id"], source["device_id"])
+    if (
+        owner_membership is None
+        or not owner_membership["active"]
+        or active_user_by_id(u, source["user_id"]) is None
+        or device is None
+        or device["revoked_at"] is not None
+    ):
+        return False
+
+    if readable(u, company_id, "source", source_id, actor):
+        return True
+
+    for run in u.rows(
+        "workflow_runs", owner_company_id=company_id, assignee_user_id=actor
+    ):
+        if run["status"] in {"ended", "approved"}:
+            continue
+        if source_id not in (run.get("settings_snapshot") or {}).get("source_ids", []):
+            continue
+        try:
+            run_access(u, run["id"], actor)
+        except AppError:
+            continue
+        return True
     return False
 
 

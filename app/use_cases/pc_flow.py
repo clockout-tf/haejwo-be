@@ -207,6 +207,9 @@ def result(
                 422,
             )
             _, data, text, obj = prepared
+            company_pc_policy_snapshot = (j.get("input_ref") or {}).get(
+                "company_pc_policy_snapshot", {}
+            )
             v = persist_document(
                 u,
                 app,
@@ -220,6 +223,12 @@ def result(
                 prepared_object=obj,
                 source_modified_at=parse_source_modified_at(
                     files[0].get("modified_at")
+                ),
+                expected_company_pc_designation_version=(
+                    company_pc_policy_snapshot.get("designation_version")
+                ),
+                expected_company_pc_policy_version=(
+                    company_pc_policy_snapshot.get("classification_policy_version")
                 ),
             )
             from app.modules.classification import authorize_resource_access

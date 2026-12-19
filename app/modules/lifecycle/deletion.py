@@ -315,13 +315,18 @@ def confirm(u: UnitOfWork, a: str, b: Row, p: Row, q: Row, app: Runtime) -> Row:
         remember_deletion_scope(u, a, r["scope"])
     if spec["target_kind"] == "account":
         from app.modules.auth import begin_withdrawal, user_integration_ids
-        from app.modules.settings import user_source_ids
+        from app.modules.settings import (
+            revoke_company_pc_input_source_designations_for_member,
+            user_source_ids,
+        )
 
         for integration_id in user_integration_ids(u, a):
             disconnect_rows(u, "integration", integration_id, a)
         for source_id in user_source_ids(u, a):
             disconnect_rows(u, "source", source_id, a)
         company_ids = begin_withdrawal(u, a)
+        for company_id in company_ids:
+            revoke_company_pc_input_source_designations_for_member(u, company_id, a)
         from app.modules.report import cancel_run_edits
         from app.modules.workflow import pause_company_assignee_runs
 
