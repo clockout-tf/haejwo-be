@@ -531,8 +531,50 @@ def close_selection(
     return r["id"]
 
 
+def _retry_recording(u: UnitOfWork, actor: str, item: dict, run: dict) -> dict:
+    from app.modules.transcription import recording_access, recording_by_id
+
+    recording = recording_by_id(u, item["recording_id"], lock=True)
+    require(recording is not None, "RESOURCE_NOT_FOUND", 404)
+    recording_access(u, recording["id"], actor, write=True, lock=True)
+    require(
+        recording["run_id"] == run["id"]
+        and recording["status"] == "ready"
+        and run["status"] in {"collecting", "blocked"}
+        and run["generation_input_snapshot"] is None,
+        "JOB_NOT_RETRYABLE",
+    )
+    return recording
+
+
+def recording_retry_snapshot(
+    u: UnitOfWork, actor: str, input_id: str
+) -> list[dict] | None:
+    from app.modules.transcription import audio_snapshot
+
+    item, run = input_access(u, input_id, actor)
+    if not item["recording_id"]:
+        return None
+    require(item["status"] == "failed")
+    recording = _retry_recording(u, actor, item, run)
+    jobs = target_jobs(u, recording["id"], kind="transcribe", live=False)
+    if any(job["status"] == "unknown" for job in jobs) and u.one(
+        "transcripts", recording_id=recording["id"], status="ready"
+    ):
+        # 저장된 결과만 복구하는 경로에는 원본 바이트가 필요하지 않다.
+        return None
+    return audio_snapshot(u, recording)
+
+
 def resolve_input(
-    u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime
+    u: UnitOfWork,
+    a: str,
+    b: dict,
+    p: dict,
+    q: dict,
+    app: Runtime,
+    *,
+    verified_chunks: list[dict] | None = None,
 ) -> tuple[dict, str | None]:
     item, run = input_access(u, p["input_id"], a)
     ready_run = None
@@ -549,21 +591,11 @@ def resolve_input(
     else:
         require(item["status"] == "failed")
         if item["recording_id"]:
-            from app.modules.transcription import recording_access, recording_by_id
+            from app.modules.transcription import audio_snapshot
             from app.modules.transcription.service import dictionary_for_run
             from app.modules.workflow import requeue_job
 
-            recording = recording_by_id(u, item["recording_id"], lock=True)
-            require(recording is not None, "RESOURCE_NOT_FOUND", 404)
-            recording_access(u, recording["id"], a, write=True, lock=True)
-            current_run = run_access(u, run["id"], a, True)
-            require(
-                recording["run_id"] == run["id"]
-                and recording["status"] == "ready"
-                and current_run["status"] in {"collecting", "blocked"}
-                and current_run["generation_input_snapshot"] is None,
-                "JOB_NOT_RETRYABLE",
-            )
+            recording = _retry_recording(u, a, item, run)
             require(
                 not any(
                     job["status"] in {"pending", "retry_wait", "running"}
@@ -590,7 +622,7 @@ def resolve_input(
                     require(
                         transcript["recording_id"] == recording["id"]
                         and transcript["status"] == "ready"
-                        and recording["run_id"] == current_run["id"],
+                        and recording["run_id"] == run["id"],
                         "JOB_NOT_RETRYABLE",
                     )
                     u.change(
@@ -634,10 +666,8 @@ def resolve_input(
                             },
                         )
                     reopen_collection(u, run["id"])
-                    finalize_collection(u, current_run, app)
-                    return input_dto(u, u.get("input_items", item["id"])), current_run[
-                        "id"
-                    ]
+                    finalize_collection(u, run, app)
+                    return input_dto(u, u.get("input_items", item["id"])), run["id"]
 
                 attempts = u.rows(
                     "job_attempts", job_id=unknown_job["id"], live=False, lock=True
@@ -652,16 +682,11 @@ def resolve_input(
                     and unknown_job["error_code"] == "RESULT_UNKNOWN",
                     "JOB_NOT_RETRYABLE",
                 )
-                requeue_job(u, unknown_job)
-                u.change(
-                    "input_items",
-                    {"id": item["id"]},
-                    status="acquiring",
-                    error_code=None,
-                    error_info=None,
-                )
-                reopen_collection(u, run["id"])
-                return input_dto(u, u.get("input_items", item["id"])), ready_run
+            require(
+                verified_chunks is not None
+                and audio_snapshot(u, recording) == verified_chunks,
+                "JOB_NOT_RETRYABLE",
+            )
             u.change(
                 "input_items",
                 {"id": item["id"]},
@@ -672,7 +697,9 @@ def resolve_input(
             failed_job = next(
                 (job for job in existing if job["status"] == "failed"), None
             )
-            if failed_job:
+            if unknown_job:
+                requeue_job(u, unknown_job)
+            elif failed_job:
                 require(failed_job["error_info"].get("retryable"), "JOB_NOT_RETRYABLE")
                 requeue_job(u, failed_job)
             elif not existing:
