@@ -548,6 +548,151 @@ def resolve_input(
             ready_run = run["id"]
     else:
         require(item["status"] == "failed")
+        if item["recording_id"]:
+            from app.modules.transcription import recording_access, recording_by_id
+            from app.modules.transcription.service import dictionary_for_run
+            from app.modules.workflow import requeue_job
+
+            recording = recording_by_id(u, item["recording_id"], lock=True)
+            require(recording is not None, "RESOURCE_NOT_FOUND", 404)
+            recording_access(u, recording["id"], a, write=True, lock=True)
+            current_run = run_access(u, run["id"], a, True)
+            require(
+                recording["run_id"] == run["id"]
+                and recording["status"] == "ready"
+                and current_run["status"] in {"collecting", "blocked"}
+                and current_run["generation_input_snapshot"] is None,
+                "JOB_NOT_RETRYABLE",
+            )
+            require(
+                not any(
+                    job["status"] in {"pending", "retry_wait", "running"}
+                    for job in target_jobs(
+                        u, recording["id"], kind="transcribe", live=False
+                    )
+                ),
+                "JOB_NOT_RETRYABLE",
+            )
+            existing = target_jobs(
+                u, recording["id"], kind="transcribe", live=False, lock=True
+            )
+            unknown_jobs = [job for job in existing if job["status"] == "unknown"]
+            require(len(unknown_jobs) <= 1, "JOB_NOT_RETRYABLE")
+            unknown_job = unknown_jobs[0] if unknown_jobs else None
+            if unknown_job:
+                transcript = u.one(
+                    "transcripts",
+                    recording_id=recording["id"],
+                    live=False,
+                    lock=True,
+                )
+                if transcript:
+                    require(
+                        transcript["recording_id"] == recording["id"]
+                        and transcript["status"] == "ready"
+                        and recording["run_id"] == current_run["id"],
+                        "JOB_NOT_RETRYABLE",
+                    )
+                    u.change(
+                        "input_items",
+                        {"id": item["id"]},
+                        status="valid",
+                        transcript_id=transcript["id"],
+                        error_code=None,
+                        error_info=None,
+                    )
+                    u.change(
+                        "jobs",
+                        {"id": unknown_job["id"]},
+                        status="succeeded",
+                        result_ref=transcript["id"],
+                        error_code=None,
+                        error_info=None,
+                        next_reconcile_at=None,
+                        next_dispatch_at=None,
+                        next_attempt_at=None,
+                        lease_owner=None,
+                        lease_until=None,
+                    )
+                    unknown_attempt = u.one(
+                        "job_attempts",
+                        job_id=unknown_job["id"],
+                        lease_epoch=unknown_job["lease_epoch"],
+                        live=False,
+                        lock=True,
+                    )
+                    if unknown_attempt:
+                        attempt_error_info = unknown_attempt["error_info"] or {}
+                        u.change(
+                            "job_attempts",
+                            {"id": unknown_attempt["id"]},
+                            outcome="succeeded",
+                            finished_at=unknown_attempt["finished_at"] or u.timestamp,
+                            error_info={
+                                **attempt_error_info,
+                                "recovery_outcome": "existing_transcript_reconciled",
+                            },
+                        )
+                    reopen_collection(u, run["id"])
+                    finalize_collection(u, current_run, app)
+                    return input_dto(u, u.get("input_items", item["id"])), current_run[
+                        "id"
+                    ]
+
+                attempts = u.rows(
+                    "job_attempts", job_id=unknown_job["id"], live=False, lock=True
+                )
+                safely_not_started = bool(attempts) and all(
+                    attempt["effect_started_at"] is None
+                    and not attempt["provider_result_ref"]
+                    for attempt in attempts
+                )
+                require(
+                    safely_not_started
+                    and unknown_job["error_code"] == "RESULT_UNKNOWN",
+                    "JOB_NOT_RETRYABLE",
+                )
+                requeue_job(u, unknown_job)
+                u.change(
+                    "input_items",
+                    {"id": item["id"]},
+                    status="acquiring",
+                    error_code=None,
+                    error_info=None,
+                )
+                reopen_collection(u, run["id"])
+                return input_dto(u, u.get("input_items", item["id"])), ready_run
+            u.change(
+                "input_items",
+                {"id": item["id"]},
+                status="acquiring",
+                error_code=None,
+                error_info=None,
+            )
+            failed_job = next(
+                (job for job in existing if job["status"] == "failed"), None
+            )
+            if failed_job:
+                require(failed_job["error_info"].get("retryable"), "JOB_NOT_RETRYABLE")
+                requeue_job(u, failed_job)
+            elif not existing:
+                register_job(
+                    u,
+                    "transcribe",
+                    recording["id"],
+                    a,
+                    workflow_id=run["workflow_id"],
+                    run_id=run["id"],
+                    input_ref={
+                        "dictionary_version_id": dictionary_for_run(u, run),
+                        "model_id": app.config.stt_model,
+                        "model_revision": app.config.stt_model_revision,
+                    },
+                )
+            else:
+                require(False, "JOB_NOT_RETRYABLE")
+            reopen_collection(u, run["id"])
+            return input_dto(u, u.get("input_items", item["id"])), ready_run
         u.change(
             "input_items",
             {"id": item["id"]},
