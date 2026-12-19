@@ -76,6 +76,13 @@ def test_unknown_mode_run_never_reports_input_ready(monkeypatch):
     assert result["input_ready"] is False
 
 
+def test_개인_flow_v2_기존양식은_계산계획누락시_none_호환을_유지한다():
+    schema = {"definition_format": "flow_v2"}
+
+    assert input_flow._plan_from_schema(schema) == {"mode": "none"}
+    assert input_flow._plan_from_schema(schema, fail_closed=True) == {"mode": None}
+
+
 @pytest.mark.parametrize("mode", [None, "none", "declarative"])
 def test_direct_company_schedule_requires_explicit_supported_mode(mode: str | None):
     template = _template(mode)

@@ -161,20 +161,27 @@ def _company_schedule_input_is_valid(
     modes = defaults.get("input_modes")
     source_ids = defaults.get("input_source_ids", [])
     mappings = defaults.get("role_mappings", [])
-    plan = template["schema"].get("calculation_plan")
+    schema = template["schema"]
     if (
         not isinstance(source_ids, list)
         or any(not isinstance(source_id, str) for source_id in source_ids)
         or len(source_ids) != len(set(source_ids))
+        or not isinstance(mappings, list)
     ):
         return False
+    if schema.get("definition_format") != "flow_v2":
+        return (
+            modes == ["direct"]
+            and not source_ids
+            and not mappings
+            and not defaults.get("scope_values")
+        )
+    plan = schema.get("calculation_plan")
     if modes == ["direct"]:
         return (
-            template["schema"].get("definition_format") == "flow_v2"
-            and isinstance(plan, dict)
+            isinstance(plan, dict)
             and plan.get("mode") in {"none", "declarative"}
             and not source_ids
-            and isinstance(mappings, list)
             and not mappings
         )
     if (
@@ -185,8 +192,7 @@ def _company_schedule_input_is_valid(
     ):
         return False
     if (
-        template["schema"].get("definition_format") != "flow_v2"
-        or not isinstance(plan, dict)
+        not isinstance(plan, dict)
         or plan.get("mode") != "declarative"
         or not _schedule_sources_are_available(u, actor, source_ids)
     ):
@@ -1387,14 +1393,14 @@ def start(
         require(template["owner_id"] is None, "RESOURCE_NOT_FOUND", 404)
     is_flow = template["schema"].get("definition_format") == "flow_v2"
     if is_flow:
-        calculation_plan = template["schema"].get("calculation_plan")
-        require(
-            isinstance(calculation_plan, dict)
-            and calculation_plan.get("mode") in {"none", "declarative", "domain"},
-            "INVALID_CONTENT",
-            422,
-        )
         if company_id:
+            calculation_plan = template["schema"].get("calculation_plan")
+            require(
+                isinstance(calculation_plan, dict)
+                and calculation_plan.get("mode") in {"none", "declarative", "domain"},
+                "INVALID_CONTENT",
+                422,
+            )
             require(
                 set(b["input_modes"]) <= {"automatic", "direct"}
                 and (("automatic" in b["input_modes"]) == bool(b["source_ids"])),
@@ -1863,8 +1869,8 @@ def _validate_company_schedule(
         return
 
     plan = template["schema"].get("calculation_plan")
-    require(isinstance(plan, dict), "INVALID_CONTENT", 422)
-    require(plan.get("mode") in {"none", "declarative"}, "INVALID_CONTENT", 422)
+    require(isinstance(plan, dict), "VALIDATION_ERROR", 422)
+    require(plan.get("mode") in {"none", "declarative"}, "VALIDATION_ERROR", 422)
     require(_company_schedule_input_is_valid(u, actor, defaults, template))
     _validate_flow_schedule_scope(
         template,

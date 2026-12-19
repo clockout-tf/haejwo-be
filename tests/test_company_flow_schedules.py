@@ -255,7 +255,8 @@ def test_회사_일정은_domain_flow를_지원하지_않는다(company_case):
         with pytest.raises(AppError) as error:
             workflow_service.create_schedule(u, ids["alice"], config, {}, {}, runtime)
 
-        assert error.value.status == 409
+        assert error.value.status == 422
+        assert error.value.info["code"] == "VALIDATION_ERROR"
         assert not u.rows("schedules", owner_company_id=company["id"])
 
 
@@ -619,6 +620,81 @@ def test_회사_자동일정은_출처회수후_회차를_시작하지_않는다
         assert not recovery_requests
 
 
+def test_회사_DOCX_직접일정은_생성후_대기회차를_실행한다(company_case):
+    request, ids, runtime = company_case
+    company = _create(request, ids["alice"], f"회사 DOCX 일정 {uuid4()}")
+
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        registered = _register_template(u, company["id"], "none", runtime, ids["alice"])
+        template = registered["template"]
+        u.change(
+            "report_templates",
+            {"id": template["id"]},
+            schema={
+                "title": "회사 DOCX 양식",
+                "template_key": template["template_key"],
+                "definition_format": "docx_v1",
+                "sections": ["summary"],
+            },
+        )
+        due = (u.timestamp + timedelta(minutes=5)).replace(second=0, microsecond=0)
+        u.timestamp = due - timedelta(minutes=1)
+        schedule = workflow_service.create_schedule(
+            u,
+            ids["alice"],
+            _schedule_config(
+                due,
+                {
+                    "template_id": template["id"],
+                    "recipients": [],
+                    "input_modes": ["direct"],
+                    "input_source_ids": [],
+                    "role_mappings": [],
+                    "output_source_ids": [],
+                    "work_context": {
+                        "kind": "company",
+                        "company_id": company["id"],
+                        "org_id": None,
+                    },
+                    "completion_policy": "independent_review",
+                },
+            ),
+            {},
+            {},
+            runtime,
+        )
+        u.timestamp = due + timedelta(minutes=1)
+        workflow_service.register_occurrences(
+            u, owner_id=ids["alice"], schedule_id=schedule["id"]
+        )
+        [occurrence] = u.rows(
+            "schedule_occurrences", schedule_id=schedule["id"], live=False
+        )
+        assert occurrence["status"] == "queued"
+
+        generated = []
+        recoveries = []
+        workflow_service.activate_occurrences(
+            u,
+            runtime,
+            lambda *_: False,
+            lambda _work, run_id, _runtime: generated.append(run_id),
+            lambda _u, owner_id, workflow_id, run_id: recoveries.append(
+                (owner_id, workflow_id, run_id)
+            ),
+        )
+
+        started = u.get("schedule_occurrences", occurrence["id"])
+        workflow = u.one("workflows", occurrence_id=occurrence["id"])
+        run = u.one("workflow_runs", workflow_id=workflow["id"])
+        assert started["status"] == "started"
+        assert run["owner_company_id"] == company["id"]
+        assert run["status"] == "blocked"
+        assert recoveries == [(ids["alice"], workflow["id"], run["id"])]
+        assert generated == []
+
+
 def test_회사_자동일정은_역할스냅샷이_변조되면_회차를_시작하지_않는다(company_case):
     request, ids, runtime = company_case
     company = _create(request, ids["alice"], f"역할 스냅샷 변조 {uuid4()}")
@@ -709,7 +785,8 @@ def test_회사_domain_자동일정은_공식계약이_정해지기전까지_거
                 {},
                 runtime,
             )
-        assert error.value.status == 409
+        assert error.value.status == 422
+        assert error.value.info["code"] == "VALIDATION_ERROR"
         assert not u.rows("schedules", owner_company_id=company["id"])
 
 

@@ -147,9 +147,12 @@ def _role_defined_plan(plan: dict) -> bool:
     )
 
 
-def _plan_from_schema(schema: dict) -> dict:
+def _plan_from_schema(schema: dict, *, fail_closed: bool = False) -> dict:
     if schema.get("definition_format") == "flow_v2":
-        return schema.get("calculation_plan") or {"mode": None}
+        plan = schema.get("calculation_plan")
+        if isinstance(plan, dict) and plan:
+            return plan
+        return {"mode": None if fail_closed else "none"}
     if isinstance(schema.get("input_roles"), list) and schema["input_roles"]:
         return {"mode": "declarative", "input_roles": schema["input_roles"]}
     return {"mode": "none"}
@@ -742,7 +745,9 @@ def _plan(u: UnitOfWork, run: dict) -> dict:
             u, run["template_id"], run["owner_id"], company_id=run["owner_company_id"]
         )
         if template:
-            return _plan_from_schema(template["schema"])
+            return _plan_from_schema(
+                template["schema"], fail_closed=bool(run.get("owner_company_id"))
+            )
     return {"mode": "none"}
 
 
