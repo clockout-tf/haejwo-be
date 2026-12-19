@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from difflib import SequenceMatcher
 from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Literal
@@ -1436,8 +1436,19 @@ def download(
     from urllib.parse import quote
 
     require(verified is not None, "RESOURCE_NOT_FOUND", 404)
+    content = read_ref(u, app.storage, ref, verified=verified)
+    if ref["media_type"] == "application/pdf":
+        from app.modules.document.pdf_watermark import watermark_pdf_copy
+
+        user = u.get("users", a)
+        content = watermark_pdf_copy(
+            content,
+            user["display_name"],
+            datetime.now(timezone.utc),
+            font_path=app.config.pdf_font_regular,
+        )
     return Response(
-        read_ref(u, app.storage, ref, verified=verified),
+        content,
         media_type="application/octet-stream",
         headers={
             "Content-Disposition": (
