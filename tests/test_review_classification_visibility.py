@@ -15,6 +15,7 @@ from app.modules.classification import (
 from app.modules.report import report_access
 from app.modules.review import service as review
 from app.platform.database.store import UnitOfWork
+from tests.api_contract_checks import assert_error, assert_success
 from tests.test_company_workflows import _start_company_run
 
 pytest_plugins = ["tests.test_company_workflows"]
@@ -473,3 +474,61 @@ def test_L3_공유권한이_없는_검토는_목록과_상세에서_본문을_�
         _get_review(runtime, actor_id, review_id)
     assert error.value.info["code"] == "CLASSIFICATION_DENIED"
     assert error.value.status == 403
+
+
+def _set_company_admin(request, runtime, company_id, user_id, is_admin):
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        company = u.get("companies", company_id)
+        member = u.one("company_memberships", company_id=company_id, user_id=user_id)
+        body = {
+            "expected_company_revision": company["revision"],
+            "expected_member_revision": member["revision"],
+            "active": True,
+            "is_admin": is_admin,
+        }
+    response = request(
+        "alice",
+        "PUT",
+        f"/admin/companies/{company_id}/members/{user_id}",
+        json=body,
+    )
+    assert response.status_code == 200, response.text
+
+
+def test_승인후_회사관리자강등은_실제보고서와_검토조회API에_즉시반영된다(
+    company_case,
+):
+    request, users, runtime = company_case
+    runtime, _, report_id, _, review_id, _ = _seed_company_review(company_case)
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        report_row = u.get("reports", report_id)
+        company_id = report_row["owner_company_id"]
+        # Seed an already-decided request so the test checks authorization after approval.
+        u.change("review_requests", {"id": review_id}, status="approved")
+
+    assert_success(
+        "/reports/{report_id}",
+        "get",
+        request("alice", "GET", f"/reports/{report_id}"),
+    )
+    assert_success(
+        "/review-requests/{review_id}",
+        "get",
+        request("alice", "GET", f"/review-requests/{review_id}"),
+    )
+
+    _set_company_admin(request, runtime, company_id, users["bob"], True)
+    _set_company_admin(request, runtime, company_id, users["alice"], False)
+
+    assert_error(
+        request("alice", "GET", f"/reports/{report_id}"),
+        404,
+        "RESOURCE_NOT_FOUND",
+    )
+    assert_error(
+        request("alice", "GET", f"/review-requests/{review_id}"),
+        404,
+        "RESOURCE_NOT_FOUND",
+    )
