@@ -978,3 +978,32 @@ def test_invalid_month_is_a_validation_error():
             template, {"month": "invalid"}, datetime.now(timezone.utc)
         )
     assert error.value.status == 422
+
+
+def test_two_roles_can_share_one_scheduled_source():
+    template = {
+        "schema": {
+            "calculation_plan": {
+                "mode": "domain",
+                "input_roles": [
+                    {"id": "finops_billing_raw", "required": True},
+                    {"id": "finops_cost_mart_daily", "required": True},
+                ],
+            }
+        }
+    }
+    mappings = [
+        {"role_id": role, "source_ids": ["folder"], "title_query": role}
+        for role in ("finops_billing_raw", "finops_cost_mart_daily")
+    ]
+    assert (
+        workflow_service._role_mappings_for_run(
+            template,
+            {
+                "input_modes": ["automatic"],
+                "source_ids": ["folder"],
+                "role_mappings": mappings,
+            },
+        )
+        == mappings
+    )
