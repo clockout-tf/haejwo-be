@@ -2291,12 +2291,23 @@ def source_ref_key(ref: dict) -> str:
 
 
 def project_output(
-    u: UnitOfWork | None, body: dict, recipient: dict | None = None
+    u: UnitOfWork | None,
+    body: dict,
+    recipient: dict | None = None,
+    *,
+    template_id: str | None = None,
 ) -> dict:
     full = recipient is None
     sections = []
     followups = []
     visible_sources = set((recipient or {}).get("visible_source_ref_keys", []))
+    visible_section_ids = set((recipient or {}).get("visible_section_ids", []))
+    if not full and template_id == "D11-01":
+        from app.modules.report.public_calculations.audit_display import (
+            d11_01_visible_section_ids,
+        )
+
+        visible_section_ids = d11_01_visible_section_ids(visible_section_ids)
 
     def locations(refs):
         return [
@@ -2304,7 +2315,7 @@ def project_output(
         ]
 
     for section in body["sections"]:
-        if full or section["id"] in recipient["visible_section_ids"]:
+        if full or section["id"] in visible_section_ids:
             sections.append(
                 {
                     "id": section["id"],
@@ -2362,7 +2373,12 @@ def output_snapshot(
         return _flow_output_snapshot(revision, author, definition, "review")
     projections = [("full", project_output(u, revision["body"]))]
     projections += [
-        (audience(rec), project_output(u, revision["body"], rec))
+        (
+            audience(rec),
+            project_output(
+                u, revision["body"], rec, template_id=revision["template_id"]
+            ),
+        )
         for rec in config["recipients"]
     ]
     preferences = settings(u, actor)
