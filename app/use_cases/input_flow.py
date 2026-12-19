@@ -560,7 +560,6 @@ def assign_unique_automatic_input_roles(
             or item["role_id"] is not None
         ):
             continue
-        filename = PurePath(item.get("client_filename") or "").name.casefold()
         for mapping in mappings:
             role_id = mapping["role_id"]
             role = roles.get(role_id)
@@ -568,14 +567,16 @@ def assign_unique_automatic_input_roles(
             if (
                 role is None
                 or item["source_id"] not in mapping["source_ids"]
-                or query not in filename
             ):
                 continue
             try:
-                _authorize_role_input(u, run, actor, item, role)
+                ref = _authorize_role_input(u, run, actor, item, role)
             except AppError as error:
                 if error.status not in {403, 404, 422}:
                     raise
+                continue
+            filename = PurePath(ref["filename"]).name.casefold()
+            if query not in filename:
                 continue
             matches_by_role.setdefault(role_id, {})[item["id"]] = item
             matches_by_input.setdefault(item["id"], set()).add(role_id)
