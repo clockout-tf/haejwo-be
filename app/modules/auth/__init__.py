@@ -31,6 +31,7 @@ from app.modules.auth.nicknames import OPERATIONS as NICKNAME_OPERATIONS
 from app.modules.auth.nicknames import (
     authorize_reviewer_lookup,
     normalize_nickname,
+    recipient_nicknames,
 )
 from app.modules.auth.oauth import (
     callback as complete_oauth_callback,
@@ -127,6 +128,7 @@ __all__ = [
     "begin_withdrawal",
     "OPERATIONS",
     "normalize_nickname",
+    "recipient_nicknames",
     "SCOPES",
     "same_credential",
     "credential_guard",
