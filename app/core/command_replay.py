@@ -161,6 +161,8 @@ def replay(
             source,
             classification_defaults=visible_source_defaults(u, a, source["id"]),
         )
+    if op in {"designateCompanyPcInputSource", "revokeCompanyPcInputSource"} and id:
+        return settings.replay_company_pc_input_source(u, a, p["company_id"], id)
     if op == "connectChannel":
         row = u.owner("channel_destinations", id, a, "user_id")
         return dto(

@@ -15,6 +15,14 @@ CLASSIFICATION_OPERATIONS = {
     "requestReportClassification",
     "listClassificationRequests",
     "decideClassificationRequest",
+    "getCompanyPcInputSourceClassificationDefault",
+    "updateCompanyPcInputSourceClassificationDefault",
+}
+
+COMPANY_PC_SOURCE_OPERATIONS = {
+    "listCompanyPcInputSources",
+    "designateCompanyPcInputSource",
+    "revokeCompanyPcInputSource",
 }
 
 
@@ -44,6 +52,50 @@ def test_기밀_API_7개가_실행_계약과_실제_핸들러에_등록된다():
     app = create_app()
     registered = {getattr(route, "operation_id", None) for route in app.routes}
     assert CLASSIFICATION_OPERATIONS <= registered
+
+
+def test_회사_PC_지정과_기밀_기본값_API가_실행_계약과_핸들러에_등록된다():
+    operations = {
+        operation["operationId"]
+        for methods in CONTRACT["paths"].values()
+        for operation in methods.values()
+        if isinstance(operation, dict) and "operationId" in operation
+    }
+    app = create_app()
+    registered = {getattr(route, "operation_id", None) for route in app.routes}
+
+    assert COMPANY_PC_SOURCE_OPERATIONS <= operations
+    assert COMPANY_PC_SOURCE_OPERATIONS <= OPERATIONS.keys()
+    assert COMPANY_PC_SOURCE_OPERATIONS <= registered
+    assert {
+        "getCompanyPcInputSourceClassificationDefault",
+        "updateCompanyPcInputSourceClassificationDefault",
+    } <= operations
+    assert {
+        "getCompanyPcInputSourceClassificationDefault",
+        "updateCompanyPcInputSourceClassificationDefault",
+    } <= OPERATIONS.keys()
+    assert {
+        "getCompanyPcInputSourceClassificationDefault",
+        "updateCompanyPcInputSourceClassificationDefault",
+    } <= registered
+
+
+def test_회사_PC_지정_응답은_source_id를_노출하지않는다():
+    schemas = CONTRACT["components"]["schemas"]
+    response_fields = set(schemas["CompanyPcInputSource"]["properties"])
+
+    assert "designation_id" in response_fields
+    assert "source_id" not in response_fields
+    assert "owner_user_id" not in response_fields
+    assert "device_id" not in response_fields
+
+
+def test_역할매핑은_지정ID가_아닌_source_id_계약을_유지한다():
+    schema = CONTRACT["components"]["schemas"]["InputRoleMapping"]
+    assert "source_ids" in schema["required"]
+    assert schema["properties"]["source_ids"]["items"]["format"] == "uuid"
+    assert "designation_ids" not in schema["properties"]
 
 
 def test_녹음은_최초등급을_요구하고_직접업로드_등급을_허용한다():

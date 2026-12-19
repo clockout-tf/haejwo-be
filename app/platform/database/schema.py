@@ -88,6 +88,18 @@ CHECKS = {
         "classification_default IS NULL OR classification_default IN ('L1','L2','L3')",
         "policy_version >= 1",
     ],
+    "company_pc_input_source_designations": [
+        "length(display_alias) BETWEEN 1 AND 80",
+        "status IN ('active','revoked')",
+        "designation_version >= 1",
+        "(status = 'active' AND revoked_at IS NULL) OR "
+        "(status = 'revoked' AND revoked_at IS NOT NULL)",
+        "revoked_at IS NULL OR revoked_at >= created_at",
+    ],
+    "company_pc_input_source_defaults": [
+        "classification_default IS NULL OR classification_default IN ('L1','L2','L3')",
+        "policy_version >= 2",
+    ],
     "classification_requests": [
         "requested_classification IN ('L1','L2','L3')",
         "status IN ('pending','approved','rejected','expired','owner_confirmed')",

@@ -271,18 +271,18 @@ def has_explicit_read_grant(
 
 
 def require_source_scope(
-    u: UnitOfWork, actor: str, source_id: str, scope_type: str, scope_id: str
+    u: UnitOfWork,
+    actor: str,
+    source_id: str,
+    scope_type: str,
+    scope_id: str,
+    *,
+    write: bool = False,
 ) -> None:
-    source = u.get("sources", source_id, lock=True)
     require(active_user_by_id(u, actor) is not None, "ACCESS_DENIED", 403)
-    if scope_type == "personal":
-        require(
-            source["user_id"] == actor and scope_id == actor,
-            "RESOURCE_NOT_FOUND",
-            404,
-        )
-    elif scope_type == "company":
-        companies.authorize(u, scope_id, actor, admin=True)
+    if scope_type == "company":
+        companies.authorize(u, scope_id, actor, admin=True, write=write)
+        source = u.get("sources", source_id, lock=write)
         source_owner = companies.membership(u, scope_id, source["user_id"])
         require(
             source_owner is not None
@@ -291,9 +291,19 @@ def require_source_scope(
             "RESOURCE_NOT_FOUND",
             404,
         )
+        if source["kind"] == "pc" and source["purpose"] == "input":
+            require(False, "CLASSIFICATION_DENIED", 403)
+    elif scope_type == "personal":
+        source = u.get("sources", source_id, lock=write)
+        require(
+            source["user_id"] == actor and scope_id == actor,
+            "RESOURCE_NOT_FOUND",
+            404,
+        )
     elif scope_type == "organization":
+        source = u.get("sources", source_id, lock=write)
         require(source["user_id"] == actor, "RESOURCE_NOT_FOUND", 404)
-        organization = u.get("organizations", scope_id, lock=True)
+        organization = u.get("organizations", scope_id, lock=write)
         require(
             organization.get("company_id") is None
             and organization.get("retired_at") is None

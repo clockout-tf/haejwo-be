@@ -141,7 +141,7 @@ def change_membership(
         company,
         path["user_id"],
         body,
-        on_departure=company_retirement.pause_company_assignee,
+        on_departure=_handle_company_member_departure,
     )
 
 
@@ -155,7 +155,7 @@ def change_ops_membership(
         company,
         path["user_id"],
         body,
-        on_departure=company_retirement.pause_company_assignee,
+        on_departure=_handle_company_member_departure,
     )
     audit(
         u,
@@ -166,6 +166,17 @@ def change_ops_membership(
         target_id=company["id"],
     )
     return result
+
+
+def _handle_company_member_departure(
+    u: UnitOfWork, company_id: str, user_id: str
+) -> None:
+    company_retirement.pause_company_assignee(u, company_id, user_id)
+    from app.modules.settings import (
+        revoke_company_pc_input_source_designations_for_member,
+    )
+
+    revoke_company_pc_input_source_designations_for_member(u, company_id, user_id)
 
 
 def recover_admin(

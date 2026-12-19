@@ -27,13 +27,18 @@ __all__ = [
 ]
 
 from app.modules.classification.changes import (
+    company_pc_source_default,
     decide_policy_request,
     get_source_default,
     list_policy_requests,
     preview_policy_change,
+    read_company_pc_source_default,
     read_source_default,
+    record_company_pc_source_default_event,
+    record_company_pc_source_designation_event,
     replay_request,
     request_policy_change,
+    set_company_pc_source_default,
     set_source_default,
     visible_source_defaults,
 )
@@ -73,7 +78,12 @@ __all__ += [
     "list_policy_requests",
     "replay_request",
     "get_source_default",
+    "company_pc_source_default",
     "read_source_default",
+    "read_company_pc_source_default",
+    "record_company_pc_source_default_event",
+    "record_company_pc_source_designation_event",
+    "set_company_pc_source_default",
     "set_source_default",
     "visible_source_defaults",
 ]
