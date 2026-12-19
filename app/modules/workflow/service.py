@@ -1,7 +1,8 @@
 from __future__ import annotations
 
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
 from typing import TYPE_CHECKING, Callable, Literal, Sequence
+from zoneinfo import ZoneInfo
 
 from app.core.contracts import digest, dto, page
 from app.core.exceptions import AppError, require
@@ -181,7 +182,7 @@ def _company_schedule_input_is_valid(
     if modes == ["direct"]:
         return (
             isinstance(plan, dict)
-            and plan.get("mode") in {"none", "declarative"}
+            and plan.get("mode") in {"none", "declarative", "domain"}
             and not source_ids
             and not mappings
         )
@@ -194,7 +195,7 @@ def _company_schedule_input_is_valid(
         return False
     if (
         not isinstance(plan, dict)
-        or plan.get("mode") != "declarative"
+        or plan.get("mode") not in {"declarative", "domain"}
         or not _schedule_sources_are_available(u, actor, source_ids)
     ):
         return False
@@ -1909,14 +1910,80 @@ def _validate_company_schedule(
 
     plan = template["schema"].get("calculation_plan")
     require(isinstance(plan, dict), "VALIDATION_ERROR", 422)
-    require(plan.get("mode") in {"none", "declarative"}, "VALIDATION_ERROR", 422)
-    require(_company_schedule_input_is_valid(u, actor, defaults, template))
-    _validate_flow_schedule_scope(
-        template,
-        defaults.get("scope_values") or {},
-        u.timestamp - timedelta(days=7),
-        u.timestamp,
+    require(
+        plan.get("mode") in {"none", "declarative", "domain"}, "VALIDATION_ERROR", 422
     )
+    require(_company_schedule_input_is_valid(u, actor, defaults, template))
+    if defaults.get("input_modes") == ["automatic"]:
+        from app.modules.settings import require_active_company_pc_input_designation
+
+        for source_id in defaults["input_source_ids"]:
+            source = owned_source(u, actor, source_id)
+            if source["kind"] == "pc":
+                require_active_company_pc_input_designation(
+                    u, actor, company_id, source_id
+                )
+    scope_values = defaults.get("scope_values") or {}
+    period_start, period_end = _schedule_scope_bounds(
+        template, scope_values, u.timestamp
+    )
+    _validate_flow_schedule_scope(template, scope_values, period_start, period_end)
+
+
+def _schedule_scope_bounds(
+    template: dict, scope_values: dict, reference: datetime
+) -> tuple[datetime, datetime]:
+    """Resolve the calendar period required by a domain template."""
+    schema = template["schema"]
+    plan = schema.get("calculation_plan") or {}
+    zone = ZoneInfo("Asia/Seoul")
+    from app.modules.report.flow_body import validate_inline
+
+    if plan.get("mode") == "domain":
+        validate_inline(schema["scope_schema"], scope_values)
+    if plan.get("mode") == "domain" and "month" in scope_values:
+        try:
+            first = date.fromisoformat(scope_values["month"] + "-01")
+        except ValueError, TypeError:
+            raise AppError("INVALID_CONTENT", 422) from None
+        following = (first.replace(day=28) + timedelta(days=4)).replace(day=1)
+        return datetime.combine(first, time(), zone), datetime.combine(
+            following, time(), zone
+        )
+    if plan.get("mode") == "domain" and "report_date" in scope_values:
+        try:
+            day = date.fromisoformat(scope_values["report_date"])
+        except ValueError, TypeError:
+            raise AppError("INVALID_CONTENT", 422) from None
+        if schema.get("template_key") == "D04-03":
+            return datetime(day.year, 1, 1, tzinfo=zone), datetime.combine(
+                day, time(8), zone
+            )
+        monday = day - timedelta(days=day.weekday())
+        return datetime.combine(
+            monday - timedelta(days=7), time(), zone
+        ), datetime.combine(monday, time(), zone)
+    return reference - timedelta(days=7), reference
+
+
+def _occurrence_domain_scope(
+    template: dict, values: dict, scheduled_at: datetime
+) -> tuple[dict, datetime, datetime] | None:
+    """Resolve calendar scope afresh for each scheduled occurrence."""
+    plan = template["schema"].get("calculation_plan") or {}
+    if plan.get("mode") != "domain":
+        return None
+    local = scheduled_at.astimezone(ZoneInfo("Asia/Seoul"))
+    resolved = dict(values)
+    if "month" in resolved:
+        previous_month = local.date().replace(day=1) - timedelta(days=1)
+        resolved["month"] = previous_month.strftime("%Y-%m")
+    elif "report_date" in resolved:
+        resolved["report_date"] = local.date().isoformat()
+    else:
+        return None
+    start, end = _schedule_scope_bounds(template, resolved, scheduled_at)
+    return resolved, start, end
 
 
 def _validate_flow_schedule_scope(
@@ -2319,6 +2386,25 @@ def register_occurrences(
                     rule = s["period_rule"]
                     if isinstance(rule.get("days"), int) and 0 < rule["days"] <= 90:
                         period_start = when - timedelta(days=rule["days"])
+                    snapshot = s["settings_ref"]
+                    if s["owner_company_id"]:
+                        template = template_if_enabled(
+                            u,
+                            snapshot.get("template_id"),
+                            _schedule_actor(s),
+                            company_id=s["owner_company_id"],
+                            enforce_catalog=True,
+                        )
+                        if (
+                            template
+                            and template["schema"].get("definition_format") == "flow_v2"
+                        ):
+                            resolved = _occurrence_domain_scope(
+                                template, snapshot.get("scope_values") or {}, when
+                            )
+                            if resolved:
+                                values, period_start, period_end = resolved
+                                snapshot = {**snapshot, "scope_values": values}
                     u.add(
                         "schedule_occurrences",
                         schedule_id=s["id"],
@@ -2331,7 +2417,7 @@ def register_occurrences(
                         schedule_version=s["schedule_version"],
                         settings_snapshot=(
                             {
-                                **s["settings_ref"],
+                                **snapshot,
                                 **_schedule_template_snapshot(
                                     u,
                                     s["settings_ref"],
@@ -2478,9 +2564,18 @@ def activate_occurrences(
             else None
             for source in valid_sources
         ]
-        if company_id:
-            # Company automatic sources are snapshotted and rechecked, but collection
-            # remains unavailable until its authorized worker path is implemented.
+        if company_id and "automatic" in modes and all(valid_sources):
+            try:
+                with u.connection.begin_nested():
+                    begin_collection(u, run)
+                    u.change(
+                        "workflow_runs",
+                        {"id": run["id"]},
+                        input_selection_closed_at=u.timestamp,
+                    )
+            except AppError:
+                block_collection(u, run)
+        elif company_id:
             u.change(
                 "workflow_runs",
                 {"id": run["id"]},
