@@ -11,6 +11,7 @@ from app.modules.document.extraction import (
     pdfplumber_extract,
     txt_extract,
 )
+from app.modules.document.input_formats import STRUCTURED_MEDIA, input_format
 
 
 class PdfPlumberAdapter:
@@ -18,6 +19,28 @@ class PdfPlumberAdapter:
         self, data: bytes, name: str, media: str, *, page_only: bool = False
     ) -> ExtractedDocument:
         suffix = Path(name).suffix.lower()
+        if suffix.removeprefix(".") in STRUCTURED_MEDIA:
+            input_format(name, media)
+            try:
+                text = data.decode("utf-8-sig")
+            except UnicodeDecodeError:
+                raise AppError("EXTRACTION_FAILED", 422, stage="extraction") from None
+            if not text.strip() or "\x00" in text:
+                raise AppError("EXTRACTION_FAILED", 422, stage="extraction")
+            # The original bytes remain the calculation input. A single block avoids
+            # creating one database metadata entry per CSV row.
+            return ExtractedDocument(
+                text,
+                [
+                    {
+                        "kind": "paragraph",
+                        "locator": "paragraph:1",
+                        "paragraph": 1,
+                        "text": text,
+                    }
+                ],
+                [],
+            )
         expected_media = {
             ".txt": "text/plain",
             ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
