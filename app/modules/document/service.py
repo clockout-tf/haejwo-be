@@ -16,7 +16,6 @@ from app.modules.settings import device_for_user, owned_source, source_for_user
 from app.modules.workflow import (
     block_collection,
     close_input_selection,
-    company_pc_enabled,
     finalize_selection,
     pc_commands_for_owner,
     register_job,
@@ -1640,16 +1639,18 @@ def download(
     q: dict,
     app: Runtime,
     *,
+    pc_write: bool = False,
     verified: dict[str, tuple[tuple[str, str, str, str, str, int], bytes]]
     | None = None,
 ) -> Response:
-    ref = file_access(u, a, p["file_ref_id"], allow_pc_output=company_pc_enabled(app))
+    ref = file_access(u, a, p["file_ref_id"], allow_pc_output=pc_write)
     from urllib.parse import quote
 
     require(verified is not None, "RESOURCE_NOT_FOUND", 404)
     content = read_ref(u, app.storage, ref, verified=verified)
     if (
-        ref["kind"] in {"report_pdf", "recipient_pdf"}
+        not pc_write
+        and ref["kind"] in {"report_pdf", "recipient_pdf"}
         and ref["media_type"] == "application/pdf"
     ):
         from app.modules.document.pdf_watermark import watermark_pdf_copy

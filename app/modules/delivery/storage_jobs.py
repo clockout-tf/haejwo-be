@@ -13,7 +13,6 @@ from app.modules.report import revision_by_id
 from app.modules.review import approval_by_id
 from app.modules.settings import owned_source
 from app.modules.workflow import (
-    company_pc_enabled,
     company_pc_jobs,
     invalidate_job,
     job_actor,
@@ -470,8 +469,6 @@ def execute_store(
 
         authorize_approved_snapshot(u, j)
         source = _output_source(u, j, task, ap)
-        if j.get("owner_company_id"):
-            require(company_pc_enabled(runtime))
         revision_id = ap["revision_id"]
     ensure_package(runtime, j, revision_id)
     with runtime.engine.begin() as conn:

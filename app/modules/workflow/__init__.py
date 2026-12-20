@@ -32,7 +32,6 @@ from app.modules.workflow.pc import (
     authorize_result,
     begin_collection,
     cancel_failed_reads,
-    company_pc_enabled,
     company_pc_source_access,
     disconnect_source_commands,
     expire_claims,
@@ -141,7 +140,6 @@ from app.modules.workflow.service import (
 
 __all__ = [
     "automatic_role_mappings_for_source",
-    "company_pc_enabled",
     "company_pc_source_access",
     "company_pc_jobs",
     "job_actor",

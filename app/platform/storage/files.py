@@ -901,9 +901,9 @@ def file_access(
             "backup_manifest",
             "report_pdf",
         }:
-            from app.modules.workflow.pc import claimed_company_storage_file
+            from app.modules.workflow.pc import claimed_storage_file
 
-            if claimed_company_storage_file(u, actor, ref):
+            if claimed_storage_file(u, actor, ref):
                 return ref
         require(
             ref["kind"] not in {"backup_json", "backup_manifest"},

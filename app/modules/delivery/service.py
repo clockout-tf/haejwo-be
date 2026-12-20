@@ -117,7 +117,7 @@ def register_approved_storage(
         actor,
         workflow_id=revision["workflow_id"],
         run_id=revision["run_id"] if sender_id else None,
-        input_ref={"test_pc_delivery_only": True} if sender_id else None,
+        input_ref={"company_pc_output": True} if sender_id else None,
     )
 
 
