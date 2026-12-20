@@ -55,6 +55,7 @@ class ChannelAdapter:
         path: str,
         *,
         send: bool = False,
+        bearer: bool = False,
         **kwargs: Any,
     ) -> dict:
         import httpx2
@@ -70,7 +71,9 @@ class ChannelAdapter:
                 method,
                 base + path,
                 headers={
-                    "Authorization": ("Bearer " if provider == "slack" else "Bot ")
+                    "Authorization": (
+                        "Bearer " if provider == "slack" or bearer else "Bot "
+                    )
                     + token
                 },
                 timeout=timeout,
@@ -127,6 +130,90 @@ class ChannelAdapter:
             )
         return body
 
+    def _oauth_exchange(self, provider: str, code: str) -> dict:
+        import httpx2
+
+        slack = provider == "slack"
+        config = self.config
+        try:
+            response = httpx2.post(
+                "https://slack.com/api/oauth.v2.access"
+                if slack
+                else "https://discord.com/api/oauth2/token",
+                data={
+                    "client_id": config.slack_client_id
+                    if slack
+                    else config.discord_client_id,
+                    "client_secret": config.slack_client_secret
+                    if slack
+                    else config.discord_client_secret,
+                    "code": code,
+                    "grant_type": "authorization_code",
+                    "redirect_uri": config.origin + "/mypage",
+                },
+                timeout=http_timeout(httpx2, 20),
+            )
+            require(response.status_code == 200, "SOURCE_ACCESS_FAILED", 422)
+            tokens = response.json()
+        except httpx2.HTTPError, ValueError:
+            raise AppError("INTEGRATION_UNAVAILABLE", 503) from None
+        require(
+            isinstance(tokens, dict)
+            and tokens.get("access_token")
+            and (not slack or tokens.get("ok")),
+            "SOURCE_ACCESS_FAILED",
+            422,
+        )
+        return tokens
+
+    def authorize_dm(self, provider: str, code: str) -> dict:
+        """Derive the recipient only from the provider's OAuth identity."""
+        tokens = self._oauth_exchange(provider, code)
+        token = tokens["access_token"]
+        if provider == "slack":
+            recipient = (tokens.get("authed_user") or {}).get("id")
+            require(bool(recipient), "SOURCE_ACCESS_FAILED", 422)
+            opened = self.request(
+                provider, token, "POST", "conversations.open", json={"users": recipient}
+            )
+            target = (opened.get("channel") or {}).get("id")
+            require(
+                isinstance(target, str) and target.startswith("D"),
+                "SOURCE_ACCESS_FAILED",
+                422,
+            )
+        else:
+            identity = self.request(provider, token, "GET", "users/@me", bearer=True)
+            recipient = identity.get("id")
+            token = self.config.discord_bot_token
+            require(
+                bool(token and recipient and not identity.get("bot")),
+                "SOURCE_ACCESS_FAILED",
+                422,
+            )
+            opened = self.request(
+                provider,
+                token,
+                "POST",
+                "users/@me/channels",
+                json={"recipient_id": recipient},
+            )
+            target = opened.get("id")
+            require(
+                opened.get("type") == 1
+                and bool(target)
+                and [r.get("id") for r in opened.get("recipients", [])] == [recipient],
+                "SOURCE_ACCESS_FAILED",
+                422,
+            )
+        self.verify_destination_token(provider, token, target)
+        account, protected = self.verify(provider, token)
+        return {
+            "account": account,
+            "protected": {**protected, "dm_target": target},
+            "target_ref": target,
+        }
+
     def verify_identity(self, provider: str, token: str) -> str:
         require(
             provider in {"slack", "discord"} and 0 < len(token) <= 4096,
@@ -155,6 +242,10 @@ class ChannelAdapter:
         return self.verify_identity(provider, token), self.protect(token)
 
     def verify_destination(self, integration: dict, target: str) -> None:
+        bound_target = integration["encrypted_credentials"].get("dm_target")
+        require(
+            bound_target is None or bound_target == target, "SOURCE_ACCESS_FAILED", 422
+        )
         provider = integration["provider"]
         token = self.token(integration)
         self.verify_destination_token(provider, token, target)

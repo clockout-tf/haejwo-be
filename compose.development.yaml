@@ -28,6 +28,9 @@ x-app: &app
     - google_client_secret
     - slack_client_id
     - slack_client_secret
+    - discord_client_id
+    - discord_client_secret
+    - discord_bot_token
     - session_secret
     - local_integration_key
   volumes:
@@ -161,6 +164,9 @@ secrets:
   google_client_secret: {file: "${INTEGRATION_SECRETS_DIR:?Set the secret directory}/google_client_secret"}
   slack_client_id: {file: "${INTEGRATION_SECRETS_DIR:?Set the secret directory}/slack_client_id"}
   slack_client_secret: {file: "${INTEGRATION_SECRETS_DIR:?Set the secret directory}/slack_client_secret"}
+  discord_client_id: {file: "${INTEGRATION_SECRETS_DIR:?Set the secret directory}/discord_client_id"}
+  discord_client_secret: {file: "${INTEGRATION_SECRETS_DIR:?Set the secret directory}/discord_client_secret"}
+  discord_bot_token: {file: "${INTEGRATION_SECRETS_DIR:?Set the secret directory}/discord_bot_token"}
   session_secret: {file: "${INTEGRATION_SECRETS_DIR:?Set the secret directory}/session_secret"}
   local_integration_key: {file: "${INTEGRATION_SECRETS_DIR:?Set the secret directory}/local_integration_key"}
 volumes:

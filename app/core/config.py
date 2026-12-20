@@ -63,6 +63,9 @@ class Config(BaseSettings):
     google_oauth_client_file: str = Field(default="", repr=False)
     slack_client_id: str = ""
     slack_client_secret: str = Field(default="", repr=False)
+    discord_client_id: str = ""
+    discord_client_secret: str = Field(default="", repr=False)
+    discord_bot_token: str = Field(default="", repr=False)
     openai_api_key: str = Field(default="", repr=False)
     generation_model: str = "gpt-5.4-mini"
     review_model: str = "gpt-5.4-mini"
