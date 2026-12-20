@@ -85,13 +85,26 @@ def has_personal_template_originals(u: UnitOfWork, template: dict) -> bool:
             if assets[0]["file_ref_id"]
             else None
         )
-        return bool(
+        available = bool(
             source
             and source["owner_id"] == template["owner_id"]
             and source["owner_company_id"] == template["owner_company_id"]
             and source["access_state"] == "active"
             and source["expires_at"] > max(u.timestamp, u.clock())
         )
+        if not available:
+            return False
+        try:
+            _asset_snapshot(u, template, assets[0], template["owner_id"])
+        except AppError as error:
+            if error.info["code"] not in {
+                "RESOURCE_NOT_FOUND",
+                "INVALID_STATE",
+                "INVALID_CONTENT",
+            }:
+                raise
+            return False
+        return True
     if (
         len(assets) != len(TEMPLATE_ASSETS)
         or {asset["asset_role"] for asset in assets} != TEMPLATE_ASSETS.keys()
