@@ -112,6 +112,18 @@ class ChannelAdapter:
                 409 if send else 503,
                 external_result="unknown" if send else "not_started",
             ) from None
+        if not isinstance(body, dict):
+            raise AppError(
+                "RESULT_UNKNOWN" if send else "INTEGRATION_UNAVAILABLE",
+                409 if send else 503,
+                external_result="unknown" if send else "not_started",
+            )
+        if provider == "slack" and not isinstance(body.get("ok"), bool):
+            raise AppError(
+                "RESULT_UNKNOWN" if send else "INTEGRATION_UNAVAILABLE",
+                409 if send else 503,
+                external_result="unknown" if send else "not_started",
+            )
         if provider == "slack" and not body.get("ok"):
             error = body.get("error")
             if error == "ratelimited":
@@ -298,7 +310,7 @@ class ChannelAdapter:
             r = self.request(
                 provider, token, "POST", "chat.postMessage", send=True, json=payload
             )
-            return str(r["ts"])
+            return self.message_reference(r, "ts")
         payload = {"content": text, "allowed_mentions": {"parse": []}}
         if image:
             payload["embeds"] = [{"image": {"url": image}}]
@@ -310,7 +322,16 @@ class ChannelAdapter:
             send=True,
             json=payload,
         )
-        return str(r["id"])
+        return self.message_reference(r, "id")
+
+    @staticmethod
+    def message_reference(response: dict, key: str) -> str:
+        reference = response.get(key)
+        if not isinstance(reference, str) or not reference:
+            raise AppError(
+                "RESULT_UNKNOWN", 409, external_result="unknown", owner="backend"
+            )
+        return reference
 
     def revoke(self, provider: str, protected: dict) -> str:
         # A Discord bot credential is not a user OAuth grant. Resetting it

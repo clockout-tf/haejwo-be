@@ -1,5 +1,6 @@
 """Route authenticated PC effects to the module owning their result."""
 
+from dataclasses import dataclass
 from pathlib import PurePosixPath
 
 from app.bootstrap import Runtime
@@ -18,7 +19,19 @@ from app.modules.workflow import (
     safe_path,
 )
 from app.platform.database.store import UnitOfWork, utc
-from app.platform.storage.files import prepare_object, sha, upload_reservation
+from app.platform.storage.files import (
+    clear_staged_object,
+    prepare_object,
+    settle_reservation,
+    sha,
+    upload_reservation,
+)
+
+
+@dataclass(frozen=True)
+class FailedPcRead:
+    upload_id: str
+    code: str
 
 
 def read_context(
@@ -68,7 +81,7 @@ def read_context(
 
 def perform_read(
     app: Runtime, upload: dict | None
-) -> tuple[dict, bytes, str, dict] | None:
+) -> tuple[dict, bytes, str, dict] | FailedPcRead | None:
     if upload is None:
         return None
     data = app.storage.read(upload["staged_object_key"])
@@ -77,7 +90,15 @@ def perform_read(
         "INVALID_CONTENT",
         422,
     )
-    text = app.adapters.extract(data, upload["filename"], upload["media_type"])
+    try:
+        text = app.adapters.extract(data, upload["filename"], upload["media_type"])
+    except AppError as error:
+        if error.status != 422 or error.info["code"] not in {
+            "EXTRACTION_FAILED",
+            "UNSUPPORTED_FORMAT",
+        }:
+            raise
+        return FailedPcRead(upload["id"], error.info["code"])
     return upload, data, text, prepare_object(app.storage, data)
 
 
@@ -89,9 +110,22 @@ def result(
     q: dict,
     app: Runtime,
     *,
-    prepared: tuple[dict, bytes, str, dict] | None = None,
+    prepared: tuple[dict, bytes, str, dict] | FailedPcRead | None = None,
 ) -> dict:
     c, s, j = authorize_result(u, a, b, p, q, app)
+    if isinstance(prepared, FailedPcRead):
+        upload = read_context(u, a, b, p, q, app)
+        require(upload and upload["id"] == prepared.upload_id, "INVALID_CONTENT", 422)
+        upload = upload_reservation(u, upload["id"], a, lock=True)
+        settle_reservation(u, upload, "released")
+        clear_staged_object(u, app.storage, upload)
+        b = {
+            "device_id": b["device_id"],
+            "claim_token": b["claim_token"],
+            "outcome": "failed",
+            "error_code": prepared.code,
+        }
+        prepared = None
     if c["action"] == "write":
         require(s["purpose"] == "output" and j["kind"] == "store_backup")
         from app.modules.delivery import pc_result as delivery_pc_result

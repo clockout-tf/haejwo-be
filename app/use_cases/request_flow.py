@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from app.bootstrap import Runtime
-from app.core.exceptions import require
+from app.core.exceptions import AppError, require
 from app.modules import document, lifecycle, review, transcription
 from app.modules.document import company_documents
 from app.modules.settings import personal_templates
@@ -15,6 +15,7 @@ from app.platform.storage.files import (
     fetch_refs,
     prepare_object,
     read_snapshot,
+    release_staged_uploads,
     validate_stage,
     verify_snapshot,
 )
@@ -54,7 +55,7 @@ class RequestPreparation:
     settings: dict | None = None
     upload: PreparedObject | None = None
     review: dict | None = None
-    pc: dict | None = None
+    pc: tuple[dict, bytes, str, dict] | pc_flow.FailedPcRead | None = None
     document: tuple | None = None
     pc_write: bool = False
     personal_template: personal_templates.VerifiedPersonalTemplate | None = None
@@ -130,12 +131,19 @@ def verify_request(
         return RequestPreparation(
             company_document=company_documents.verify(app, context)
         )
-    if op == "importBackup":
-        return RequestPreparation(
-            backup=lifecycle.verify_backup_uploads(app, actor, context)
-        )
-    if op == "importOwnerBackup":
-        return RequestPreparation(owner_backup=owner_backups.verify(app, context))
+    if op in {"importBackup", "importOwnerBackup"}:
+        try:
+            if op == "importBackup":
+                return RequestPreparation(
+                    backup=lifecycle.verify_backup_uploads(app, actor, context)
+                )
+            return RequestPreparation(owner_backup=owner_backups.verify(app, context))
+        except AppError as error:
+            if error.status == 422:
+                uploads = context if op == "importBackup" else context.files
+                with app.engine.begin() as connection:
+                    release_staged_uploads(UnitOfWork(connection), app.storage, uploads)
+            raise
     if op == "createTemplateRegistration":
         return RequestPreparation(
             template_source=template_registrations.verify_upload(app.storage, context)

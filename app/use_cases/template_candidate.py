@@ -5,6 +5,9 @@ from io import BytesIO
 from zipfile import BadZipFile, ZipFile
 
 import pdfplumber
+from docx import Document
+from docx.opc.exceptions import OpcError
+from lxml.etree import XMLSyntaxError
 from pypdf import PdfReader
 from pypdf.errors import PdfReadError
 
@@ -57,7 +60,16 @@ def extract_original(content: bytes, media: str):
                     "INVALID_CONTENT",
                     422,
                 )
-            return docx_extract(content)
+            extracted = docx_extract(content)
+            paragraphs = Document(BytesIO(content)).paragraphs
+            for block in extracted.blocks:
+                if block["kind"] == "paragraph":
+                    paragraph = paragraphs[block["paragraph"] - 1]
+                    style = paragraph.style
+                    block["document_title"] = (
+                        style is not None and style.style_id == "Title"
+                    )
+            return extracted
         require(media == PDF, "INVALID_CONTENT", 422)
         pdf = PdfReader(BytesIO(content))
         require(
@@ -86,7 +98,15 @@ def extract_original(content: bytes, media: str):
         if any(block["kind"] == "page" for block in extracted.blocks):
             return _pdf_fallback(content, extracted)
         return extracted
-    except (BadZipFile, PdfReadError, ValueError, KeyError, OSError) as error:
+    except (
+        BadZipFile,
+        OpcError,
+        XMLSyntaxError,
+        PdfReadError,
+        ValueError,
+        KeyError,
+        OSError,
+    ) as error:
         raise AppError(
             "INVALID_CONTENT", 422, "원본 양식 구조를 읽을 수 없습니다."
         ) from error
@@ -330,6 +350,8 @@ def build_from_extraction(
     groups = {}
     ordered = []
     for item in extracted.blocks:
+        if item["kind"] == "paragraph" and not item["text"].strip():
+            continue
         if item["kind"] == "cell":
             table_key = (item.get("page"), item["table"])
             at = groups.get(table_key)
@@ -341,10 +363,12 @@ def build_from_extraction(
             ordered.append(item)
     require(0 < len(ordered) <= 80, "INVALID_CONTENT", 422)
     title = registration["title"]
-    original_title = (
-        _label(ordered[0]["text"]) if not isinstance(ordered[0], list) else ""
+    first = ordered[0]
+    is_title = not isinstance(first, list) and (
+        first.get("document_title") or first["text"].strip() == title
     )
-    if original_title:
+    original_title = _label(first["text"]) if is_title else ""
+    if is_title and original_title:
         ordered = ordered[1:]
     issues = []
     for limitation in extracted.limitations[:12]:

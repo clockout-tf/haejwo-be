@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from app.core.exceptions import require
+from app.core.exceptions import AppError, require
 from app.modules.auth import active_integration_for_user
 from app.modules.reminder.notification import notification_text
 from app.modules.settings import enabled_channel_destination, excluded
@@ -54,20 +54,26 @@ def execute_notify(runtime: Runtime, j: dict) -> None:
     )
     with renewal(runtime, j):
         provider = runtime.adapters.notify(it, dest["target_ref"], text)
-    with runtime.engine.begin() as conn:
-        u = UnitOfWork(conn)
-        live_job(u, j)
-        from app.modules.workflow import record_external_receipt
+    try:
+        with runtime.engine.begin() as conn:
+            u = UnitOfWork(conn)
+            live_job(u, j)
+            from app.modules.workflow import record_external_receipt
 
-        record_external_receipt(u, j["attempt_id"], provider)
-    with runtime.engine.begin() as conn:
-        u = UnitOfWork(conn)
-        live_job(u, j)
-        u.change(
-            "notification_deliveries",
-            {"id": n["id"]},
-            status="sent",
-            provider_ref=provider,
-            sent_at=u.timestamp,
-        )
-        success(u, j, n["id"])
+            record_external_receipt(u, j["attempt_id"], provider)
+        with runtime.engine.begin() as conn:
+            u = UnitOfWork(conn)
+            live_job(u, j)
+            u.change(
+                "notification_deliveries",
+                {"id": n["id"]},
+                status="sent",
+                provider_ref=provider,
+                sent_at=u.timestamp,
+                error_code=None,
+            )
+            success(u, j, n["id"])
+    except Exception as error:
+        raise AppError(
+            "RESULT_UNKNOWN", 409, external_result="unknown", owner="backend"
+        ) from error

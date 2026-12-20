@@ -204,7 +204,12 @@ def recompute_confirmation(
     if c["classification"] != classification or c["exclusion_reason"] != reason:
         u.change(
             "confirmation_records",
-            {"id": c["id"]},
+            {
+                "id": c["id"],
+                "confirmed_at": None,
+                "classification": c["classification"],
+                "exclusion_reason": c["exclusion_reason"],
+            },
             classification=classification,
             exclusion_reason=reason,
         )
@@ -281,7 +286,12 @@ def reopen_after_absence(
         return
     u.change(
         "confirmation_records",
-        {"id": c["id"]},
+        {
+            "id": c["id"],
+            "confirmed_at": None,
+            "classification": c["classification"],
+            "exclusion_reason": c["exclusion_reason"],
+        },
         classification="unavailable",
         exclusion_reason=None,
         opportunity_at=None,
@@ -321,7 +331,11 @@ def refresh_confirmations(
             ):
                 u.change(
                     "confirmation_records",
-                    {"id": c["id"]},
+                    {
+                        "id": c["id"],
+                        "confirmed_at": None,
+                        "exclusion_reason": "alert_policy",
+                    },
                     classification="unavailable",
                     exclusion_reason=None,
                     opportunity_at=None,
@@ -756,7 +770,12 @@ def tick(
             ):
                 u.change(
                     "confirmation_records",
-                    {"id": c["id"]},
+                    {
+                        "id": c["id"],
+                        "confirmed_at": None,
+                        "classification": c["classification"],
+                        "exclusion_reason": c["exclusion_reason"],
+                    },
                     classification="excluded",
                     exclusion_reason=exclusion_reason,
                 )
@@ -770,7 +789,11 @@ def tick(
         ):
             u.change(
                 "confirmation_records",
-                {"id": c["id"]},
+                {
+                    "id": c["id"],
+                    "confirmed_at": None,
+                    "exclusion_reason": "alert_policy",
+                },
                 classification="unavailable",
                 exclusion_reason=None,
                 opportunity_at=None,

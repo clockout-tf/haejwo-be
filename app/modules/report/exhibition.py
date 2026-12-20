@@ -88,6 +88,7 @@ def _load_events(
                 422,
             )
             for row in rows:
+                require(None not in row, "INVALID_CONTENT", 422)
                 key = int(row["log_id"])
                 require(
                     0 <= key <= 9007199254740991 and key not in ids,
@@ -118,7 +119,7 @@ def _load_events(
                     by_zone[zone].append(
                         Event(key, timestamp, row["device_id"], kind == "ENTER")
                     )
-    except (AttributeError, TypeError, ValueError, csv.Error) as error:
+    except (AttributeError, TypeError, ValueError, OverflowError, csv.Error) as error:
         raise AppError(
             "INVALID_CONTENT", 422, "위치 로그의 형식과 시간·장치 정보를 확인하세요."
         ) from error

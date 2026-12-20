@@ -205,7 +205,7 @@ def settings(u: UnitOfWork, actor: str) -> dict:
 def tz(value: str) -> ZoneInfo:
     try:
         return ZoneInfo(value)
-    except ZoneInfoNotFoundError:
+    except ZoneInfoNotFoundError, ValueError:
         raise AppError("VALIDATION_ERROR", 422, "IANA 시간대를 확인하세요.") from None
 
 

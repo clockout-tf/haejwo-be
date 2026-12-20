@@ -91,7 +91,7 @@ def _column_value(value: object, column: dict, timezone: ZoneInfo) -> Value:
         return value
     if kind == "integer":
         require(
-            type(value) is int
+            (type(value) is int and abs(value) < 10**30)
             or (isinstance(value, str) and re.fullmatch(r"[+-]?[0-9]{1,30}", value)),
             "INVALID_CONTENT",
             422,
@@ -101,7 +101,10 @@ def _column_value(value: object, column: dict, timezone: ZoneInfo) -> Value:
         require(type(value) in {int, str, Decimal}, "INVALID_CONTENT", 422)
         result = Decimal(value)
         require(
-            result.is_finite() and DECIMAL_PATTERN.fullmatch(format(result, "f")),
+            result.is_finite()
+            and (result.is_zero() or result.adjusted() < 30)
+            and result.as_tuple().exponent >= -18
+            and DECIMAL_PATTERN.fullmatch(format(result, "f")),
             "INVALID_CONTENT",
             422,
         )
@@ -124,6 +127,21 @@ def _column_value(value: object, column: dict, timezone: ZoneInfo) -> Value:
     raise AppError("INVALID_CONTENT", 422)
 
 
+def _unique_fields(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    record = dict(pairs)
+    require(len(record) == len(pairs), "INVALID_CONTENT", 422)
+    return record
+
+
+def _parse_json(content: str) -> object:
+    try:
+        return json.loads(
+            content, parse_float=Decimal, object_pairs_hook=_unique_fields
+        )
+    except RecursionError as error:
+        raise AppError("INVALID_CONTENT", 422) from error
+
+
 def _read_records(content: str, format_name: str, csv_limit: int) -> Iterable[dict]:
     if format_name == "csv":
         reader = csv.DictReader(StringIO(content, newline=""), strict=True)
@@ -138,7 +156,7 @@ def _read_records(content: str, format_name: str, csv_limit: int) -> Iterable[di
             yield row
         return
     if format_name == "json":
-        records = json.loads(content, parse_float=Decimal)
+        records = _parse_json(content)
         require(
             isinstance(records, list) and len(records) <= MAX_ROWS,
             "INVALID_CONTENT",
@@ -151,7 +169,7 @@ def _read_records(content: str, format_name: str, csv_limit: int) -> Iterable[di
     for line in StringIO(content):
         if line.strip():
             require(len(records) < MAX_ROWS, "FILE_COUNT_LIMIT", 413)
-            records.append(json.loads(line, parse_float=Decimal))
+            records.append(_parse_json(line))
     yield from records
 
 
