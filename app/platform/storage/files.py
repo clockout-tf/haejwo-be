@@ -677,6 +677,25 @@ def clear_staged_object(
         u.change("upload_reservations", {"id": current["id"]}, staged_object_key=None)
 
 
+def release_staged_uploads(
+    u: UnitOfWork, storage: ObjectStorage, uploads: Iterable[dict]
+) -> None:
+    """Release only the unchanged staged uploads previously authorized by the caller."""
+    locked = [
+        (upload, u.one("upload_reservations", id=upload["id"], lock=True, live=False))
+        for upload in sorted(uploads, key=lambda row: row["id"])
+    ]
+    for upload, current in locked:
+        if (
+            current
+            and current["status"] == "staged"
+            and current["staged_object_key"] == upload["staged_object_key"]
+            and current["sha256"] == upload["sha256"]
+        ):
+            settle_reservation(u, current, "released")
+            clear_staged_object(u, storage, current)
+
+
 def purge_staged_objects(runtime: "Runtime", keys: set[str] | None = None) -> bool:
     import logging
 
