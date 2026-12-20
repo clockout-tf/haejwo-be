@@ -2256,6 +2256,14 @@ def list_outputs(
             for purpose in ("review", "personal_export")
         }
         outputs = [row for row in outputs if row["config_digest"] in current_digests]
+    else:
+        current_digest = review_output_config_digest(u, revision)
+        outputs = [
+            row
+            for row in outputs
+            if row.get("purpose") == "personal_export"
+            or row["config_digest"] == current_digest
+        ]
     return page([output_dto(u, row) for row in outputs], q)
 
 
@@ -2302,6 +2310,8 @@ def prepare_outputs(
         )
     elif purpose == "personal_export":
         effect_key = f"prepare_pdf:{v['id']}:personal_export"
+    elif v["delivery_config"]["recipients"]:
+        effect_key = f"prepare_pdf:{v['id']}:review:{review_output_config_digest(u, v)}"
     j = register_job(
         u,
         "prepare_pdf",
@@ -2461,7 +2471,7 @@ def output_snapshot(u: UnitOfWork, job: dict, max_recipients: int) -> dict:
         "expires_at": revision["expires_at"] if company_id else None,
         "author": author,
         "title": revision["title"],
-        "config_digest": digest(config),
+        "config_digest": _legacy_review_output_digest(config),
         "filename": f"report_{label}.pdf",
         "projections": projections,
         "template_assets": template_asset_snapshot(u, template_id, actor),
@@ -2643,6 +2653,7 @@ def _flow_output_config_digest(
             {
                 "delivery_config": revision["delivery_config"],
                 "render_spec_digest": render_digest,
+                **_recipient_watermark_contract(revision["delivery_config"]),
             }
         )
     return digest(
@@ -2841,10 +2852,24 @@ OPERATIONS = {
 }
 
 
+def _recipient_watermark_contract(config: dict) -> dict:
+    # 구버전 수신자 PDF를 새 워터마크 출력으로 재사용하지 않는다.
+    return {"recipient_watermark_version": 1} if config["recipients"] else {}
+
+
+def _legacy_review_output_digest(config: dict) -> str:
+    watermark = _recipient_watermark_contract(config)
+    return (
+        digest({"delivery_config": config, **watermark})
+        if watermark
+        else digest(config)
+    )
+
+
 def review_output_config_digest(u: UnitOfWork, revision: dict) -> str:
     if flow_body.is_flow(revision["body"]):
         return flow_output_config_digest(revision, flow_definition(u, revision))
-    return digest(revision["delivery_config"])
+    return _legacy_review_output_digest(revision["delivery_config"])
 
 
 def auto_review_context(u: UnitOfWork, revision_id: str) -> tuple[dict, str, list[str]]:
