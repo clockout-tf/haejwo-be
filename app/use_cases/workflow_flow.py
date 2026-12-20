@@ -68,28 +68,38 @@ def get_workflow(
     )
 
 
+def _history_report_id(u: UnitOfWork, workflow_id: str, actor: str) -> str | None:
+    latest = report.report_for_workflow(u, workflow_id)
+    if latest is None:
+        return None
+    # 검토용 본문 열람 권한만으로는 승인 이력까지 열 수 없다.
+    try:
+        report.report_access(u, latest["id"], actor)
+    except AppError as error:
+        if error.info["code"] not in {"RESOURCE_NOT_FOUND", "CLASSIFICATION_DENIED"}:
+            raise
+        return None
+    return latest["id"]
+
+
 def list_workflows(
     u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime
 ) -> dict:
     rows = workflow.workflows_for_owner(u, a)
     rows.extend(workflow.workflows_for_company_member(u, a))
-    rows.extend(
-        workflow.workflow_by_id(u, assignment["workflow_id"])
-        for assignment in review.assignments_for_reviewer(u, a)
-    )
-    return page(
-        [
-            workflow.workflow_dto(
-                u,
-                row,
-                latest_report_id=(report.report_for_workflow(u, row["id"]) or {}).get(
-                    "id"
-                ),
-            )
-            for row in rows
-        ],
-        q,
-    )
+    by_id = {row["id"]: row for row in rows}
+    for assignment in review.assignments_for_reviewer(u, a):
+        workflow_id = assignment["workflow_id"]
+        if workflow_id not in by_id:
+            by_id[workflow_id] = workflow.workflow_by_id(u, workflow_id)
+    result = page(list(by_id.values()), q)
+    result["items"] = [
+        workflow.workflow_dto(
+            u, row, latest_report_id=_history_report_id(u, row["id"], a)
+        )
+        for row in result["items"]
+    ]
+    return result
 
 
 def authorized_read(u: UnitOfWork, workflow_id: str, actor: str) -> dict:
