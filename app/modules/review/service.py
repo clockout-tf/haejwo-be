@@ -978,7 +978,13 @@ def approval_context(
             company_id=v.get("owner_company_id"),
         )
         require_confirmed_template_fields(v["body"], version["schema"])
-    return r, v, rep, output_rows(u, r)
+    outputs = output_rows(u, r)
+    expected_output_digest = review_output_config_digest(u, v)
+    require(
+        all(o["config_digest"] == expected_output_digest for o in outputs),
+        "APPROVAL_OUTPUT_MISMATCH",
+    )
+    return r, v, rep, outputs
 
 
 def file_verification_context(
