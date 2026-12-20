@@ -883,12 +883,18 @@ def pc_commands_for_job(
     return u.rows("pc_commands", live=live, **filters)
 
 
+def is_company_pc_output(job: dict) -> bool:
+    ref = job.get("input_ref") or {}
+    # 기존에 승인된 저장 작업은 이전 표시를 유지한다.
+    return bool(ref.get("company_pc_output") or ref.get("test_pc_delivery_only"))
+
+
 def company_pc_jobs(u: UnitOfWork, actor: str, company_id: str | None) -> list[dict]:
     scope = {"owner_company_id": company_id} if company_id else {}
     return [
         row
         for row in u.rows("jobs", actor_user_id=actor, kind="store_backup", **scope)
-        if row["owner_company_id"] and row["input_ref"].get("test_pc_delivery_only")
+        if row["owner_company_id"] and is_company_pc_output(row)
     ]
 
 
@@ -2078,6 +2084,7 @@ def reassign_company_schedule(u: UnitOfWork, schedule: dict, new_assignee: str) 
             **schedule["settings_ref"],
             "input_modes": ["direct"],
             "input_source_ids": [],
+            "role_mappings": [],
             "output_source_ids": [],
             "recipients": [],
         },

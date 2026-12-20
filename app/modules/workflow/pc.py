@@ -15,6 +15,7 @@ from app.modules.settings import device_for_user, owned_source
 from app.modules.workflow.jobs import _valid_company_assignment, job_actor
 from app.modules.workflow.service import (
     automatic_role_mappings_for_source,
+    is_company_pc_output,
     register_job,
     run_access,
 )
@@ -285,11 +286,6 @@ def active_device(u: UnitOfWork, a: str, device: str) -> dict:
     return d
 
 
-def company_pc_enabled(app: Runtime) -> bool:
-    config = getattr(app, "config", None)
-    return bool(config.use_test_adapters and config.app_env in {"test", "development"})
-
-
 def _command_job(
     u: UnitOfWork, command: dict, *, allow_company: bool, lock: bool = False
 ) -> dict | None:
@@ -307,7 +303,7 @@ def _command_job(
         or (
             allow_company
             and job["kind"] == "store_backup"
-            and job["input_ref"].get("test_pc_delivery_only")
+            and is_company_pc_output(job)
         )
     ):
         return None
@@ -393,7 +389,7 @@ def pc_command_dto(u: UnitOfWork, command_id: str) -> dict:
 
 
 def pending_commands(
-    u: UnitOfWork, actor: str, *, allow_company: bool = False, **filters: str
+    u: UnitOfWork, actor: str, *, allow_company: bool = True, **filters: str
 ) -> list[dict]:
     return [
         dto("PcCommand", row)
@@ -405,25 +401,21 @@ def pending_commands(
 def listing(u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime) -> dict:
     active_device(u, a, p["device_id"])
     return page(
-        pending_commands(
-            u, a, device_id=p["device_id"], allow_company=company_pc_enabled(app)
-        ),
+        pending_commands(u, a, device_id=p["device_id"], allow_company=True),
         q,
     )
 
 
-def _authorize_command_job(
-    u: UnitOfWork, actor: str, command_id: str, app: Runtime
-) -> dict:
+def _authorize_command_job(u: UnitOfWork, actor: str, command_id: str) -> dict:
     original = u.owner("pc_commands", command_id, actor)
-    job = _command_job(u, original, allow_company=company_pc_enabled(app), lock=True)
+    job = _command_job(u, original, allow_company=True, lock=True)
     require(job is not None, "RESOURCE_NOT_FOUND", 404)
     return job
 
 
 def claim(u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime) -> dict:
     active_device(u, a, b["device_id"])
-    j = _authorize_command_job(u, a, p["command_id"], app)
+    j = _authorize_command_job(u, a, p["command_id"])
     c = u.owner("pc_commands", p["command_id"], a, lock=True)
     s = owned_source(u, a, c["source_id"])
     require(
@@ -472,7 +464,7 @@ def authorize_result(
     u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime
 ) -> tuple[dict, dict, dict]:
     active_device(u, a, b["device_id"])
-    j = _authorize_command_job(u, a, p["command_id"], app)
+    j = _authorize_command_job(u, a, p["command_id"])
     c = u.owner("pc_commands", p["command_id"], a, lock=True)
     require(
         c["status"] == "claimed"
@@ -488,7 +480,9 @@ def authorize_result(
     return c, s, j
 
 
-def claimed_company_storage_file(u: UnitOfWork, actor: str, ref: dict) -> bool:
+def claimed_storage_file(
+    u: UnitOfWork, actor: str, ref: dict, *, claim_token: str | None = None
+) -> bool:
     """Only the currently authorized PC command can fetch its approved file."""
     for command in u.rows(
         "pc_commands", owner_id=actor, action="write", status="claimed"
@@ -496,14 +490,31 @@ def claimed_company_storage_file(u: UnitOfWork, actor: str, ref: dict) -> bool:
         if (
             command["target"].get("file_ref_id") != ref["id"]
             or utc(command["claim_until"]) <= u.timestamp
+            or (
+                claim_token is not None
+                and not hmac.compare_digest(
+                    command["claim_token_digest"], token_digest(claim_token)
+                )
+            )
         ):
             continue
         job = _command_job(u, command, allow_company=True)
-        if not job or job["owner_company_id"] != ref["owner_company_id"]:
+        if (
+            not job
+            or job["kind"] != "store_backup"
+            or job["owner_company_id"] != ref["owner_company_id"]
+        ):
             continue
         source = owned_source(u, actor, command["source_id"])
         device = device_for_user(u, actor, command["device_id"])
-        if source["status"] == "active" and device and device["revoked_at"] is None:
+        if (
+            source["status"] == "active"
+            and source["kind"] == "pc"
+            and source["purpose"] == "output"
+            and source["device_id"] == command["device_id"]
+            and device
+            and device["revoked_at"] is None
+        ):
             return True
     return False
 

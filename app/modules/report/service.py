@@ -2270,9 +2270,7 @@ def prepare_outputs(
         v["delivery_config"]["recipients"], app.config.max_report_recipients
     )
     if v.get("owner_company_id"):
-        require_internal_company_review(
-            v, allow_local_delivery=app.config.use_test_adapters
-        )
+        require_internal_company_review(v)
     if purpose == "personal_export":
         require(
             revision_completion_policy(u, v) == "private_finalize"
@@ -2282,9 +2280,7 @@ def prepare_outputs(
         require(purpose == "review")
         require_independent_review(u, v)
         if flow_body.is_flow(v["body"]):
-            definition = require_internal_flow_review(
-                u, v, allow_local_delivery=app.config.use_test_adapters
-            )
+            definition = require_internal_flow_review(u, v)
     require(
         v["id"] == b["expected_revision_id"]
         and u.get("reports", v["report_id"])["latest_revision_id"] == v["id"],
@@ -2383,9 +2379,7 @@ def project_output(
     return {"sections": sections, "followups": followups}
 
 
-def output_snapshot(
-    u: UnitOfWork, job: dict, max_recipients: int, *, allow_local_delivery: bool = False
-) -> dict:
+def output_snapshot(u: UnitOfWork, job: dict, max_recipients: int) -> dict:
     revision = u.get("report_revisions", job["target_id"])
     from app.modules.classification import authorize_internal_output
 
@@ -2395,17 +2389,13 @@ def output_snapshot(
     validate_recipients(config["recipients"], max_recipients)
     company_id = revision["owner_company_id"]
     if company_id:
-        require_internal_company_review(
-            revision, allow_local_delivery=allow_local_delivery
-        )
+        require_internal_company_review(revision)
         require(job["owner_company_id"] == company_id)
     author = user_by_id(u, actor)["display_name"]
     if (job.get("input_ref") or {}).get("purpose") == "personal_export":
         return _personal_export_snapshot(u, job, revision, author)
     if flow_body.is_flow(revision["body"]):
-        definition = require_internal_flow_review(
-            u, revision, allow_local_delivery=allow_local_delivery
-        )
+        definition = require_internal_flow_review(u, revision)
         return _flow_output_snapshot(revision, author, definition, "review")
     projections = [("full", project_output(u, revision["body"]))]
     projections += [
@@ -2455,16 +2445,14 @@ def output_snapshot(
     }
 
 
-def require_internal_company_review(
-    revision: dict, *, allow_local_delivery: bool = False
-) -> None:
+def require_internal_company_review(revision: dict) -> None:
     config = revision["delivery_config"]
     require(
         revision["completion_policy"] == "independent_review"
         and not config["attachment_ref_ids"]
         and (
             not config["output_source_ids"]
-            or (allow_local_delivery and flow_body.is_flow(revision["body"]))
+            or (revision["owner_company_id"] and flow_body.is_flow(revision["body"]))
         )
         and not revision["body"]["followups"],
         "INVALID_STATE",
@@ -2505,17 +2493,12 @@ def _personal_export_snapshot(
     }
 
 
-def require_internal_flow_review(
-    u: UnitOfWork, revision: dict, *, allow_local_delivery: bool = False
-) -> dict:
+def require_internal_flow_review(u: UnitOfWork, revision: dict) -> dict:
     config = revision["delivery_config"]
     require(
         revision_completion_policy(u, revision) == "independent_review"
         and not config["attachment_ref_ids"]
-        and (
-            not config["output_source_ids"]
-            or (allow_local_delivery and revision["owner_company_id"])
-        )
+        and (not config["output_source_ids"] or revision["owner_company_id"])
         and not revision["body"]["followups"],
         "INVALID_STATE",
         409,
@@ -2744,7 +2727,6 @@ def commit_outputs(
             u,
             job,
             app.config.max_report_recipients,
-            allow_local_delivery=getattr(app.config, "use_test_adapters", False),
         )
         == snapshot,
         "INVALID_STATE",
@@ -2791,7 +2773,6 @@ def prepare_job(u: UnitOfWork, job: dict, app: Runtime) -> str:
         u,
         job,
         app.config.max_report_recipients,
-        allow_local_delivery=getattr(app.config, "use_test_adapters", False),
     )
     rendered = render_outputs(app, snapshot, missing_outputs(u, snapshot))
     return commit_outputs(u, job, app, snapshot, rendered)

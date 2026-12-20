@@ -226,9 +226,7 @@ def set_reviewer(
     if rep["owner_company_id"]:
         authorize_company(u, rep["owner_company_id"], reviewer)
         require(reviewer not in revision["contributor_ids"], "SELF_APPROVAL", 403)
-        require_internal_company_review(
-            revision, allow_local_delivery=app.config.use_test_adapters
-        )
+        require_internal_company_review(revision)
     row = u.one("review_assignments", workflow_id=rep["workflow_id"], live=False)
     cancelled = []
     if row:
@@ -572,9 +570,7 @@ def check_config(
 ) -> None:
     config = v["delivery_config"]
     if v.get("owner_company_id"):
-        require_internal_company_review(
-            v, allow_local_delivery=app.config.use_test_adapters
-        )
+        require_internal_company_review(v)
         if (
             v["body"].get("body_format") != "template_data_v2"
             and not config["recipients"]
@@ -583,9 +579,7 @@ def check_config(
             return
     if v.get("body", {}).get("body_format") == "template_data_v2":
         validate_recipients(config["recipients"], app.config.max_report_recipients)
-        require_internal_flow_review(
-            u, v, allow_local_delivery=app.config.use_test_adapters
-        )
+        require_internal_flow_review(u, v)
         return
     recipients = config["recipients"]
     require(bool(recipients), "REQUIRED_FIELDS_UNCONFIRMED", 422)
