@@ -38,14 +38,14 @@ AWS가 없어도 개발 환경에서 실제 Google 로그인, Drive 읽기, 첨�
 
 기존 `.env`의 `GOOGLE_OAUTH_JSON_PATH`, `SLACK_CLIENT_ID`, `SLACK_CLIENT_SECRET`을 확인합니다. `INTEGRATION_ORIGIN`은 프런트엔드의 로컬 주소를 HTTPS로 제공하는 `https://localhost:3000`으로 지정합니다. 개발 Compose는 이 주소에서 프런트엔드를 제공하고 `/api/v1/` 요청을 개발 백엔드로 전달합니다. 기존 프런트엔드 Compose와 3000번 포트를 동시에 사용할 수 없습니다.
 
-Google Cloud에는 `https://localhost:3000/api/v1/auth/google/callback`을 등록합니다. Slack OAuth의 Redirect URL은 `https://localhost:3000/mypage`입니다. Slack에서 로컬 주소 등록과 실제 승인이 가능한지는 별도 확인해야 합니다. Discord는 봇 토큰을 직접 연결하므로 Redirect URL이 필요하지 않습니다. 실제 Google 계정의 승인 및 Drive·Gmail 권한, 테스트 수신자와 알림 목적지도 필요합니다.
+Google Cloud에는 `https://localhost:3000/api/v1/auth/google/callback`을 등록합니다. Slack OAuth의 Redirect URL은 `https://localhost:3000/mypage`입니다. Slack에서 로컬 주소 등록과 실제 승인이 가능한지는 별도 확인해야 합니다. Discord도 같은 Redirect URL을 등록하고 서버에 `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET`, `DISCORD_BOT_TOKEN`을 설정합니다. Slack은 chat:write, im:read, im:write 권한이 필요합니다. Discord는 identify 승인 후 봇이 사용자와 DM을 열 수 있어야 합니다. 실제 Google 계정의 승인 및 Drive·Gmail 권한, 테스트 수신자와 알림 목적지도 필요합니다.
 
 ```sh
 uv run python scripts/integration_environment.py local-up
 uv run python scripts/integration_environment.py local-down
 ```
 
-프런트엔드는 `https://localhost:3000`, 백엔드 API는 `127.0.0.1:8011`에서 열립니다. 로컬에서 자체 생성한 인증서를 사용하므로 처음 열 때 브라우저에 신뢰 경고가 표시됩니다. 테스트할 주소가 `localhost`인지 확인한 뒤에만 브라우저에서 접속합니다. 앱에서 각 계정을 연결한 뒤 테스트 자료와 수신자를 지정해 기능을 실행합니다. Slack·Discord 봇 토큰과 대상 ID는 앱의 연결 과정에 별도로 입력합니다. 환경 변수를 채우는 것만으로 발송되지는 않습니다. 개발 암호화 키와 HTTPS 키는 `.local/`에 보관합니다. 암호화 키를 잃으면 기존 개발 DB의 연결 정보를 복호화할 수 없습니다. `local-down`은 임시 비밀 파일을 정리하며 개발 키와 데이터 볼륨은 유지합니다. `local-up`을 다시 실행하면 세션 키가 바뀌어 기존 CSRF 토큰이 무효화됩니다. DB에 저장된 유효한 로그인 세션은 유지되며 화면을 새로고침하면 새 CSRF 토큰을 받습니다.
+프런트엔드는 `https://localhost:3000`, 백엔드 API는 `127.0.0.1:8011`에서 열립니다. 로컬에서 자체 생성한 인증서를 사용하므로 처음 열 때 브라우저에 신뢰 경고가 표시됩니다. 테스트할 주소가 `localhost`인지 확인한 뒤에만 브라우저에서 접속합니다. 앱에서 각 계정을 연결한 뒤 테스트 자료와 수신자를 지정해 기능을 실행합니다. 마이페이지에서 사용자가 서비스를 선택해 승인하면 해당 계정의 DM이 자동 등록됩니다. 같은 서비스의 이전 자동 등록 DM은 비활성화됩니다. 환경 변수를 채우는 것만으로 발송되지는 않습니다. 개발 암호화 키와 HTTPS 키는 `.local/`에 보관합니다. 암호화 키를 잃으면 기존 개발 DB의 연결 정보를 복호화할 수 없습니다. `local-down`은 임시 비밀 파일을 정리하며 개발 키와 데이터 볼륨은 유지합니다. `local-up`을 다시 실행하면 세션 키가 바뀌어 기존 CSRF 토큰이 무효화됩니다. DB에 저장된 유효한 로그인 세션은 유지되며 화면을 새로고침하면 새 CSRF 토큰을 받습니다.
 
 AWS가 준비되기 전에는 아래 명령으로 Google OAuth JSON 파일 형식과 Slack·Discord 봇 인증 및 허용된 목적지 접근을 확인할 수 있습니다. Slack·Discord에는 메시지를 보내지 않습니다. Google은 파일 형식만 확인하므로 실제 로그인·Drive·Gmail 검증을 대신하지 않습니다.
 
@@ -68,7 +68,7 @@ uv run python scripts/integration_environment.py down
 
 이 구성은 운영 이미지와 별도의 PostgreSQL·Redis·Elasticsearch 데이터를 사용합니다. 로컬 의존성은 TLS가 없으므로 앱은 `development` 모드로 실행합니다. API는 `127.0.0.1:8010`에만 열립니다. 운영 Compose는 `production` 모드로 실행하며 두 환경 모두 읽기 전용 컨테이너를 사용합니다.
 
-스크립트는 Google과 AWS 파일을 읽어 `.local/integration-secrets`의 사용자 전용 디렉터리에 필요한 비밀 파일을 만들고 Docker secret으로 전달합니다. 비밀 파일과 `.env`는 Git과 이미지 빌드에서 제외합니다. `down`은 해당 컨테이너와 네트워크를 중지하고 이 비밀 파일을 삭제하며 테스트 볼륨은 보존합니다. 실행 중단이나 Docker 오류로 정리가 완료되지 않으면 비밀 파일이 남을 수 있습니다. 다시 시작할 때 세션 키가 바뀌어 기존 CSRF 토큰은 무효화되지만, DB에 저장된 유효한 로그인 세션은 유지됩니다. 화면을 새로고침하면 새 CSRF 토큰을 받습니다. Slack·Discord 봇 토큰과 목적지 ID는 후속 실제 연동 검증에 쓰는 입력값으로, 앱이 환경 변수만으로 사용자 연결이나 메시지 발송을 자동 수행하지 않습니다.
+스크립트는 Google과 AWS 파일을 읽어 `.local/integration-secrets`의 사용자 전용 디렉터리에 필요한 비밀 파일을 만들고 Docker secret으로 전달합니다. 비밀 파일과 `.env`는 Git과 이미지 빌드에서 제외합니다. `down`은 해당 컨테이너와 네트워크를 중지하고 이 비밀 파일을 삭제하며 테스트 볼륨은 보존합니다. 실행 중단이나 Docker 오류로 정리가 완료되지 않으면 비밀 파일이 남을 수 있습니다. 다시 시작할 때 세션 키가 바뀌어 기존 CSRF 토큰은 무효화되지만, DB에 저장된 유효한 로그인 세션은 유지됩니다. 화면을 새로고침하면 새 CSRF 토큰을 받습니다. 두 서비스 모두 운영자가 OAuth 앱 설정을 준비하고 사용자가 연결을 승인합니다. probe의 대상 ID는 사용자 연결에 사용하지 않습니다.
 
 `docker compose config --environment`처럼 `.env` 값을 출력하는 명령은 실제 설정 파일에 실행하지 않습니다.
 

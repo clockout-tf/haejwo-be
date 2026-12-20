@@ -16541,6 +16541,10 @@ components:
         display_name:
           type: string
           description: 팀 구성원 표시 이름
+        email:
+          type: string
+          format: email
+          description: 관리 대상인 활성 팀 구성원의 계정 이메일
         all_alerts_excluded:
           type: boolean
           description: 전체 알림 제외 여부

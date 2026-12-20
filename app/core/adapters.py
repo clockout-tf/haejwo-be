@@ -182,6 +182,9 @@ class RealAdapters:
             target_id,
         )
 
+    def authorize_dm(self, provider: str, code: str) -> JsonObject:
+        return self._call("authorize_dm", self.channels.authorize_dm, provider, code)
+
     def verify_channel(self, provider: str, credential: str) -> tuple[str, JsonObject]:
         return self._call("verify_channel", self.channels.verify, provider, credential)
 
