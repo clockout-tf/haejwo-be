@@ -33,6 +33,7 @@ def ops_support(
         ticket = u.get("support_tickets", path["ticket_id"])
         value = support.ticket_dto(u, ticket)
         if query.get("purpose") == "team_creation":
+            require(ticket["type"].strip() == "팀 생성 신청", "VALIDATION_ERROR", 422)
             value["requester_id"] = ticket["owner_id"]
     else:
         value = support.tickets_page(u, query, None)
