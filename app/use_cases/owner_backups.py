@@ -13,7 +13,7 @@ from app.modules.lifecycle.signing import ManifestSigner
 from app.modules.settings import public_template_schema, template_by_id
 from app.platform.database.maintenance import record_minimum_audit
 from app.platform.database.store import UnitOfWork
-from app.platform.storage.files import settle_reservation, sha, upload_reservation
+from app.platform.storage.files import release_staged_uploads, sha, upload_reservation
 
 if TYPE_CHECKING:
     from app.bootstrap import Runtime
@@ -225,7 +225,7 @@ def import_backup(
     body: dict,
     _path: dict,
     _query: dict,
-    _app: "Runtime",
+    app: "Runtime",
     *,
     verified: VerifiedOwnerBackup,
 ) -> dict:
@@ -234,8 +234,7 @@ def import_backup(
         "REVISION_CONFLICT",
     )
     revision_id = _restore_version(u, actor, body, verified)
-    for row in verified.uploads.files:
-        settle_reservation(u, row, "released")
+    release_staged_uploads(u, app.storage, verified.uploads.files)
     record_minimum_audit(u, "owner_backup_restore", "succeeded")
     return {
         "revision_id": revision_id,

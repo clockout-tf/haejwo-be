@@ -711,7 +711,7 @@ def import_backup(
     verified: VerifiedBackup | None = None,
 ) -> Row:
     from app.core.exceptions import AppError
-    from app.platform.storage.files import settle_reservation
+    from app.platform.storage.files import release_staged_uploads
 
     # The API has authenticated and verified the immutable bytes outside its
     # write transaction. Re-read reservations under the current owner lock.
@@ -788,8 +788,7 @@ def import_backup(
         }
 
     def release_uploads() -> None:
-        for upload in uploads:
-            settle_reservation(u, upload, "released")
+        release_staged_uploads(u, app.storage, uploads)
 
     if collisions and not b.get("conflict_choice"):
         return result("conflict")
