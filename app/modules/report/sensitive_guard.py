@@ -418,14 +418,17 @@ def _mask_tree(value: Any) -> Any:
     return mask_text(value) if isinstance(value, str) else value
 
 
+def _generated_row_key(key: object, rows: dict) -> bool:
+    return (
+        isinstance(key, str) and key in rows and bool(_GENERATED_ROW_ID.fullmatch(key))
+    )
+
+
 def _mask_row_order(order: Any, rows: dict) -> Any:
     if not isinstance(order, list):
         return _map(order, mask_text)
     return [
-        key
-        if isinstance(key, str) and key in rows and _GENERATED_ROW_ID.fullmatch(key)
-        else _map(key, mask_text)
-        for key in order
+        key if _generated_row_key(key, rows) else _map(key, mask_text) for key in order
     ]
 
 
@@ -445,7 +448,15 @@ def _mask_authored(value: Any) -> Any:
 def _strings(value: Any) -> Iterable[str]:
     if isinstance(value, dict):
         for k, v in value.items():
-            if not _MACHINE_KEY.search(k):
+            if (
+                k == "order"
+                and isinstance(v, list)
+                and isinstance(value.get("rows"), dict)
+            ):
+                for key in v:
+                    if not _generated_row_key(key, value["rows"]):
+                        yield from _strings(key)
+            elif not _MACHINE_KEY.search(k):
                 yield from _strings(v)
     elif isinstance(value, list):
         for v in value:

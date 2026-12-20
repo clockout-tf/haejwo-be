@@ -176,6 +176,14 @@ def test_row_ids_in_order_are_preserved_while_cell_text_is_masked() -> None:
 
     masked = sensitive_guard.mask_body(flow(authored, facts))
 
+    sensitive_guard.guard_delivery(
+        {"title": "비용", "body": flow({}, masked["data"]["facts"])}, point="send"
+    )
+    with pytest.raises(AppError) as error:
+        sensitive_guard.guard_delivery(
+            {"title": "비용", "body": flow({}, facts)}, point="send"
+        )
+    blocked(error)
     fact_rows = masked["data"]["facts"]["teams_points"]
     authored_rows = masked["data"]["authored"]["notes"]
     assert fact_rows["order"] == [row_id]
