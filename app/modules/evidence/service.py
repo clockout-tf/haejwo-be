@@ -253,7 +253,7 @@ def submit(
         description=b.get("description"),
         links=b["links"],
         values=vals,
-        submitted_at=u.timestamp,
+        submitted_at=u.clock(),
     )
     rule = cond["rule_key"]
     if not valid:
@@ -284,7 +284,7 @@ def submit(
     else:
         u.change("evidence_tasks", {"id": t["id"]}, status="unverified")
     completed = (
-        evaluate_system(u, t["approval_id"])
+        evaluate_system(u, t["approval_id"], task_id=t["id"])
         if rule in {"gmail_send", "receipt_confirmation"} and valid
         else []
     )
@@ -310,7 +310,10 @@ def judge(
         404,
     )
     require(valid_submission(t, sub), "INVALID_STATE")
-    # The task lock serializes decisions, including after a later resubmission.
+    submissions = u.rows("evidence_submissions", task_id=t["id"])
+    latest = max(submissions, key=lambda row: (row["submitted_at"], row["id"]))
+    require(sub["id"] == latest["id"], "INVALID_STATE")
+    # The task lock serializes decisions and resubmissions.
     require(
         u.one(
             "evidence_decisions",
@@ -332,11 +335,23 @@ OPERATIONS = {
 }
 
 
-def evaluate_system(u: UnitOfWork, approval_id: str) -> list[str]:
+def evaluate_system(
+    u: UnitOfWork, approval_id: str, *, task_id: str | None = None
+) -> list[str]:
     """승인 당시의 대상과 실제 접수/명시 확인만 근거로 판정한다."""
     completed = []
     messages = accepted_messages_for_approval(u, approval_id)
-    for t in u.rows("evidence_tasks", approval_id=approval_id):
+    tasks = u.rows("evidence_tasks", approval_id=approval_id)
+    for candidate in sorted(tasks, key=lambda row: row["id"]):
+        if task_id is not None and candidate["id"] != task_id:
+            continue
+        if candidate["conditions"]["rule_key"] not in {
+            "gmail_send",
+            "receipt_confirmation",
+        }:
+            continue
+        # Delivery and receipt callbacks may evaluate the same task concurrently.
+        t = u.get("evidence_tasks", candidate["id"], lock=True)
         if t["status"] in {"satisfied", "cancelled"}:
             continue
         cond = t["conditions"]

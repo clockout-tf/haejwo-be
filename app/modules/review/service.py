@@ -200,12 +200,19 @@ def close_pending_reviews(
 
 
 def cancel_expiring_revision_reviews(u: UnitOfWork, revision_id: str) -> list[str]:
-    cancelled = []
-    for review in u.rows("review_requests", revision_id=revision_id, status="pending"):
-        u.change("review_requests", {"id": review["id"]}, status="cancelled")
-        cancelled.append(review["id"])
-        u.bump(review["reviewer_id"])
-    return cancelled
+    """만료된 버전의 진행 중 검토를 취소하고 종료할 알림의 검토 ID를 반환한다."""
+    affected = []
+    for review in u.rows(
+        "review_requests", revision_id=revision_id, live=False, lock=True
+    ):
+        if review["status"] == "pending":
+            u.change("review_requests", {"id": review["id"]}, status="cancelled")
+            u.bump(review["reviewer_id"])
+            affected.append(review["id"])
+        elif review["status"] == "rejected":
+            # 반려 이력은 보존하되 만료된 버전의 재작성 요청은 종료한다.
+            affected.append(review["id"])
+    return affected
 
 
 def withdraw_reviewer(u: UnitOfWork, actor: str) -> None:
