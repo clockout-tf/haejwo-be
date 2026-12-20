@@ -17,6 +17,7 @@ from app.modules.auth import (
     active_user_by_id,
     authorize_company,
     company_authorization_revision,
+    recipient_nicknames,
     require_followup_assignees,
     user_by_id,
 )
@@ -2379,6 +2380,32 @@ def project_output(
     return {"sections": sections, "followups": followups}
 
 
+def _recipient_labels(u: UnitOfWork, revision: dict, actor: str) -> dict[str, str]:
+    recipients = revision["delivery_config"]["recipients"]
+    if not recipients:
+        return {}
+    participants = {actor}
+    if assignment := u.one("review_assignments", workflow_id=revision["workflow_id"]):
+        participants.add(assignment["reviewer_id"])
+    names = recipient_nicknames(
+        u,
+        {person["email"].lower() for person in recipients},
+        company_id=revision["owner_company_id"],
+        participant_ids=participants,
+        fallback_display_name=True,
+    )
+    by_email = {
+        row["email"].lower(): row["nickname"].strip()
+        for row in names
+        if "@" not in row["nickname"]
+    }
+    # 외부 주소로 사용자 정보를 추측하거나 PDF에 메일 주소를 노출하지 않는다.
+    return {
+        audience(person): by_email.get(person["email"].lower()) or f"외부 {index}"
+        for index, person in enumerate(recipients, 1)
+    }
+
+
 def output_snapshot(u: UnitOfWork, job: dict, max_recipients: int) -> dict:
     revision = u.get("report_revisions", job["target_id"])
     from app.modules.classification import authorize_internal_output
@@ -2396,7 +2423,9 @@ def output_snapshot(u: UnitOfWork, job: dict, max_recipients: int) -> dict:
         return _personal_export_snapshot(u, job, revision, author)
     if flow_body.is_flow(revision["body"]):
         definition = require_internal_flow_review(u, revision)
-        return _flow_output_snapshot(revision, author, definition, "review")
+        snapshot = _flow_output_snapshot(revision, author, definition, "review")
+        snapshot["recipient_labels"] = _recipient_labels(u, revision, actor)
+        return snapshot
     projections = [("full", project_output(u, revision["body"]))]
     projections += [
         (
@@ -2442,6 +2471,7 @@ def output_snapshot(u: UnitOfWork, job: dict, max_recipients: int) -> dict:
             for section in public_template_schema(schema).get("sections", [])
         },
         "template_values": values,
+        "recipient_labels": _recipient_labels(u, revision, actor),
     }
 
 
@@ -2654,6 +2684,32 @@ def missing_outputs(u: UnitOfWork, snapshot: dict) -> list[tuple[str, dict]]:
     ]
 
 
+def _prepare_output_pdf(
+    app: Runtime,
+    snapshot: dict,
+    key: str,
+    data: bytes,
+    prepared_objects: list[PreparedObject] | None,
+) -> tuple[bytes, PreparedObject]:
+    # 승인 해시를 고정하기 전에 수신자 전용 사본에만 표시한다.
+    if label := snapshot.get("recipient_labels", {}).get(key):
+        from datetime import timezone
+
+        from app.modules.document.pdf_watermark import watermark_pdf_copy
+
+        data = watermark_pdf_copy(
+            data,
+            label,
+            datetime.now(timezone.utc),
+            font_path=app.config.pdf_font_regular,
+            recipient_copy=True,
+        )
+    prepared = prepare_object(app.storage, data)
+    if prepared_objects is not None:
+        prepared_objects.append(prepared)
+    return data, prepared
+
+
 def render_outputs(
     app: Runtime,
     snapshot: dict,
@@ -2678,10 +2734,9 @@ def render_outputs(
                 if "document_digest" in body
                 else app.renderer.render(snapshot["title"], body, snapshot["author"])
             )
-            prepared = prepare_object(app.storage, data)
-            if prepared_objects is not None:
-                prepared_objects.append(prepared)
-            rendered[key] = (data, prepared)
+            rendered[key] = _prepare_output_pdf(
+                app, snapshot, key, data, prepared_objects
+            )
         return rendered
     originals = verify_template_assets(app.storage, snapshot["template_assets"])
     require(
@@ -2708,10 +2763,7 @@ def render_outputs(
             template_document=document,
             table_header_rows=header_rows,
         )
-        prepared = prepare_object(app.storage, data)
-        if prepared_objects is not None:
-            prepared_objects.append(prepared)
-        result[key] = (data, prepared)
+        result[key] = _prepare_output_pdf(app, snapshot, key, data, prepared_objects)
     return result
 
 
