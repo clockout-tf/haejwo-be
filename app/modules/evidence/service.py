@@ -103,7 +103,13 @@ def list_tasks(u: UnitOfWork, a: str, b: Row, p: Row, q: Row, app: Runtime) -> R
         for r in u.rows("evidence_tasks", assignee_id=a)
         + u.rows("evidence_tasks", judge_id=a)
     }
-    return page([dto("EvidenceTask", r) for r in rows.values()], q)
+    return page(
+        [
+            dto("EvidenceTask", r)
+            for r in sorted(rows.values(), key=lambda row: row["id"])
+        ],
+        q,
+    )
 
 
 def get_task(u: UnitOfWork, a: str, b: Row, p: Row, q: Row, app: Runtime) -> Row:
@@ -115,7 +121,11 @@ def list_subs(u: UnitOfWork, a: str, b: Row, p: Row, q: Row, app: Runtime) -> Ro
     return page(
         [
             dto("EvidenceSubmission", r)
-            for r in u.rows("evidence_submissions", task_id=t["id"])
+            for r in sorted(
+                u.rows("evidence_submissions", task_id=t["id"]),
+                key=lambda row: (row["submitted_at"], row["id"]),
+                reverse=True,
+            )
         ],
         q,
     )
@@ -160,6 +170,7 @@ def valid_url(value: object) -> bool:
         return (
             url.scheme in {"http", "https"}
             and bool(url.hostname)
+            and (url.port is None or url.port > 0)
             and url.username is None
             and url.password is None
         )
@@ -299,6 +310,17 @@ def judge(
         404,
     )
     require(valid_submission(t, sub), "INVALID_STATE")
+    # The task lock serializes decisions, including after a later resubmission.
+    require(
+        u.one(
+            "evidence_decisions",
+            task_id=t["id"],
+            evidence_key=f"human:{sub['id']}",
+            live=False,
+        )
+        is None,
+        "INVALID_STATE",
+    )
     result = decide(u, t, sub["id"], b["outcome"], "human", b["reason"], a)
     return result, [t["id"]] if b["outcome"] == "satisfied" else []
 
