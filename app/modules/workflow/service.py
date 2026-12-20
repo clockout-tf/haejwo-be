@@ -1780,6 +1780,12 @@ def schedule_values(
     enforce_catalog: bool = True,
 ) -> dict:
     tz(b["timezone"])
+    days = b["period_rule"].get("days")
+    require(
+        "days" not in b["period_rule"] or (type(days) is int and 1 <= days <= 90),
+        "VALIDATION_ERROR",
+        422,
+    )
     if reviewer := b["defaults"].get("reviewer_id"):
         context = b["defaults"].get("work_context") or {}
         require_reviewer(u, owner_id, reviewer, context.get("company_id"))
@@ -2092,6 +2098,49 @@ def reassign_company_schedule(u: UnitOfWork, schedule: dict, new_assignee: str) 
     return company_schedule_summary(u.get("schedules", schedule["id"]))
 
 
+def _replace_company_occurrence_template(
+    u: UnitOfWork, schedule: dict, occurrence: dict, defaults: dict
+) -> None:
+    actor = _schedule_actor(schedule)
+    company_id = schedule["owner_company_id"]
+    template = template_if_enabled(
+        u, defaults["template_id"], actor, company_id=company_id, enforce_catalog=True
+    )
+    require(template is not None, "RESOURCE_NOT_FOUND", 404)
+    snapshot = dict(occurrence["settings_snapshot"] or schedule["settings_ref"])
+    for key in (
+        "template_version",
+        "template_digest",
+        "scope_values",
+        "role_mappings",
+        "input_modes",
+        "input_source_ids",
+        "title_query",
+    ):
+        snapshot.pop(key, None)
+        if key in defaults:
+            snapshot[key] = defaults[key]
+    snapshot["template_id"] = template["id"]
+    changes = {}
+    if template["schema"].get("definition_format") == "flow_v2":
+        snapshot.update(_schedule_template_snapshot(u, defaults, actor, company_id))
+        resolved = _occurrence_domain_scope(
+            template, snapshot.get("scope_values") or {}, occurrence["scheduled_at"]
+        )
+        if resolved:
+            scope, start, end = resolved
+            snapshot["scope_values"] = scope
+            changes.update(period_start=start, period_end=end)
+    u.change(
+        "schedule_occurrences",
+        {"id": occurrence["id"]},
+        template_override_id=template["id"],
+        template_override_missing=False,
+        settings_snapshot=snapshot,
+        **changes,
+    )
+
+
 def update_schedule(
     u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime
 ) -> dict:
@@ -2137,35 +2186,14 @@ def update_schedule(
             "schedule_occurrences", schedule_id=r["id"], lock=True
         ):
             if occurrence["status"] in {"scheduled", "queued"}:
+                if r["owner_company_id"]:
+                    _replace_company_occurrence_template(u, r, occurrence, defaults)
+                    continue
                 u.change(
                     "schedule_occurrences",
                     {"id": occurrence["id"]},
                     template_override_id=selected_template,
                     template_override_missing=False,
-                    **(
-                        {
-                            "settings_snapshot": {
-                                **{
-                                    key: value
-                                    for key, value in (
-                                        occurrence["settings_snapshot"]
-                                        or r["settings_ref"]
-                                    ).items()
-                                    if key
-                                    not in {"template_version", "template_digest"}
-                                },
-                                "template_id": selected_template,
-                                **_schedule_template_snapshot(
-                                    u,
-                                    {**defaults, "template_id": selected_template},
-                                    _schedule_actor(r),
-                                    r["owner_company_id"],
-                                ),
-                            }
-                        }
-                        if r["owner_company_id"]
-                        else {}
-                    ),
                 )
     row = u.get("schedules", r["id"])
     save_schedule_version(u, row)
