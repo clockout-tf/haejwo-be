@@ -378,6 +378,7 @@ def create_app(config: Config | None = None) -> FastAPI:
             if op == "downloadFile":
                 from app.modules.classification import authorize_file_export
 
+                pc_claim = request.headers.get("X-Haejwo-PC-Claim")
                 with rt.engine.begin() as conn:
                     u = UnitOfWork(conn)
                     owner = authenticate_request(u, cookie, expected_user)["id"]
@@ -387,12 +388,12 @@ def create_app(config: Config | None = None) -> FastAPI:
                             u,
                             owner,
                             path["file_ref_id"],
-                            allow_pc_output=pc.company_pc_enabled(rt),
+                            allow_pc_output=bool(pc_claim),
                         ),
                     )
                     authorize_file_export(u, owner, path["file_ref_id"])
                 prepared_request = request_flow.RequestPreparation(
-                    document=fetch_refs(rt.storage, [snapshot])
+                    document=fetch_refs(rt.storage, [snapshot]), pc_write=bool(pc_claim)
                 )
             if request_flow.needs_verification(op):
                 # Authenticate before IO and reauthenticate before the commit.
@@ -430,6 +431,16 @@ def create_app(config: Config | None = None) -> FastAPI:
                     actor = user["id"]
                     if op == "downloadFile":
                         authorize_file_export(u, actor, path["file_ref_id"])
+                        if pc_claim:
+                            require(
+                                pc.claimed_storage_file(
+                                    u,
+                                    actor,
+                                    u.get("file_refs", path["file_ref_id"]),
+                                    claim_token=pc_claim,
+                                ),
+                                "PC_COMMAND_CONFLICT",
+                            )
                     if config.api_surface is ApiSurface.OPERATOR and op == "getMe":
                         auth.require_service_admin(u, actor)
                     request.scope["haejwo_actor_id"] = actor

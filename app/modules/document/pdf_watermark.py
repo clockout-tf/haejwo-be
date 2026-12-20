@@ -16,13 +16,16 @@ def watermark_pdf_copy(
     downloaded_at: datetime,
     *,
     font_path: str,
+    recipient_copy: bool = False,
 ) -> bytes:
     """원본을 변경하지 않고 사용자 워터마크가 적용된 응답용 사본을 반환한다."""
     if downloaded_at.tzinfo is None or downloaded_at.utcoffset() is None:
         raise ValueError("다운로드 시각은 시간대가 지정되어야 합니다.")
 
     timestamp = downloaded_at.astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
-    watermark = f"{user_name} · {timestamp}"
+    watermark = (
+        f"수신자 · {user_name}" if recipient_copy else f"{user_name} · {timestamp}"
+    )
     reader = PdfReader(BytesIO(content))
     writer = PdfWriter(clone_from=reader)
     font_name = "HaejwoWatermark"
@@ -70,7 +73,12 @@ def watermark_pdf_copy(
         overlay.setFillColor(Color(0.25, 0.25, 0.25, alpha=0.42))
         overlay.setFont(font_name, font_size)
         for line_number, line in enumerate(lines):
-            y = height - margin - leading * (line_number + 1)
+            # 이후 다운로드 시 상단에 추가되는 사용자명과 겹치지 않게 분리한다.
+            y = (
+                margin + leading * (len(lines) - line_number - 1)
+                if recipient_copy
+                else height - margin - leading * (line_number + 1)
+            )
             overlay.drawString(margin, y, line)
         overlay.save()
         overlay_bytes.seek(0)

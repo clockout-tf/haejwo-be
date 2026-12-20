@@ -56,6 +56,7 @@ class RequestPreparation:
     review: dict | None = None
     pc: dict | None = None
     document: tuple | None = None
+    pc_write: bool = False
     personal_template: personal_templates.VerifiedPersonalTemplate | None = None
     template_source: template_registrations.SourceUpload | None = None
     company_document: company_documents.VerifiedDocument | None = None
@@ -237,6 +238,10 @@ def execute_prepared(
     if op == "putAudioChunk":
         return True, transcription.chunk(
             u, actor, body, path, query, app, prepared=prepared.upload
+        )
+    if op == "downloadFile" and prepared.pc_write:
+        return True, operation(
+            u, actor, body, path, query, app, verified=prepared.document, pc_write=True
         )
     if op in {"restoreDocument", "downloadFile"}:
         return True, operation(

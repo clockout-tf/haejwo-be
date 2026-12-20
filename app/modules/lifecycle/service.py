@@ -211,7 +211,11 @@ def _live_backup_job(
 ) -> Row:
     # Keep workflow's shared user→company order, also used by account withdrawal.
     workflow.live_job(u, job)
-    if company_id and job["kind"] != "check_backup":
+    if company_id and job["kind"] == "store_backup":
+        from app.modules.delivery import authorize_approved_snapshot
+
+        authorize_approved_snapshot(u, job)
+    elif company_id and job["kind"] != "check_backup":
         _authorize_company_backup(u, company_id, actor)
     return job
 
