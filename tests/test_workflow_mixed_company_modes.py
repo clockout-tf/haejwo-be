@@ -668,7 +668,7 @@ def test_예약_역할매핑은_검증후_기본설정에_고정된다(collectio
             {
                 "frequency": "daily",
                 "timezone": "Asia/Seoul",
-                "period_rule": "last_7_days",
+                "period_rule": {"days": 7},
                 "enabled": True,
                 "local_time": "09:00",
                 "defaults": {
