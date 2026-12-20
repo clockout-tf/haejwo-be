@@ -273,7 +273,20 @@ class GoogleAdapter:
     ) -> HttpResponse | None:
         import httpx2
 
-        token = self.access_token(integration)
+        try:
+            token = self.access_token(integration)
+        except AppError as error:
+            if error.info["external_result"] == "unknown":
+                # The token refresh was uncertain; the requested Google action
+                # has not been sent. The credential now requires reauthorization.
+                raise AppError(
+                    "OAUTH_SCOPE_REQUIRED",
+                    403,
+                    "Google 연동을 다시 승인하세요. 요청한 작업은 실행되지 않았습니다.",
+                    external_result="not_started",
+                    origin="external_service",
+                ) from None
+            raise
         headers = {**kwargs.pop("headers", {}), "Authorization": f"Bearer {token}"}
         timeout = http_timeout(httpx2, 30)
         try:
