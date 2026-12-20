@@ -599,6 +599,11 @@ def create_app(config: Config | None = None) -> FastAPI:
                                 "completeChannelConnection",
                             } and isinstance(value, dict):
                                 ref = value.get("integration_id")
+                            if op in {
+                                "designateCompanyPcInputSource",
+                                "revokeCompanyPcInputSource",
+                            } and isinstance(value, dict):
+                                ref = value.get("designation_id")
                             if op == "startWorkflow":
                                 ref = value["workflow"]["id"]
                             if op == "replaceInputRoleSelection":

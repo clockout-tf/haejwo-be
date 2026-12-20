@@ -47,6 +47,7 @@ KIND_LABELS = {
 
 # 해시·식별자·출처 위치는 사람이 쓴 글이 아니라서 검사·마스킹하지 않는다.
 _MACHINE_KEY = re.compile(r"(sha256|digest|(^|_)ids?|^refs|^locator)$")
+_GENERATED_ROW_ID = re.compile(r"r_(?:[0-9a-f]{32}|[0-9a-f]{64})\Z")
 _VALUE_HASH_KEYS = ("snapshot_sha256", "value_sha256")
 
 
@@ -322,7 +323,8 @@ def _mask_data(data: dict) -> dict:
                     _unrecoverable("값 해시가 값에서 나오지 않음")
                 proof[key] = after
     renamed = _rename_evidence(old_proofs, proofs)
-    data = {**data, "authored": _map(data["authored"], mask_text), "facts": facts}
+    authored = {key: _mask_authored(value) for key, value in data["authored"].items()}
+    data = {**data, "authored": authored, "facts": facts}
     data = {k: v for k, v in data.items() if k != "provenance"}
     data = _replace_ids(data, renamed)
     data["provenance"] = {
@@ -404,17 +406,57 @@ def _mask_tree(value: Any) -> Any:
     """해시·id 키는 건드리지 않고 나머지 글자만 마스킹한다."""
     if isinstance(value, dict):
         return {
-            k: v if _MACHINE_KEY.search(k) else _mask_tree(v) for k, v in value.items()
+            k: _mask_row_order(v, value["rows"])
+            if k == "order" and isinstance(value.get("rows"), dict)
+            else v
+            if _MACHINE_KEY.search(k)
+            else _mask_tree(v)
+            for k, v in value.items()
         }
     if isinstance(value, list):
         return [_mask_tree(v) for v in value]
     return mask_text(value) if isinstance(value, str) else value
 
 
+def _generated_row_key(key: object, rows: dict) -> bool:
+    return (
+        isinstance(key, str) and key in rows and bool(_GENERATED_ROW_ID.fullmatch(key))
+    )
+
+
+def _mask_row_order(order: Any, rows: dict) -> Any:
+    if not isinstance(order, list):
+        return _map(order, mask_text)
+    return [
+        key if _generated_row_key(key, rows) else _map(key, mask_text) for key in order
+    ]
+
+
+def _mask_authored(value: Any) -> Any:
+    if (
+        isinstance(value, dict)
+        and isinstance(value.get("rows"), dict)
+        and "order" in value
+    ):
+        return {
+            **_map(value, mask_text),
+            "order": _mask_row_order(value["order"], value["rows"]),
+        }
+    return _map(value, mask_text)
+
+
 def _strings(value: Any) -> Iterable[str]:
     if isinstance(value, dict):
         for k, v in value.items():
-            if not _MACHINE_KEY.search(k):
+            if (
+                k == "order"
+                and isinstance(v, list)
+                and isinstance(value.get("rows"), dict)
+            ):
+                for key in v:
+                    if not _generated_row_key(key, value["rows"]):
+                        yield from _strings(key)
+            elif not _MACHINE_KEY.search(k):
                 yield from _strings(v)
     elif isinstance(value, list):
         for v in value:

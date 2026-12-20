@@ -14,6 +14,13 @@ def test_classification_tables_are_loaded_from_erd():
     assert expected <= metadata.tables.keys()
 
 
+def test_company_pc_source_tables_are_loaded_from_erd():
+    assert {
+        "company_pc_input_source_designations",
+        "company_pc_input_source_defaults",
+    } <= metadata.tables.keys()
+
+
 def test_classification_policy_and_source_default_have_unique_scopes():
     policy = metadata.tables["classification_policies"]
     source_default = metadata.tables["classification_source_defaults"]

@@ -832,6 +832,8 @@ def persist_document(
     prepared_object: PreparedObject | None = None,
     source_modified_at: datetime | None = None,
     initial_classification: str | None = None,
+    expected_company_pc_designation_version: int | None = None,
+    expected_company_pc_policy_version: int | None = None,
 ) -> dict:
     _validate_run_context(u, run)
     extracted = (
@@ -925,6 +927,8 @@ def persist_document(
                 item.get("source_id"),
                 *policy_scope,
                 updated_by,
+                expected_designation_version=(expected_company_pc_designation_version),
+                expected_policy_version=expected_company_pc_policy_version,
             )
     latest = (
         u.one("document_versions", id=doc["latest_version_id"])

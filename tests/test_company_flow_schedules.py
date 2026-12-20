@@ -223,7 +223,7 @@ def test_회사_flow_v2_일정은_자동수집과_녹음을_거부한다(company
         assert not u.rows("schedules", owner_company_id=company["id"])
 
 
-def test_회사_일정은_domain_flow를_지원하지_않는다(company_case):
+def test_회사_일정은_domain_flow를_지원한다(company_case):
     request, ids, runtime = company_case
     company = _create(request, ids["alice"], f"domain 일정 차단 {uuid4()}")
     with runtime.engine.begin() as connection:
@@ -253,12 +253,11 @@ def test_회사_일정은_domain_flow를_지원하지_않는다(company_case):
             },
         }
 
-        with pytest.raises(AppError) as error:
-            workflow_service.create_schedule(u, ids["alice"], config, {}, {}, runtime)
-
-        assert error.value.status == 422
-        assert error.value.info["code"] == "VALIDATION_ERROR"
-        assert not u.rows("schedules", owner_company_id=company["id"])
+        schedule = workflow_service.create_schedule(
+            u, ids["alice"], config, {}, {}, runtime
+        )
+        assert schedule["config"]["defaults"]["scope_values"] == registered["scope"]
+        assert u.rows("schedules", owner_company_id=company["id"])
 
 
 def test_회사_일정은_다른_회사의_flow_v2_양식을_거부한다(company_case):
@@ -526,12 +525,14 @@ def test_회사_자동일정은_역할과출처를_스냅샷하고_권한에따�
                 run["settings_snapshot"]["role_mappings"]
                 == occurrence["settings_snapshot"]["role_mappings"]
             )
-            assert run["status"] == "blocked"
-            assert run["blocked_stage"] == "input_collection"
-            assert recovery_requests == [run["id"]]
+            assert run["status"] == "collecting"
+            assert run["input_selection_closed_at"] is not None
+            assert not recovery_requests
+            jobs = u.rows("jobs", run_id=run["id"])
+            assert len(jobs) == 1
+            assert jobs[0]["kind"] == "collect_document"
+            assert jobs[0]["input_ref"]["automatic_input_collection"]
         assert not generation_calls
-        if not revoke_team_access:
-            assert not u.rows("jobs", run_id=run["id"])
 
 
 @pytest.mark.parametrize("source_state", ["foreign_owner", "disconnected"])
@@ -746,7 +747,7 @@ def test_회사_자동일정은_역할스냅샷이_변조되면_회차를_시작
         assert not recovery_requests
 
 
-def test_회사_domain_자동일정은_공식계약이_정해지기전까지_거부한다(company_case):
+def test_회사_domain_자동일정은_역할과출처를_저장한다(company_case):
     request, ids, runtime = company_case
     company = _create(request, ids["alice"], f"도메인 자동 일정 거부 {uuid4()}")
     _set_company_member(request, runtime, company["id"], ids["bob"], True)
@@ -756,28 +757,25 @@ def test_회사_domain_자동일정은_공식계약이_정해지기전까지_거
         source = _add_input_source(u, ids["bob"])
         due = (u.timestamp + timedelta(minutes=5)).replace(second=0, microsecond=0)
         u.timestamp = due - timedelta(minutes=1)
-        with pytest.raises(AppError) as error:
-            workflow_service.create_schedule(
-                u,
-                ids["bob"],
-                _schedule_config(
-                    due,
-                    _automatic_defaults(
-                        company["id"],
-                        None,
-                        registered["template"],
-                        source["id"],
-                        role_id="investment_documents_dataset",
-                        scope_values=registered["scope"],
-                    ),
+        schedule = workflow_service.create_schedule(
+            u,
+            ids["bob"],
+            _schedule_config(
+                due,
+                _automatic_defaults(
+                    company["id"],
+                    None,
+                    registered["template"],
+                    source["id"],
+                    role_id="investment_documents_dataset",
+                    scope_values=registered["scope"],
                 ),
-                {},
-                {},
-                runtime,
-            )
-        assert error.value.status == 422
-        assert error.value.info["code"] == "VALIDATION_ERROR"
-        assert not u.rows("schedules", owner_company_id=company["id"])
+            ),
+            {},
+            {},
+            runtime,
+        )
+        assert schedule["config"]["defaults"]["input_source_ids"] == [source["id"]]
 
 
 @pytest.mark.parametrize("plan_state", ["missing", "empty"])
@@ -928,3 +926,84 @@ def test_계산모드가_사라진_기존_예약회차는_실행되지_않는다
         assert not u.one("workflows", occurrence_id=occurrence["id"])
         assert not generation_calls
         assert not recovery_requests
+
+
+@pytest.mark.parametrize(
+    ("scheduled", "month", "start", "end"),
+    [
+        ("2025-07-01T09:00:00+09:00", "2025-06", "2025-06-01", "2025-07-01"),
+        ("2026-01-01T09:00:00+09:00", "2025-12", "2025-12-01", "2026-01-01"),
+    ],
+)
+def test_domain_monthly_schedule_uses_previous_korean_calendar_month(
+    scheduled, month, start, end
+):
+    from datetime import datetime
+
+    template = {
+        "schema": {
+            "calculation_plan": {"mode": "domain"},
+            "scope_schema": {
+                "type": "object",
+                "properties": {"month": {"type": "string"}},
+                "required": ["month"],
+                "additionalProperties": False,
+            },
+        }
+    }
+    scope, period_start, period_end = workflow_service._occurrence_domain_scope(
+        template, {"month": "2024-01"}, datetime.fromisoformat(scheduled)
+    )
+    assert scope == {"month": month}
+    assert period_start.date().isoformat() == start
+    assert period_end.date().isoformat() == end
+
+
+def test_invalid_month_is_a_validation_error():
+    from datetime import datetime, timezone
+
+    template = {
+        "schema": {
+            "calculation_plan": {"mode": "domain"},
+            "scope_schema": {
+                "type": "object",
+                "properties": {"month": {"type": "string"}},
+                "required": ["month"],
+                "additionalProperties": False,
+            },
+        }
+    }
+    with pytest.raises(AppError) as error:
+        workflow_service._schedule_scope_bounds(
+            template, {"month": "invalid"}, datetime.now(timezone.utc)
+        )
+    assert error.value.status == 422
+
+
+def test_two_roles_can_share_one_scheduled_source():
+    template = {
+        "schema": {
+            "calculation_plan": {
+                "mode": "domain",
+                "input_roles": [
+                    {"id": "finops_billing_raw", "required": True},
+                    {"id": "finops_cost_mart_daily", "required": True},
+                ],
+            }
+        }
+    }
+    mappings = [
+        {"role_id": role, "source_ids": ["folder"], "title_query": role}
+        for role in ("finops_billing_raw", "finops_cost_mart_daily")
+    ]
+    assert (
+        workflow_service._role_mappings_for_run(
+            template,
+            {
+                "input_modes": ["automatic"],
+                "source_ids": ["folder"],
+                "role_mappings": mappings,
+            },
+        )
+        == mappings
+    )

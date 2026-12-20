@@ -73,11 +73,23 @@ def _start_company_pc_run(
     assert source_response.status_code == 201, source_response.json()
     source_id = source_response.json()["data"]["id"]
 
+    designated = request(
+        actor_key,
+        "POST",
+        f"/companies/{company['id']}/pc-input-sources",
+        json={
+            "source_id": source_id,
+            "display_alias": f"업무 PC {uuid4()}",
+        },
+    )
+    assert designated.status_code == 201, designated.json()
+    designation_id = designated.json()["data"]["designation_id"]
+
     if classification_default is not None:
         configured = request(
             "alice",
             "PUT",
-            f"/sources/{source_id}/classification-defaults/company/{company['id']}",
+            f"/companies/{company['id']}/pc-input-sources/{designation_id}/classification-default",
             json={
                 "expected_policy_version": 1,
                 "classification_default": classification_default,
@@ -145,6 +157,7 @@ def _start_company_pc_run(
         "team_id": team_id,
         "device_id": device_id,
         "source_id": source_id,
+        "designation_id": designation_id,
         **created,
     }
 
@@ -271,6 +284,722 @@ def test_회사관리자는_회사에_속하지않은사용자의_PC출처_기�
         )
 
 
+def test_회사PC출처_본인만지정하고_응답에서_원본식별정보를_숨긴다(company_case):
+    request, ids, runtime = company_case
+    company = _create(request, ids["alice"], f"PC 지정 경계 {uuid4()}")
+    _set_company_member(request, runtime, company["id"], ids["bob"], True)
+    device_id = str(uuid4())
+    assert (
+        request(
+            "bob", "POST", "/devices/heartbeat", json={"device_id": device_id}
+        ).status_code
+        == 200
+    )
+    source_response = request(
+        "bob",
+        "POST",
+        "/sources",
+        json={
+            "kind": "pc",
+            "purpose": "input",
+            "device_id": device_id,
+            "locator": f"private-path-{uuid4()}",
+        },
+    )
+    assert source_response.status_code == 201, source_response.json()
+    source_id = source_response.json()["data"]["id"]
+    path = f"/companies/{company['id']}/pc-input-sources"
+
+    legacy_default = request(
+        "alice",
+        "PUT",
+        f"/sources/{source_id}/classification-defaults/company/{company['id']}",
+        json={"expected_policy_version": 1, "classification_default": "L1"},
+    )
+    assert legacy_default.status_code == 403
+    assert legacy_default.json()["error"]["code"] == "CLASSIFICATION_DENIED"
+
+    admin_designation = request(
+        "alice",
+        "POST",
+        path,
+        json={"source_id": source_id, "display_alias": "팀 공유 PC"},
+    )
+    assert admin_designation.status_code == 404
+
+    designated = request(
+        "bob",
+        "POST",
+        path,
+        json={"source_id": source_id, "display_alias": "팀 공유 PC"},
+    )
+    assert designated.status_code == 201, designated.json()
+    data = designated.json()["data"]
+    assert data["display_alias"] == "팀 공유 PC"
+    assert data["designation_status"] == "active"
+    assert data["classification_default"] is None
+    assert set(data) == {
+        "designation_id",
+        "display_alias",
+        "designation_status",
+        "availability",
+        "classification_default",
+        "designation_version",
+        "classification_policy_version",
+    }
+    assert source_id not in designated.text
+    assert device_id not in designated.text
+    assert "private-path" not in designated.text
+
+    own_path = f"{path}?owner_only=true"
+    assert request("alice", "GET", own_path).json()["data"]["items"] == []
+    assert request("bob", "GET", own_path).json()["data"]["items"] == [data]
+    assert request("alice", "GET", f"{path}?owner_only=false").json()["data"][
+        "items"
+    ] == [data]
+    assert request("alice", "GET", f"{path}?owner_only=bad").status_code == 422
+
+    listed = request("alice", "GET", path)
+    assert listed.status_code == 200, listed.json()
+    assert listed.json()["data"]["items"] == [data]
+
+    outsider = request("charlie", "GET", path)
+    assert outsider.status_code == 404
+
+
+def test_현재배정팀원은_회사PC지정정보만조회하고_다른사람의_PC를_수집하지못한다(
+    company_case,
+):
+    case = _start_company_pc_run(
+        company_case, actor_key="bob", classification_default="L1"
+    )
+    request, runtime = case["request"], case["runtime"]
+    company_id = case["company"]["id"]
+    workflow_id = case["workflow"]["id"]
+    run_id = case["run"]["id"]
+    ids = case["ids"]
+    _set_company_member(request, runtime, company_id, ids["charlie"], True)
+    _set_company_team_member(
+        request, runtime, company_id, case["team_id"], ids["charlie"], True
+    )
+
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        run = u.get("workflow_runs", run_id)
+        u.change(
+            "workflow_runs",
+            {"id": run_id},
+            status="blocked",
+            blocked_stage="assignee_unavailable",
+            state_version=run["state_version"] + 1,
+        )
+        company_revision = u.get("companies", company_id)["revision"]
+        expected_state_version = u.get("workflow_runs", run_id)["state_version"]
+
+    reassigned = request(
+        "alice",
+        "POST",
+        f"/admin/companies/{company_id}/workflows/{workflow_id}/reassign",
+        json={
+            "expected_company_revision": company_revision,
+            "expected_state_version": expected_state_version,
+            "assignee_user_id": ids["charlie"],
+        },
+    )
+    assert reassigned.status_code == 200, reassigned.json()
+
+    sources_path = f"/companies/{company_id}/pc-input-sources"
+    listed = request("charlie", "GET", sources_path)
+    assert listed.status_code == 200, listed.json()
+    [designation] = listed.json()["data"]["items"]
+    assert designation["designation_id"] == case["designation_id"]
+    assert case["source_id"] not in listed.text
+    assert ids["bob"] not in listed.text
+
+    default_path = f"{sources_path}/{case['designation_id']}/classification-default"
+    current_default = request("charlie", "GET", default_path)
+    assert current_default.status_code == 200, current_default.json()
+    assert current_default.json()["data"]["classification_default"] == "L1"
+
+    change_default = request(
+        "charlie",
+        "PUT",
+        default_path,
+        json={"expected_policy_version": 2, "classification_default": "L2"},
+    )
+    assert change_default.status_code == 403
+    assert change_default.json()["error"]["code"] == "ACCESS_DENIED"
+
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        command = u.one("pc_commands", owner_id=ids["bob"], source_id=case["source_id"])
+        run = u.get("workflow_runs", run_id)
+        assert run["settings_snapshot"]["source_ids"] == [case["source_id"]]
+        assert run["settings_snapshot"]["role_mappings"][0]["source_ids"] == [
+            case["source_id"]
+        ]
+        assert "designation_id" not in run["settings_snapshot"]
+
+    claim = request(
+        "charlie",
+        "POST",
+        f"/pc-commands/{command['id']}/claim",
+        json={"device_id": case["device_id"]},
+    )
+    assert claim.status_code == 404
+    assert claim.json()["error"]["code"] == "RESOURCE_NOT_FOUND"
+
+
+def test_회사_PC기밀기본값은_관리자만_변경하고_버전과_기존API를_보호한다(
+    company_case,
+):
+    case = _start_company_pc_run(
+        company_case, actor_key="bob", classification_default=None
+    )
+    request, runtime = case["request"], case["runtime"]
+    company_id = case["company"]["id"]
+    designation_id = case["designation_id"]
+    path = (
+        f"/companies/{company_id}/pc-input-sources/"
+        f"{designation_id}/classification-default"
+    )
+
+    current = request("bob", "GET", path)
+    assert current.status_code == 200, current.json()
+    assert current.json()["data"]["classification_default"] is None
+    assert current.json()["data"]["classification_policy_version"] == 1
+
+    owner_write = request(
+        "bob",
+        "PUT",
+        path,
+        json={"expected_policy_version": 1, "classification_default": "L1"},
+    )
+    assert owner_write.status_code == 403
+
+    changed = request(
+        "alice",
+        "PUT",
+        path,
+        json={"expected_policy_version": 1, "classification_default": "L1"},
+    )
+    assert changed.status_code == 200, changed.json()
+    assert changed.json()["data"]["classification_policy_version"] == 2
+
+    no_op = request(
+        "alice",
+        "PUT",
+        path,
+        json={"expected_policy_version": 2, "classification_default": "L1"},
+    )
+    assert no_op.status_code == 200, no_op.json()
+    assert no_op.json()["data"]["classification_policy_version"] == 2
+
+    stale = request(
+        "alice",
+        "PUT",
+        path,
+        json={"expected_policy_version": 1, "classification_default": "L2"},
+    )
+    assert stale.status_code == 409
+    assert stale.json()["error"]["code"] == "CLASSIFICATION_CONFLICT"
+
+    legacy = request(
+        "alice",
+        "PUT",
+        f"/sources/{case['source_id']}/classification-defaults/company/{company_id}",
+        json={"expected_policy_version": 1, "classification_default": "L2"},
+    )
+    assert legacy.status_code == 403
+    assert legacy.json()["error"]["code"] == "CLASSIFICATION_DENIED"
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        assert not u.rows("classification_source_defaults", source_id=case["source_id"])
+
+
+def test_회사PC출처_소유자가_회사관리자를_겸하면_기본등급을_변경한다(company_case):
+    case = _start_company_pc_run(company_case, classification_default=None)
+    request = case["request"]
+    path = (
+        f"/companies/{case['company']['id']}/pc-input-sources/"
+        f"{case['designation_id']}/classification-default"
+    )
+    response = request(
+        "alice",
+        "PUT",
+        path,
+        json={"expected_policy_version": 1, "classification_default": "L2"},
+    )
+    assert response.status_code == 200, response.json()
+    assert response.json()["data"]["classification_default"] == "L2"
+    assert response.json()["data"]["classification_policy_version"] == 2
+
+
+def test_회사PC지정은_버전으로_철회하고_재지정시_명시적으로_복구한다(company_case):
+    case = _start_company_pc_run(
+        company_case, actor_key="bob", classification_default=None
+    )
+    request = case["request"]
+    company_id = case["company"]["id"]
+    designation_id = case["designation_id"]
+    path = f"/companies/{company_id}/pc-input-sources/{designation_id}/revoke"
+
+    revoked = request(
+        "bob",
+        "POST",
+        path,
+        json={"expected_designation_version": 1},
+    )
+    assert revoked.status_code == 200, revoked.json()
+    assert revoked.json()["data"]["designation_status"] == "revoked"
+    assert revoked.json()["data"]["designation_version"] == 2
+
+    stale = request(
+        "bob",
+        "POST",
+        path,
+        json={"expected_designation_version": 1},
+    )
+    assert stale.status_code == 409
+    assert stale.json()["error"]["code"] == "CLASSIFICATION_CONFLICT"
+
+    reactivated = request(
+        "bob",
+        "POST",
+        f"/companies/{company_id}/pc-input-sources",
+        json={
+            "source_id": case["source_id"],
+            "display_alias": "다시 지정한 업무 PC",
+        },
+    )
+    assert reactivated.status_code == 201, reactivated.json()
+    assert reactivated.json()["data"]["designation_id"] == designation_id
+    assert reactivated.json()["data"]["designation_status"] == "active"
+    assert reactivated.json()["data"]["designation_version"] == 3
+
+
+def test_회사멤버십철회가_PC지정을철회하고_이미발급한명령결과를차단한다(
+    company_case,
+):
+    case = _start_company_pc_run(
+        company_case, actor_key="bob", classification_default="L1"
+    )
+    request, runtime = case["request"], case["runtime"]
+    actor, device_id = case["actor_id"], case["device_id"]
+    token = _session(runtime, actor)
+    client_context, config = _pc_client(case)
+
+    with client_context as client:
+        client.app.state.runtime.config.app_env = "production"
+        commands = _request(
+            client,
+            config,
+            token,
+            actor,
+            "GET",
+            f"/devices/{device_id}/commands",
+        )
+        assert commands.status_code == 200, commands.json()
+        [command] = commands.json()["data"]["items"]
+        claimed = _request(
+            client,
+            config,
+            token,
+            actor,
+            "POST",
+            f"/pc-commands/{command['id']}/claim",
+            json={"device_id": device_id},
+        )
+        assert claimed.status_code == 200, claimed.json()
+
+        _set_company_member(request, runtime, case["company"]["id"], actor, False)
+        result = _request(
+            client,
+            config,
+            token,
+            actor,
+            "POST",
+            f"/pc-commands/{command['id']}/result",
+            json={
+                "device_id": device_id,
+                "claim_token": claimed.json()["data"]["claim_token"],
+                "outcome": "succeeded",
+                "files": [],
+            },
+        )
+        assert result.status_code == 404, result.json()
+
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        designation = u.get(
+            "company_pc_input_source_designations", case["designation_id"]
+        )
+        assert designation["status"] == "revoked"
+        assert designation["designation_version"] == 2
+        assert u.rows("input_items", run_id=case["run"]["id"]) == []
+
+    _set_company_member(request, runtime, case["company"]["id"], actor, True)
+    with runtime.engine.begin() as connection:
+        designation = UnitOfWork(connection).get(
+            "company_pc_input_source_designations", case["designation_id"]
+        )
+        assert designation["status"] == "revoked"
+
+    redesignated = request(
+        "bob",
+        "POST",
+        f"/companies/{case['company']['id']}/pc-input-sources",
+        json={
+            "source_id": case["source_id"],
+            "display_alias": "명시적으로 재지정한 PC",
+        },
+    )
+    assert redesignated.status_code == 201, redesignated.json()
+    assert redesignated.json()["data"]["designation_id"] == case["designation_id"]
+    assert redesignated.json()["data"]["designation_version"] == 3
+
+
+def test_철회후재지정되어도_기존회사PC명령의claim을_막는다(company_case):
+    case = _start_company_pc_run(company_case, actor_key="alice")
+    runtime, actor = case["runtime"], case["actor_id"]
+    token = _session(runtime, actor)
+    client_context, config = _pc_client(case)
+
+    with client_context as client:
+        client.app.state.runtime.config.app_env = "production"
+        listed = _request(
+            client,
+            config,
+            token,
+            actor,
+            "GET",
+            f"/devices/{case['device_id']}/commands",
+        )
+        assert listed.status_code == 200, listed.json()
+        [command] = listed.json()["data"]["items"]
+
+        revoked = case["request"](
+            "alice",
+            "POST",
+            f"/companies/{case['company']['id']}/pc-input-sources/"
+            f"{case['designation_id']}/revoke",
+            json={"expected_designation_version": 1},
+        )
+        assert revoked.status_code == 200, revoked.json()
+
+        redesignated = case["request"](
+            "alice",
+            "POST",
+            f"/companies/{case['company']['id']}/pc-input-sources",
+            json={
+                "source_id": case["source_id"],
+                "display_alias": "재지정된 PC",
+            },
+        )
+        assert redesignated.status_code == 201, redesignated.json()
+        assert redesignated.json()["data"]["designation_version"] == 3
+
+        claim = _request(
+            client,
+            config,
+            token,
+            actor,
+            "POST",
+            f"/pc-commands/{command['id']}/claim",
+            json={"device_id": case["device_id"]},
+        )
+        assert claim.status_code == 404, claim.json()
+
+    with runtime.engine.begin() as connection:
+        command_row = UnitOfWork(connection).get("pc_commands", command["id"])
+        assert command_row["status"] == "pending"
+
+
+def test_회사PC명령생성후_기밀기본값이변경되면claim을_막는다(company_case):
+    case = _start_company_pc_run(
+        company_case, actor_key="alice", classification_default="L1"
+    )
+    runtime, actor = case["runtime"], case["actor_id"]
+    token = _session(runtime, actor)
+    client_context, config = _pc_client(case)
+
+    with client_context as client:
+        client.app.state.runtime.config.app_env = "production"
+        listed = _request(
+            client,
+            config,
+            token,
+            actor,
+            "GET",
+            f"/devices/{case['device_id']}/commands",
+        )
+        assert listed.status_code == 200, listed.json()
+        [command] = listed.json()["data"]["items"]
+
+        default_path = (
+            f"/companies/{case['company']['id']}/pc-input-sources/"
+            f"{case['designation_id']}/classification-default"
+        )
+        changed = case["request"](
+            "alice",
+            "PUT",
+            default_path,
+            json={"expected_policy_version": 2, "classification_default": "L2"},
+        )
+        assert changed.status_code == 200, changed.json()
+        assert changed.json()["data"]["classification_policy_version"] == 3
+
+        claim = _request(
+            client,
+            config,
+            token,
+            actor,
+            "POST",
+            f"/pc-commands/{command['id']}/claim",
+            json={"device_id": case["device_id"]},
+        )
+        assert claim.status_code == 404, claim.json()
+
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        assert u.rows("input_items", run_id=case["run"]["id"]) == []
+        assert u.rows("documents", source_id=case["source_id"]) == []
+        assert (
+            u.rows(
+                "file_refs",
+                owner_company_id=case["company"]["id"],
+                kind="source",
+            )
+            == []
+        )
+
+
+def test_회사PC명령claim후_기밀기본값이변경되면결과저장을_막는다(company_case):
+    case = _start_company_pc_run(
+        company_case, actor_key="alice", classification_default="L1"
+    )
+    runtime, actor = case["runtime"], case["actor_id"]
+    token = _session(runtime, actor)
+    client_context, config = _pc_client(case)
+
+    with client_context as client:
+        client.app.state.runtime.config.app_env = "production"
+        from app.platform.document_extraction import PdfPlumberAdapter
+
+        client.app.state.runtime.adapters.extract = PdfPlumberAdapter().extract
+        listed = _request(
+            client,
+            config,
+            token,
+            actor,
+            "GET",
+            f"/devices/{case['device_id']}/commands",
+        )
+        assert listed.status_code == 200, listed.json()
+        [list_command] = listed.json()["data"]["items"]
+        claimed_list = _request(
+            client,
+            config,
+            token,
+            actor,
+            "POST",
+            f"/pc-commands/{list_command['id']}/claim",
+            json={"device_id": case["device_id"]},
+        )
+        assert claimed_list.status_code == 200, claimed_list.json()
+        modified_at = (datetime.now(timezone.utc) - timedelta(minutes=1)).isoformat()
+        listed_result = _request(
+            client,
+            config,
+            token,
+            actor,
+            "POST",
+            f"/pc-commands/{list_command['id']}/result",
+            json={
+                "device_id": case["device_id"],
+                "claim_token": claimed_list.json()["data"]["claim_token"],
+                "outcome": "succeeded",
+                "files": [
+                    {
+                        "relative_locator": "tasks.csv",
+                        "filename": "tasks.csv",
+                        "size_bytes": 20,
+                        "modified_at": modified_at,
+                    }
+                ],
+            },
+        )
+        assert listed_result.status_code == 200, listed_result.json()
+
+        read_listing = _request(
+            client,
+            config,
+            token,
+            actor,
+            "GET",
+            f"/devices/{case['device_id']}/commands",
+        )
+        assert read_listing.status_code == 200, read_listing.json()
+        [read_command] = read_listing.json()["data"]["items"]
+        assert read_command["action"] == "read"
+        claimed_read = _request(
+            client,
+            config,
+            token,
+            actor,
+            "POST",
+            f"/pc-commands/{read_command['id']}/claim",
+            json={"device_id": case["device_id"]},
+        )
+        assert claimed_read.status_code == 200, claimed_read.json()
+        content = b"task_id,state\nt1,completed\n"
+        upload = _request(
+            client,
+            config,
+            token,
+            actor,
+            "POST",
+            "/uploads",
+            json={
+                "purpose": "pc_result",
+                "target_id": read_command["id"],
+                "filename": "tasks.csv",
+                "media_type": "text/csv",
+                "size_bytes": len(content),
+            },
+        )
+        assert upload.status_code == 201, upload.json()
+        upload_id = upload.json()["data"]["id"]
+        staged = _request(
+            client,
+            config,
+            token,
+            actor,
+            "PUT",
+            f"/uploads/{upload_id}/content",
+            content=content,
+            headers={"Content-Type": "application/octet-stream"},
+        )
+        assert staged.status_code == 200, staged.json()
+
+        default_path = (
+            f"/companies/{case['company']['id']}/pc-input-sources/"
+            f"{case['designation_id']}/classification-default"
+        )
+        changed = case["request"](
+            "alice",
+            "PUT",
+            default_path,
+            json={"expected_policy_version": 2, "classification_default": "L2"},
+        )
+        assert changed.status_code == 200, changed.json()
+
+        stale_result = _request(
+            client,
+            config,
+            token,
+            actor,
+            "POST",
+            f"/pc-commands/{read_command['id']}/result",
+            json={
+                "device_id": case["device_id"],
+                "claim_token": claimed_read.json()["data"]["claim_token"],
+                "outcome": "succeeded",
+                "upload_ids": [upload_id],
+                "files": [
+                    {
+                        "relative_locator": "tasks.csv",
+                        "filename": "tasks.csv",
+                        "size_bytes": len(content),
+                        "modified_at": modified_at,
+                        "sha256": sha256(content).hexdigest(),
+                    }
+                ],
+            },
+        )
+        assert stale_result.status_code == 404, stale_result.json()
+
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        [item] = u.rows("input_items", run_id=case["run"]["id"])
+        assert item["status"] == "acquiring"
+        assert item["document_version_id"] is None
+        assert u.rows("documents", source_id=case["source_id"]) == []
+        assert u.rows("document_versions", owner_company_id=case["company"]["id"]) == []
+        assert (
+            u.rows(
+                "file_refs",
+                owner_company_id=case["company"]["id"],
+                kind="source",
+            )
+            == []
+        )
+
+
+def test_계정탈퇴확정은_PC출처지정을_같은트랜잭션에서_철회한다(company_case):
+    from app.modules.lifecycle import deletion
+
+    request, ids, runtime = company_case
+    company = _create(request, ids["alice"], f"탈퇴 PC 출처 {uuid4()}")
+    _set_company_member(request, runtime, company["id"], ids["bob"], True)
+    device_id = str(uuid4())
+    heartbeat = request(
+        "bob", "POST", "/devices/heartbeat", json={"device_id": device_id}
+    )
+    assert heartbeat.status_code == 200, heartbeat.json()
+    source = request(
+        "bob",
+        "POST",
+        "/sources",
+        json={
+            "kind": "pc",
+            "purpose": "input",
+            "device_id": device_id,
+            "locator": f"withdrawal-source-{uuid4()}",
+        },
+    )
+    assert source.status_code == 201, source.json()
+    source_id = source.json()["data"]["id"]
+    designation = request(
+        "bob",
+        "POST",
+        f"/companies/{company['id']}/pc-input-sources",
+        json={"source_id": source_id, "display_alias": "탈퇴 테스트 PC"},
+    )
+    assert designation.status_code == 201, designation.json()
+    designation_id = designation.json()["data"]["designation_id"]
+
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        preview = deletion.preview(
+            u,
+            ids["bob"],
+            {"target_kind": "account", "target_id": ids["bob"], "scope": "account"},
+            {},
+            {},
+            runtime,
+        )
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        deletion.confirm(
+            u,
+            ids["bob"],
+            {
+                "confirmed": True,
+                "remember_scope": False,
+                "impact_digest": preview["impact_digest"],
+            },
+            {"deletion_id": preview["id"]},
+            {},
+            runtime,
+        )
+        assert u.get("users", ids["bob"])["status"] == "withdrawing"
+        assert (
+            u.get("company_pc_input_source_designations", designation_id)["status"]
+            == "revoked"
+        )
+
+
 @pytest.mark.parametrize(
     ("actual_filename", "expected_role", "actor_key", "classification_default"),
     [
@@ -309,7 +1038,7 @@ def test_운영설정에서도_회사PC_목록읽기와_보고서생성까지_�
             denied_default_change = company_case[0](
                 "bob",
                 "PUT",
-                f"/sources/{case['source_id']}/classification-defaults/company/{case['company']['id']}",
+                f"/companies/{case['company']['id']}/pc-input-sources/{case['designation_id']}/classification-default",
                 json={
                     "expected_policy_version": 2 if classification_default else 1,
                     "classification_default": "L3",
@@ -320,11 +1049,9 @@ def test_운영설정에서도_회사PC_목록읽기와_보고서생성까지_�
 
         # TestAdapters는 유지하되 운영 환경 설정으로 좁은 회사 입력 예외를 검증한다.
         client.app.state.runtime.config.app_env = "production"
-        from app.modules.document.extraction import txt_extract
+        from app.platform.document_extraction import PdfPlumberAdapter
 
-        client.app.state.runtime.adapters.extract = lambda data, name, media: (
-            txt_extract(data)
-        )
+        client.app.state.runtime.adapters.extract = PdfPlumberAdapter().extract
         listed = _request(
             client,
             config,
@@ -941,3 +1668,43 @@ def test_회사PC의_중복후보는_역할연결과_생성을_보류한다(comp
         assert {item["status"] for item in inputs} == {"valid"}
         assert {item["role_id"] for item in inputs} == {None}
         assert u.one("jobs", run_id=case["run"]["id"], kind="generate_report") is None
+
+
+def test_revoked_company_pc_designation_blocks_scheduled_collection(company_case):
+    from app.core.exceptions import AppError
+    from app.modules.workflow.service import _validate_company_schedule
+
+    case = _start_company_pc_run(company_case)
+    request = case["request"]
+    company_id = case["company"]["id"]
+    response = request(
+        "alice",
+        "POST",
+        f"/companies/{company_id}/pc-input-sources/{case['designation_id']}/revoke",
+        json={"expected_designation_version": 1},
+    )
+    assert response.status_code == 200, response.json()
+    with case["runtime"].engine.begin() as connection:
+        u = UnitOfWork(connection)
+        run = u.get("workflow_runs", case["run"]["id"])
+        defaults = {
+            "template_id": run["template_id"],
+            "input_modes": ["automatic"],
+            "input_source_ids": [case["source_id"]],
+            "role_mappings": [
+                {
+                    "role_id": "tasks",
+                    "source_ids": [case["source_id"]],
+                    "title_query": "tasks",
+                }
+            ],
+            "work_context": {
+                "kind": "company",
+                "company_id": company_id,
+                "org_id": None,
+            },
+            "completion_policy": "independent_review",
+        }
+        with pytest.raises(AppError) as error:
+            _validate_company_schedule(u, case["actor_id"], defaults, case["runtime"])
+        assert error.value.status == 404

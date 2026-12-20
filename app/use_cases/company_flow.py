@@ -141,7 +141,7 @@ def change_membership(
         company,
         path["user_id"],
         body,
-        on_departure=company_retirement.pause_company_assignee,
+        on_departure=_handle_company_member_departure,
     )
 
 
@@ -155,7 +155,7 @@ def change_ops_membership(
         company,
         path["user_id"],
         body,
-        on_departure=company_retirement.pause_company_assignee,
+        on_departure=_handle_company_member_departure,
     )
     audit(
         u,
@@ -166,6 +166,17 @@ def change_ops_membership(
         target_id=company["id"],
     )
     return result
+
+
+def _handle_company_member_departure(
+    u: UnitOfWork, company_id: str, user_id: str
+) -> None:
+    company_retirement.pause_company_assignee(u, company_id, user_id)
+    from app.modules.settings import (
+        revoke_company_pc_input_source_designations_for_member,
+    )
+
+    revoke_company_pc_input_source_designations_for_member(u, company_id, user_id)
 
 
 def recover_admin(
@@ -466,6 +477,12 @@ def list_workflows(
     work = sorted(
         u.rows("workflows", owner_company_id=company["id"]), key=lambda row: row["id"]
     )
+    if "start_at" in query or "end_at" in query:
+        require(
+            bool(query.get("start_at") and query.get("end_at")), "VALIDATION_ERROR", 422
+        )
+        start, end = _query_period(query)
+        work = [row for row in work if start <= row["created_at"] < end]
     return page(
         [
             _work_item(u, row)

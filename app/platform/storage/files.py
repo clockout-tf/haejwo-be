@@ -849,6 +849,24 @@ def _authorize_source_classification(u: UnitOfWork, actor: str, ref: dict) -> No
     authorize_resource_access(u, actor, resource_type, resource_id, capability="read")
 
 
+def _has_recipient_grant(
+    u: UnitOfWork, actor: str, ref_id: str, required_role: str | None
+) -> bool:
+    """회사 수신자별 PDF는 발송 시 해당 파일에 부여한 권한만 인정한다."""
+    from app.platform.database.store import utc
+
+    grants = u.rows(
+        "resource_grants", resource_kind="file_ref", resource_id=ref_id, user_id=actor
+    )
+    return any(
+        grant["role"].startswith("recipient:")
+        and (required_role is None or grant["role"] == required_role)
+        and grant["revoked_at"] is None
+        and utc(grant["valid_until"]) > u.timestamp
+        for grant in grants
+    )
+
+
 def file_access(
     u: UnitOfWork,
     actor: str,
@@ -870,6 +888,10 @@ def file_access(
 
         company_id = ref["owner_company_id"]
         _, member = authorize_company(u, company_id, actor)
+        if ref["kind"] == "recipient_pdf" and _has_recipient_grant(
+            u, actor, ref_id, required_role
+        ):
+            return ref
         require(required_role is None, "RESOURCE_NOT_FOUND", 404)
         if member["is_admin"]:
             _authorize_source_classification(u, actor, ref)
