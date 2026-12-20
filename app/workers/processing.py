@@ -9,7 +9,7 @@ from typing import Any
 
 from app.bootstrap import Runtime
 from app.core.contracts import digest
-from app.core.exceptions import require
+from app.core.exceptions import AppError, require
 from app.modules import document, report, settings, workflow
 from app.modules.document import input_format
 from app.modules.report import SUPPORTED_GENERATION_PROMPT_VERSIONS, flow_body
@@ -592,6 +592,36 @@ def perform_call(
     return data, name, media, text, prepare_object(app.storage, data), modified_at
 
 
+def _discovered_role_files(u, run, role_id, files):
+    """Only register Drive files that can satisfy the selected role."""
+    if role_id is None:
+        return files
+    template = settings.template_by_id(
+        u, run["template_id"], run["owner_id"], company_id=run["owner_company_id"]
+    )
+    schema = template["schema"]
+    roles = (schema.get("calculation_plan") or {}).get("input_roles") or schema.get(
+        "input_roles", []
+    )
+    role = next((role for role in roles if role["id"] == role_id), None)
+    require(role is not None, "INVALID_STATE")
+    matches = []
+    for file in files:
+        if file.get("mime_type") == "application/vnd.google-apps.document":
+            continue
+        try:
+            file_format = input_format(
+                file["name"], file.get("mime_type", "application/octet-stream")
+            )
+        except AppError as error:
+            if error.info["code"] != "UNSUPPORTED_FORMAT":
+                raise
+            continue
+        if file_format in role.get("formats", []):
+            matches.append(file)
+    return matches
+
+
 def finish_call(
     u: UnitOfWork,
     j: dict[str, Any],
@@ -671,7 +701,7 @@ def finish_call(
             u,
             run,
             fresh["source"]["id"],
-            result,
+            _discovered_role_files(u, run, fresh["role_id"], result),
             title_query=fresh["title_query"],
         )
         assign_unique_automatic_input_roles(u, run, completing_discovery_job_id=j["id"])

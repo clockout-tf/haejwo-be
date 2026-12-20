@@ -423,8 +423,13 @@ class GoogleAdapter:
                     )
                     < end
                 ):
-                    matches.append({"id": item["id"], "name": item["name"]})
-                    require(len(matches) <= 20, "FILE_COUNT_LIMIT", 413)
+                    matches.append(
+                        {
+                            "id": item["id"],
+                            "name": item["name"],
+                            "mime_type": item["mimeType"],
+                        }
+                    )
         return matches
 
     def read_backup_file(
