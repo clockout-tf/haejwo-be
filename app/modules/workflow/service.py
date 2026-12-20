@@ -1133,7 +1133,7 @@ def eligible_queued_occurrences(
     enforce_catalog: bool = True,
 ) -> list[dict]:
     """실행할 수 없는 회차는 보존하되 다른 슬롯 사용을 막지 않는다."""
-    rows = u.rows("schedules", owner_id=owner)
+    rows = u.rows("schedules", owner_id=owner, enabled=True)
     if include_company:
         rows += u.rows("schedules", assignee_user_id=owner, enabled=True)
     schedules = {row["id"]: row for row in rows}
@@ -2472,7 +2472,13 @@ def activate_occurrences(
             continue
         s = u.one("schedules", id=o["schedule_id"], lock=True)
         o = u.one("schedule_occurrences", id=o["id"], lock=True)
-        if not s or not o or o["status"] != "queued" or _schedule_actor(s) != a:
+        if (
+            not s
+            or not s["enabled"]
+            or not o
+            or o["status"] != "queued"
+            or _schedule_actor(s) != a
+        ):
             continue
         defaults = _occurrence_defaults(u, s, o)
         if defaults is None:
