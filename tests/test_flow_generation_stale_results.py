@@ -7,6 +7,8 @@ from threading import Event, Thread
 from types import SimpleNamespace
 from uuid import uuid4
 
+import pytest
+
 from app.core.contracts import digest
 from app.modules.report import service as report_service
 from app.modules.workflow.jobs import success
@@ -177,8 +179,9 @@ def test_지연된_최초_생성_응답은_저장된_사용자_편집을_덮어�
         runtime.engine.dispose()
 
 
+@pytest.mark.parametrize("calculation_only", [False, True])
 def test_재검수는_본문_제목과_계산_사실을_변경하지_않는다(
-    postgres_database_url, tmp_path
+    postgres_database_url, tmp_path, calculation_only
 ):
     runtime = _runtime(tmp_path, postgres_database_url, unknown_usage=False)
     metadata.create_all(runtime.engine)
@@ -257,7 +260,7 @@ def test_재검수는_본문_제목과_계산_사실을_변경하지_않는다(
             calculated = SimpleNamespace(
                 facts=facts,
                 provenance=provenance,
-                writer_locators=None,
+                writer_locators=frozenset() if calculation_only else None,
             )
             revision_id = report_service.generate_job(
                 u,
@@ -267,6 +270,19 @@ def test_재검수는_본문_제목과_계산_사실을_변경하지_않는다(
                 prepared,
                 calculated=calculated,
             )
+
+            from app.modules.classification import input_resources
+
+            generated = u.get("report_revisions", revision_id)
+            assert input_resources(u, "report", generated["report_id"])
+            if calculation_only:
+                assert generated["source_refs"] == []
+                assert u.one(
+                    "classification_policies",
+                    resource_type="report",
+                    resource_id=generated["report_id"],
+                )
+                return
 
         provider.review_findings = [
             {

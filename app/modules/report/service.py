@@ -1313,6 +1313,19 @@ def _legacy_generation_body(
     return body
 
 
+def _calculation_policy_inputs(
+    inputs: list[dict], writer_refs: list[dict]
+) -> list[dict]:
+    """AI 검수에는 보내지 않는 계산 원본도 등급 상속에 포함한다."""
+    cited = {(ref["kind"], ref["version_id"]) for ref in writer_refs}
+    keys = ("kind", "version_id", "locator", "extraction_version")
+    return [
+        {key: source[key] for key in keys if key in source}
+        for source in inputs
+        if (source["kind"], source["version_id"]) not in cited
+    ]
+
+
 def generate_job(
     u: UnitOfWork,
     job: dict,
@@ -1325,6 +1338,7 @@ def generate_job(
     r = run_by_id(u, job["run_id"], lock=True)
     require(r["status"] == "generating")
     refs = prepared["sources"]
+    policy_inputs = []
     template = prepared["template"]
     if template.get("definition_format") == "flow_v2":
         require(
@@ -1334,6 +1348,10 @@ def generate_job(
             422,
         )
         refs = flow_generation.writer_sources(refs, calculated)
+        if len(refs) != len(prepared["sources"]):
+            policy_inputs = _calculation_policy_inputs(
+                r["generation_input_snapshot"]["inputs"], refs
+            )
         facts = calculated.facts if calculated else {}
         provenance = calculated.provenance if calculated else {}
         if template["render_spec"]["renderer_key"] == RENDERER_KEY:
@@ -1406,6 +1424,7 @@ def generate_job(
             for s in refs
         ],
         model_meta={
+            **({"policy_inputs": policy_inputs} if policy_inputs else {}),
             "model": prepared["snapshot"]["generation_model"],
             "review_model": prepared["snapshot"]["review_model"],
             "prompt_version": prepared["snapshot"]["prompt_version"],
