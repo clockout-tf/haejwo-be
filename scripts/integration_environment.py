@@ -24,6 +24,8 @@ SECRET_NAMES = (
     "aws_credentials",
     "slack_bot_token",
     "slack_target_id",
+    "discord_client_id",
+    "discord_client_secret",
     "discord_bot_token",
     "discord_target_id",
     "local_integration_key",
@@ -128,6 +130,13 @@ def prepare_environment(values: Mapping[str, str | None]) -> dict[str, str]:
         "INTEGRATION_GOOGLE_CLIENT_SECRET": client_secret,
         "INTEGRATION_SLACK_CLIENT_ID": values.get("SLACK_CLIENT_ID") or "",
         "INTEGRATION_SLACK_CLIENT_SECRET": values.get("SLACK_CLIENT_SECRET") or "",
+    }
+
+
+def discord_secrets(values: Mapping[str, str | None]) -> dict[str, str]:
+    return {
+        name: values.get(name.upper()) or ""
+        for name in ("discord_client_id", "discord_client_secret", "discord_bot_token")
     }
 
 
@@ -398,6 +407,7 @@ def development_environment(root: Path, start: bool) -> int:
                     ],
                     "slack_client_id": prepared["INTEGRATION_SLACK_CLIENT_ID"],
                     "slack_client_secret": prepared["INTEGRATION_SLACK_CLIENT_SECRET"],
+                    **discord_secrets(values),
                     "session_secret": secrets.token_urlsafe(48),
                     "local_integration_key": key,
                 },
@@ -485,6 +495,7 @@ def main() -> int:
                 "google_client_secret": prepared["INTEGRATION_GOOGLE_CLIENT_SECRET"],
                 "slack_client_id": prepared["INTEGRATION_SLACK_CLIENT_ID"],
                 "slack_client_secret": prepared["INTEGRATION_SLACK_CLIENT_SECRET"],
+                **discord_secrets(values),
                 "session_secret": secrets.token_urlsafe(48),
                 "aws_credentials": read_aws_credentials(
                     values["INTEGRATION_AWS_CREDENTIALS_FILE"] or "", profile

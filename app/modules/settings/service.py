@@ -411,6 +411,7 @@ def admin_list_team_members(
         members.append(
             {
                 "user_id": user_id,
+                "email": user["email"],
                 "display_name": user["display_name"],
                 "all_alerts_excluded": bool(
                     preferences and preferences["all_alerts_excluded"]
@@ -666,9 +667,8 @@ def verify_connection(
 
     provider = body["provider"]
     credential = body.get("credential")
+    require(provider in {"slack", "discord"}, "VALIDATION_ERROR", 422)
     if complete:
-        import httpx2
-
         raw = app.telemetry.call(
             "redis",
             "channel_state_consume",
@@ -676,40 +676,19 @@ def verify_connection(
             "channel-oauth:" + body["state"],
         )
         require(
-            raw
-            and json.loads(raw) == {"user_id": actor, "provider": "slack"}
-            and provider == "slack",
+            raw and json.loads(raw) == {"user_id": actor, "provider": provider},
             "OAUTH_STATE_INVALID",
             400,
         )
-        response = app.telemetry.call(
-            "provider",
-            "slack_oauth_exchange",
-            httpx2.post,
-            "https://slack.com/api/oauth.v2.access",
-            data={
-                "client_id": app.config.slack_client_id,
-                "client_secret": app.config.slack_client_secret,
-                "code": body["code"],
-                "redirect_uri": app.config.origin + "/mypage",
-            },
-            timeout=20,
-        )
-        require(response.status_code == 200, "SOURCE_ACCESS_FAILED", 422)
-        tokens = response.json()
-        require(
-            tokens.get("ok") and tokens.get("access_token"), "SOURCE_ACCESS_FAILED", 422
-        )
-        credential = tokens["access_token"]
+        return app.adapters.authorize_dm(provider, body["code"])
     if credential:
         account, protected = app.adapters.verify_channel(provider, credential)
         return {"account": account, "protected": protected}
-    # Slack OAuth is supported when configured; Discord uses a bot credential.
-    if (
-        provider != "slack"
-        or not app.config.slack_client_id
-        or not app.config.slack_client_secret
-    ):
+    slack = provider == "slack"
+    config = app.config
+    client_id = config.slack_client_id if slack else config.discord_client_id
+    secret = config.slack_client_secret if slack else config.discord_client_secret
+    if not client_id or not secret or (not slack and not config.discord_bot_token):
         return {
             "status": "verification_failed",
             "authorization_url": None,
@@ -724,21 +703,27 @@ def verify_connection(
         "channel_state_store",
         redis_client(app).set,
         "channel-oauth:" + state,
-        json.dumps({"user_id": actor, "provider": "slack"}),
+        json.dumps({"user_id": actor, "provider": provider}),
         ex=600,
         nx=True,
     )
     query = urlencode(
         {
-            "client_id": app.config.slack_client_id,
-            "scope": "chat:write,groups:read,im:read,mpim:read",
+            "client_id": client_id,
+            "response_type": "code",
+            "scope": "chat:write,im:read,im:write" if slack else "identify",
             "redirect_uri": app.config.origin + "/mypage",
             "state": state,
         }
     )
     return {
         "status": "authorization_required",
-        "authorization_url": "https://slack.com/oauth/v2/authorize?" + query,
+        "authorization_url": (
+            "https://slack.com/oauth/v2/authorize?"
+            if slack
+            else "https://discord.com/oauth2/authorize?"
+        )
+        + query,
         "integration_id": None,
     }
 
@@ -758,9 +743,26 @@ def finish_connection(
         return verified
     from app.modules.auth import save_channel_integration
 
+    target = verified.get("target_ref")
+    if target:
+        # Stop delivery to a previous personal DM when switching identities.
+        u.get("users", a, lock=True)
+        for previous in u.rows(
+            "integrations", user_id=a, provider=b["provider"], status="active"
+        ):
+            if (previous.get("encrypted_credentials") or {}).get(
+                "dm_target"
+            ) or previous["account_ref"] == verified["account"]:
+                disable_integration_channels(u, previous["id"])
     id = save_channel_integration(
         u, a, b["provider"], verified["account"], verified["protected"]
     )
+    if target:
+        save_destination(
+            u,
+            a,
+            {"provider": b["provider"], "integration_id": id, "target_ref": target},
+        )
     return {"status": "connected", "authorization_url": None, "integration_id": id}
 
 
@@ -788,6 +790,10 @@ def connect_channel(
     from app.modules.auth import same_credential
 
     require(verified and same_credential(it, verified), "SOURCE_ACCESS_FAILED", 422)
+    return save_destination(u, a, b)
+
+
+def save_destination(u: UnitOfWork, a: str, b: dict) -> dict:
     row = u.one(
         "channel_destinations",
         user_id=a,
@@ -799,7 +805,7 @@ def connect_channel(
             "channel_destinations",
             {"id": row["id"]},
             enabled=True,
-            integration_id=it["id"],
+            integration_id=b["integration_id"],
         )
         row = u.get("channel_destinations", row["id"])
     else:
