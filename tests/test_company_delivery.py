@@ -586,3 +586,52 @@ def test_최초대조후_늦게저장된_회사발송접수증거가_같은_epoc
 
     assert len(provider_refs) == 1
     assert not execute(runtime, job["id"])
+
+
+def test_회사_수신자는_본인에게_전달한_pdf만_조회한다(company_case):
+    import pytest
+
+    from app.modules.delivery.service import received
+    from app.platform.storage.files import file_access
+
+    request, users, runtime = company_case
+    company_id = _data(
+        request(
+            "operator",
+            "POST",
+            "/ops/companies",
+            json={
+                "initial_admin_id": users["alice"],
+                "name": "회사 발송",
+                "quota_bytes": 10_000_000,
+            },
+        ),
+        201,
+    )["id"]
+    _change_member(request, users, company_id, "bob", revision=1, admin=True)
+    _change_member(request, users, company_id, "charlie", revision=2)
+    template, definition = _company_form(request, runtime, company_id)
+    _connect(runtime, users["alice"])
+    address = "charlie@example.test"
+    _, messages = _approve(company_case, company_id, template, definition, [address])
+    message, job = messages[address]
+    assert execute(runtime, job["id"])
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        recipient = u.one("delivery_recipients", message_id=message["id"])
+        actor = users["charlie"]
+        received(u, actor, recipient["id"])
+        with pytest.raises(AppError):
+            received(u, users["bob"], recipient["id"])
+        role = "recipient:" + recipient["id"]
+        grant = u.one("resource_grants", user_id=actor, role=role)
+        file_access(u, actor, grant["resource_id"])
+        with pytest.raises(AppError):
+            file_access(
+                u, actor, grant["resource_id"], required_role=f"recipient:{uuid4()}"
+            )
+        u.change("resource_grants", {"id": grant["id"]}, revoked_at=u.timestamp)
+        with pytest.raises(AppError):
+            received(u, actor, recipient["id"])
+        with pytest.raises(AppError):
+            file_access(u, actor, grant["resource_id"])

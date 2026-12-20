@@ -900,8 +900,12 @@ def received_access(u: UnitOfWork, a: str, id: str) -> tuple[Row, Row, Row, Row]
     require(m["status"] == "accepted", "RESOURCE_NOT_FOUND", 404)
     ap = approval_by_id(u, m["approval_id"])
     v = revision_by_id(u, ap["revision_id"])
+    company_id = v["owner_company_id"]
+    sender = m["sender_user_id"] if company_id else v["owner_id"]
     require(
-        active_user_by_id(u, v["owner_id"]) is not None,
+        m["ownership_company_id"] == company_id
+        and sender is not None
+        and active_user_by_id(u, sender) is not None,
         "RESOURCE_NOT_FOUND",
         404,
     )
