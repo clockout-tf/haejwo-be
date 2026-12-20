@@ -302,8 +302,14 @@ def _command_job(
         company_input_collection
         or (
             allow_company
-            and job["kind"] == "store_backup"
-            and is_company_pc_output(job)
+            and (
+                (job["kind"] == "store_backup" and is_company_pc_output(job))
+                or (
+                    job["kind"] == "check_backup"
+                    and command["action"] == "check"
+                    and command["source_id"] in job["input_ref"].get("source_ids", [])
+                )
+            )
         )
     ):
         return None
