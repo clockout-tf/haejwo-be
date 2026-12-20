@@ -106,6 +106,7 @@ def recipient_nicknames(
     *,
     company_id: str | None,
     participant_ids: set[str],
+    fallback_display_name: bool = False,
 ) -> list[dict[str, str]]:
     """허용된 참여자와 실제 전달 주소의 교집합만 한 번에 조회한다."""
     if not emails:
@@ -119,13 +120,18 @@ def recipient_nicknames(
         scope = users.id.in_(eligible)
     else:
         scope = users.id.in_(participant_ids)
+    label = (
+        sa.func.coalesce(users.nickname, users.display_name)
+        if fallback_display_name
+        else users.nickname
+    )
     query = (
-        sa.select(users.email, users.nickname)
+        sa.select(users.email, label)
         .where(
             scope,
             users.status == "active",
             users.email.in_(emails),
-            users.nickname.is_not(None),
+            label.is_not(None),
         )
         .order_by(users.email)
     )
