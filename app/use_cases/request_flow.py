@@ -54,7 +54,7 @@ class RequestPreparation:
     settings: dict | None = None
     upload: PreparedObject | None = None
     review: dict | None = None
-    pc: dict | None = None
+    pc: tuple[dict, bytes, str, dict] | pc_flow.FailedPcRead | None = None
     document: tuple | None = None
     pc_write: bool = False
     personal_template: personal_templates.VerifiedPersonalTemplate | None = None
