@@ -498,6 +498,39 @@ def _set_company_admin(request, runtime, company_id, user_id, is_admin):
     assert response.status_code == 200, response.text
 
 
+def _add_review_output(u, runtime, users, company_id, review_id):
+    review_row = u.get("review_requests", review_id)
+    revision = u.get("report_revisions", review_row["revision_id"])
+    output_id = str(uuid4())
+    output_ref = create_ref(
+        u,
+        runtime.storage,
+        users["bob"],
+        "report_pdf",
+        output_id,
+        "review.pdf",
+        "application/pdf",
+        b"%PDF-1.4\nsynthetic review output\n%%EOF\n",
+        company_id=company_id,
+    )
+    output = u.add(
+        "report_outputs",
+        id=output_id,
+        revision_id=revision["id"],
+        audience_key="full",
+        file_ref_id=output_ref["id"],
+        config_digest=digest(revision["delivery_config"]),
+        output_format="pdf",
+        author_name="가상 작성자",
+        purpose="review",
+    )
+    u.add(
+        "review_request_outputs",
+        review_request_id=review_id,
+        output_id=output["id"],
+    )
+
+
 def test_승인후_회사관리자강등은_실제보고서와_검토조회API에_즉시반영된다(
     company_case,
 ):
@@ -507,36 +540,7 @@ def test_승인후_회사관리자강등은_실제보고서와_검토조회API�
         u = UnitOfWork(connection)
         report_row = u.get("reports", report_id)
         company_id = report_row["owner_company_id"]
-        review_row = u.get("review_requests", review_id)
-        revision = u.get("report_revisions", review_row["revision_id"])
-        output_id = str(uuid4())
-        output_ref = create_ref(
-            u,
-            runtime.storage,
-            users["bob"],
-            "report_pdf",
-            output_id,
-            "review.pdf",
-            "application/pdf",
-            b"%PDF-1.4\nsynthetic review output\n%%EOF\n",
-            company_id=company_id,
-        )
-        output = u.add(
-            "report_outputs",
-            id=output_id,
-            revision_id=revision["id"],
-            audience_key="full",
-            file_ref_id=output_ref["id"],
-            config_digest=digest(revision["delivery_config"]),
-            output_format="pdf",
-            author_name="가상 작성자",
-            purpose="review",
-        )
-        u.add(
-            "review_request_outputs",
-            review_request_id=review_id,
-            output_id=output["id"],
-        )
+        _add_review_output(u, runtime, users, company_id, review_id)
         # Seed an already-decided request so the test checks authorization after approval.
         u.change("review_requests", {"id": review_id}, status="approved")
 
