@@ -25719,7 +25719,9 @@ components:
       type: object
       properties:
         user_id:
-          type: string
+          type:
+          - string
+          - 'null'
           format: uuid
         membership:
           anyOf:

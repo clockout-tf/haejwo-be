@@ -47,7 +47,10 @@ def from_blocks(
 
 
 def txt_extract(data: bytes) -> ExtractedDocument:
-    text = data.decode("utf-8-sig")
+    try:
+        text = data.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        raise AppError("EXTRACTION_FAILED", 422, stage="extraction") from None
     if any(
         (ord(char) < 32 and char not in "\r\n\t") or 0x7F <= ord(char) <= 0x9F
         for char in text

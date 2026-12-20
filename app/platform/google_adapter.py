@@ -396,7 +396,12 @@ class GoogleAdapter:
                     "application/vnd.openxmlformats-officedocument."
                     "wordprocessingml.document",
                 }:
-                    continue
+                    from app.modules.document.input_formats import input_format
+
+                    try:
+                        input_format(item["name"], item["mimeType"])
+                    except AppError:
+                        continue
                 if (
                     title_query.strip().casefold() in item["name"].casefold()
                     and start

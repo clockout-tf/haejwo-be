@@ -18,6 +18,7 @@ from app.platform.storage.files import (
     PreparedObject,
     create_ref,
     file_ref_by_id,
+    lock_object,
     prepare_object,
     read_snapshot,
     ref_snapshot,
@@ -535,8 +536,15 @@ def activate(u: UnitOfWork, actor: str, registration_id: str, body: dict) -> dic
     key = candidate["template_key"]
     version = 1
     if previous := row["previous_template_id"]:
-        base = _owned_template(u, previous, row, lock=True)
+        base = _owned_template(u, previous, row)
         key = base["template_key"]
+        owner_scope = (
+            f"company-template:{row['owner_company_id']}:{key}"
+            if row["owner_company_id"]
+            else f"personal-template:{row['owner_id']}:{key}"
+        )
+        lock_object(u, owner_scope)
+        base = _owned_template(u, previous, row, lock=True)
         version = (
             max(
                 item["version"]

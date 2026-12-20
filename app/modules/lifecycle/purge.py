@@ -260,7 +260,8 @@ def purge_rows(
     }
     # FK SET NULL 전에 업무상 상태 제약을 해소한다.
     for (table, pk), row in selected.items():
-        disable_reference(u, table, row)
+        if row.get("access_state") != "purged":
+            disable_reference(u, table, row)
     remaining = dict(selected)
     while remaining:
         progressed = False
@@ -277,9 +278,10 @@ def purge_rows(
                 if any(identity(u, t, r) in remaining for t, r in children):
                     continue
                 if independent and table in MINIMUM_TABLES:
-                    retention_owners()[table].minimize(
-                        u, table, dict(pk), independent=independent
-                    )
+                    if row["access_state"] != "purged":
+                        retention_owners()[table].minimize(
+                            u, table, dict(pk), independent=independent
+                        )
                     del remaining[key]
                     progressed = True
                 continue

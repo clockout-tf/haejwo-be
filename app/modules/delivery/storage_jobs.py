@@ -227,6 +227,8 @@ def refresh_pc_storage_status(
     status = (
         "unknown"
         if "unknown" in states
+        else "writing"
+        if states & {"pending", "writing"}
         else "failed"
         if "failed" in states
         else "succeeded"
@@ -280,11 +282,9 @@ def block_company_pc_storage(
                     u, job, command["target"]["storage_item_id"], "RESULT_UNKNOWN"
                 )
             elif command["status"] == "cancelled":
-                u.change(
-                    "storage_items",
-                    {"id": command["target"]["storage_item_id"]},
-                    status="failed",
-                )
+                item = u.get("storage_items", command["target"]["storage_item_id"])
+                if item["status"] in {"pending", "writing"}:
+                    u.change("storage_items", {"id": item["id"]}, status="failed")
         if u.rows("storage_items", storage_task_id=task["id"], status="unknown"):
             record_storage_outcome(u, job, task["id"], "unknown", "RESULT_UNKNOWN")
             invalidate_job(u, job_by_id(u, job["id"]))
@@ -814,10 +814,11 @@ def pc_check_result(
     for command in rows:
         role = command["target"]["role"]
         files = (command["result"] or {}).get("files", [])
+        verified = command["status"] == "succeeded"
         facts[role] = backup_facts(
             command["target"]["sha256"],
-            files[0]["sha256"] if files else None,
-            verified=command["status"] == "succeeded",
+            files[0].get("sha256") if verified and files else None,
+            verified=verified,
         )
     return check["id"], summarize_backup(facts)
 
