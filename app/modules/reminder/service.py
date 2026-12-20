@@ -138,7 +138,9 @@ def list_requests(
     q: dict[str, Any],
     app: Runtime,
 ) -> dict[str, Any]:
-    return page([request_dto(u, r) for r in u.rows("requests", target_user_id=a)], q)
+    rows = sorted(u.rows("requests", target_user_id=a), key=lambda row: row["id"])
+    result = page(rows, q)
+    return {**result, "items": [request_dto(u, row) for row in result["items"]]}
 
 
 def confirmation_deadline(request: dict[str, Any], opportunity: datetime) -> datetime:
@@ -398,9 +400,8 @@ def list_confirmations(
     q: dict[str, Any],
     app: Runtime,
 ) -> dict[str, Any]:
-    return page(
-        [dto("Confirmation", r) for r in u.rows("confirmation_records", user_id=a)], q
-    )
+    rows = sorted(u.rows("confirmation_records", user_id=a), key=lambda row: row["id"])
+    return page([dto("Confirmation", row) for row in rows], q)
 
 
 def admin_confirmations(
@@ -416,8 +417,10 @@ def admin_confirmations(
     return page(
         [
             dto("Confirmation", c)
-            for user in users
-            for c in u.rows("confirmation_records", user_id=user)
+            for user in sorted(users)
+            for c in sorted(
+                u.rows("confirmation_records", user_id=user), key=lambda row: row["id"]
+            )
             if _confirmation_in_team(u, c, team)
         ],
         q,
