@@ -1,9 +1,10 @@
 from __future__ import annotations
 
+import logging
 from typing import TYPE_CHECKING, Any, Literal
 
 from app.core.contracts import dto, page
-from app.core.exceptions import require
+from app.core.exceptions import AppError, require
 from app.modules.auth import (
     advance_organization_revision,
     authorize_company,
@@ -570,35 +571,52 @@ def interrupt(u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime) ->
     return get_recording(u, a, b, p, q, app)
 
 
-def validated_segments(segments: list[dict], duration_ms: int) -> list[dict]:
-    require(isinstance(segments, list), "INVALID_CONTENT", 422)
-    valid = []
-    for segment in segments:
-        require(isinstance(segment, dict), "INVALID_CONTENT", 422)
-        require(
-            "start_ms" in segment and "end_ms" in segment,
-            "INVALID_CONTENT",
-            422,
+def _require_transcript(condition: bool, check: str, index: int = -1) -> None:
+    if not condition:
+        logging.getLogger("haejwo").warning(
+            "transcription_validation_failed check=%s segment_index=%d", check, index
         )
-        start, end = segment["start_ms"], segment["end_ms"]
-        require(type(start) is int and type(end) is int, "INVALID_CONTENT", 422)
-        require(isinstance(segment.get("raw_text"), str), "INVALID_CONTENT", 422)
-        no_speech_probability = segment.get("no_speech_prob")
-        if no_speech_probability is not None:
-            require(
-                type(no_speech_probability) in {int, float}
-                and 0 <= no_speech_probability <= 1,
-                "INVALID_CONTENT",
-                422,
+        raise AppError("INVALID_CONTENT", 422)
+
+
+def validated_segments(segments: list[dict], duration_ms: int) -> list[dict]:
+    _require_transcript(isinstance(segments, list), "segment_list")
+    valid = []
+    for index, segment in enumerate(segments):
+        _require_transcript(isinstance(segment, dict), "segment_object", index)
+        start, end = segment.get("start_ms"), segment.get("end_ms")
+        _require_transcript(
+            type(start) is int and type(end) is int, "timestamps", index
+        )
+        _require_transcript(
+            isinstance(segment.get("raw_text"), str), "raw_text_type", index
+        )
+        probability = segment.get("no_speech_prob")
+        if probability is not None:
+            _require_transcript(
+                type(probability) in {int, float} and 0 <= probability <= 1,
+                "no_speech_probability",
+                index,
             )
-            if no_speech_probability >= MAX_NO_SPEECH_PROBABILITY:
+            if probability >= MAX_NO_SPEECH_PROBABILITY:
                 continue
         if start < 0 or start >= duration_ms or end <= start:
             continue
         if end > duration_ms:
-            require(end - duration_ms <= 100, "INVALID_CONTENT", 422)
+            # Whisper의 마지막 발화는 녹음 경계 뒤까지 이어질 수 있다.
+            _require_transcript(
+                index == len(segments) - 1 or end - duration_ms <= 100,
+                "non_final_end_overrun",
+                index,
+            )
+            logging.getLogger("haejwo").info(
+                "transcription_end_clipped segment_index=%d end_ms=%d duration_ms=%d",
+                index,
+                end,
+                duration_ms,
+            )
             segment = {**segment, "end_ms": duration_ms}
-        if no_speech_probability is not None:
+        if probability is not None:
             segment = {
                 key: value for key, value in segment.items() if key != "no_speech_prob"
             }
@@ -615,10 +633,13 @@ def validated_segments(segments: list[dict], duration_ms: int) -> list[dict]:
 def transcript_catalog(segments: list[dict], duration_ms: int) -> list[dict[str, str]]:
     result = []
     seen = set()
-    for segment in validated_segments(segments, duration_ms):
+    for index, segment in enumerate(validated_segments(segments, duration_ms)):
         start, end = segment["start_ms"], segment["end_ms"]
         locator = f"ms:{start}-{end}"
-        require(locator not in seen, "INVALID_CONTENT", 422)
+        _require_transcript(locator not in seen, "duplicate_locator", index)
+        _require_transcript(
+            isinstance(segment.get("corrected_text"), str), "corrected_text_type", index
+        )
         seen.add(locator)
         if segment["corrected_text"].strip():
             result.append({"locator": locator, "text": segment["corrected_text"]})
