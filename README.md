@@ -11,7 +11,15 @@ cd ../frontend
 sh scripts/run_integrated.sh
 ```
 
-기본 Compose 구성은 테스트용 어댑터와 가상 계정만 사용합니다. 실제 자격증명이나 업무 데이터를 넣지 마세요. API 문서는 `http://localhost:8000/docs`에서 확인할 수 있습니다. 애플리케이션이 사용하는 API 계약은 `docs/openapi.yaml`에 있습니다.
+기본 Compose 구성은 테스트용 어댑터와 가상 계정만 사용합니다. 실제 자격증명이나 업무 데이터를 넣지 마세요.
+
+### API 문서
+
+통합 실행 후 [Swagger UI](http://localhost:8000/docs)에서 회원 API를 확인합니다. 기본 포트를 변경했다면 URL의 8000을 `BACKEND_PORT` 값으로 바꿉니다.
+
+- `APP_ENV=test`와 `USE_TEST_ADAPTERS=true`를 함께 설정한 경우에만 [Swagger UI](http://localhost:8000/docs)와 [OpenAPI JSON](http://localhost:8000/openapi.json)을 제공합니다.
+- 각 서버는 해당 서버에 등록된 업무 경로만 표시합니다. 테스트 전용 경로는 제외합니다.
+- 두 FE 앱과 BE가 사용하는 전체 계약은 [docs/openapi.yaml](docs/openapi.yaml)에서 확인합니다.
 
 테스트 로그인 환경에서 실제 OpenAI 생성·검수만 확인하려면 `.env`에 `AI_ADAPTER=openai`, 모델별 컨텍스트 한도·입출력 가격, `AI_DAILY_COST_LIMIT_MICROUSD`, `AI_MONTHLY_COST_LIMIT_MICROUSD`를 설정합니다. 일·월 한도에는 BL-044-T03에서 승인한 개인 한도 값을 사용하며 임의 기본값은 없습니다. `OPENAI_API_KEY`는 호스트 환경 변수로 제공하고 `compose.openai-env-secrets.yaml`을 추가해 API와 Worker에 Secret 및 한도 설정을 전달합니다. 기본 `USE_TEST_ADAPTERS=true`와 `/test/session` 로그인은 유지되며, OpenAI 이외의 외부 연동은 테스트 대역을 계속 사용합니다. 실제 생성·검수 요청은 OpenAI 사용료가 발생하고 기존 작업별 비용 한도도 유지됩니다.
 
