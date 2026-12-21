@@ -52,7 +52,7 @@ services:
   frontend:
     image: haejwo-development-frontend:local
     build:
-      context: ../frontend
+      context: ../frontend/apps/user
       args:
         NEXT_PUBLIC_LOCAL_TEST_LOGIN: "false"
     expose: ["3000"]
@@ -64,7 +64,7 @@ services:
   gateway:
     image: node:26.13.1-bookworm-slim
     command: [node, /app/gateway.mjs]
-    volumes: ["../frontend/scripts/gateway.mjs:/app/gateway.mjs:ro"]
+    volumes: ["../frontend/apps/user/scripts/gateway.mjs:/app/gateway.mjs:ro"]
     environment:
       BACKEND_URL: http://api:8000
       FRONTEND_URL: http://frontend:3000
