@@ -155,7 +155,7 @@ def test_전사_종료_시각_100밀리초_초과는_녹음_끝으로_보정한�
     assert segments[0]["end_ms"] == 48_000
 
 
-def test_전사_종료_시각_100밀리초_초과분은_저장하지_않는다():
+def test_중간_구간의_종료_시각_100밀리초_초과는_거절한다():
     from app.modules.transcription.service import validated_segments
 
     with pytest.raises(AppError) as error:
@@ -166,7 +166,8 @@ def test_전사_종료_시각_100밀리초_초과분은_저장하지_않는다()
                     "end_ms": 48_101,
                     "raw_text": "가상 발화",
                     "corrected_text": "가상 발화",
-                }
+                },
+                {"start_ms": 47_900, "end_ms": 48_000, "raw_text": "마지막 발화"},
             ],
             48_000,
         )
@@ -402,8 +403,8 @@ def test_STT_저장_실패는_원인코드를_내부_시도기록에만_남긴�
 
 
 @pytest.mark.parametrize(
-    ("duration_ms", "end_ms", "expected_success"),
-    [(10_000, 10_100, True), (10_000, 10_101, False), (48_720, 59_000, False)],
+    ("duration_ms", "end_ms"),
+    [(10_000, 10_100), (10_000, 10_101), (48_720, 59_000)],
 )
 def test_STT_종료_초과_경계와_48초_녹음의_59초_구간을_검증한다(
     database,
@@ -412,7 +413,6 @@ def test_STT_종료_초과_경계와_48초_녹음의_59초_구간을_검증한�
     monkeypatch,
     duration_ms,
     end_ms,
-    expected_success,
 ):
     from app.modules.transcription import audio
 
@@ -469,7 +469,7 @@ def test_STT_종료_초과_경계와_48초_녹음의_59초_구간을_검증한�
             }
         ]
 
-        assert execute(runtime, job_id) is expected_success
+        assert execute(runtime, job_id) is True
 
         with runtime.engine.begin() as connection:
             u = UnitOfWork(connection)
@@ -477,15 +477,9 @@ def test_STT_종료_초과_경계와_48초_녹음의_59초_구간을_검증한�
             recording = u.get("recordings", job["target_id"])
             item = u.one("input_items", recording_id=recording["id"])
             transcript = u.one("transcripts", recording_id=recording["id"])
-            if expected_success:
-                assert job["status"] == "succeeded"
-                assert item["status"] == "valid"
-                assert transcript["segments"][0]["end_ms"] == 10_000
-            else:
-                assert job["status"] == "failed"
-                assert job["error_code"] == "INVALID_CONTENT"
-                assert item["status"] == "failed"
-                assert transcript is None
+            assert job["status"] == "succeeded"
+            assert item["status"] == "valid"
+            assert transcript["segments"][0]["end_ms"] == duration_ms
     finally:
         runtime.telemetry.shutdown()
         runtime.engine.dispose()

@@ -223,13 +223,15 @@ def create_app(config: Config | None = None) -> FastAPI:
                 finally:
                     runtime.engine.dispose()
 
+    local_docs = config.app_env == "test" and config.use_test_adapters
     app = FastAPI(
         title="해줘 backend",
         version="0.1.0",
         lifespan=lifespan,
-        docs_url=None,
+        docs_url="/docs" if local_docs else None,
+        swagger_ui_oauth2_redirect_url=None,
         redoc_url=None,
-        openapi_url=None,
+        openapi_url="/openapi.json" if local_docs else None,
     )
 
     def runtime():
