@@ -579,9 +579,11 @@ def _require_transcript(condition: bool, check: str, index: int = -1) -> None:
         raise AppError("INVALID_CONTENT", 422)
 
 
-def validated_segments(segments: list[dict], duration_ms: int) -> list[dict]:
+def _speech_candidates(
+    segments: list[dict], duration_ms: int
+) -> list[tuple[int, dict]]:
     _require_transcript(isinstance(segments, list), "segment_list")
-    valid = []
+    candidates = []
     for index, segment in enumerate(segments):
         _require_transcript(isinstance(segment, dict), "segment_object", index)
         start, end = segment.get("start_ms"), segment.get("end_ms")
@@ -602,13 +604,34 @@ def validated_segments(segments: list[dict], duration_ms: int) -> list[dict]:
                 continue
         if start < 0 or start >= duration_ms or end <= start:
             continue
-        if end > duration_ms:
-            # Whisper의 마지막 발화는 녹음 경계 뒤까지 이어질 수 있다.
-            _require_transcript(
-                index == len(segments) - 1 or end - duration_ms <= 100,
-                "non_final_end_overrun",
+        candidates.append((index, segment))
+    return candidates
+
+
+def validated_segments(segments: list[dict], duration_ms: int) -> list[dict]:
+    candidates = _speech_candidates(segments, duration_ms)
+    valid = []
+    for position, (index, segment) in enumerate(candidates):
+        end = segment["end_ms"]
+        # 무음과 범위 밖 구간을 제외한 마지막 발화에만 100ms 초과 보정을 허용한다.
+        if end - duration_ms > 100 and position < len(candidates) - 1:
+            remaining = [
+                (idx, item["start_ms"], item["end_ms"])
+                for idx, item in candidates[position + 1 :]
+            ]
+            logging.getLogger("haejwo").warning(
+                "transcription_validation_failed check=non_final_end_overrun "
+                "segment_index=%d start_ms=%d end_ms=%d duration_ms=%d "
+                "remaining_count=%d remaining_index_start_end_ms=%s",
                 index,
+                segment["start_ms"],
+                end,
+                duration_ms,
+                len(remaining),
+                remaining,
             )
+            raise AppError("INVALID_CONTENT", 422)
+        if end > duration_ms:
             logging.getLogger("haejwo").info(
                 "transcription_end_clipped segment_index=%d end_ms=%d duration_ms=%d",
                 index,
@@ -616,7 +639,7 @@ def validated_segments(segments: list[dict], duration_ms: int) -> list[dict]:
                 duration_ms,
             )
             segment = {**segment, "end_ms": duration_ms}
-        if probability is not None:
+        if segment.get("no_speech_prob") is not None:
             segment = {
                 key: value for key, value in segment.items() if key != "no_speech_prob"
             }
