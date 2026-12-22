@@ -122,6 +122,9 @@ class FasterWhisperAdapter:
             language="ko",
             initial_prompt=", ".join(terms),
             no_speech_threshold=0.6,
+            # 무음은 추론에서 제외하고 이전 구간의 오인식이 다음 구간에 이어지지 않게 한다.
+            vad_filter=True,
+            condition_on_previous_text=False,
         )
 
         return [
