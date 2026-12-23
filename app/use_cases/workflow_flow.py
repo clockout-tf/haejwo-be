@@ -105,6 +105,8 @@ def list_workflows(
         )
         for row in result["items"]
     ]
+    if q.get("projection") == "history":
+        reads.attach_history(result["items"])
     return result
 
 

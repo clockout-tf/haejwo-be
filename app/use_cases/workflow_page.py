@@ -63,3 +63,53 @@ class WorkflowPageReads(UnitOfWork):
             if rows is not None:
                 return rows[0] if rows else None
         return super().one(name, lock=lock, live=live, **filters)
+
+    def attach_history(self, items: list[dict]) -> None:
+        """Only project IDs already authorized by _history_report_id for this page."""
+        import sqlalchemy as sa
+
+        by_report = {
+            item["latest_report_id"]: item for item in items if item["latest_report_id"]
+        }
+        if not by_report:
+            return
+        reports = self.table("reports")
+        revisions = self.table("report_revisions")
+        approvals = self.table("approvals")
+        current = (
+            self._select("reports", lock=False, live=True, filters={})
+            .with_only_columns(reports.c.id, reports.c.latest_revision_id)
+            .where(reports.c.id.in_(by_report))
+            .subquery()
+        )
+        versions = (
+            self._select("report_revisions", lock=False, live=True, filters={})
+            .with_only_columns(revisions.c.id, revisions.c.report_id, revisions.c.title)
+            .where(revisions.c.report_id.in_(by_report))
+            .subquery()
+        )
+        latest = (
+            self._select("approvals", lock=False, live=True, filters={})
+            .with_only_columns(
+                versions.c.report_id,
+                sa.func.max(approvals.c.approved_at).label("approved_at"),
+            )
+            .join_from(approvals, versions, approvals.c.revision_id == versions.c.id)
+            .group_by(versions.c.report_id)
+            .subquery()
+        )
+        query = (
+            sa.select(current.c.id, versions.c.title, latest.c.approved_at)
+            .select_from(current)
+            .outerjoin(
+                versions,
+                (current.c.latest_revision_id == versions.c.id)
+                & (current.c.id == versions.c.report_id),
+            )
+            .outerjoin(latest, latest.c.report_id == current.c.id)
+        )
+        for report_id, title, approved_at in self.connection.execute(query):
+            by_report[report_id]["history_summary"] = {
+                "title": title or "",
+                "latest_approved_at": approved_at,
+            }

@@ -2403,6 +2403,12 @@ paths:
         오류: x-error-codes의 HTTP 상태별 원인 코드. 실패 화면: 허용 업무 이력 및 커서를 갱신한다.'
       operationId: listWorkflows
       parameters:
+      - name: projection
+        in: query
+        description: 업무 이력에 필요한 열람 가능 보고서의 요약을 포함합니다.
+        schema:
+          type: string
+          enum: [history]
       - $ref: '#/components/parameters/HeaderExpectedUser'
       - $ref: '#/components/parameters/QueryCursor'
       - $ref: '#/components/parameters/QueryLimit'
@@ -13158,7 +13164,15 @@ paths:
           type: string
           format: uuid
       - $ref: '#/components/parameters/QueryCursor'
-      - $ref: '#/components/parameters/QueryLimit'
+      - name: limit
+        in: query
+        required: false
+        description: 회사 관리자가 구성원 검색과 권한 판정에 사용할 명단의 페이지 크기입니다.
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 1000
+          default: 20
       responses:
         '200':
           description: 성공
@@ -16851,6 +16865,18 @@ components:
             format: uuid
           - type: 'null'
           description: 현재 활성 작성 실행 식별자
+        history_summary:
+          type: object
+          additionalProperties: false
+          required: [title, latest_approved_at]
+          properties:
+            title:
+              type: string
+            latest_approved_at:
+              anyOf:
+              - type: string
+                format: date-time
+              - type: 'null'
         latest_report_id:
           anyOf:
           - type: string
@@ -26259,7 +26285,7 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/CompanyMember'
-          maxItems: 200
+          maxItems: 1000
         next_cursor:
           anyOf:
           - type: string

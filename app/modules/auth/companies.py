@@ -188,12 +188,13 @@ def check_revision(company: dict, expected: int) -> None:
     require(company["revision"] == expected, "REVISION_CONFLICT")
 
 
-def members(u: UnitOfWork, company_id: str, query: dict) -> dict:
-    all_members = sorted(
-        u.rows("company_memberships", company_id=company_id),
-        key=lambda row: row["user_id"],
-    )
-    result = page(all_members, query, key="user_id")
+def members(
+    u: UnitOfWork, company_id: str, query: dict, *, max_limit: int = 100
+) -> dict:
+    limit = int(query.get("limit", 20))
+    require(1 <= limit <= max_limit, "VALIDATION_ERROR", 422)
+    window = u.company_member_window(company_id, query.get("cursor"), limit)
+    result = page(window, query, key="user_id", max_limit=max_limit)
     names = u.active_user_names([member["user_id"] for member in result["items"]])
     result["items"] = [
         dto("CompanyMember", member, display_name=names.get(member["user_id"]))
