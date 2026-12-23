@@ -159,6 +159,40 @@ class UnitOfWork:
         )
         return dict(self.connection.execute(names).all())
 
+    def latest_enabled_public_templates(self) -> list[dict]:
+        table = self.table("report_templates")
+        columns = table.c
+        public = sa.and_(columns.owner_id.is_(None), columns.owner_company_id.is_(None))
+        # 비활성 최신 버전도 이전 버전의 노출을 막는다.
+        latest = (
+            sa.select(
+                columns.template_key, sa.func.max(columns.version).label("version")
+            )
+            .where(public)
+            .group_by(columns.template_key)
+            .subquery()
+        )
+        query = (
+            sa.select(
+                columns.id,
+                columns.template_key,
+                columns.version,
+                columns.owner_id,
+                columns.owner_company_id,
+                columns.catalog_visibility,
+                sa.cast(columns.schema, sa.Text).label("schema_json"),
+            )
+            .join(
+                latest,
+                sa.and_(
+                    columns.template_key == latest.c.template_key,
+                    columns.version == latest.c.version,
+                ),
+            )
+            .where(public, columns.enabled.is_(True))
+        )
+        return [dict(row) for row in self.connection.execute(query).mappings()]
+
     def rows(
         self, name: str, *, lock: bool = False, live: bool = True, **filters: Any
     ) -> list[dict]:

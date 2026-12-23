@@ -675,7 +675,9 @@ def create_app(config: Config | None = None) -> FastAPI:
                 )
                 if success_schema:
                     try:
-                        validate(success_schema, payload)
+                        validate(
+                            success_schema, payload, dashboard=op == "getDashboard"
+                        )
                     except AppError:
                         logging.getLogger("haejwo").error(
                             "response contract mismatch op=%s", op

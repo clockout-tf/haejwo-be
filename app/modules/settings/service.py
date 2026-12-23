@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import json
 from datetime import datetime, timezone
+from functools import lru_cache
 from typing import TYPE_CHECKING
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -307,6 +309,22 @@ def _template_response(row: dict) -> dict:
     )
 
 
+@lru_cache(maxsize=64)
+def _public_template_json(
+    template_id: str, template_key: str, version: int, schema_json: str
+) -> str:
+    # 원본 내용도 키에 포함해 같은 버전의 수정과 호출자 간 객체 공유를 방지한다.
+    response = _template_response(
+        {
+            "id": template_id,
+            "template_key": template_key,
+            "version": version,
+            "schema": json.loads(schema_json),
+        }
+    )
+    return json.dumps(response, ensure_ascii=False)
+
+
 def enabled_templates(
     u: UnitOfWork,
     owner_id: str,
@@ -314,34 +332,25 @@ def enabled_templates(
     include_company: bool = False,
     enforce_catalog: bool = True,
 ) -> list[dict]:
-    public_versions = u.rows("report_templates", owner_id=None, owner_company_id=None)
-    latest_public_versions = {}
-    for row in public_versions:
-        latest_public_versions[row["template_key"]] = max(
-            row["version"], latest_public_versions.get(row["template_key"], 0)
+    public = [
+        json.loads(
+            _public_template_json(
+                row["id"], row["template_key"], row["version"], row["schema_json"]
+            )
         )
-    rows = [
-        *u.rows("report_templates", enabled=True, owner_id=None, owner_company_id=None),
-        *u.rows("report_templates", enabled=True, owner_id=owner_id),
+        for row in u.latest_enabled_public_templates()
+        if new_template_allowed(row, enforce_catalog=enforce_catalog)
     ]
+    rows = u.rows("report_templates", enabled=True, owner_id=owner_id)
     if include_company:
         for company_id in company_workflow_scopes(u, owner_id):
             rows.extend(
                 u.rows("report_templates", enabled=True, owner_company_id=company_id)
             )
-    return [
+    return public + [
         _template_response(row)
         for row in rows
-        if new_template_allowed(row, enforce_catalog=enforce_catalog)
-        and (
-            row["owner_id"] is not None
-            or row["owner_company_id"] is not None
-            or row["version"] == latest_public_versions.get(row["template_key"])
-        )
-        and (
-            (row["owner_id"] is None and row["owner_company_id"] is None)
-            or has_personal_template_originals(u, row)
-        )
+        if has_personal_template_originals(u, row)
     ]
 
 
