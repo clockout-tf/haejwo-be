@@ -78,10 +78,10 @@ def digest(value: object) -> str:
     ).hexdigest()
 
 
-def page(items: list, query: dict, *, key: str = "id") -> dict:
+def page(items: list, query: dict, *, key: str = "id", max_limit: int = 100) -> dict:
     # ponytail: 권한 필터·업무별 정렬 이후 메모리 ID 커서, 대량 조회 부하/정렬 계약 검증 후 SQL 커서로 전환.
     limit = int(query.get("limit", 20))
-    if not 1 <= limit <= 100:
+    if not 1 <= limit <= max_limit:
         raise AppError("VALIDATION_ERROR", 422)
     cursor = query.get("cursor")
     if cursor:

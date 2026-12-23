@@ -120,7 +120,7 @@ def list_members(
     u: UnitOfWork, actor: str, body: dict, path: dict, query: dict, app: "ApiRuntime"
 ) -> dict:
     company, _ = companies.authorize(u, path["company_id"], actor, admin=True)
-    return companies.members(u, company["id"], query)
+    return companies.members(u, company["id"], query, max_limit=1000)
 
 
 def lookup_member(
