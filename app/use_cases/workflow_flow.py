@@ -19,6 +19,7 @@ from app.modules.report.domain_calculations import validate_scope
 from app.platform.database.store import UnitOfWork
 from app.use_cases import company_flow
 from app.use_cases.input_flow import run_dto, try_generation
+from app.use_cases.workflow_page import WorkflowPageReads
 
 
 def _validate_workflow_scope(
@@ -93,9 +94,14 @@ def list_workflows(
         if workflow_id not in by_id:
             by_id[workflow_id] = workflow.workflow_by_id(u, workflow_id)
     result = page(list(by_id.values()), q)
+    reads = WorkflowPageReads(u, result["items"], a)
+    slots = workflow.page_active_runs(u, result["items"])
     result["items"] = [
         workflow.workflow_dto(
-            u, row, latest_report_id=_history_report_id(u, row["id"], a)
+            reads,
+            row,
+            latest_report_id=_history_report_id(reads, row["id"], a),
+            page_runs=slots,
         )
         for row in result["items"]
     ]
