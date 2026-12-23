@@ -129,6 +129,18 @@ class UnitOfWork:
             for key, value in row.items()
         }
 
+    def active_user_names(self, user_ids: list[str]) -> dict[str, str]:
+        if not user_ids:
+            return {}
+        users = self.table("users")
+        query = self._select(
+            "users", lock=False, live=True, filters={"status": "active"}
+        )
+        names = query.with_only_columns(users.c.id, users.c.display_name).where(
+            users.c.id.in_(user_ids)
+        )
+        return dict(self.connection.execute(names).all())
+
     def rows(
         self, name: str, *, lock: bool = False, live: bool = True, **filters: Any
     ) -> list[dict]:

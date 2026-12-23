@@ -1,0 +1,65 @@
+"""Batch reads for the personal rows of a single workflow list response."""
+
+from collections import defaultdict
+from typing import Any
+
+from app.platform.database.store import UnitOfWork
+
+
+class WorkflowPageReads(UnitOfWork):
+    """Reuse exact live reads only. Locks and all other lookups go through the store."""
+
+    def __init__(self, source: UnitOfWork, rows: list[dict], actor: str):
+        self.connection = source.connection
+        self.timestamp = source.timestamp
+        self._records: dict[tuple, list[dict]] = {}
+        workflows = [row for row in rows if row["owner_id"] == actor]
+        if not workflows:
+            return
+        for workflow in workflows:
+            self._records["workflows", ("id", workflow["id"])] = [workflow]
+        self._load("users", "id", [actor], status="active")
+        reports = self._load("reports", "workflow_id", [w["id"] for w in workflows])
+        for report in reports:
+            self._records["reports", ("id", report["id"])] = [report]
+        ids = [report["id"] for report in reports if report["owner_id"] == actor]
+        self._load(
+            "classification_policies", "resource_id", ids, resource_type="report"
+        )
+        self._load("report_revisions", "report_id", ids)
+
+    def _load(
+        self, name: str, column: str, ids: list[str], **filters: str
+    ) -> list[dict]:
+        if not ids:
+            return []
+        query = self._select(name, lock=False, live=True, filters=filters)
+        query = query.where(self.table(name).c[column].in_(ids))
+        grouped = defaultdict(list)
+        records = [
+            self._normalize(r) for r in self.connection.execute(query).mappings()
+        ]
+        for record in records:
+            grouped[record[column]].append(record)
+        for value in ids:
+            key = tuple(sorted((*filters.items(), (column, value))))
+            self._records[name, *key] = grouped[value]
+        return records
+
+    def rows(
+        self, name: str, *, lock: bool = False, live: bool = True, **filters: Any
+    ) -> list[dict]:
+        if live and not lock:
+            rows = self._records.get((name, *sorted(filters.items())))
+            if rows is not None:
+                return list(rows)
+        return super().rows(name, lock=lock, live=live, **filters)
+
+    def one(
+        self, name: str, *, lock: bool = False, live: bool = True, **filters: Any
+    ) -> dict | None:
+        if live and not lock:
+            rows = self._records.get((name, *sorted(filters.items())))
+            if rows is not None:
+                return rows[0] if rows else None
+        return super().one(name, lock=lock, live=live, **filters)
