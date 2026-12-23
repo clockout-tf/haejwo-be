@@ -1,10 +1,11 @@
 import hashlib
 import json
 from pathlib import Path
+from threading import Lock
 
 import yaml
 from fastapi.encoders import jsonable_encoder
-from jsonschema import Draft202012Validator, FormatChecker
+from jsonschema import Draft202012Validator, FormatChecker, validators
 
 from app.core.exceptions import AppError, require
 
@@ -22,10 +23,41 @@ def resolve(schema: dict) -> dict:
     return schema
 
 
-def validate(schema: dict, value: object) -> None:
+_validated_templates: dict[bytes, None] = {}
+_validation_lock = Lock()
+_TEMPLATE_CACHE_LIMIT = 128
+
+
+def _dashboard_reference(validator, reference, instance, schema):
+    check = Draft202012Validator.VALIDATORS["$ref"]
+    if reference != "#/components/schemas/Template":
+        yield from check(validator, reference, instance, schema)
+        return
+
+    # 응답 전체가 동일할 때만 성공을 재사용한다. 개인 자료는 저장하지 않는다.
+    key = hashlib.sha256(json.dumps(instance, ensure_ascii=False).encode()).digest()
+    with _validation_lock:
+        if key in _validated_templates:
+            return
+    for error in check(validator, reference, instance, schema):
+        yield error
+        return
+    with _validation_lock:
+        if len(_validated_templates) >= _TEMPLATE_CACHE_LIMIT:
+            _validated_templates.pop(next(iter(_validated_templates)))
+        _validated_templates[key] = None
+
+
+_DashboardValidator = validators.extend(
+    Draft202012Validator, {"$ref": _dashboard_reference}
+)
+
+
+def validate(schema: dict, value: object, *, dashboard: bool = False) -> None:
     spec = {**schema, "components": CONTRACT["components"]}
+    validator = _DashboardValidator if dashboard else Draft202012Validator
     error = next(
-        Draft202012Validator(spec, format_checker=FormatChecker()).iter_errors(value),
+        validator(spec, format_checker=FormatChecker()).iter_errors(value),
         None,
     )
     if error:
