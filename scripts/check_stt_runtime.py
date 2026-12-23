@@ -20,7 +20,8 @@ def main() -> None:
 
     from app.core.config import Config
 
-    model = Config().stt_model
+    config = Config()
+    model = config.stt_model
     if model not in available_models():
         raise SystemExit("Configured STT model is not a supported faster-whisper alias")
     print(f"STT dependencies and configured model alias available: {model}")
@@ -30,9 +31,9 @@ def main() -> None:
 
         WhisperModel(
             model,
-            device="cpu",
-            compute_type="int8",
-            revision=Config().stt_model_revision,
+            device=config.stt_device,
+            compute_type=config.stt_compute_type,
+            revision=config.stt_model_revision,
         )
         print("Pinned STT model weights are cached and loadable")
 
