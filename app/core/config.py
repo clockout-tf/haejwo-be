@@ -52,6 +52,7 @@ class Config(BaseSettings):
     support_gmail_credentials_file: str = Field(default="", repr=False)
     support_gmail_sender: str = Field(default="", repr=False)
     public_mascot_url: str = ""
+    otel_traces_exporter: Literal["otlp", "none"] = "otlp"
     otel_exporter_otlp_endpoint: str = ""
     member_origin: str = ""
     origin: str = "http://localhost:8000"
@@ -80,6 +81,8 @@ class Config(BaseSettings):
     ai_company_budgets: dict[str, CompanyAIBudget] = Field(
         default_factory=dict, repr=False
     )
+    stt_device: Literal["cpu", "cuda"] = "cpu"
+    stt_compute_type: Literal["int8", "float16", "int8_float16"] = "int8"
     stt_model: str = "large-v3-turbo"
     stt_model_revision: str = Field(
         default="0a363e9161cbc7ed1431c9597a8ceaf0c4f78fcf",

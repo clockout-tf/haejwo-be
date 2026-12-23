@@ -47,7 +47,10 @@ class RealAdapters:
         self.google = GoogleAdapter(config, engine)
         self.llm: OpenAIReportAdapter = OpenAIReportAdapter(config)
         self.stt: SpeechRecognizer = FasterWhisperAdapter(
-            config.stt_model, config.stt_model_revision
+            config.stt_model,
+            config.stt_model_revision,
+            device=config.stt_device,
+            compute_type=config.stt_compute_type,
         )
         self.extractor: DocumentExtractor = PdfPlumberAdapter()
 

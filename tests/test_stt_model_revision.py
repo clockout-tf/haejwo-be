@@ -5,11 +5,21 @@ from types import ModuleType
 import pytest
 from pydantic import ValidationError
 
+from app.core.adapters import RealAdapters
 from app.core.config import Config
 from app.platform import speech_recognition
 
 
-def test_전사_모델_로딩에_설정된_revision을_전달한다(monkeypatch):
+@pytest.mark.parametrize(
+    "device,compute", [("cpu", "int8"), ("cuda", "float16"), ("cuda", "int8_float16")]
+)
+def test_전사_모델_로딩에_설정된_revision을_전달한다(monkeypatch, device, compute):
+    if device == "cpu":
+        monkeypatch.delenv("STT_DEVICE", raising=False)
+        monkeypatch.delenv("STT_COMPUTE_TYPE", raising=False)
+    else:
+        monkeypatch.setenv("STT_DEVICE", device)
+        monkeypatch.setenv("STT_COMPUTE_TYPE", compute)
     calls = []
 
     class FakeWhisperModel:
@@ -27,16 +37,14 @@ def test_전사_모델_로딩에_설정된_revision을_전달한다(monkeypatch)
     monkeypatch.setattr(speech_recognition, "_decode_pcm", lambda data: object())
     config = Config(_env_file=None)
 
-    speech_recognition.FasterWhisperAdapter(
-        config.stt_model, config.stt_model_revision
-    ).transcribe(b"audio", "wav", [])
+    RealAdapters(config).stt.transcribe(b"audio", "wav", [])
 
     assert calls == [
         (
             config.stt_model,
             {
-                "device": "cpu",
-                "compute_type": "int8",
+                "device": device,
+                "compute_type": compute,
                 "revision": config.stt_model_revision,
             },
         )

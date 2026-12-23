@@ -70,7 +70,16 @@ def _decode_pcm(data: bytes) -> ndarray:
 
 
 class FasterWhisperAdapter:
-    def __init__(self, model: str, revision: str | None = None) -> None:
+    def __init__(
+        self,
+        model: str,
+        revision: str | None = None,
+        *,
+        device: str = "cpu",
+        compute_type: str = "int8",
+    ) -> None:
+        self.device = device
+        self.compute_type = compute_type
         self.model_id = model
         self.model_revision = revision
         self.model = None
@@ -85,8 +94,8 @@ class FasterWhisperAdapter:
             if self.model is None:
                 self.model = WhisperModel(
                     self.model_id,
-                    device="cpu",
-                    compute_type="int8",
+                    device=self.device,
+                    compute_type=self.compute_type,
                     revision=self.model_revision,
                 )
         except ImportError as exc:
