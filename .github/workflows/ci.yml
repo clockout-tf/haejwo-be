@@ -50,7 +50,7 @@ jobs:
         run: >-
           docker build --platform linux/amd64
           --build-arg INSTALL_DEV=0 --build-arg INSTALL_MODELS=0
-          --build-arg INSTALL_OBSERVABILITY=0
+          --build-arg INSTALL_OBSERVABILITY=1
           --tag haejwo-be:api-cpu .
 
       - name: CPU API 이미지 의존성 확인
@@ -62,7 +62,7 @@ jobs:
         run: >-
           docker run --rm --platform linux/amd64 --network none
           haejwo-be:api-cpu
-          python -c "import app.main, app.workers.celery_app, app.platform.openai_report"
+          python -c "import opentelemetry.sdk.metrics, opentelemetry.exporter.otlp.proto.http.metric_exporter, app.main, app.workers.celery_app, app.platform.openai_report"
 
   targeted:
     name: PR 관련 테스트
@@ -128,13 +128,15 @@ jobs:
           docker build --platform linux/amd64 \
             --build-arg INSTALL_DEV=0 \
             --build-arg INSTALL_MODELS=0 \
-            --build-arg INSTALL_OBSERVABILITY=0 \
+            --build-arg INSTALL_OBSERVABILITY=1 \
             --label "org.opencontainers.image.revision=$COMMIT_SHA" \
             --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
             --tag "$IMAGE:$TAG" .
 
           docker run --rm --platform linux/amd64 --network none \
             "$IMAGE:$TAG" python scripts/check_cpu_dependencies.py
+          docker run --rm --platform linux/amd64 --network none \
+            "$IMAGE:$TAG" python -c "import opentelemetry.sdk.metrics, opentelemetry.exporter.otlp.proto.http.metric_exporter"
           docker push "$IMAGE:$TAG"
           echo "발행 이미지: $IMAGE:$TAG"
           DIGEST="$(docker inspect --format '{{index .RepoDigests 0}}' "$IMAGE:$TAG" | cut -d@ -f2)"
@@ -146,7 +148,7 @@ jobs:
           docker build --platform linux/amd64 \
             --build-arg INSTALL_DEV=0 \
             --build-arg INSTALL_MODELS=1 \
-            --build-arg INSTALL_OBSERVABILITY=0 \
+            --build-arg INSTALL_OBSERVABILITY=1 \
             --label "org.opencontainers.image.revision=$COMMIT_SHA" \
             --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
             --tag "$STT_IMAGE:$STT_TAG" .
@@ -155,6 +157,8 @@ jobs:
             "$STT_IMAGE:$STT_TAG" python scripts/check_cpu_dependencies.py
           docker run --rm --platform linux/amd64 --network none \
             "$STT_IMAGE:$STT_TAG" python scripts/check_stt_runtime.py --dependencies-only
+          docker run --rm --platform linux/amd64 --network none \
+            "$STT_IMAGE:$STT_TAG" python -c "import opentelemetry.sdk.metrics, opentelemetry.exporter.otlp.proto.http.metric_exporter"
           docker push "$STT_IMAGE:$STT_TAG"
           STT_DIGEST="$(docker inspect --format '{{index .RepoDigests 0}}' "$STT_IMAGE:$STT_TAG" | cut -d@ -f2)"
           echo "stt_tag=$STT_TAG" >> "$GITHUB_OUTPUT"

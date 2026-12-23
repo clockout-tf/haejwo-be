@@ -208,6 +208,8 @@ def create_app(config: Config | None = None) -> FastAPI:
                     if config.api_surface is ApiSurface.OPERATOR
                     else Runtime(config)
                 )
+            if config.api_surface is ApiSurface.MEMBER:
+                app.state.runtime.telemetry.observe_backlog(app.state.runtime.engine)
             if config.api_surface is ApiSurface.MEMBER and (
                 config.app_env != "test" or config.install_default_catalog_in_test
             ):

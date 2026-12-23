@@ -31,6 +31,32 @@ if TYPE_CHECKING:
     from app.bootstrap import Runtime
     from app.core.config import Config
 
+_JOB_BUCKETS_MS = (
+    0,
+    5,
+    10,
+    25,
+    50,
+    75,
+    100,
+    250,
+    500,
+    750,
+    1000,
+    2500,
+    5000,
+    7500,
+    10000,
+    15000,
+    30000,
+    60000,
+    120000,
+    180000,
+    300000,
+    450000,
+    600000,
+)
+
 _request_id = ContextVar("haejwo_request_id", default=None)
 _logger = logging.getLogger("haejwo.telemetry")
 _TRACEPARENT = re.compile(r"00-([0-9a-f]{32})-([0-9a-f]{16})-([0-9a-f]{2})\Z")
@@ -114,6 +140,10 @@ class Telemetry:
         try:
             from opentelemetry.sdk.metrics import MeterProvider
             from opentelemetry.sdk.metrics.export import PeriodicExportingMetricReader
+            from opentelemetry.sdk.metrics.view import (
+                ExplicitBucketHistogramAggregation,
+                View,
+            )
             from opentelemetry.sdk.resources import Resource
             from opentelemetry.sdk.trace import TracerProvider
             from opentelemetry.sdk.trace.export import (
@@ -124,6 +154,7 @@ class Telemetry:
             resource = Resource(
                 {
                     "service.name": "haejwo-backend",
+                    "service.instance.id": str(uuid4()),
                     "service.version": "0.1.0",
                     "deployment.environment.name": self.environment,
                 }
@@ -131,7 +162,11 @@ class Telemetry:
             self.tracer_provider = TracerProvider(
                 resource=resource, shutdown_on_exit=False
             )
-            if span_exporter is None and config.otel_exporter_otlp_endpoint:
+            if (
+                span_exporter is None
+                and config.otel_exporter_otlp_endpoint
+                and config.otel_traces_exporter != "none"
+            ):
                 from opentelemetry.exporter.otlp.proto.http.trace_exporter import (
                     OTLPSpanExporter,
                 )
@@ -162,6 +197,15 @@ class Telemetry:
                 )
             self.meter_provider = MeterProvider(
                 resource=resource,
+                views=[
+                    View(
+                        instrument_name=name,
+                        aggregation=ExplicitBucketHistogramAggregation(
+                            boundaries=_JOB_BUCKETS_MS
+                        ),
+                    )
+                    for name in ("haejwo.job.duration", "haejwo.job.queue.wait")
+                ],
                 metric_readers=[metric_reader] if metric_reader else [],
                 shutdown_on_exit=False,
             )
@@ -171,6 +215,10 @@ class Telemetry:
                 self.instruments[kind] = (
                     self.meter.create_counter(f"haejwo.{kind}.count"),
                     self.meter.create_histogram(f"haejwo.{kind}.duration", unit="ms"),
+                )
+            for name in ("audio", "duration"):
+                self.instruments[name] = self.meter.create_counter(
+                    f"haejwo.stt.{name}", unit="ms"
                 )
             self.instruments["queue.wait"] = self.meter.create_histogram(
                 "haejwo.job.queue.wait", unit="ms"
@@ -188,6 +236,24 @@ class Telemetry:
             _logger.warning(
                 '{"event":"telemetry.setup.failed","outcome":"unavailable"}'
             )
+
+    def record_stt(self, device: str, audio_ms: int, elapsed_ms: float) -> None:
+        try:
+            if self.meter is not None:
+                for key, value in (("audio", audio_ms), ("duration", elapsed_ms)):
+                    self.instruments[key].add(value, {"device": device})
+        except Exception:
+            _logger.warning('{"event":"telemetry.stt.failed"}')
+
+    def observe_backlog(self, engine: Engine) -> None:
+        if self.meter is None:
+            return
+        try:
+            from app.platform.observability.backlog import register_backlog
+
+            register_backlog(self.meter, engine)
+        except Exception:
+            _logger.warning('{"event":"telemetry.backlog.failed"}')
 
     def shutdown(self) -> None:
         for provider in (self.tracer_provider, self.meter_provider):

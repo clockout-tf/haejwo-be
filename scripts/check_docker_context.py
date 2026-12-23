@@ -44,7 +44,7 @@ def main() -> None:
                 "--build-arg",
                 "INSTALL_MODELS=0",
                 "--build-arg",
-                "INSTALL_OBSERVABILITY=0",
+                "INSTALL_OBSERVABILITY=1",
                 "--tag",
                 image,
                 str(ROOT),

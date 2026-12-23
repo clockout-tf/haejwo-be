@@ -5,6 +5,7 @@ DB 실행권을 갱신할 수 있도록 모델 및 문서 변환은 트랜잭션
 """
 
 from collections.abc import Callable
+from time import monotonic
 from typing import Any
 
 from app.bootstrap import Runtime
@@ -541,7 +542,11 @@ def perform_call(
         )
         require(on_external_request_started is not None, "INVALID_STATE")
         on_external_request_started()
+        started = monotonic()
         segments = app.adapters.transcribe(data, container, p["terms"])
+        app.telemetry.record_stt(
+            app.config.stt_device, p["duration_ms"], (monotonic() - started) * 1000
+        )
         from app.modules.transcription.service import validated_segments
 
         segments = validated_segments(segments, p["duration_ms"])
