@@ -213,9 +213,13 @@ def create_app(config: Config | None = None) -> FastAPI:
             if config.api_surface is ApiSurface.MEMBER and (
                 config.app_env != "test" or config.install_default_catalog_in_test
             ):
-                from app.use_cases.default_catalog import ensure_default_catalog
+                from app.use_cases.default_catalog import (
+                    ensure_default_catalog,
+                    prepare_dashboard_templates,
+                )
 
                 await run_in_threadpool(ensure_default_catalog, app.state.runtime)
+                await run_in_threadpool(prepare_dashboard_templates, app.state.runtime)
             yield
         finally:
             runtime = getattr(app.state, "runtime", None)

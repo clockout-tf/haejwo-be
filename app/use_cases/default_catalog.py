@@ -1,16 +1,18 @@
 """Install missing approved templates and verify existing catalog versions."""
 
 import json
+import logging
 from hashlib import sha256
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from app.core.contracts import digest
+from app.core.contracts import SCHEMAS, digest, validate
 from app.core.exceptions import require
 from app.core.template_payload import approved_template_definition_payload
 from app.modules.report.public_print_layout import (
     PUBLIC_LAYOUT_SOURCE_HASHES,
 )
+from app.modules.settings import public_template_responses
 from app.modules.settings.templates import register_template
 from app.platform.database.store import UnitOfWork
 from app.use_cases.catalog_contract import (
@@ -148,4 +150,22 @@ def ensure_default_catalog(app: "Runtime") -> None:
             expected_definition_sha256=definition_sha256,
             expected_source_sha256=source_sha256,
             catalog_manifest_sha256=manifest_sha256,
+        )
+
+
+def prepare_dashboard_templates(app: "Runtime") -> None:
+    """회원 API가 준비되기 전에 공용 양식의 변환 및 검증 캐시를 채운다."""
+    try:
+        with app.engine.connect() as connection:
+            rows = UnitOfWork(connection).latest_enabled_public_templates()
+        templates = public_template_responses(rows, enforce_catalog=True)
+        validate(
+            SCHEMAS["Dashboard"]["properties"]["templates"],
+            templates,
+            dashboard=True,
+        )
+    except Exception:
+        # 선택적 준비 작업이 실패해도 실제 요청은 기존 조회와 계약 검증을 거친다.
+        logging.getLogger("haejwo").warning(
+            "Dashboard template warmup failed; retrying on demand"
         )

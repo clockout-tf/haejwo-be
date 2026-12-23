@@ -325,6 +325,18 @@ def _public_template_json(
     return json.dumps(response, ensure_ascii=False)
 
 
+def public_template_responses(rows: list[dict], *, enforce_catalog: bool) -> list[dict]:
+    return [
+        json.loads(
+            _public_template_json(
+                row["id"], row["template_key"], row["version"], row["schema_json"]
+            )
+        )
+        for row in rows
+        if new_template_allowed(row, enforce_catalog=enforce_catalog)
+    ]
+
+
 def enabled_templates(
     u: UnitOfWork,
     owner_id: str,
@@ -332,15 +344,9 @@ def enabled_templates(
     include_company: bool = False,
     enforce_catalog: bool = True,
 ) -> list[dict]:
-    public = [
-        json.loads(
-            _public_template_json(
-                row["id"], row["template_key"], row["version"], row["schema_json"]
-            )
-        )
-        for row in u.latest_enabled_public_templates()
-        if new_template_allowed(row, enforce_catalog=enforce_catalog)
-    ]
+    public = public_template_responses(
+        u.latest_enabled_public_templates(), enforce_catalog=enforce_catalog
+    )
     rows = u.rows("report_templates", enabled=True, owner_id=owner_id)
     if include_company:
         for company_id in company_workflow_scopes(u, owner_id):
