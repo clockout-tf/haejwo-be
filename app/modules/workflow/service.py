@@ -670,12 +670,40 @@ def run_dto(
     )
 
 
+def page_active_runs(u: UnitOfWork, rows: list[dict]) -> dict[str, str]:
+    import sqlalchemy as sa
+
+    owners = {r["id"]: r.get("assignee_user_id") or r["owner_id"] for r in rows}
+    if not owners:
+        return {}
+    slots = u.table("active_slots")
+    runs = u.table("workflow_runs")
+    query = (
+        sa.select(runs.c.workflow_id, slots.c.owner_id, slots.c.run_id)
+        .join_from(slots, runs, runs.c.id == slots.c.run_id)
+        .where(runs.c.workflow_id.in_(owners.keys()))
+        .order_by(slots.c.acquired_at.desc(), slots.c.run_id.desc())
+    )
+    result = {}
+    for workflow_id, owner_id, run_id in u.connection.execute(query):
+        if owner_id and owners[workflow_id] == owner_id:
+            result.setdefault(workflow_id, run_id)
+    return result
+
+
 def workflow_dto(
-    u: UnitOfWork, row: dict, *, latest_report_id: str | None = None
+    u: UnitOfWork,
+    row: dict,
+    *,
+    latest_report_id: str | None = None,
+    page_runs: dict[str, str] | None = None,
 ) -> dict:
-    actor = row.get("assignee_user_id") or row["owner_id"]
-    slot = active_slot_for_owner(u, actor, workflow_id=row["id"]) if actor else None
-    run_id = slot["run_id"] if slot else None
+    if page_runs is not None:
+        run_id = page_runs.get(row["id"])
+    else:
+        actor = row.get("assignee_user_id") or row["owner_id"]
+        slot = active_slot_for_owner(u, actor, workflow_id=row["id"]) if actor else None
+        run_id = slot["run_id"] if slot else None
     return dto(
         "Workflow",
         row,

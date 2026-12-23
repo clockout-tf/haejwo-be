@@ -193,7 +193,13 @@ def members(u: UnitOfWork, company_id: str, query: dict) -> dict:
         u.rows("company_memberships", company_id=company_id),
         key=lambda row: row["user_id"],
     )
-    return page([member_dto(u, member) for member in all_members], query, key="user_id")
+    result = page(all_members, query, key="user_id")
+    names = u.active_user_names([member["user_id"] for member in result["items"]])
+    result["items"] = [
+        dto("CompanyMember", member, display_name=names.get(member["user_id"]))
+        for member in result["items"]
+    ]
+    return result
 
 
 def lookup_member(u: UnitOfWork, company_id: str, email: str) -> dict:
