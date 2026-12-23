@@ -1151,3 +1151,57 @@ def test_보고서_수신자_닉네임은_회사_활성_멤버로_제한한다(c
             company_id=None,
             participant_ids={ids["alice"]},
         )
+
+
+def test_company_member_window_keeps_cursor_and_authorization(company_case):
+    request, ids, runtime = company_case
+    company = _create(request, ids["alice"], f"구성원 조회 {uuid4()}")
+    for name in ("bob", "charlie"):
+        _set_company_member(request, runtime, company["id"], ids[name], True)
+    path = f"/admin/companies/{company['id']}/members"
+    full = request("alice", "GET", f"{path}?limit=1000")
+    assert full.status_code == 200, full.text
+    members = full.json()["data"]["items"]
+    assert [r["user_id"] for r in members] == sorted(
+        ids[n] for n in ("alice", "bob", "charlie")
+    )
+    first = request("alice", "GET", f"{path}?limit=2").json()["data"]
+    second = request(
+        "alice", "GET", f"{path}?limit=2&cursor={first['next_cursor']}"
+    ).json()["data"]
+    assert first["items"] + second["items"] == members
+    assert second["next_cursor"] is None
+    assert request("alice", "GET", f"{path}?cursor={uuid4()}").status_code == 422
+    assert request("alice", "GET", f"{path}?limit=1001").status_code == 422
+    assert request("bob", "GET", f"{path}?limit=1000").status_code in (403, 404)
+
+
+def test_company_directory_returns_more_than_two_hundred_members(company_case):
+    request, ids, runtime = company_case
+    company = _create(request, ids["alice"], f"대규모 구성원 조회 {uuid4()}")
+    with runtime.engine.begin() as connection:
+        u = UnitOfWork(connection)
+        for index in range(200):
+            member = u.add(
+                "users",
+                google_sub=f"directory-{index}",
+                email=f"directory-{index}@example.test",
+                display_name=f"구성원 {index}",
+                status="active",
+                state_version=1,
+            )
+            u.add(
+                "company_memberships",
+                company_id=company["id"],
+                user_id=member["id"],
+                revision=1,
+                active=True,
+                is_admin=False,
+            )
+    response = request(
+        "alice", "GET", f"/admin/companies/{company['id']}/members?limit=1000"
+    )
+    assert response.status_code == 200, response.text
+    data = response.json()["data"]
+    assert len(data["items"]) == 201
+    assert data["next_cursor"] is None

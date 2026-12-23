@@ -129,6 +129,24 @@ class UnitOfWork:
             for key, value in row.items()
         }
 
+    def company_member_window(
+        self, company_id: str, cursor: str | None, limit: int
+    ) -> list[dict]:
+        """Keep the cursor for page validation and one extra row for next_cursor."""
+        members = self.table("company_memberships")
+        query = self._select(
+            "company_memberships",
+            lock=False,
+            live=True,
+            filters={"company_id": company_id},
+        )
+        if cursor:
+            query = query.where(members.c.user_id >= cursor)
+        query = query.order_by(members.c.user_id).limit(limit + 1 + bool(cursor))
+        return [
+            self._normalize(row) for row in self.connection.execute(query).mappings()
+        ]
+
     def active_user_names(self, user_ids: list[str]) -> dict[str, str]:
         if not user_ids:
             return {}

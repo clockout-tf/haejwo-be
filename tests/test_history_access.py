@@ -20,10 +20,24 @@ def _check_history(get, report_id, *, visible, detail_status):
     items = listing.json()["data"]["items"]
     assert len(items) == 1
     assert items[0]["latest_report_id"] == (report_id if visible else None)
-    assert get(f"/reports/{report_id}").status_code == detail_status
+    assert "history_summary" not in items[0]
+    projected = get("/workflows?limit=20&projection=history")
+    assert projected.status_code == 200, projected.text
+    item = projected.json()["data"]["items"][0]
+    detail = get(f"/reports/{report_id}")
+    assert detail.status_code == detail_status
+    if visible:
+        revision = detail.json()["data"]["current_revision"]
+        assert item["history_summary"]["title"] == (
+            revision["title"] if revision else ""
+        )
+    else:
+        assert "history_summary" not in item
     approvals = get(f"/reports/{report_id}/approvals?limit=100")
     if visible:
         assert approvals.status_code == 200
+        dates = [row["approved_at"] for row in approvals.json()["data"]["items"]]
+        assert item["history_summary"]["latest_approved_at"] == max(dates, default=None)
     else:
         assert approvals.status_code == 404
         assert approvals.json()["error"]["code"] == "RESOURCE_NOT_FOUND"
