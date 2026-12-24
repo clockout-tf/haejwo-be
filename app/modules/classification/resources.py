@@ -203,11 +203,11 @@ def resource_file_ids(u: UnitOfWork, kind: str, resource_id: str) -> set[str]:
             if row["file_ref_id"]
         )
         return refs
-    revisions = u.rows("report_revisions", report_id=resource_id)
     return {
         output["file_ref_id"]
-        for revision in revisions
-        for output in u.rows("report_outputs", revision_id=revision["id"])
+        for output in u.rows_for_revisions(
+            "report_outputs", revision_filters={"report_id": resource_id}
+        )
         if output["file_ref_id"]
     }
 

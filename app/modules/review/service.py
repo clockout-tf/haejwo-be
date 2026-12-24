@@ -36,8 +36,6 @@ from app.modules.report import (
     reviewable_section_ids,
     revision_by_id,
     revision_dto,
-    revisions_for_owner,
-    revisions_for_report,
     safety_findings_for_revision,
     validate_followup_keys,
     validate_recipients,
@@ -821,13 +819,9 @@ def list_reviews(
 ) -> dict:
     status = q.get("status", "pending")
     if q.get("scope", "assigned") == "owned":
-        candidates = [
-            row
-            for revision in revisions_for_owner(u, a)
-            for row in u.rows(
-                "review_requests", revision_id=revision["id"], status=status
-            )
-        ]
+        candidates = u.rows_for_revisions(
+            "review_requests", revision_filters={"owner_id": a}, status=status
+        )
     else:
         candidates = u.rows("review_requests", reviewer_id=a, status=status)
 
@@ -1151,11 +1145,7 @@ def reject(
 
 def approval_records(u: UnitOfWork, a: str, report_id: str) -> list[dict]:
     rep = report_access(u, report_id, a)
-    return [
-        ap
-        for v in revisions_for_report(u, rep["id"])
-        for ap in u.rows("approvals", revision_id=v["id"])
-    ]
+    return u.rows_for_revisions("approvals", revision_filters={"report_id": rep["id"]})
 
 
 OPERATIONS = {

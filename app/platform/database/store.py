@@ -159,6 +159,42 @@ class UnitOfWork:
         )
         return dict(self.connection.execute(names).all())
 
+    def revision_rows(
+        self,
+        *fields: str,
+        live: bool = True,
+        ids: list[str] | None = None,
+        expires_by: datetime | None = None,
+        **filters: Any,
+    ) -> list[dict]:
+        """수정본 목록의 유효 기간과 소유 범위를 유지하며 필요한 열만 읽는다."""
+        columns = self.table("report_revisions").c
+        query = self._select("report_revisions", lock=False, live=live, filters=filters)
+        if fields:
+            query = query.with_only_columns(*(columns[field] for field in fields))
+        if ids is not None:
+            if not ids:
+                return []
+            query = query.where(columns.id.in_(ids))
+        if expires_by is not None:
+            query = query.where(columns.expires_at <= expires_by)
+        return [
+            self._normalize(row) for row in self.connection.execute(query).mappings()
+        ]
+
+    def rows_for_revisions(
+        self, name: str, *, revision_filters: dict[str, str], **filters: Any
+    ) -> list[dict]:
+        revisions = self._select(
+            "report_revisions", lock=False, live=True, filters=revision_filters
+        ).with_only_columns(self.table("report_revisions").c.id)
+        query = self._select(name, lock=False, live=True, filters=filters).where(
+            self.table(name).c.revision_id.in_(revisions)
+        )
+        return [
+            self._normalize(row) for row in self.connection.execute(query).mappings()
+        ]
+
     def report_policy_inputs(self, report_ids: list[str]) -> list[dict]:
         """모든 유효 버전의 정책 원본을 조회하되 본문과 전달 설정은 읽지 않는다."""
         if not report_ids:

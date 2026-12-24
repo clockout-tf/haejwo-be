@@ -10,7 +10,7 @@ from app.modules.auth import (
     membership_for_user_org,
     team_resource_admin,
 )
-from app.modules.report import all_revisions, has_output
+from app.modules.report import expiring_revisions, has_output
 from app.modules.settings import (
     absences_for_user,
     current_exclusion_reason,
@@ -650,10 +650,8 @@ def retention_warnings(
 ) -> None:
     from app.modules.workflow import register_job
 
-    for v in all_revisions(u):
+    for v in expiring_revisions(u, u.timestamp + timedelta(days=7)):
         remaining = v["expires_at"] - u.timestamp
-        if remaining > timedelta(days=7):
-            continue
         # Each threshold is a new external verification opportunity, not an extension.
         stage = next(
             span
