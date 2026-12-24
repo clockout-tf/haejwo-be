@@ -106,13 +106,14 @@ def owned_revision(
     return u.owner("report_revisions", revision_id, owner_id, lock=lock)
 
 
-def all_revisions(u: UnitOfWork) -> list[dict]:
-    """보존 일정 등 전체 보고서 버전 검토를 위한 목록을 반환한다."""
-    return u.rows("report_revisions")
+def expiring_revisions(u: UnitOfWork, expires_by: datetime) -> list[dict]:
+    return u.revision_rows(
+        "id", "owner_id", "workflow_id", "expires_at", expires_by=expires_by
+    )
 
 
 def revisions_for_owner(u: UnitOfWork, owner_id: str) -> list[dict]:
-    return u.rows("report_revisions", owner_id=owner_id)
+    return u.revision_rows("id", "report_id", "body", "source_refs", owner_id=owner_id)
 
 
 def report_by_id(u: UnitOfWork, report_id: str, *, lock: bool = False) -> dict:
@@ -149,7 +150,9 @@ def has_file_ref(u: UnitOfWork, file_ref_id: str, *, live: bool = False) -> bool
 
 
 def revisions_for_report(u: UnitOfWork, report_id: str) -> list[dict]:
-    return u.rows("report_revisions", report_id=report_id)
+    return u.revision_rows(
+        "id", "report_id", "run_id", "parent_revision_id", report_id=report_id
+    )
 
 
 def checks_for_revision(u: UnitOfWork, revision_id: str) -> list[dict]:
@@ -228,7 +231,7 @@ def deletion_impact(
         return []
     return sorted(
         revision["id"]
-        for revision in u.rows("report_revisions", owner_id=actor)
+        for revision in u.revision_rows("id", "source_refs", owner_id=actor)
         if any(
             ref.get("kind") == "document"
             and ref.get("version_id") in document_version_ids
@@ -244,9 +247,12 @@ def backup_restore_context(u: UnitOfWork, actor: str, data: dict) -> dict:
     collisions = [
         row
         for row in u.rows(
-            "report_revisions", report_id=data["report_id"], owner_id=actor
+            "report_revisions",
+            report_id=data["report_id"],
+            owner_id=actor,
+            version_no=data["version_no"],
         )
-        if row["version_no"] == data["version_no"] and row["id"] != data["revision_id"]
+        if row["id"] != data["revision_id"]
     ]
     return {
         "report": report,
@@ -441,7 +447,7 @@ def ensure_restored_report(
         ]
         + [
             row["version_no"] or 0
-            for row in u.rows("report_revisions", report_id=report_id, live=False)
+            for row in u.revision_rows("version_no", report_id=report_id, live=False)
         ]
     )
     if not report:
@@ -652,10 +658,14 @@ def version_label(num: int, mode: str) -> str:
     return "최" * num if num <= 20 else f"최 x {num}"
 
 
-def revision_completion_policy(u: UnitOfWork, revision: dict) -> str | None:
+def revision_completion_policy(
+    u: UnitOfWork,
+    revision: dict,
+    run_lookup: Callable[[UnitOfWork, str], dict | None] = run_if_exists,
+) -> str | None:
     if revision.get("completion_policy"):
         return revision["completion_policy"]
-    run = run_if_exists(u, revision["run_id"]) if revision["run_id"] else None
+    run = run_lookup(u, revision["run_id"]) if revision["run_id"] else None
     return run["completion_policy"] if run else None
 
 
@@ -728,9 +738,20 @@ def revision_dto(
     flow_review_authorized: bool = False,
     include_source_status: bool = False,
     font_paths: tuple[str, str] | None = None,
+    version_display: str | None = None,
+    run_lookup: Callable[[UnitOfWork, str], dict | None] = run_if_exists,
 ) -> dict:
-    reason = recalculation_blocked_reason(u, r, a) if include_source_status else None
-    display = version_label(r["version_no"], settings(u, a)["version_display"])
+    reason = (
+        recalculation_blocked_reason(u, r, a, run_lookup)
+        if include_source_status
+        else None
+    )
+    display = version_label(
+        r["version_no"],
+        version_display
+        if version_display is not None
+        else settings(u, a)["version_display"],
+    )
     if flow_body.is_flow(r["body"]):
         result = _flow_revision_dto(
             u,
@@ -748,7 +769,7 @@ def revision_dto(
         r,
         display_label=display,
         recalculation_blocked_reason=reason,
-        completion_policy=revision_completion_policy(u, r),
+        completion_policy=revision_completion_policy(u, r, run_lookup),
         actor_scope=actor_scope(u, workflow_by_id(u, r["workflow_id"]))
         if r["owner_company_id"]
         else None,
@@ -887,23 +908,34 @@ def list_revisions(
     reviewer_assigned: bool = False,
 ) -> dict:
     r = report_access(u, p["report_id"], a, reviewer_assigned=reviewer_assigned)
-    return page(
-        [
-            revision_dto(
-                u,
-                v,
-                a,
-                reviewer_assigned=reviewer_assigned,
-                include_source_status=True,
-                font_paths=(app.config.pdf_font_regular, app.config.pdf_font_bold),
-            )
-            for v in sorted(
-                u.rows("report_revisions", report_id=r["id"]),
-                key=lambda x: x["version_no"],
-            )
-        ],
-        q,
+    ordered = sorted(
+        u.revision_rows("id", "version_no", report_id=r["id"]),
+        key=lambda row: row["version_no"],
     )
+    result = page(ordered, q)
+    ids = [row["id"] for row in result["items"]]
+    versions = {row["id"]: row for row in u.revision_rows(ids=ids, report_id=r["id"])}
+    require(len(versions) == len(ids), "RESOURCE_NOT_FOUND", 404)
+    if not ids:
+        return result
+    from functools import cache
+
+    run_lookup = cache(run_if_exists)
+    version_display = settings(u, a)["version_display"]
+    result["items"] = [
+        revision_dto(
+            u,
+            versions[identity],
+            a,
+            reviewer_assigned=reviewer_assigned,
+            version_display=version_display,
+            run_lookup=run_lookup,
+            include_source_status=True,
+            font_paths=(app.config.pdf_font_regular, app.config.pdf_font_bold),
+        )
+        for identity in ids
+    ]
+    return result
 
 
 def sources(u: UnitOfWork, r: dict) -> list[dict]:
@@ -2892,7 +2924,7 @@ def template_has_revision(u: UnitOfWork, template_id: str) -> bool:
 
 
 def run_revision_ids(u: UnitOfWork, run_id: str) -> list[str]:
-    return [row["id"] for row in u.rows("report_revisions", run_id=run_id)]
+    return [row["id"] for row in u.revision_rows("id", run_id=run_id)]
 
 
 def resource_run_ids(
@@ -2915,7 +2947,7 @@ def resource_run_ids(
     if not wanted_versions:
         return ()
 
-    revisions = u.rows("report_revisions", live=False)
+    revisions = u.revision_rows("report_id", "run_id", "source_refs", live=False)
     revision_rows_by_report: dict[str, list[dict]] = {}
     matching_report_ids = set()
     for revision in revisions:

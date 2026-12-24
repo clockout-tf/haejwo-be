@@ -10,7 +10,19 @@ def company_report_assets(
     u: UnitOfWork, actor: str, company_id: str, *, org_id: str | None
 ) -> list[dict]:
     assets = []
-    for row in u.rows("reports", owner_company_id=company_id):
+    reports = u.rows("reports", owner_company_id=company_id)
+    current = {
+        (item["report_id"], item["id"]): item
+        for item in u.revision_rows(
+            "id",
+            "report_id",
+            "title",
+            "expires_at",
+            ids=[r["latest_revision_id"] for r in reports if r["latest_revision_id"]],
+            owner_company_id=company_id,
+        )
+    }
+    for row in reports:
         context = row["work_context"]
         if org_id and context["org_id"] != org_id:
             continue
@@ -20,12 +32,7 @@ def company_report_assets(
             if error.status != 404:
                 raise
             continue
-        revision = u.one(
-            "report_revisions",
-            id=row["latest_revision_id"],
-            report_id=row["id"],
-            owner_company_id=company_id,
-        )
+        revision = current.get((row["id"], row["latest_revision_id"]))
         if not revision:
             continue
         assets.append(
