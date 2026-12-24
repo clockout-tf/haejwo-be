@@ -159,6 +159,20 @@ class UnitOfWork:
         )
         return dict(self.connection.execute(names).all())
 
+    def report_policy_inputs(self, report_ids: list[str]) -> list[dict]:
+        """모든 유효 버전의 정책 원본을 조회하되 본문과 전달 설정은 읽지 않는다."""
+        if not report_ids:
+            return []
+        columns = self.table("report_revisions").c
+        query = (
+            self._select("report_revisions", lock=False, live=True, filters={})
+            .with_only_columns(
+                columns.id, columns.report_id, columns.source_refs, columns.model_meta
+            )
+            .where(columns.report_id.in_(report_ids))
+        )
+        return [dict(row) for row in self.connection.execute(query).mappings()]
+
     def latest_enabled_public_templates(self) -> list[dict]:
         table = self.table("report_templates")
         columns = table.c
