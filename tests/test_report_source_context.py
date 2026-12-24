@@ -8,8 +8,8 @@ class ReportRunLookup:
         self.revisions = revisions
         self.reports = reports
 
-    def rows(self, table, **filters):
-        assert table == "report_revisions"
+    def revision_rows(self, *fields, **filters):
+        assert fields == ("report_id", "run_id", "source_refs")
         assert filters == {"live": False}
         return self.revisions
 

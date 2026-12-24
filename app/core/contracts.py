@@ -53,9 +53,49 @@ _DashboardValidator = validators.extend(
 )
 
 
-def validate(schema: dict, value: object, *, dashboard: bool = False) -> None:
+def _revision_page_validator() -> type:
+    section = SCHEMAS["ReportSection"]
+    # Only the type of free text affects validity. New constraints disable this shortcut.
+    plain_text = (
+        section.keys()
+        <= {"type", "properties", "required", "additionalProperties", "description"}
+        and section["properties"]["text"].keys() <= {"type", "description"}
+        and section["properties"]["text"]["type"] == "string"
+    )
+    # Keep successful keys local to the response.
+    checked: set[str] = set()
+    check = Draft202012Validator.VALIDATORS["$ref"]
+
+    def validate_section(validator, reference, instance, schema):
+        if reference != "#/components/schemas/ReportSection":
+            yield from check(validator, reference, instance, schema)
+            return
+        fields = instance
+        if (
+            plain_text
+            and isinstance(instance, dict)
+            and isinstance(instance.get("text"), str)
+        ):
+            fields = {**instance, "text": ""}
+        key = json.dumps(fields, ensure_ascii=False)
+        if key in checked:
+            return
+        for error in check(validator, reference, instance, schema):
+            yield error
+            return
+        if len(checked) < 128:
+            checked.add(key)
+
+    return validators.extend(Draft202012Validator, {"$ref": validate_section})
+
+
+def validate(
+    schema: dict, value: object, *, dashboard: bool = False, revision_page: bool = False
+) -> None:
     spec = {**schema, "components": CONTRACT["components"]}
     validator = _DashboardValidator if dashboard else Draft202012Validator
+    if revision_page:
+        validator = _revision_page_validator()
     error = next(
         validator(spec, format_checker=FormatChecker()).iter_errors(value),
         None,

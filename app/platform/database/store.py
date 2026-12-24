@@ -159,6 +159,39 @@ class UnitOfWork:
         )
         return dict(self.connection.execute(names).all())
 
+    def personal_run_contexts(self, ids: set[str]) -> list[dict]:
+        """Include inactive runs and workflows for historical ownership checks."""
+        runs = self.table("workflow_runs")
+        workflows = self.table("workflows")
+        query = (
+            sa.select(
+                runs.c.id,
+                runs.c.owner_id,
+                runs.c.owner_company_id,
+                runs.c.work_context,
+                workflows.c.owner_id.label("workflow_owner"),
+                workflows.c.owner_company_id.label("workflow_company"),
+                workflows.c.work_context.label("workflow_context"),
+            )
+            .select_from(runs.join(workflows, runs.c.workflow_id == workflows.c.id))
+            .where(runs.c.id.in_(ids))
+        )
+        return [dict(row) for row in self.connection.execute(query).mappings()]
+
+    def assigned_reviewers(self, workflow_ids: set[str]) -> set[str]:
+        if not workflow_ids:
+            return set()
+        columns = self.table("review_assignments").c
+        query = self._select("review_assignments", lock=False, live=True, filters={})
+        query = (
+            query.with_only_columns(columns.reviewer_id)
+            .where(
+                columns.workflow_id.in_(workflow_ids), columns.reviewer_id.is_not(None)
+            )
+            .distinct()
+        )
+        return set(self.connection.execute(query).scalars())
+
     def revision_rows(
         self,
         *fields: str,
@@ -320,7 +353,7 @@ class UnitOfWork:
             **{c.name: data[c.name] for c in table.primary_key.columns},
         )
 
-    def change(self, name: str, filters: dict, **values: Any) -> None:
+    def change(self, name: str, /, filters: dict, **values: Any) -> None:
         table = self.table(name)
         stmt = table.update().where(*(table.c[k] == v for k, v in filters.items()))
         if "updated_at" in table.c and "updated_at" not in values:
