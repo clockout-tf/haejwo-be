@@ -680,7 +680,10 @@ def create_app(config: Config | None = None) -> FastAPI:
                 if success_schema:
                     try:
                         validate(
-                            success_schema, payload, dashboard=op == "getDashboard"
+                            success_schema,
+                            payload,
+                            dashboard=op == "getDashboard",
+                            revision_page=op == "listReportRevisions",
                         )
                     except AppError:
                         logging.getLogger("haejwo").error(

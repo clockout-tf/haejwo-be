@@ -1,5 +1,7 @@
 """Check the lifetime of the inputs used to produce a report revision."""
 
+from collections.abc import Callable
+
 from app.modules.document import version_if_exists
 from app.modules.transcription import recording_if_exists, transcript_if_exists
 from app.modules.workflow import run_if_exists, workflow_by_id
@@ -24,7 +26,10 @@ def _input_available(u: UnitOfWork, kind: str, version_id: str) -> bool:
 
 
 def recalculation_blocked_reason(
-    u: UnitOfWork, revision: dict, actor: str
+    u: UnitOfWork,
+    revision: dict,
+    actor: str,
+    run_lookup: Callable[[UnitOfWork, str], dict | None] = run_if_exists,
 ) -> str | None:
     if revision["owner_company_id"]:
         work = workflow_by_id(u, revision["workflow_id"])
@@ -36,7 +41,7 @@ def recalculation_blocked_reason(
     elif revision["owner_id"] != actor:
         return None
 
-    run = run_if_exists(u, revision["run_id"]) if revision["run_id"] else None
+    run = run_lookup(u, revision["run_id"]) if revision["run_id"] else None
     snapshot = (run or {}).get("generation_input_snapshot") or {}
     refs = (*snapshot.get("inputs", []), *(revision["source_refs"] or []))
     inputs = {

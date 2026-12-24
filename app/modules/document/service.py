@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 from difflib import SequenceMatcher
 from pathlib import PurePosixPath
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Callable, Literal
 
 from fastapi.responses import Response
 
@@ -1159,7 +1159,7 @@ def change_impacts(
     doc: dict,
     actor: str,
     versions: dict[str, dict],
-    revisions: list[dict],
+    load_revisions: Callable[[], list[dict]],
 ) -> list[dict]:
     """Latest document version against actual frozen references, not title matching."""
     latest = doc["latest_version_id"]
@@ -1174,7 +1174,7 @@ def change_impacts(
     if not previous:
         return []
     impacts = []
-    for revision in revisions:
+    for revision in load_revisions():
         section_ids = [
             item["id"]
             for item in revision["body"]["sections"]
@@ -1215,7 +1215,7 @@ def list_documents(
     *,
     reviewer_assignments: list[dict] = (),
     grants_by_role: dict[str, list[dict]] | None = None,
-    report_revisions: list[dict] = (),
+    load_revisions: Callable[[], list[dict]] = list,
     include_company_copy: bool = False,
 ) -> dict:
     from app.modules.classification import authorize_resource_access
@@ -1272,7 +1272,7 @@ def list_documents(
                 u,
                 d,
                 **document_tracking_fields(u, d, shared=shared),
-                change_impacts=change_impacts(u, d, a, versions, report_revisions),
+                change_impacts=change_impacts(u, d, a, versions, load_revisions),
                 copy_to_company_allowed=copy_to_company_allowed(u, d, a)
                 if include_company_copy
                 else None,

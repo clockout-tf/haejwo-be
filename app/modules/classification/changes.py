@@ -127,7 +127,7 @@ def preview_policy_change(
         version_ids = {
             v["id"] for v in u.rows("document_versions", document_id=resource_id)
         }
-        for revision in u.rows("report_revisions"):
+        for revision in u.revision_rows("report_id", "source_refs"):
             if any(
                 ref.get("version_id") in version_ids
                 for ref in revision.get("source_refs") or []

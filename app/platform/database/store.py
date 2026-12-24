@@ -159,6 +159,89 @@ class UnitOfWork:
         )
         return dict(self.connection.execute(names).all())
 
+    def personal_run_contexts(self, ids: set[str]) -> list[dict]:
+        """Include inactive runs and workflows for historical ownership checks."""
+        runs = self.table("workflow_runs")
+        workflows = self.table("workflows")
+        query = (
+            sa.select(
+                runs.c.id,
+                runs.c.owner_id,
+                runs.c.owner_company_id,
+                runs.c.work_context,
+                workflows.c.owner_id.label("workflow_owner"),
+                workflows.c.owner_company_id.label("workflow_company"),
+                workflows.c.work_context.label("workflow_context"),
+            )
+            .select_from(runs.join(workflows, runs.c.workflow_id == workflows.c.id))
+            .where(runs.c.id.in_(ids))
+        )
+        return [dict(row) for row in self.connection.execute(query).mappings()]
+
+    def assigned_reviewers(self, workflow_ids: set[str]) -> set[str]:
+        if not workflow_ids:
+            return set()
+        columns = self.table("review_assignments").c
+        query = self._select("review_assignments", lock=False, live=True, filters={})
+        query = (
+            query.with_only_columns(columns.reviewer_id)
+            .where(
+                columns.workflow_id.in_(workflow_ids), columns.reviewer_id.is_not(None)
+            )
+            .distinct()
+        )
+        return set(self.connection.execute(query).scalars())
+
+    def revision_rows(
+        self,
+        *fields: str,
+        live: bool = True,
+        ids: list[str] | None = None,
+        expires_by: datetime | None = None,
+        **filters: Any,
+    ) -> list[dict]:
+        """수정본 목록의 유효 기간과 소유 범위를 유지하며 필요한 열만 읽는다."""
+        columns = self.table("report_revisions").c
+        query = self._select("report_revisions", lock=False, live=live, filters=filters)
+        if fields:
+            query = query.with_only_columns(*(columns[field] for field in fields))
+        if ids is not None:
+            if not ids:
+                return []
+            query = query.where(columns.id.in_(ids))
+        if expires_by is not None:
+            query = query.where(columns.expires_at <= expires_by)
+        return [
+            self._normalize(row) for row in self.connection.execute(query).mappings()
+        ]
+
+    def rows_for_revisions(
+        self, name: str, *, revision_filters: dict[str, str], **filters: Any
+    ) -> list[dict]:
+        revisions = self._select(
+            "report_revisions", lock=False, live=True, filters=revision_filters
+        ).with_only_columns(self.table("report_revisions").c.id)
+        query = self._select(name, lock=False, live=True, filters=filters).where(
+            self.table(name).c.revision_id.in_(revisions)
+        )
+        return [
+            self._normalize(row) for row in self.connection.execute(query).mappings()
+        ]
+
+    def report_policy_inputs(self, report_ids: list[str]) -> list[dict]:
+        """모든 유효 버전의 정책 원본을 조회하되 본문과 전달 설정은 읽지 않는다."""
+        if not report_ids:
+            return []
+        columns = self.table("report_revisions").c
+        query = (
+            self._select("report_revisions", lock=False, live=True, filters={})
+            .with_only_columns(
+                columns.id, columns.report_id, columns.source_refs, columns.model_meta
+            )
+            .where(columns.report_id.in_(report_ids))
+        )
+        return [dict(row) for row in self.connection.execute(query).mappings()]
+
     def latest_enabled_public_templates(self) -> list[dict]:
         table = self.table("report_templates")
         columns = table.c
@@ -270,7 +353,7 @@ class UnitOfWork:
             **{c.name: data[c.name] for c in table.primary_key.columns},
         )
 
-    def change(self, name: str, filters: dict, **values: Any) -> None:
+    def change(self, name: str, /, filters: dict, **values: Any) -> None:
         table = self.table(name)
         stmt = table.update().where(*(table.c[k] == v for k, v in filters.items()))
         if "updated_at" in table.c and "updated_at" not in values:

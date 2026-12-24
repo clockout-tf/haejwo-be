@@ -23,6 +23,12 @@ def list_documents(
     u: UnitOfWork, a: str, b: dict, p: dict, q: dict, app: Runtime
 ) -> dict:
     assignments, grants = _review_context(u, a)
+    from functools import cache
+
+    @cache
+    def load_revisions() -> list[dict]:
+        return report.revisions_for_owner(u, a)
+
     return document.list_documents(
         u,
         a,
@@ -32,7 +38,7 @@ def list_documents(
         app,
         reviewer_assignments=assignments,
         grants_by_role=grants,
-        report_revisions=report.revisions_for_owner(u, a),
+        load_revisions=load_revisions,
         include_company_copy=True,
     )
 
