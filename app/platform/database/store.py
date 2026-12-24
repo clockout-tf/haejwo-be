@@ -353,7 +353,7 @@ class UnitOfWork:
             **{c.name: data[c.name] for c in table.primary_key.columns},
         )
 
-    def change(self, name: str, filters: dict, **values: Any) -> None:
+    def change(self, name: str, /, filters: dict, **values: Any) -> None:
         table = self.table(name)
         stmt = table.update().where(*(table.c[k] == v for k, v in filters.items()))
         if "updated_at" in table.c and "updated_at" not in values:
