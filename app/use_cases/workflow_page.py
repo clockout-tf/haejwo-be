@@ -13,6 +13,7 @@ class WorkflowPageReads(UnitOfWork):
         self.connection = source.connection
         self.timestamp = source.timestamp
         self._records: dict[tuple, list[dict]] = {}
+        self._policy_inputs: dict[str, list[dict]] = {}
         workflows = [row for row in rows if row["owner_id"] == actor]
         if not workflows:
             return
@@ -26,7 +27,14 @@ class WorkflowPageReads(UnitOfWork):
         self._load(
             "classification_policies", "resource_id", ids, resource_type="report"
         )
-        self._load("report_revisions", "report_id", ids)
+        self._policy_inputs = {report_id: [] for report_id in ids}
+        for row in source.report_policy_inputs(ids):
+            self._policy_inputs[row["report_id"]].append(row)
+
+    def report_policy_inputs(self, report_ids: list[str]) -> list[dict]:
+        if len(report_ids) == 1 and report_ids[0] in self._policy_inputs:
+            return list(self._policy_inputs[report_ids[0]])
+        return super().report_policy_inputs(report_ids)
 
     def _load(
         self, name: str, column: str, ids: list[str], **filters: str
