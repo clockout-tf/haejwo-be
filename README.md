@@ -23,6 +23,23 @@ sh scripts/run_integrated.sh
 
 > 테스트 전용입니다. 실제 계정·비밀값·업무 자료를 넣지 마세요.
 
+## 폴더 구조
+
+```text
+app/
+├── main.py        # FastAPI 앱 구성과 라우트 등록
+├── api/           # 인증, 요청 해석, 이벤트 스트림
+├── use_cases/     # 여러 모듈이 참여하는 업무 흐름
+├── modules/       # 보고서, 검토, 전달 등 업무별 규칙
+├── platform/      # DB, 파일 저장소, 큐, 외부 서비스 연동
+├── workers/       # 비동기 작업 실행
+└── core/          # 설정, API 계약 검증, 공통 예외
+docs/              # OpenAPI 명세와 개발 문서
+migrations/        # DB 스키마 변경 이력
+scripts/           # 개발·검증 자동화
+tests/             # 단위·통합 테스트
+```
+
 ## 개발 안내
 
 <details>
