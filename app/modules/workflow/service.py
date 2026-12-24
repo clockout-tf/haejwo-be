@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from datetime import date, datetime, time, timedelta
 from typing import TYPE_CHECKING, Callable, Literal, Sequence
+from uuid import UUID
 from zoneinfo import ZoneInfo
 
 from app.core.contracts import digest, dto, page
@@ -2747,26 +2748,27 @@ def all_personal_runs(u: UnitOfWork, run_ids: Sequence[str], owner_id: str) -> b
     """Require every referenced run to declare the same personal owner."""
     if not run_ids or any(not isinstance(run_id, str) for run_id in run_ids):
         return False
-    rows = {run["id"]: run for run in u.rows("workflow_runs", live=False)}
-    for run_id in set(run_ids):
-        run = rows.get(run_id)
-        context = run.get("work_context") if run else None
-        workflow_row = (
-            u.one("workflows", id=run["workflow_id"], live=False) if run else None
-        )
-        workflow_context = workflow_row.get("work_context") if workflow_row else None
+    ids = set(run_ids)
+    try:
+        if any(str(UUID(identity)) != identity for identity in ids):
+            return False
+    except ValueError:
+        return False
+    runs = u.personal_run_contexts(ids)
+    if len(runs) != len(ids):
+        return False
+    for run in runs:
+        context = run["work_context"]
         if (
-            run is None
-            or run.get("owner_id") != owner_id
-            or run.get("owner_company_id") is not None
+            run["owner_id"] != owner_id
+            or run["owner_company_id"] is not None
             or not isinstance(context, dict)
             or context.get("kind") != "personal"
             or context.get("org_id") is not None
             or context.get("company_id") is not None
-            or workflow_row is None
-            or workflow_row.get("owner_id") != owner_id
-            or workflow_row.get("owner_company_id") is not None
-            or workflow_context != context
+            or run["workflow_owner"] != owner_id
+            or run["workflow_company"] is not None
+            or run["workflow_context"] != context
         ):
             return False
     return True

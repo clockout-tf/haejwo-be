@@ -1157,9 +1157,4 @@ OPERATIONS = {
 
 def current_reviewer_ids(u: UnitOfWork, workflow_ids: Sequence[str]) -> set[str]:
     """Return only reviewers assigned to workflows at the current moment."""
-    return {
-        assignment["reviewer_id"]
-        for workflow_id in set(workflow_ids)
-        if (assignment := u.one("review_assignments", workflow_id=workflow_id))
-        and assignment["reviewer_id"]
-    }
+    return u.assigned_reviewers(set(workflow_ids))

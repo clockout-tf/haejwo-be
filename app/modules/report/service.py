@@ -767,6 +767,8 @@ def revision_dto(
     result = dto(
         "Revision",
         r,
+        # The filtered body is assembled below before response encoding.
+        body=None,
         display_label=display,
         recalculation_blocked_reason=reason,
         completion_policy=revision_completion_policy(u, r, run_lookup),
