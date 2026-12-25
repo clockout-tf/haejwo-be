@@ -1109,7 +1109,10 @@ def _occurrence_defaults(
         return None
     if schedule["owner_company_id"] is not None:
         defaults = occurrence["settings_snapshot"]
-    elif occurrence["template_override_id"] is not None and occurrence["settings_snapshot"]:
+    elif (
+        occurrence["template_override_id"] is not None
+        and occurrence["settings_snapshot"]
+    ):
         defaults = occurrence["settings_snapshot"]
     elif schedule["schedule_version"] == occurrence["schedule_version"]:
         defaults = schedule["settings_ref"]
@@ -2139,7 +2142,9 @@ def _replace_occurrence_template(
     )
     require(template is not None, "RESOURCE_NOT_FOUND", 404)
     prior_defaults = _occurrence_defaults(u, schedule, occurrence)
-    snapshot = dict(occurrence["settings_snapshot"] or prior_defaults or schedule["settings_ref"])
+    snapshot = dict(
+        occurrence["settings_snapshot"] or prior_defaults or schedule["settings_ref"]
+    )
     if schedule["owner_company_id"] is not None:
         for key in (
             "template_version",
