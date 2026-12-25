@@ -709,13 +709,15 @@ def server_benchmark_report(
                 "unit": str(units[0]),
                 "count": len(group),
                 "errors": int(group["_error"].sum()),
-                "error_rate": (
-                    int(group["_error"].sum()) * 100 / len(group)
-                    if template_id == "D08-01" and scope.get("_reference_precision")
-                    else pct(int(group["_error"].sum()), len(group))
-                ),
+                "error_rate": pct(int(group["_error"].sum()), len(group)),
                 "metric_median": _quantile(
-                    group.filter(~pl.col("_error"))["metric_value"], 0.5
+                    group.filter(~pl.col("_error"))["metric_value"],
+                    0.5,
+                    digits=(
+                        2
+                        if template_id == "D08-01" and scope.get("_reference_precision")
+                        else 3
+                    ),
                 ),
             }
         )
@@ -773,11 +775,7 @@ def server_benchmark_report(
                     metric(
                         "error_rate",
                         "오류 기록률",
-                        (
-                            int(frame["_error"].sum()) * 100 / len(frame)
-                            if scope.get("_reference_precision")
-                            else pct(int(frame["_error"].sum()), len(frame))
-                        ),
+                        pct(int(frame["_error"].sum()), len(frame)),
                         "%",
                         "error_log 비공백 행 / 전체 실행 × 100",
                         source,
@@ -1205,7 +1203,15 @@ def server_benchmark_report(
             }
         )
     display_facts = server_facts(
-        frame, hosts, source_column_count, scope, evaluation, _tag_key
+        frame,
+        hosts,
+        source_column_count,
+        scope,
+        evaluation,
+        _tag_key,
+        fixed_decimals=(
+            template_id == "D08-01" and bool(scope.get("_reference_precision"))
+        ),
     )
     source_file_labels, source_file_label_issues = _source_file_labels(
         source_filenames or {}

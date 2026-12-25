@@ -182,19 +182,24 @@ def corr(frame, a, b, method="pearson", digits=8):
     )
 
 
-def rank_server_errors(frame, *, raw_precision=True):
+def rank_server_errors(frame, *, raw_precision=True, rate_digits: int | None = None):
     rows = []
     for key, label in TESTS:
         group = frame.filter(pl.col("test_name") == key)
         errors, total = int(group["_error"].sum()), len(group)
+        rate = (
+            (100 * errors / total if total else None)
+            if raw_precision
+            else percent(errors, total)
+        )
+        if rate is not None and rate_digits is not None:
+            rate = round(rate, rate_digits)
         rows.append(
             {
                 "test": label,
                 "errors": errors,
                 "total": total,
-                "rate": (100 * errors / total if total else None)
-                if raw_precision
-                else percent(errors, total),
+                "rate": rate,
             }
         )
     if not raw_precision:
@@ -403,7 +408,16 @@ def vllm_facts(frame, normal, hours, token_rows):
     }
 
 
-def server_facts(frame, hosts, source_columns, scope, evaluation, tag_key):
+def server_facts(
+    frame,
+    hosts,
+    source_columns,
+    scope,
+    evaluation,
+    tag_key,
+    *,
+    fixed_decimals: bool = False,
+):
     """Quality, distribution, hardware, paired releases and rule evaluation."""
     raw_precision = bool(scope.get("_reference_precision"))
     display_limits = _server_display_limits(scope)
@@ -476,7 +490,11 @@ def server_facts(frame, hosts, source_columns, scope, evaluation, tag_key):
             },
             server_time_unit_quality(reference_contract=raw_precision),
         ],
-        "error_rank": rank_server_errors(frame, raw_precision=raw_precision),
+        "error_rank": rank_server_errors(
+            frame,
+            raw_precision=raw_precision,
+            rate_digits=2 if fixed_decimals else None,
+        ),
         "distribution": [],
         "profile": [],
         "cpu": [],
@@ -507,7 +525,11 @@ def server_facts(frame, hosts, source_columns, scope, evaluation, tag_key):
                 "test": label,
                 "count": len(n),
                 **{
-                    name: quant(n["metric_value"], q, None if raw_precision else 2)
+                    name: quant(
+                        n["metric_value"],
+                        q,
+                        2 if fixed_decimals else None if raw_precision else 2,
+                    )
                     for name, q in [
                         ("min", 0),
                         ("q1", 0.25),
@@ -516,16 +538,27 @@ def server_facts(frame, hosts, source_columns, scope, evaluation, tag_key):
                         ("max", 1),
                     ]
                 },
-                "p95": quant(n["p95_latency"], 0.5, None if raw_precision else 3),
-                "duration": quant(n["duration_s"], 0.5, None if raw_precision else 2),
+                "p95": quant(
+                    n["p95_latency"],
+                    0.5,
+                    2 if fixed_decimals else None if raw_precision else 3,
+                ),
+                "duration": quant(
+                    n["duration_s"],
+                    0.5,
+                    2 if fixed_decimals else None if raw_precision else 2,
+                ),
             }
         )
-        nm, em = quant(n["metric_value"], 0.5, 8), quant(e["metric_value"], 0.5, 8)
+        comparison_digits = None if fixed_decimals else 8
+        nm = quant(n["metric_value"], 0.5, comparison_digits)
+        em = quant(e["metric_value"], 0.5, comparison_digits)
+        change = (em / nm - 1) * 100 if em is not None and nm else None
         f["error_compare"].append(
             {
                 "test": label,
-                "normal": nm,
-                "error": em,
+                "normal": round(nm, 2) if fixed_decimals and nm is not None else nm,
+                "error": round(em, 2) if fixed_decimals and em is not None else em,
                 "unit": (
                     str(n["unit"][0] if len(n) else e["unit"][0])
                     if len(n) or len(e)
@@ -533,7 +566,11 @@ def server_facts(frame, hosts, source_columns, scope, evaluation, tag_key):
                 ),
                 "normal_count": len(n),
                 "error_count": len(e),
-                "change": (em / nm - 1) * 100 if em is not None and nm else None,
+                "change": (
+                    round(change, 1)
+                    if fixed_decimals and change is not None
+                    else change
+                ),
             }
         )
     for key in [
@@ -565,7 +602,7 @@ def server_facts(frame, hosts, source_columns, scope, evaluation, tag_key):
                 "value": quant(
                     cpu.filter(pl.col("cpu_cores") == cores)["metric_value"],
                     0.5,
-                    None if raw_precision else 0,
+                    2 if fixed_decimals else None if raw_precision else 0,
                 ),
             }
         )
