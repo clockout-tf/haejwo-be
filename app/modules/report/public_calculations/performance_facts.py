@@ -570,7 +570,7 @@ def server_facts(frame, hosts, source_columns, scope, evaluation, tag_key):
             }
         )
     f["cpu_correlation"] = corr(
-        cpu, "cpu_cores", "metric_value", "spearman", None if raw_precision else 8
+        cpu, "cpu_cores", "metric_value", "spearman", 3 if raw_precision else 8
     )
     f["cpu_correlation_note"] = (
         f"코어 수–CPU 처리량 Spearman r={reference_number(f['cpu_correlation'], 3) if raw_precision else number(f['cpu_correlation'], 3)}. 반복 측정·CPU 모델 교란을 고려해야 합니다."
