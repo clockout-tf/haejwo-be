@@ -1109,6 +1109,11 @@ def _occurrence_defaults(
         return None
     if schedule["owner_company_id"] is not None:
         defaults = occurrence["settings_snapshot"]
+    elif (
+        occurrence["template_override_id"] is not None
+        and occurrence["settings_snapshot"]
+    ):
+        defaults = occurrence["settings_snapshot"]
     elif schedule["schedule_version"] == occurrence["schedule_version"]:
         defaults = schedule["settings_ref"]
     else:
@@ -2127,7 +2132,7 @@ def reassign_company_schedule(u: UnitOfWork, schedule: dict, new_assignee: str) 
     return company_schedule_summary(u.get("schedules", schedule["id"]))
 
 
-def _replace_company_occurrence_template(
+def _replace_occurrence_template(
     u: UnitOfWork, schedule: dict, occurrence: dict, defaults: dict
 ) -> None:
     actor = _schedule_actor(schedule)
@@ -2136,19 +2141,26 @@ def _replace_company_occurrence_template(
         u, defaults["template_id"], actor, company_id=company_id, enforce_catalog=True
     )
     require(template is not None, "RESOURCE_NOT_FOUND", 404)
-    snapshot = dict(occurrence["settings_snapshot"] or schedule["settings_ref"])
-    for key in (
-        "template_version",
-        "template_digest",
-        "scope_values",
-        "role_mappings",
-        "input_modes",
-        "input_source_ids",
-        "title_query",
-    ):
-        snapshot.pop(key, None)
-        if key in defaults:
-            snapshot[key] = defaults[key]
+    prior_defaults = _occurrence_defaults(u, schedule, occurrence)
+    snapshot = dict(
+        occurrence["settings_snapshot"] or prior_defaults or schedule["settings_ref"]
+    )
+    if schedule["owner_company_id"] is not None:
+        for key in (
+            "template_version",
+            "template_digest",
+            "scope_values",
+            "role_mappings",
+            "input_modes",
+            "input_source_ids",
+            "title_query",
+        ):
+            snapshot.pop(key, None)
+            if key in defaults:
+                snapshot[key] = defaults[key]
+    else:
+        snapshot.pop("template_version", None)
+        snapshot.pop("template_digest", None)
     snapshot["template_id"] = template["id"]
     changes = {}
     if template["schema"].get("definition_format") == "flow_v2":
@@ -2216,13 +2228,15 @@ def update_schedule(
         ):
             if occurrence["status"] in {"scheduled", "queued"}:
                 if r["owner_company_id"]:
-                    _replace_company_occurrence_template(u, r, occurrence, defaults)
+                    _replace_occurrence_template(u, r, occurrence, defaults)
                     continue
-                u.change(
-                    "schedule_occurrences",
-                    {"id": occurrence["id"]},
-                    template_override_id=selected_template,
-                    template_override_missing=False,
+                # 개인 일정도 flow_v2 양식의 고정 버전 정보를 회차에 저장해야
+                # 재선택 안내와 자동 실행 적격성 검사가 같은 양식을 확인한다.
+                _replace_occurrence_template(
+                    u,
+                    {**r, "owner_company_id": None},
+                    occurrence,
+                    defaults,
                 )
     row = u.get("schedules", r["id"])
     save_schedule_version(u, row)
