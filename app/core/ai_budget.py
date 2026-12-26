@@ -6,7 +6,7 @@ from app.core.exceptions import AppError as AppError
 from app.core.exceptions import require
 
 LIMIT = 300_000
-INPUT_LIMIT = 64_000
+INPUT_LIMIT = 256_000
 OUTPUT_LIMIT = 8000
 GENERATION_OUTPUT_LIMIT = 12_000
 
